@@ -1075,3 +1075,69 @@ export function agentStreaks(issues: readonly InsightIssue[], now: Date, top = 5
     .slice(0, top);
   return [{ agentKey: null, completed: allCompleted, ...streaksFor(allDays, todayKey) }, ...agents];
 }
+
+/* ---- Aging WIP (#40) ---- */
+
+export interface AgingWipItem {
+  issue: InsightIssue;
+  ageMs: number;
+  stale: boolean;
+}
+
+export function agingWip(issues: readonly InsightIssue[], now: Date, staleAfterMs = 7 * DAY_MS): AgingWipItem[] {
+  return issues
+    .filter((issue) => issue.stateType === "started" && !issue.deletedAt)
+    .map((issue) => {
+      const since = ts(issue.pickedUpAt) ?? ts(issue.startedAt) ?? ts(issue.createdAt) ?? now.getTime();
+      const ageMs = Math.max(0, now.getTime() - since);
+      const touched = Math.max(ts(issue.updatedAt) ?? 0, ts(issue.startedAt) ?? 0);
+      const stale =
+        !/review/i.test(issue.stateName ?? "") && touched > 0 && now.getTime() - touched > staleAfterMs;
+      return { issue, ageMs, stale };
+    })
+    .sort((a, b) => b.ageMs - a.ageMs);
+}
+
+/* ---- Compare two periods (#41) ---- */
+
+export interface PeriodSummary {
+  created: number;
+  completed: number;
+  medianCycleMs: number | null;
+  activeAgents: number;
+  topProjects: { projectName: string; completed: number }[];
+}
+
+export function periodSummary(
+  issues: readonly InsightIssue[],
+  fromMs: number,
+  toMs: number,
+): PeriodSummary {
+  const live = issues.filter((issue) => !issue.deletedAt);
+  const created = live.filter((issue) => inRange(ts(issue.createdAt), fromMs, toMs));
+  const completed = live.filter(
+    (issue) => issue.stateType === "completed" && inRange(ts(issue.completedAt), fromMs, toMs),
+  );
+  const cycles = completed
+    .map((issue) => {
+      const picked = ts(issue.pickedUpAt);
+      const done = ts(issue.completedAt);
+      return picked != null && done != null && done >= picked ? done - picked : null;
+    })
+    .filter((value): value is number => value != null);
+  const projects = new Map<string, number>();
+  for (const issue of completed) {
+    const name = issue.projectName ?? "No project";
+    projects.set(name, (projects.get(name) ?? 0) + 1);
+  }
+  return {
+    created: created.length,
+    completed: completed.length,
+    medianCycleMs: medianOf(cycles),
+    activeAgents: new Set(completed.map((issue) => issue.agentKey).filter(Boolean)).size,
+    topProjects: [...projects.entries()]
+      .map(([projectName, count]) => ({ projectName, completed: count }))
+      .sort((a, b) => b.completed - a.completed)
+      .slice(0, 5),
+  };
+}
