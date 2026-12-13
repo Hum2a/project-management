@@ -25,3 +25,11 @@ share up to −25, no completions in 4 weeks −20 (velocity halved vs the prior
 target date passed −20 or ETA after target −15, latest Linear project-update
 health off-track −15 / at-risk −8. The project page and Analytics list the
 reasons behind each score.
+
+## Rework
+
+An issue is rework for its current agent if its history shows any of: a move
+from a review state back to a non-review started state (review bounce), a
+reopen from completed to started, or an agent change after the issue had been
+in review. Rework rate is distinct rework issues divided by the agent's
+completed issues. See `reworkByAgent` in `packages/core/src/insights.ts`.

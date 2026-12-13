@@ -4,6 +4,7 @@ import { ErrorState, PageSkeleton } from "@/components/states";
 import { useInsights } from "@/lib/insights";
 import { HealthSection } from "@/views/analytics/health";
 import { HandoffsSection } from "@/views/analytics/handoffs";
+import { ReworkSection } from "@/views/analytics/rework";
 import { LeaderboardSection } from "@/views/analytics/leaderboard";
 
 export function AnalyticsPage() {
@@ -22,6 +23,7 @@ export function AnalyticsPage() {
       <LeaderboardSection data={data} />
       <HealthSection data={data} />
       <HandoffsSection data={data} />
+      <ReworkSection data={data} />
     </Page>
   );
 }
