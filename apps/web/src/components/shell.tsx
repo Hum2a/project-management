@@ -11,6 +11,7 @@ import { Sun } from "@/components/animate-ui/icons/sun";
 import { Users } from "@/components/animate-ui/icons/users";
 import { CommandMenu } from "@/components/command-menu";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
+import { SourceFilter } from "@/components/source-filter";
 import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { api, useApi } from "@/lib/api";
@@ -42,6 +43,10 @@ const NAV = [
   { to: "/flow", label: "Flow", icon: ChartColumn, end: false },
   { to: "/activity", label: "Activity", icon: Activity, end: false },
   { to: "/issues", label: "Issues", icon: Kanban, end: false },
+  { to: "/pulls", label: "Pull requests", icon: ChartColumn, end: false },
+  { to: "/ci", label: "CI", icon: Activity, end: false },
+  { to: "/pending", label: "Pending", icon: Search, end: false },
+  { to: "/sources", label: "Sources", icon: Folder, end: false },
   { to: "/sync", label: "Sync", icon: Activity, end: false },
 ] as const;
 
@@ -160,7 +165,8 @@ export function Shell() {
         <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur">
           <SidebarTrigger />
           <Separator orientation="vertical" className="h-4" />
-          <Button variant="outline" size="sm" className="text-muted-foreground" onClick={() => setOpen(true)}>
+          <SourceFilter />
+          <Button variant="outline" size="sm" className="hidden text-muted-foreground sm:inline-flex" onClick={() => setOpen(true)}>
             <Search className="size-3.5" size={14} />
             Search
             <kbd className="ml-2 rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium">⌘K</kbd>

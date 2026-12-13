@@ -1,3 +1,4 @@
+import { linearDisplayId } from "./ids.ts";
 import type {
   AttachmentWrite,
   ChangeSet,
@@ -13,6 +14,7 @@ import type {
   ProjectWrite,
   RelationWrite,
   TeamWrite,
+  TicketLinkWrite,
   UserWrite,
 } from "./types.ts";
 
@@ -69,7 +71,13 @@ const ISSUE_UPSERT = `WITH incoming AS (
     completed_at timestamptz, canceled_at timestamptz, archived_at timestamptz,
     deleted_at timestamptz, picked_up_at timestamptz, blocked boolean,
     labels jsonb, raw jsonb, full_snapshot boolean, agent_known boolean,
-    touch_deleted boolean, blocked_known boolean
+    touch_deleted boolean, blocked_known boolean,
+    source_id text, source_kind text, external_id text, display_id text,
+    kind text, scope_key text, counts_in_stats boolean,
+    draft boolean, state_reason text, review_state text, ci_status text,
+    additions int, deletions int, merged_by text, merged_at timestamptz,
+    locked boolean, due_date text, parent_id text, sla jsonb, issue_type text,
+    raw_merge boolean, lifecycle_known boolean
   )
 )
 INSERT INTO issues (
@@ -77,7 +85,10 @@ INSERT INTO issues (
   priority, estimate, project_id, milestone_id, team_id, cycle_id,
   assignee_id, creator_id, agent_label_id, agent_key, url,
   created_at, updated_at, started_at, completed_at, canceled_at, archived_at,
-  deleted_at, picked_up_at, blocked, labels, raw
+  deleted_at, picked_up_at, blocked, labels, raw,
+  source_id, source_kind, external_id, display_id, kind, scope_key, counts_in_stats,
+  draft, state_reason, review_state, ci_status, additions, deletions, merged_by, merged_at,
+  locked, due_date, parent_id, sla, issue_type
 )
 SELECT
   id, identifier, title, description, state_id, state_name, state_type,
@@ -85,7 +96,12 @@ SELECT
   assignee_id, creator_id, agent_label_id, agent_key, url,
   created_at, updated_at, started_at, completed_at, canceled_at, archived_at,
   deleted_at, picked_up_at, COALESCE(blocked, false),
-  COALESCE(labels, '[]'::jsonb), COALESCE(raw, '{}'::jsonb)
+  COALESCE(labels, '[]'::jsonb), COALESCE(raw, '{}'::jsonb),
+  COALESCE(source_id, 'linear'), COALESCE(source_kind, 'linear'), COALESCE(external_id, id),
+  COALESCE(display_id, 'linear:' || COALESCE(identifier, id)), COALESCE(kind, 'issue'), scope_key,
+  COALESCE(counts_in_stats, true),
+  draft, state_reason, review_state, ci_status, additions, deletions, merged_by, merged_at,
+  locked, due_date, parent_id, sla, issue_type
 FROM incoming
 ON CONFLICT (id) DO UPDATE SET
   identifier = CASE WHEN COALESCE((SELECT full_snapshot FROM incoming s WHERE s.id = issues.id), false) OR EXCLUDED.identifier IS NOT NULL THEN EXCLUDED.identifier ELSE issues.identifier END,
@@ -119,7 +135,31 @@ ON CONFLICT (id) DO UPDATE SET
   END,
   blocked = CASE WHEN COALESCE((SELECT blocked_known FROM incoming s WHERE s.id = issues.id), false) THEN EXCLUDED.blocked ELSE issues.blocked END,
   labels = CASE WHEN COALESCE((SELECT full_snapshot FROM incoming s WHERE s.id = issues.id), false) OR COALESCE((SELECT agent_known FROM incoming s WHERE s.id = issues.id), false) THEN EXCLUDED.labels ELSE issues.labels END,
-  raw = CASE WHEN EXCLUDED.raw = '{}'::jsonb THEN issues.raw ELSE EXCLUDED.raw END,
+  raw = CASE
+    WHEN EXCLUDED.raw = '{}'::jsonb THEN issues.raw
+    WHEN COALESCE((SELECT raw_merge FROM incoming s WHERE s.id = issues.id), false) THEN COALESCE(issues.raw, '{}'::jsonb) || EXCLUDED.raw
+    ELSE EXCLUDED.raw
+  END,
+  source_id = COALESCE(EXCLUDED.source_id, issues.source_id),
+  source_kind = COALESCE(EXCLUDED.source_kind, issues.source_kind),
+  external_id = COALESCE(EXCLUDED.external_id, issues.external_id),
+  display_id = COALESCE(EXCLUDED.display_id, issues.display_id),
+  kind = COALESCE(EXCLUDED.kind, issues.kind),
+  scope_key = COALESCE(EXCLUDED.scope_key, issues.scope_key),
+  counts_in_stats = CASE WHEN EXCLUDED.counts_in_stats IS NULL THEN issues.counts_in_stats ELSE EXCLUDED.counts_in_stats END,
+  draft = CASE WHEN COALESCE((SELECT lifecycle_known FROM incoming s WHERE s.id = issues.id), false) THEN EXCLUDED.draft ELSE COALESCE(EXCLUDED.draft, issues.draft) END,
+  state_reason = COALESCE(EXCLUDED.state_reason, issues.state_reason),
+  review_state = CASE WHEN COALESCE((SELECT lifecycle_known FROM incoming s WHERE s.id = issues.id), false) THEN EXCLUDED.review_state ELSE COALESCE(EXCLUDED.review_state, issues.review_state) END,
+  ci_status = CASE WHEN COALESCE((SELECT lifecycle_known FROM incoming s WHERE s.id = issues.id), false) THEN EXCLUDED.ci_status ELSE COALESCE(EXCLUDED.ci_status, issues.ci_status) END,
+  additions = COALESCE(EXCLUDED.additions, issues.additions),
+  deletions = COALESCE(EXCLUDED.deletions, issues.deletions),
+  merged_by = COALESCE(EXCLUDED.merged_by, issues.merged_by),
+  merged_at = COALESCE(EXCLUDED.merged_at, issues.merged_at),
+  locked = COALESCE(EXCLUDED.locked, issues.locked),
+  due_date = COALESCE(EXCLUDED.due_date, issues.due_date),
+  parent_id = COALESCE(EXCLUDED.parent_id, issues.parent_id),
+  sla = COALESCE(EXCLUDED.sla, issues.sla),
+  issue_type = COALESCE(EXCLUDED.issue_type, issues.issue_type),
   synced_at = now()`;
 
 function issueRow(issue: IssueWrite) {
@@ -157,11 +197,41 @@ function issueRow(issue: IssueWrite) {
     agent_known: issue.agentKnown,
     touch_deleted: issue.touchDeleted,
     blocked_known: issue.blockedKnown,
+    source_id: issue.sourceId ?? "linear",
+    source_kind: issue.sourceKind ?? "linear",
+    external_id: issue.externalId ?? issue.id,
+    display_id: issue.displayId ?? linearDisplayId(issue.identifier ?? issue.id),
+    kind: issue.kind ?? "issue",
+    scope_key: issue.scopeKey ?? null,
+    counts_in_stats: issue.countsInStats ?? null,
+    draft: issue.draft ?? null,
+    state_reason: issue.stateReason ?? null,
+    review_state: issue.reviewState ?? null,
+    ci_status: issue.ciStatus ?? null,
+    additions: issue.additions ?? null,
+    deletions: issue.deletions ?? null,
+    merged_by: issue.mergedBy ?? null,
+    merged_at: issue.mergedAt ?? null,
+    locked: issue.locked ?? null,
+    due_date: issue.dueDate ?? null,
+    parent_id: issue.parentId ?? null,
+    sla: issue.sla ?? null,
+    issue_type: issue.issueType ?? null,
+    raw_merge: issue.rawMerge === true,
+    lifecycle_known: issue.lifecycleKnown === true,
   };
 }
 
 function teamRow(team: TeamWrite) {
-  return { id: team.id, key: team.key, name: team.name, raw: team.raw ?? {} };
+  return {
+    id: team.id,
+    key: team.key,
+    name: team.name,
+    raw: team.raw ?? {},
+    source_id: team.sourceId ?? "linear",
+    source_kind: team.sourceKind ?? "linear",
+    external_id: team.externalId ?? team.id,
+  };
 }
 
 function userRow(user: UserWrite) {
@@ -172,6 +242,9 @@ function userRow(user: UserWrite) {
     email: user.email,
     active: user.active,
     raw: user.raw ?? {},
+    source_id: user.sourceId ?? "linear",
+    source_kind: user.sourceKind ?? "linear",
+    external_id: user.externalId ?? user.id,
   };
 }
 
@@ -190,6 +263,9 @@ function projectRow(project: ProjectWrite) {
     updated_at: project.updatedAt,
     archived_at: project.archivedAt,
     raw: project.raw ?? {},
+    source_id: project.sourceId ?? "linear",
+    source_kind: project.sourceKind ?? "linear",
+    external_id: project.externalId ?? project.id,
   };
 }
 
@@ -215,6 +291,9 @@ function labelRow(label: LabelWrite) {
     team_id: label.teamId,
     deleted_at: label.deletedAt,
     raw: label.raw ?? {},
+    source_id: label.sourceId ?? "linear",
+    source_kind: label.sourceKind ?? "linear",
+    external_id: label.externalId ?? label.id,
   };
 }
 
@@ -243,6 +322,9 @@ function commentRow(comment: CommentWrite) {
     updated_at: comment.updatedAt,
     deleted_at: comment.deletedAt,
     raw: comment.raw ?? {},
+    source_id: comment.sourceId ?? "linear",
+    source_kind: comment.sourceKind ?? "linear",
+    external_id: comment.externalId ?? comment.id,
   };
 }
 
@@ -272,6 +354,9 @@ function eventRow(event: EventWrite) {
     source: event.source,
     external_id: event.externalId,
     payload: event.payload ?? {},
+    source_id: event.sourceId ?? "linear",
+    source_kind: event.sourceKind ?? "linear",
+    raw: event.raw ?? event.payload ?? {},
   };
 }
 
@@ -316,6 +401,19 @@ function documentRow(document: DocumentWrite) {
   };
 }
 
+function linkRow(link: TicketLinkWrite) {
+  return {
+    id: link.id,
+    from_ticket: link.fromTicket,
+    to_ticket: link.toTicket,
+    link_type: link.linkType,
+    detected_by: link.detectedBy,
+    confidence: link.confidence,
+    manual: link.manual === true,
+    suppressed: link.suppressed === true,
+  };
+}
+
 function githubRow(item: GithubPendingWrite) {
   return {
     repo: item.repo,
@@ -325,7 +423,37 @@ function githubRow(item: GithubPendingWrite) {
     state: item.state,
     updated_at: item.updatedAt,
     synced_at: item.syncedAt,
+    body: item.body ?? null,
+    labels: item.labels ?? [],
+    agent_key: item.agentKey ?? null,
   };
+}
+
+function pullRequestRows(change: ChangeSet) {
+  return change.issues
+    .filter((issue) => issue.kind === "pull_request" && issue.scopeKey)
+    .map((issue) => {
+      const match = /#(\d+)$/.exec(issue.identifier ?? "");
+      const author = issue.creatorId?.startsWith("github:user:") ? issue.creatorId.slice("github:user:".length) : null;
+      return {
+        id: issue.id,
+        repo: issue.scopeKey,
+        number: match ? Number(match[1]) : null,
+        title: issue.title,
+        state: issue.stateName,
+        draft: issue.draft === true,
+        author,
+        created_at: issue.createdAt,
+        merged_at: issue.mergedAt ?? null,
+        closed_at: issue.canceledAt ?? issue.mergedAt ?? null,
+        additions: issue.additions ?? null,
+        deletions: issue.deletions ?? null,
+        changed_files: issue.changedFiles ?? null,
+        head_branch: issue.headBranch ?? null,
+        issue_id: issue.id,
+      };
+    })
+    .filter((row) => row.number != null);
 }
 
 /** Statements that archive a changeset. Issue rows are upserted, never deleted. */
@@ -338,31 +466,34 @@ export function statementsFor(change: ChangeSet): Statement[] {
 
   return keep([
     jsonStatement(
-      `INSERT INTO teams (id, key, name, raw)
-       SELECT id, key, name, COALESCE(raw, '{}'::jsonb)
-       FROM jsonb_to_recordset($1::jsonb) AS x(id text, key text, name text, raw jsonb)
-       ON CONFLICT (id) DO UPDATE SET key = EXCLUDED.key, name = EXCLUDED.name, raw = EXCLUDED.raw, synced_at = now()`,
+      `INSERT INTO teams (id, key, name, raw, source_id, source_kind, external_id)
+       SELECT id, key, name, COALESCE(raw, '{}'::jsonb), COALESCE(source_id, 'linear'), COALESCE(source_kind, 'linear'), COALESCE(external_id, id)
+       FROM jsonb_to_recordset($1::jsonb) AS x(id text, key text, name text, raw jsonb, source_id text, source_kind text, external_id text)
+       ON CONFLICT (id) DO UPDATE SET key = EXCLUDED.key, name = EXCLUDED.name, raw = EXCLUDED.raw, source_id = COALESCE(EXCLUDED.source_id, teams.source_id), source_kind = COALESCE(EXCLUDED.source_kind, teams.source_kind), external_id = COALESCE(EXCLUDED.external_id, teams.external_id), synced_at = now()`,
       change.teams.map(teamRow),
       ["id"],
     ),
     jsonStatement(
-      `INSERT INTO users (id, name, display_name, email, active, raw)
-       SELECT id, name, display_name, email, active, COALESCE(raw, '{}'::jsonb)
-       FROM jsonb_to_recordset($1::jsonb) AS x(id text, name text, display_name text, email text, active boolean, raw jsonb)
+      `INSERT INTO users (id, name, display_name, email, active, raw, source_id, source_kind, external_id)
+       SELECT id, name, display_name, email, active, COALESCE(raw, '{}'::jsonb), COALESCE(source_id, 'linear'), COALESCE(source_kind, 'linear'), COALESCE(external_id, id)
+       FROM jsonb_to_recordset($1::jsonb) AS x(id text, name text, display_name text, email text, active boolean, raw jsonb, source_id text, source_kind text, external_id text)
        ON CONFLICT (id) DO UPDATE SET
          name = COALESCE(EXCLUDED.name, users.name),
          display_name = COALESCE(EXCLUDED.display_name, users.display_name),
          email = COALESCE(EXCLUDED.email, users.email),
          active = COALESCE(EXCLUDED.active, users.active),
          raw = EXCLUDED.raw,
+         source_id = COALESCE(EXCLUDED.source_id, users.source_id),
+         source_kind = COALESCE(EXCLUDED.source_kind, users.source_kind),
+         external_id = COALESCE(EXCLUDED.external_id, users.external_id),
          synced_at = now()`,
       change.users.map(userRow),
       ["id"],
     ),
     jsonStatement(
-      `INSERT INTO projects (id, name, slug, description, state, progress, start_date, target_date, url, team_id, updated_at, archived_at, raw)
-       SELECT id, name, slug, description, state, progress, start_date, target_date, url, team_id, updated_at, archived_at, COALESCE(raw, '{}'::jsonb)
-       FROM jsonb_to_recordset($1::jsonb) AS x(id text, name text, slug text, description text, state text, progress double precision, start_date text, target_date text, url text, team_id text, updated_at timestamptz, archived_at timestamptz, raw jsonb)
+      `INSERT INTO projects (id, name, slug, description, state, progress, start_date, target_date, url, team_id, updated_at, archived_at, raw, source_id, source_kind, external_id)
+       SELECT id, name, slug, description, state, progress, start_date, target_date, url, team_id, updated_at, archived_at, COALESCE(raw, '{}'::jsonb), COALESCE(source_id, 'linear'), COALESCE(source_kind, 'linear'), COALESCE(external_id, id)
+       FROM jsonb_to_recordset($1::jsonb) AS x(id text, name text, slug text, description text, state text, progress double precision, start_date text, target_date text, url text, team_id text, updated_at timestamptz, archived_at timestamptz, raw jsonb, source_id text, source_kind text, external_id text)
        ON CONFLICT (id) DO UPDATE SET
          name = COALESCE(EXCLUDED.name, projects.name),
          slug = COALESCE(EXCLUDED.slug, projects.slug),
@@ -376,6 +507,9 @@ export function statementsFor(change: ChangeSet): Statement[] {
          updated_at = COALESCE(EXCLUDED.updated_at, projects.updated_at),
          archived_at = EXCLUDED.archived_at,
          raw = EXCLUDED.raw,
+         source_id = COALESCE(EXCLUDED.source_id, projects.source_id),
+         source_kind = COALESCE(EXCLUDED.source_kind, projects.source_kind),
+         external_id = COALESCE(EXCLUDED.external_id, projects.external_id),
          synced_at = now()`,
       change.projects.map(projectRow),
       ["id"],
@@ -396,9 +530,9 @@ export function statementsFor(change: ChangeSet): Statement[] {
       ["id"],
     ),
     jsonStatement(
-      `INSERT INTO labels (id, name, color, parent_id, is_group, team_id, deleted_at, raw)
-       SELECT id, name, color, parent_id, COALESCE(is_group, false), team_id, deleted_at, COALESCE(raw, '{}'::jsonb)
-       FROM jsonb_to_recordset($1::jsonb) AS x(id text, name text, color text, parent_id text, is_group boolean, team_id text, deleted_at timestamptz, raw jsonb)
+      `INSERT INTO labels (id, name, color, parent_id, is_group, team_id, deleted_at, raw, source_id, source_kind, external_id)
+       SELECT id, name, color, parent_id, COALESCE(is_group, false), team_id, deleted_at, COALESCE(raw, '{}'::jsonb), COALESCE(source_id, 'linear'), COALESCE(source_kind, 'linear'), COALESCE(external_id, id)
+       FROM jsonb_to_recordset($1::jsonb) AS x(id text, name text, color text, parent_id text, is_group boolean, team_id text, deleted_at timestamptz, raw jsonb, source_id text, source_kind text, external_id text)
        ON CONFLICT (id) DO UPDATE SET
          name = COALESCE(EXCLUDED.name, labels.name),
          color = COALESCE(EXCLUDED.color, labels.color),
@@ -407,6 +541,9 @@ export function statementsFor(change: ChangeSet): Statement[] {
          team_id = COALESCE(EXCLUDED.team_id, labels.team_id),
          deleted_at = EXCLUDED.deleted_at,
          raw = EXCLUDED.raw,
+         source_id = COALESCE(EXCLUDED.source_id, labels.source_id),
+         source_kind = COALESCE(EXCLUDED.source_kind, labels.source_kind),
+         external_id = COALESCE(EXCLUDED.external_id, labels.external_id),
          synced_at = now()`,
       change.labels.map(labelRow),
       ["id"],
@@ -429,9 +566,9 @@ export function statementsFor(change: ChangeSet): Statement[] {
     ),
     jsonStatement(ISSUE_UPSERT, change.issues.map(issueRow), ["id"]),
     jsonStatement(
-      `INSERT INTO comments (id, issue_id, body, user_id, user_name, url, created_at, updated_at, deleted_at, raw)
-       SELECT id, issue_id, body, user_id, user_name, url, created_at, updated_at, deleted_at, COALESCE(raw, '{}'::jsonb)
-       FROM jsonb_to_recordset($1::jsonb) AS x(id text, issue_id text, body text, user_id text, user_name text, url text, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz, raw jsonb)
+      `INSERT INTO comments (id, issue_id, body, user_id, user_name, url, created_at, updated_at, deleted_at, raw, source_id, source_kind, external_id)
+       SELECT id, issue_id, body, user_id, user_name, url, created_at, updated_at, deleted_at, COALESCE(raw, '{}'::jsonb), COALESCE(source_id, 'linear'), COALESCE(source_kind, 'linear'), COALESCE(external_id, id)
+       FROM jsonb_to_recordset($1::jsonb) AS x(id text, issue_id text, body text, user_id text, user_name text, url text, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz, raw jsonb, source_id text, source_kind text, external_id text)
        ON CONFLICT (id) DO UPDATE SET
          issue_id = COALESCE(EXCLUDED.issue_id, comments.issue_id),
          body = COALESCE(EXCLUDED.body, comments.body),
@@ -442,6 +579,9 @@ export function statementsFor(change: ChangeSet): Statement[] {
          updated_at = COALESCE(EXCLUDED.updated_at, comments.updated_at),
          deleted_at = COALESCE(comments.deleted_at, EXCLUDED.deleted_at),
          raw = EXCLUDED.raw,
+         source_id = COALESCE(EXCLUDED.source_id, comments.source_id),
+         source_kind = COALESCE(EXCLUDED.source_kind, comments.source_kind),
+         external_id = COALESCE(EXCLUDED.external_id, comments.external_id),
          synced_at = now()`,
       change.comments.map(commentRow),
       ["id"],
@@ -466,9 +606,9 @@ export function statementsFor(change: ChangeSet): Statement[] {
       ["id"],
     ),
     jsonStatement(
-      `INSERT INTO issue_events (issue_id, event_type, occurred_at, actor_id, actor_name, source, external_id, payload)
-       SELECT issue_id, event_type, occurred_at, actor_id, actor_name, source, external_id, COALESCE(payload, '{}'::jsonb)
-       FROM jsonb_to_recordset($1::jsonb) AS x(issue_id text, event_type text, occurred_at timestamptz, actor_id text, actor_name text, source text, external_id text, payload jsonb)
+      `INSERT INTO issue_events (issue_id, event_type, occurred_at, actor_id, actor_name, source, external_id, payload, source_id, source_kind, raw)
+       SELECT issue_id, event_type, occurred_at, actor_id, actor_name, source, external_id, COALESCE(payload, '{}'::jsonb), COALESCE(source_id, 'linear'), COALESCE(source_kind, 'linear'), COALESCE(raw, payload, '{}'::jsonb)
+       FROM jsonb_to_recordset($1::jsonb) AS x(issue_id text, event_type text, occurred_at timestamptz, actor_id text, actor_name text, source text, external_id text, payload jsonb, source_id text, source_kind text, raw jsonb)
        ON CONFLICT (source, external_id) DO NOTHING`,
       change.events.map(eventRow),
       ["source", "external_id"],
@@ -521,18 +661,85 @@ export function statementsFor(change: ChangeSet): Statement[] {
       ["id"],
     ),
     jsonStatement(
-      `INSERT INTO github_pending_issues (repo, number, title, url, state, updated_at, synced_at)
-       SELECT repo, number, title, url, state, updated_at, synced_at
-       FROM jsonb_to_recordset($1::jsonb) AS x(repo text, number int, title text, url text, state text, updated_at timestamptz, synced_at timestamptz)
+      `INSERT INTO github_pending_issues (repo, number, title, url, state, updated_at, synced_at, body, labels, agent_key)
+       SELECT repo, number, title, url, state, updated_at, synced_at, body, COALESCE(labels, '[]'::jsonb), agent_key
+       FROM jsonb_to_recordset($1::jsonb) AS x(repo text, number int, title text, url text, state text, updated_at timestamptz, synced_at timestamptz, body text, labels jsonb, agent_key text)
        ON CONFLICT (repo, number) DO UPDATE SET
          title = EXCLUDED.title,
          url = EXCLUDED.url,
          state = EXCLUDED.state,
          updated_at = EXCLUDED.updated_at,
-         synced_at = EXCLUDED.synced_at`,
+         synced_at = EXCLUDED.synced_at,
+         body = COALESCE(EXCLUDED.body, github_pending_issues.body),
+         labels = COALESCE(EXCLUDED.labels, github_pending_issues.labels),
+         agent_key = COALESCE(EXCLUDED.agent_key, github_pending_issues.agent_key)`,
       change.githubPending.map(githubRow),
       ["repo", "number"],
     ),
+    jsonStatement(
+      `INSERT INTO ticket_links (id, from_ticket, to_ticket, link_type, detected_by, confidence, manual, suppressed)
+       SELECT id, from_ticket, to_ticket, link_type, detected_by, COALESCE(confidence, 1), COALESCE(manual, false), COALESCE(suppressed, false)
+       FROM jsonb_to_recordset($1::jsonb) AS x(id text, from_ticket text, to_ticket text, link_type text, detected_by text, confidence double precision, manual boolean, suppressed boolean)
+       ON CONFLICT (from_ticket, to_ticket, link_type, detected_by) DO UPDATE SET
+         confidence = EXCLUDED.confidence
+       WHERE ticket_links.manual = false AND ticket_links.suppressed = false`,
+      change.ticketLinks.map(linkRow),
+      ["from_ticket", "to_ticket", "link_type", "detected_by"],
+    ),
+    jsonStatement(
+      `INSERT INTO github_pull_requests (id, repo, number, title, state, draft, author, created_at, merged_at, closed_at, additions, deletions, changed_files, head_branch, issue_id)
+       SELECT id, repo, number, title, state, draft, author, created_at, merged_at, closed_at, additions, deletions, changed_files, head_branch, issue_id
+       FROM jsonb_to_recordset($1::jsonb) AS x(id text, repo text, number int, title text, state text, draft boolean, author text, created_at timestamptz, merged_at timestamptz, closed_at timestamptz, additions int, deletions int, changed_files int, head_branch text, issue_id text)
+       ON CONFLICT (id) DO UPDATE SET
+         title = COALESCE(EXCLUDED.title, github_pull_requests.title),
+         state = COALESCE(EXCLUDED.state, github_pull_requests.state),
+         draft = EXCLUDED.draft,
+         author = COALESCE(EXCLUDED.author, github_pull_requests.author),
+         merged_at = COALESCE(EXCLUDED.merged_at, github_pull_requests.merged_at),
+         closed_at = COALESCE(EXCLUDED.closed_at, github_pull_requests.closed_at),
+         additions = COALESCE(EXCLUDED.additions, github_pull_requests.additions),
+         deletions = COALESCE(EXCLUDED.deletions, github_pull_requests.deletions),
+         changed_files = COALESCE(EXCLUDED.changed_files, github_pull_requests.changed_files),
+         head_branch = COALESCE(EXCLUDED.head_branch, github_pull_requests.head_branch),
+         updated_at = now()`,
+      pullRequestRows(change),
+      ["id"],
+    ),
+    jsonStatement(
+      `INSERT INTO repo_commit_days (repo, day, commits)
+       SELECT repo, day::date, commits
+       FROM jsonb_to_recordset($1::jsonb) AS x(repo text, day text, commits int)
+       ON CONFLICT (repo, day) DO UPDATE SET commits = EXCLUDED.commits`,
+      change.commitDays,
+      ["repo", "day"],
+    ),
+    jsonStatement(
+      `INSERT INTO repo_ci_checks (repo, sha, ref, conclusion, recorded_at)
+       SELECT repo, sha, ref, conclusion, recorded_at
+       FROM jsonb_to_recordset($1::jsonb) AS x(repo text, sha text, ref text, conclusion text, recorded_at timestamptz)
+       ON CONFLICT (repo, sha) DO UPDATE SET
+         conclusion = EXCLUDED.conclusion,
+         ref = COALESCE(EXCLUDED.ref, repo_ci_checks.ref),
+         recorded_at = EXCLUDED.recorded_at`,
+      change.repoCi.filter((row) => row.sha),
+      ["repo", "sha"],
+    ),
+    {
+      text: `UPDATE issues AS i SET project_id = m.project_id
+        FROM repo_project_map AS m
+        WHERE i.source_kind = 'github' AND i.scope_key = m.repo AND i.project_id IS NULL`,
+      params: [],
+    },
+    change.ticketLinks.length === 0
+      ? null
+      : {
+          text: `UPDATE ticket_links AS l
+            SET to_ticket = i.id
+            FROM issues i
+            WHERE l.to_ticket IS DISTINCT FROM i.id
+              AND (l.to_ticket = i.display_id OR l.to_ticket = i.id)`,
+          params: [],
+        },
     issueIds.length === 0
       ? null
       : {

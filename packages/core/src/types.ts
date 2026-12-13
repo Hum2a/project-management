@@ -19,6 +19,9 @@ export interface TeamWrite {
   key: string | null;
   name: string | null;
   raw: unknown;
+  sourceId?: string | null;
+  sourceKind?: string | null;
+  externalId?: string | null;
 }
 
 export interface UserWrite {
@@ -28,6 +31,9 @@ export interface UserWrite {
   email: string | null;
   active: boolean | null;
   raw: unknown;
+  sourceId?: string | null;
+  sourceKind?: string | null;
+  externalId?: string | null;
 }
 
 export interface ProjectWrite {
@@ -44,6 +50,9 @@ export interface ProjectWrite {
   updatedAt: string | null;
   archivedAt: string | null;
   raw: unknown;
+  sourceId?: string | null;
+  sourceKind?: string | null;
+  externalId?: string | null;
 }
 
 export interface MilestoneWrite {
@@ -65,6 +74,9 @@ export interface LabelWrite {
   teamId: string | null;
   deletedAt: string | null;
   raw: unknown;
+  sourceId?: string | null;
+  sourceKind?: string | null;
+  externalId?: string | null;
 }
 
 export interface CycleWrite {
@@ -119,6 +131,35 @@ export interface IssueWrite {
   blockedKnown: boolean;
   labels: IssueLabelSnapshot[];
   raw: unknown;
+  sourceId?: string | null;
+  sourceKind?: string | null;
+  externalId?: string | null;
+  /** Globally unique human id, e.g. `linear:MUD-134` or `github:Hum2a/kart-party#42`. */
+  displayId?: string | null;
+  /** `issue` or `pull_request`. */
+  kind?: string | null;
+  scopeKey?: string | null;
+  /** False for the duplicate side of a cross-source mirror. */
+  countsInStats?: boolean | null;
+  draft?: boolean | null;
+  stateReason?: string | null;
+  reviewState?: string | null;
+  ciStatus?: string | null;
+  additions?: number | null;
+  deletions?: number | null;
+  mergedBy?: string | null;
+  mergedAt?: string | null;
+  locked?: boolean | null;
+  dueDate?: string | null;
+  parentId?: string | null;
+  sla?: unknown;
+  issueType?: string | null;
+  headBranch?: string | null;
+  changedFiles?: number | null;
+  /** Merge `raw` into the stored object instead of replacing it. */
+  rawMerge?: boolean | null;
+  /** When true, draft/review/CI/merge fields replace stored values. */
+  lifecycleKnown?: boolean | null;
 }
 
 export interface RelationWrite {
@@ -141,6 +182,9 @@ export interface CommentWrite {
   updatedAt: string | null;
   deletedAt: string | null;
   raw: unknown;
+  sourceId?: string | null;
+  sourceKind?: string | null;
+  externalId?: string | null;
 }
 
 export interface AttachmentWrite {
@@ -192,6 +236,9 @@ export interface EventWrite {
   source: string;
   externalId: string;
   payload: unknown;
+  sourceId?: string | null;
+  sourceKind?: string | null;
+  raw?: unknown;
 }
 
 export interface GithubPendingWrite {
@@ -202,6 +249,36 @@ export interface GithubPendingWrite {
   state: string;
   updatedAt: string | null;
   syncedAt: string;
+  body?: string | null;
+  labels?: string[];
+  agentKey?: string | null;
+}
+
+export interface RepoCommitWrite {
+  repo: string;
+  day: string;
+  commits: number;
+}
+
+export interface RepoCiWrite {
+  repo: string;
+  sha: string;
+  ref: string | null;
+  conclusion: string;
+  recordedAt: string;
+}
+
+export type TicketLinkType = "closes" | "references" | "implements" | "mirror";
+
+export interface TicketLinkWrite {
+  id: string;
+  fromTicket: string;
+  toTicket: string;
+  linkType: TicketLinkType | string;
+  detectedBy: string;
+  confidence: number;
+  manual?: boolean;
+  suppressed?: boolean;
 }
 
 export interface ChangeSet {
@@ -219,6 +296,9 @@ export interface ChangeSet {
   events: EventWrite[];
   relations: RelationWrite[];
   githubPending: GithubPendingWrite[];
+  ticketLinks: TicketLinkWrite[];
+  commitDays: RepoCommitWrite[];
+  repoCi: RepoCiWrite[];
 }
 
 export function emptyChangeSet(): ChangeSet {
@@ -237,6 +317,9 @@ export function emptyChangeSet(): ChangeSet {
     events: [],
     relations: [],
     githubPending: [],
+    ticketLinks: [],
+    commitDays: [],
+    repoCi: [],
   };
 }
 
@@ -246,6 +329,7 @@ export type SyncPhase =
   | "projects"
   | "labels"
   | "cycles"
+  | "trashed"
   | "issues"
   | "issue_extras"
   | "github"

@@ -7,13 +7,13 @@ import { ErrorState, PageSkeleton } from "@/components/states";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { agentLabel } from "@/lib/agents";
-import { useApi } from "@/lib/api";
+import { useSourcedApi } from "@/lib/api";
 import { formatWhen, percent, shortDay } from "@/lib/format";
 import type { ProjectDetail } from "@/lib/types";
 
 export function ProjectPage() {
   const { id = "" } = useParams();
-  const { data, error, loading } = useApi<ProjectDetail>(id ? `/api/projects/${encodeURIComponent(id)}` : null);
+  const { data, error, loading } = useSourcedApi<ProjectDetail>(id ? `/api/projects/${encodeURIComponent(id)}` : null);
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Project"><ErrorState message={error ?? "Not found"} /></Page>;
   const eta = data.eta.projectedDate
@@ -82,6 +82,19 @@ export function ProjectPage() {
                 completed: { label: "Completed", color: "var(--chart-2)" },
               }}
             />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Commits per week</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {(data.commits ?? []).length === 0 ? <p className="text-muted-foreground">No mapped repository commits yet.</p> : (
+              <TrendChart
+                data={(data.commits ?? []).map((row) => ({ label: shortDay(row.week), commits: row.commits }))}
+                config={{ commits: { label: "Commits", color: "var(--chart-3)" } }}
+              />
+            )}
           </CardContent>
         </Card>
         <Card>

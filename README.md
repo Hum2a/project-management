@@ -27,6 +27,14 @@ npx wrangler secret put LINEAR_WEBHOOK_SECRET -c apps/worker/wrangler.jsonc
 npx wrangler secret put ADMIN_TOKEN -c apps/worker/wrangler.jsonc
 npx wrangler secret put GITHUB_TOKEN -c apps/worker/wrangler.jsonc
 npx wrangler secret put RESEND_API_KEY -c apps/worker/wrangler.jsonc
+npx wrangler secret put GITHUB_WEBHOOK_SECRET -c apps/worker/wrangler.jsonc
+```
+
+`GITHUB_SOURCES` and `GITHUB_AGENT_MAP` are plain vars, not secrets:
+
+```bash
+npx wrangler secret put GITHUB_SOURCES -c apps/worker/wrangler.jsonc
+npx wrangler secret put GITHUB_AGENT_MAP -c apps/worker/wrangler.jsonc
 ```
 
 `GITHUB_TOKEN` is optional. Without it, the GitHub pending-issue count is skipped. `RESEND_API_KEY` is optional until the nightly digest is turned on.
@@ -36,8 +44,11 @@ npx wrangler secret put RESEND_API_KEY -c apps/worker/wrangler.jsonc
 | `DATABASE_URL` | yes | Neon connection string |
 | `LINEAR_API_KEY` | yes | GraphQL backfill. Send the key as the `Authorization` header value |
 | `LINEAR_WEBHOOK_SECRET` | yes | HMAC-SHA256 of the raw webhook body (`Linear-Signature`) |
-| `ADMIN_TOKEN` | yes | Bearer token for `POST /api/sync` and the digest routes when Access is not in front |
-| `GITHUB_TOKEN` | no | Count `linear-pending` issues and is unused when absent |
+| `ADMIN_TOKEN` | yes | Bearer token for `POST /api/sync`, source re-sync, link edits, and the digest routes when Access is not in front |
+| `GITHUB_TOKEN` | no | GitHub issue and pull-request sync. Without it, GitHub sources are skipped |
+| `GITHUB_SOURCES` | no | Comma-separated `owner` or `owner/repo` list. An owner expands to every repo the token can see, including archived repos. When unset, the token only refreshes the `linear-pending` search |
+| `GITHUB_WEBHOOK_SECRET` | no | HMAC secret for `POST /api/github/webhook`. The route stays off until this is set |
+| `GITHUB_AGENT_MAP` | no | `login:agent` pairs, e.g. `cursor[bot]:cursor,copilot:copilot`. `agent:*` labels still win |
 | `RESEND_API_KEY` | digest | Resend API key. Secret, not a wrangler var |
 | `DIGEST_ENABLED` | digest | Worker secret. The digest sends only when this is the string `true` |
 | `DIGEST_TO` | digest | Worker secret. Recipient addresses, comma-separated |
@@ -67,6 +78,10 @@ npm run dev
 The Vite app proxies `/api` to the worker on port 8787.
 
 ## Webhook
+
+How to add another tracker (HiveMind is the worked example) is in [docs/providers.md](docs/providers.md).
+
+`POST /api/github/webhook` checks `X-Hub-Signature-256` and stores `X-GitHub-Delivery` so a replay does not apply twice. It accepts `pull_request`, `issues`, `check_run`, `check_suite`, and `workflow_run`. The route stays off until `GITHUB_WEBHOOK_SECRET` is set. Cloudflare Access should bypass only `/api/github/webhook` and `/api/linear/webhook`; Humza creates the GitHub webhook and the secret. Neither value is written into the repo.
 
 `POST /api/linear/webhook`
 

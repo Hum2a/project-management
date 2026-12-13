@@ -1,4 +1,5 @@
 import { earliestPickup, resolveIssueAgent, type IssueLabelInput } from "./agents.ts";
+import { stampLinearSource } from "./source-stamp.ts";
 import { diffIssueEvents, labelsFromUnknown } from "./events.ts";
 import { asArray, asRecord, bool, num, str, timestamp } from "./json.ts";
 import {
@@ -503,5 +504,5 @@ export function parseWebhook(body: unknown, catalog: readonly LabelRef[] = []): 
     // is still stored by the worker so Linear stops retrying.
   }
 
-  return { webhookId, type, action, occurredAt, actor, change };
+  return { webhookId, type, action, occurredAt, actor, change: stampLinearSource(change) };
 }

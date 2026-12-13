@@ -21,11 +21,42 @@ export type { StateChangePoint } from "./agents.ts";
 export { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
 export { GITHUB_PENDING_QUERY, githubSearchUrl, isPullRequestUrl, parseGithubPending } from "./github.ts";
 export {
+  asGithubCursor,
+  githubAgent,
+  githubPauseMs,
+  githubWebhookChange,
+  initialGithubCursor,
+  mapGithubIssue,
+  parseAgentMap,
+  parseGithubSources,
+  runGithubSlice,
+} from "./github-sync.ts";
+export type { GithubCursor, GithubSliceResult } from "./github-sync.ts";
+export { githubDisplayId, githubSourceId, linearDisplayId, parseDisplayId } from "./ids.ts";
+export {
+  dedupeLinks,
+  githubReferencesInText,
+  linearIdentifiersInBranch,
+  linearIdentifiersInText,
+  linksFromLinearIssue,
+  linksFromPullRequest,
+  makeTicketLink,
+  normalizeTitle,
+  planMirrors,
+} from "./links.ts";
+export type { TicketRef } from "./links.ts";
+export { LINEAR_SOURCE_ID } from "./provider.ts";
+export type { ProviderInput, ProviderPage, TicketProvider } from "./provider.ts";
+export { githubProvider, linearProvider, providerFor, registerProvider } from "./providers.ts";
+export { stampLinearSource } from "./source-stamp.ts";
+export {
   CYCLES_QUERY,
   INITIAL_CURSOR,
   ISSUE_COMMENTS_QUERY,
   ISSUE_HISTORY_QUERY,
   ISSUES_QUERY,
+  ISSUES_SINCE_QUERY,
+  TRASHED_QUERY,
   LABELS_QUERY,
   LINEAR_GRAPHQL_URL,
   PROJECTS_QUERY,
@@ -67,6 +98,7 @@ export {
   assertFreshTimestamp,
   hmacSha256Hex,
   readWebhookTimestamp,
+  verifyGithubSignature,
   verifyLinearSignature,
 } from "./signature.ts";
 export { dedupeByKey, pruneGithubPending, statementsFor } from "./sql.ts";

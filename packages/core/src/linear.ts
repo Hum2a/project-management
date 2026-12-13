@@ -2,6 +2,8 @@ import { earliestPickup, resolveIssueAgent } from "./agents.ts";
 import { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
 import { githubSearchUrl, parseGithubPending } from "./github.ts";
 import { asArray, asRecord, bool, num, str, timestamp } from "./json.ts";
+import { linksFromLinearIssue } from "./links.ts";
+import { stampLinearSource } from "./source-stamp.ts";
 import {
   emptyChangeSet,
   type ChangeSet,
@@ -31,7 +33,8 @@ const NEXT_PHASE: Record<SyncPhase, SyncPhase> = {
   users: "projects",
   projects: "labels",
   labels: "cycles",
-  cycles: "issues",
+  cycles: "trashed",
+  trashed: "issues",
   issues: "issue_extras",
   issue_extras: "github",
   github: "done",
@@ -55,7 +58,8 @@ export const USERS_QUERY = `query SyncUsers($after: String) {
 export const PROJECTS_QUERY = `query SyncProjects($after: String) {
   projects(first: 40, after: $after, includeArchived: true) {
     nodes {
-      id name slugId description state progress startDate targetDate url updatedAt archivedAt
+      id name slugId description content state progress priority health startDate targetDate url updatedAt archivedAt trashed
+      lead { id name }
       teams { nodes { id } }
       projectMilestones { nodes { id name description targetDate sortOrder } }
     }
@@ -77,42 +81,74 @@ export const CYCLES_QUERY = `query SyncCycles($after: String) {
   }
 }`;
 
-export const ISSUES_QUERY = `query SyncIssues($after: String) {
-  issues(first: 25, after: $after, includeArchived: true) {
-    nodes {
-      id identifier title description url priority estimate
-      createdAt updatedAt startedAt completedAt canceledAt archivedAt
-      state { id name type }
+const ISSUE_NODES = `
+      id identifier title description url priority priorityLabel estimate sortOrder
+      dueDate branchName trashed previousIdentifiers customerTicketCount integrationSourceType
+      slaStartedAt slaMediumRiskAt slaHighRiskAt slaBreachesAt slaType reactionData
+      createdAt updatedAt startedAt completedAt canceledAt archivedAt autoArchivedAt autoClosedAt addedToCycleAt
+      state { id name type position color }
       team { id key name }
       project { id name }
       projectMilestone { id name }
+      cycle { id name number startsAt endsAt completedAt }
       assignee { id name displayName email }
       creator { id name displayName email }
+      delegate { id name displayName }
+      parent { id identifier title }
       labels { nodes { id name parent { id name } } }
-      cycle { id }
-      comments(first: 20, includeArchived: true) {
-        nodes { id body url createdAt updatedAt user { id name displayName } }
+      subscribers(first: 20) { nodes { id name displayName } }
+      reactions { nodes { id emoji user { id name } } }
+      children(first: 15) { nodes { id identifier title } }
+      comments(first: 15, includeArchived: true) {
+        nodes {
+          id body url createdAt updatedAt
+          user { id name displayName }
+          reactions { nodes { id emoji user { id name } } }
+        }
         pageInfo { hasNextPage endCursor }
       }
-      history(first: 25) {
+      history(first: 20) {
         nodes {
-          id createdAt
+          id createdAt updatedAt
           actor { id name }
           fromState { id name type }
           toState { id name type }
           fromTitle toTitle
+          fromPriority toPriority
+          fromEstimate toEstimate
+          fromDueDate toDueDate
+          fromAssignee { id name }
+          toAssignee { id name }
           addedLabels { id name parent { id name } }
           removedLabels { id name parent { id name } }
-          archived trashed
+          archived trashed updatedDescription
         }
         pageInfo { hasNextPage endCursor }
       }
       attachments(first: 20) {
         nodes { id title subtitle url sourceType metadata createdAt updatedAt }
       }
-      relations(first: 10) { nodes { id type relatedIssue { id identifier } } }
-      inverseRelations(first: 10) { nodes { id type issue { id identifier } } }
-    }
+      relations(first: 15) { nodes { id type relatedIssue { id identifier } } }
+      inverseRelations(first: 15) { nodes { id type issue { id identifier } } }
+`;
+
+export const ISSUES_QUERY = `query SyncIssues($after: String) {
+  issues(first: 15, after: $after, includeArchived: true) {
+    nodes { ${ISSUE_NODES} }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+export const TRASHED_QUERY = `query SyncTrashed($after: String) {
+  issues(first: 15, after: $after, includeArchived: true, filter: { trashed: { eq: true } }) {
+    nodes { ${ISSUE_NODES} }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+export const ISSUES_SINCE_QUERY = `query SyncIssuesSince($after: String, $since: DateTime!) {
+  issues(first: 15, after: $after, includeArchived: true, filter: { updatedAt: { gt: $since } }) {
+    nodes { ${ISSUE_NODES} }
     pageInfo { hasNextPage endCursor }
   }
 }`;
@@ -121,7 +157,11 @@ export const ISSUE_COMMENTS_QUERY = `query SyncIssueComments($id: String!, $afte
   issue(id: $id) {
     id
     comments(first: 50, after: $after, includeArchived: true) {
-      nodes { id body url createdAt updatedAt user { id name displayName } }
+        nodes {
+          id body url createdAt updatedAt
+          user { id name displayName }
+          reactions { nodes { id emoji user { id name } } }
+        }
       pageInfo { hasNextPage endCursor }
     }
   }
@@ -131,16 +171,21 @@ export const ISSUE_HISTORY_QUERY = `query SyncIssueHistory($id: String!, $after:
   issue(id: $id) {
     id
     history(first: 50, after: $after) {
-      nodes {
-        id createdAt
-        actor { id name }
-        fromState { id name type }
-        toState { id name type }
-        fromTitle toTitle
-        addedLabels { id name parent { id name } }
-        removedLabels { id name parent { id name } }
-        archived trashed
-      }
+        nodes {
+          id createdAt updatedAt
+          actor { id name }
+          fromState { id name type }
+          toState { id name type }
+          fromTitle toTitle
+          fromPriority toPriority
+          fromEstimate toEstimate
+          fromDueDate toDueDate
+          fromAssignee { id name }
+          toAssignee { id name }
+          addedLabels { id name parent { id name } }
+          removedLabels { id name parent { id name } }
+          archived trashed updatedDescription
+        }
       pageInfo { hasNextPage endCursor }
     }
   }
@@ -302,13 +347,23 @@ export function parseIssueNode(node: unknown, catalog: readonly LabelRef[]): {
     completedAt: timestamp(record.completedAt),
     canceledAt: timestamp(record.canceledAt),
     archivedAt: timestamp(record.archivedAt),
-    deletedAt: null,
-    touchDeleted: false,
     pickedUpAt: pickedUpAt ?? agent.pickedUpAt,
     blocked: labelBlocked || relationBlocked,
     blockedKnown: true,
     labels: labels.filter((label) => label.name).map((label) => ({ id: label.id, name: label.name })),
     raw: record,
+    dueDate: str(record.dueDate),
+    parentId: str(asRecord(record.parent)?.id),
+    scopeKey: str(team?.key),
+    sla: {
+      startedAt: record.slaStartedAt ?? null,
+      mediumRiskAt: record.slaMediumRiskAt ?? null,
+      highRiskAt: record.slaHighRiskAt ?? null,
+      breachesAt: record.slaBreachesAt ?? null,
+      type: record.slaType ?? null,
+    },
+    deletedAt: record.trashed === true ? (timestamp(record.updatedAt) ?? timestamp(record.archivedAt)) : null,
+    touchDeleted: record.trashed === true,
   };
   change.issues.push(issue);
   const teamId = str(team?.id);
@@ -363,6 +418,36 @@ export function parseIssueNode(node: unknown, catalog: readonly LabelRef[]): {
     });
   }
   pushRelations(change, id, record);
+  const parentId = str(asRecord(record.parent)?.id);
+  if (parentId) {
+    change.relations.push({
+      id: `${id}:parent:${parentId}`,
+      issueId: id,
+      relatedIssueId: parentId,
+      type: "parent",
+      direction: "outgoing",
+      raw: record.parent,
+    });
+  }
+  for (const child of asArray(asRecord(record.children)?.nodes) ?? []) {
+    const childId = str(asRecord(child)?.id);
+    if (!childId) continue;
+    change.relations.push({
+      id: `${id}:child:${childId}`,
+      issueId: id,
+      relatedIssueId: childId,
+      type: "sub-issue",
+      direction: "outgoing",
+      raw: child,
+    });
+  }
+  change.ticketLinks.push(
+    ...linksFromLinearIssue({
+      fromId: id,
+      branchName: str(record.branchName),
+      attachmentUrls: change.attachments.map((attachment) => attachment.url).filter((url): url is string => url != null),
+    }),
+  );
   if (commentsConn.page.hasNextPage && commentsConn.page.endCursor) {
     extras.push({ issueId: id, kind: "comments", after: commentsConn.page.endCursor });
   }
@@ -431,6 +516,7 @@ function mergeChange(into: ChangeSet, extra: ChangeSet): void {
   mergeBy(into.events, extra.events, (row) => `${row.source}\0${row.externalId}`);
   mergeBy(into.relations, extra.relations, (row) => row.id);
   mergeBy(into.githubPending, extra.githubPending, (row) => `${row.repo}\0${row.number}`);
+  mergeBy(into.ticketLinks, extra.ticketLinks, (row) => row.id);
 }
 
 function labelFromNode(node: unknown): LabelWrite | null {
@@ -543,7 +629,7 @@ export function parseLinearData(phase: SyncPhase, data: unknown, catalog: readon
     }
     return { change, page: conn.page, extras };
   }
-  if (phase === "issues") {
+  if (phase === "issues" || phase === "trashed") {
     const conn = pageOf(root.issues);
     for (const node of conn.nodes) {
       const parsed = parseIssueNode(node, catalog);
@@ -612,6 +698,7 @@ function requestFor(cursor: SyncCursor, githubToken: string | null): StepRequest
     labels: LABELS_QUERY,
     cycles: CYCLES_QUERY,
     issues: ISSUES_QUERY,
+    trashed: TRASHED_QUERY,
   }[cursor.phase];
   return { kind: "linear", query, variables: { after: cursor.after } };
 }
@@ -653,16 +740,19 @@ export async function runSyncSlice(options: {
   let limit: RateLimitSnapshot | null = null;
   let githubStatus: SyncSliceResult["githubStatus"] = "not-run";
 
-  const finish = (partial: Partial<SyncSliceResult> = {}): SyncSliceResult => ({
-    cursor,
-    batches,
-    requests,
-    paused: false,
-    pauseMs: 0,
-    done: cursor.phase === "done",
-    githubStatus,
-    ...partial,
-  });
+  const finish = (partial: Partial<SyncSliceResult> = {}): SyncSliceResult => {
+    for (const batch of batches) stampLinearSource(batch);
+    return {
+      cursor,
+      batches,
+      requests,
+      paused: false,
+      pauseMs: 0,
+      done: cursor.phase === "done",
+      githubStatus,
+      ...partial,
+    };
+  };
 
   while (cursor.phase !== "done" && requests < maxRequests) {
     if (cursor.phase === "issue_extras" && cursor.extras.length === 0) {

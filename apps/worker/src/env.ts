@@ -3,6 +3,9 @@ export interface Env {
   LINEAR_API_KEY?: string;
   LINEAR_WEBHOOK_SECRET?: string;
   GITHUB_TOKEN?: string;
+  GITHUB_SOURCES?: string;
+  GITHUB_WEBHOOK_SECRET?: string;
+  GITHUB_AGENT_MAP?: string;
   ADMIN_TOKEN?: string;
   DIGEST_ENABLED?: string;
   DIGEST_TO?: string;

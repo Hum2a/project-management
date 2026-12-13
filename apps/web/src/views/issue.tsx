@@ -1,11 +1,13 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { Page } from "@/components/page";
 import { stateVariant } from "@/components/issue-row";
 import { ErrorState, PageSkeleton } from "@/components/states";
+import { issueHref, SourceBadge } from "@/components/source-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { agentLabel } from "@/lib/agents";
-import { useApi } from "@/lib/api";
+import { api, useApi } from "@/lib/api";
 import { formatDuration, formatWhenTime } from "@/lib/format";
 import type { IssueDetail } from "@/lib/types";
 
@@ -18,9 +20,15 @@ export function IssuePage() {
   return (
     <Page
       title={`${data.identifier ?? ""} ${data.title ?? ""}`.trim()}
-      actions={data.url ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in Linear</a> : null}
+      actions={data.url ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in {data.sourceKind === "github" ? "GitHub" : "Linear"}</a> : null}
     >
       <div className="flex flex-wrap gap-1.5">
+        <SourceBadge kind={data.sourceKind} />
+        <Badge variant="outline">{data.displayId ?? data.identifier}</Badge>
+        {data.prStatus ? <Badge>{data.prStatus}</Badge> : null}
+        {data.draft ? <Badge variant="outline">Draft</Badge> : null}
+        {data.reviewState ? <Badge variant="secondary">{data.reviewState}</Badge> : null}
+        {data.ciStatus ? <Badge variant="outline">CI {data.ciStatus}</Badge> : null}
         <Badge variant={stateVariant(data.stateType)}>{data.stateName ?? data.stateType}</Badge>
         {data.agentKey ? <Badge variant="secondary">{agentLabel(data.agentKey)}</Badge> : null}
         {data.projectId ? <Badge variant="outline" asChild><Link to={`/projects/${data.projectId}`}>{data.projectName}</Link></Badge> : null}
@@ -44,6 +52,32 @@ export function IssuePage() {
           <CardContent className="whitespace-pre-wrap">{data.description}</CardContent>
         </Card>
       ) : null}
+      <Card>
+        <CardHeader>
+          <CardTitle>{data.kind === "pull_request" ? "Tickets this pull request touches" : "Linked pull requests and issues"}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          {(data.links ?? []).length === 0 ? <p className="text-muted-foreground">No links yet.</p> : null}
+          {(data.links ?? []).map((link) => (
+            <div key={`${link.id}-${link.linkType}-${link.detectedBy}`} className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline">{link.linkType}</Badge>
+              {link.detectedBy === "pr_title" || link.detectedBy === "pr_branch" || link.detectedBy === "pr_body" || link.detectedBy === "commit_message" ? <Badge variant="secondary">inferred</Badge> : null}
+              {link.ciStatus ? <Badge variant="outline">CI {link.ciStatus}</Badge> : null}
+              <Link to={issueHref(link)} className="hover:underline">{link.displayId ?? link.identifier}</Link>
+              <span className="truncate">{link.title}</span>
+              <span className="text-xs text-muted-foreground">{link.stateName}{link.mergedAt ? " · merged" : ""}</span>
+            </div>
+          ))}
+          {data.kind === "pull_request" ? (
+            <p className="text-xs text-muted-foreground">
+              {data.additions ?? 0} additions · {data.deletions ?? 0} deletions
+              {data.mergedBy ? ` · merged by ${data.mergedBy}` : ""}
+              {data.mergedAt && data.createdAt ? ` · ${formatDuration(new Date(data.mergedAt).getTime() - new Date(data.createdAt).getTime())} to merge` : ""}
+            </p>
+          ) : null}
+          <LinkForm issueId={data.id} />
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle>Timeline</CardTitle>
@@ -87,7 +121,35 @@ export function IssuePage() {
           </CardContent>
         </Card>
       </div>
+      <details className="rounded-xl border p-3">
+        <summary className="cursor-pointer text-sm font-medium">Raw payload</summary>
+        <pre className="mt-3 max-h-96 overflow-auto text-xs">{JSON.stringify(data.raw ?? {}, null, 2)}</pre>
+      </details>
     </Page>
+  );
+}
+
+function LinkForm({ issueId }: { issueId: string }) {
+  const [to, setTo] = useState("");
+  const [linkType, setLinkType] = useState("references");
+  async function send(method: "POST" | "DELETE") {
+    const stored = sessionStorage.getItem("pm-admin-token");
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (stored) headers.authorization = `Bearer ${stored}`;
+    await api("/api/links", { method, headers, body: JSON.stringify({ fromTicket: issueId, toTicket: to, linkType }) });
+  }
+  return (
+    <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void send("POST"); }}>
+      <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="Ticket id to link" value={to} onChange={(event) => setTo(event.target.value)} />
+      <select className="h-8 rounded-md border bg-transparent px-2 text-sm" value={linkType} onChange={(event) => setLinkType(event.target.value)}>
+        <option value="closes">closes</option>
+        <option value="references">references</option>
+        <option value="implements">implements</option>
+        <option value="mirror">mirror</option>
+      </select>
+      <button type="submit" className="text-sm text-primary">Link</button>
+      <button type="button" className="text-sm text-muted-foreground" onClick={() => void send("DELETE")}>Unlink</button>
+    </form>
   );
 }
 

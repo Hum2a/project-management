@@ -1,6 +1,11 @@
 export interface IssueItem {
   id: string;
   identifier: string | null;
+  displayId?: string | null;
+  sourceKind?: string | null;
+  sourceId?: string | null;
+  kind?: string | null;
+  scopeKey?: string | null;
   title: string | null;
   stateName: string | null;
   stateType: string | null;
@@ -20,6 +25,10 @@ export interface IssueItem {
   startedAt: string | null;
   updatedAt: string | null;
   pickedUpAt: string | null;
+  mergedAt?: string | null;
+  draft?: boolean;
+  reviewState?: string | null;
+  ciStatus?: string | null;
 }
 
 export interface OverviewResponse {
@@ -39,6 +48,11 @@ export interface OverviewResponse {
   streak: { currentDays: number; longestDays: number };
   weeks: { week: string; created: number; completed: number }[];
   github: { pending: number; linkedPullRequests: number; status: string };
+  bySource?: { sourceKind: string; count: number }[];
+  prsMerged?: number;
+  prsOpen?: number;
+  ticketsWithoutPr?: IssueItem[];
+  prsWithoutTicket?: IssueItem[];
   sync: { phase: string; updatedAt: string | null; lastError: string | null };
 }
 
@@ -53,6 +67,8 @@ export interface AgentRow {
   lastWeek: number;
   medianCycleMs: number | null;
   medianLeadMs: number | null;
+  prsOpened?: number;
+  prsMerged?: number;
 }
 
 export interface AgentProfile {
@@ -81,6 +97,9 @@ export interface AgentProfile {
     direction: string;
   }[];
   pullRequests: { title: string | null; url: string | null; identifier: string | null; issueId: string | null }[];
+  prsOpened?: number;
+  prsMerged?: number;
+  bySource?: { sourceKind: string; done: number; active: number }[];
 }
 
 export interface ProjectRow {
@@ -104,6 +123,7 @@ export interface ProjectDetail extends ProjectRow {
   contributors: { agentKey: string; done: number; inProgress: number }[];
   eta: { remaining: number; weeklyVelocity: number; weeks: number | null; projectedDate: string | null };
   blocked: IssueItem[];
+  commits?: { week: string; commits: number }[];
 }
 
 export interface FlowResponse {
@@ -143,6 +163,8 @@ export interface MetaResponse {
   assignees: { id: string; name: string | null }[];
   cycles: { id: string; name: string | null; number: number | null }[];
   estimates: number[];
+  sources?: { id: string; kind: string | null; name: string | null }[];
+  scopes?: { id: string; label: string; sourceKind: string }[];
 }
 
 export interface IssueDetail extends IssueItem {
@@ -163,11 +185,37 @@ export interface IssueDetail extends IssueItem {
     deletedAt: string | null;
     pullRequest: boolean;
   }[];
+  raw?: unknown;
+  additions?: number | null;
+  deletions?: number | null;
+  mergedBy?: string | null;
+  dueDate?: string | null;
+  issueType?: string | null;
+  parentId?: string | null;
+  prStatus?: string | null;
+  links?: {
+    linkType: string;
+    detectedBy: string | null;
+    confidence: number | null;
+    direction: string;
+    id: string;
+    displayId: string | null;
+    identifier: string | null;
+    title: string | null;
+    kind: string;
+    stateName: string | null;
+    stateType: string | null;
+    mergedAt: string | null;
+    url: string | null;
+    sourceKind: string | null;
+    draft: boolean;
+    ciStatus?: string | null;
+  }[];
 }
 
 export interface SearchResponse {
   mode?: "empty" | "prefix" | "fulltext";
-  issues: { id: string; identifier: string | null; title: string | null; agentKey: string | null; snippet?: string | null }[];
+  issues: { id: string; identifier: string | null; displayId?: string | null; title: string | null; agentKey: string | null; snippet?: string | null }[];
   projects: { id: string; name: string | null }[];
   agents: { agentKey: string | null; done: number }[];
   comments: {

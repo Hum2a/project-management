@@ -5,13 +5,15 @@ import { BucketChart } from "@/components/series-chart";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { api, useApi } from "@/lib/api";
+import { api, useSourcedApi, withSource } from "@/lib/api";
+import { useSearchParams } from "react-router";
 import { formatWhenTime } from "@/lib/format";
 import type { ActivityEvent, Patterns } from "@/lib/types";
 
 export function ActivityPage() {
-  const patterns = useApi<Patterns>("/api/patterns");
-  const initial = useApi<{ events: ActivityEvent[] }>("/api/activity");
+  const [params] = useSearchParams();
+  const patterns = useSourcedApi<Patterns>("/api/patterns");
+  const initial = useSourcedApi<{ events: ActivityEvent[] }>("/api/activity");
   const [extra, setExtra] = useState<ActivityEvent[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   if (patterns.loading || initial.loading) return <PageSkeleton />;
@@ -60,7 +62,7 @@ export function ActivityPage() {
               disabled={loadingMore}
               onClick={() => {
                 setLoadingMore(true);
-                api<{ events: ActivityEvent[] }>(`/api/activity?before=${encodeURIComponent(last)}`)
+                api<{ events: ActivityEvent[] }>(withSource(`/api/activity?before=${encodeURIComponent(last)}`, params))
                   .then((page) => setExtra((current) => [...current, ...page.events]))
                   .finally(() => setLoadingMore(false));
               }}

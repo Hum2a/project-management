@@ -8,10 +8,11 @@ import { TrendChart } from "@/components/series-chart";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useApi } from "@/lib/api";
+import { useApi, useSourcedApi } from "@/lib/api";
 import { delta, shortDay } from "@/lib/format";
 import { readOverviewLayout, type OverviewCardId } from "@/lib/overview-layout";
 import type { OverviewResponse } from "@/lib/types";
+import { IssueMeta, IssueTitle } from "@/components/issue-row";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const HINTS = {
@@ -25,7 +26,7 @@ const HINTS = {
 export function OverviewPage() {
   const [layout, setLayout] = useState(readOverviewLayout);
   const [layoutOpen, setLayoutOpen] = useState(false);
-  const { data, error, loading } = useApi<OverviewResponse>("/api/overview");
+  const { data, error, loading } = useSourcedApi<OverviewResponse>("/api/overview");
   const quality = useApi<{
     completedUnattributed: number;
     completedNoPickup: number;
@@ -61,8 +62,16 @@ export function OverviewPage() {
         <Mini label="Canceled" value={data.totals.canceled} />
         <Mini label="GitHub pending" value={data.github.pending} hint={data.github.status} />
         <Mini label="Linked PRs" value={data.github.linkedPullRequests} />
+        <Mini label="PRs merged" value={data.prsMerged ?? 0} />
       </div>
     ),
+    "by-source": data.bySource && data.bySource.length > 0 ? (
+      <div className="flex flex-wrap gap-2 text-sm text-muted-foreground">
+        {data.bySource.map((row) => (
+          <span key={row.sourceKind}>{row.sourceKind}: {row.count}</span>
+        ))}
+      </div>
+    ) : null,
     "weekly-chart": (
       <Card>
         <CardHeader>
@@ -84,6 +93,12 @@ export function OverviewPage() {
           {data.sync.lastError ? <p className="mt-3 text-destructive">Last sync error: {data.sync.lastError}</p> : null}
         </CardContent>
       </Card>
+    ),
+    orphans: (
+      <div className="grid gap-3 lg:grid-cols-2">
+        <OrphanList title="Tickets with no pull request" issues={data.ticketsWithoutPr ?? []} />
+        <OrphanList title="Pull requests with no ticket" issues={data.prsWithoutTicket ?? []} />
+      </div>
     ),
     "data-quality": quality.data ? (
       <Card>
@@ -153,6 +168,25 @@ function Tip({ label, tip }: { label: string; tip: string }) {
       </TooltipTrigger>
       <TooltipContent>{tip}</TooltipContent>
     </Tooltip>
+  );
+}
+
+function OrphanList({ title, issues }: { title: string; issues: NonNullable<OverviewResponse["ticketsWithoutPr"]> }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {issues.length === 0 ? <p className="text-muted-foreground">None in this filter.</p> : null}
+        {issues.map((issue) => (
+          <div key={issue.id} className="flex flex-col gap-1">
+            <IssueTitle issue={issue} />
+            <IssueMeta issue={issue} />
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 

@@ -103,6 +103,9 @@ export interface IssueListQuery {
   nopickup?: string;
   unknownagent?: string;
   noproject?: string;
+  source?: string;
+  scope?: string;
+  kind?: string;
 }
 
 export interface IssueFilterSql {
@@ -215,7 +218,7 @@ export function issueFilterSql(query: IssueListQuery): IssueFilterSql {
     const term = `%${escapeLike(text)}%`;
     const slot = bind(term);
     where.push(
-      `(i.identifier ILIKE ${slot} ESCAPE '\\' OR i.title ILIKE ${slot} ESCAPE '\\' OR coalesce(i.agent_key, '') ILIKE ${slot} ESCAPE '\\')`,
+      `(i.identifier ILIKE ${slot} ESCAPE '\\' OR coalesce(i.display_id, '') ILIKE ${slot} ESCAPE '\\' OR i.title ILIKE ${slot} ESCAPE '\\' OR coalesce(i.agent_key, '') ILIKE ${slot} ESCAPE '\\')`,
     );
   }
 
@@ -269,6 +272,18 @@ export function issueFilterSql(query: IssueListQuery): IssueFilterSql {
       "i.state_type = 'started' AND coalesce(i.state_name, '') NOT ILIKE '%review%' AND coalesce(i.updated_at, i.started_at) < now() - interval '7 days'",
     );
   }
+  if (query.source && /^[a-z][a-z0-9_-]{0,32}$/i.test(query.source)) {
+    where.push(`COALESCE(i.source_kind, 'linear') = ${bind(query.source)}`);
+  }
+  if (query.scope && /^[A-Za-z0-9._:/#@+-]{1,200}$/.test(query.scope)) {
+    where.push(`(i.scope_key = ${bind(query.scope)} OR i.team_id = ${bind(query.scope)})`);
+  }
+  if (query.kind === "pull_request") where.push(`COALESCE(i.kind, 'issue') = 'pull_request'`);
+  else if (query.kind !== "all") {
+    where.push(`COALESCE(i.kind, 'issue') <> 'pull_request'`);
+    where.push(`NOT EXISTS (SELECT 1 FROM ticket_links filter_mirror WHERE filter_mirror.suppressed = false AND filter_mirror.link_type = 'mirror' AND filter_mirror.from_ticket = i.id)`);
+  }
+
   if (query.from && isTimestamp(query.from)) where.push(`i.created_at >= ${bind(query.from)}::timestamptz`);
   if (query.to && isTimestamp(query.to)) where.push(`i.created_at < ${bind(query.to)}::timestamptz`);
 
@@ -429,12 +444,18 @@ function addEstimate(
 }
 
 function pullRequestExists(present: boolean): string {
-  const exists = `EXISTS (
+  const exists = `(EXISTS (
     SELECT 1 FROM attachments filter_attachment
     WHERE filter_attachment.issue_id = i.id
       AND filter_attachment.deleted_at IS NULL
       AND filter_attachment.url ~* 'github\\.com/.+/pull/[0-9]+'
-  )`;
+  ) OR EXISTS (
+    SELECT 1 FROM ticket_links filter_link
+    JOIN issues filter_pr ON filter_pr.id = filter_link.from_ticket
+    WHERE filter_link.to_ticket = i.id
+      AND filter_link.suppressed = false
+      AND COALESCE(filter_pr.kind, 'issue') = 'pull_request'
+  ))`;
   return present ? exists : `NOT ${exists}`;
 }
 

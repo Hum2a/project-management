@@ -5,16 +5,21 @@ import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { agentLabel } from "@/lib/agents";
-import { useApi } from "@/lib/api";
+import { useSourcedApi } from "@/lib/api";
 import { delta, formatDuration } from "@/lib/format";
 import type { AgentRow } from "@/lib/types";
 
 export function AgentsPage() {
-  const { data, error, loading } = useApi<{ agents: AgentRow[] }>("/api/agents");
+  const { data, error, loading } = useSourcedApi<{ agents: AgentRow[]; bySource?: { sourceKind: string; done: number; active: number }[] }>("/api/agents");
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Agents"><ErrorState message={error ?? "No data"} /></Page>;
   return (
-    <Page title="Agents" description="Work attributed from the agent label group, with the older agent:* labels as a fallback.">
+    <Page title="Agents" description="Work attributed from the agent label group, with the older agent:* labels as a fallback. Mirror duplicates are left out of the counts.">
+      {data.bySource && data.bySource.length > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {data.bySource.map((row) => `${row.sourceKind}: ${row.done} done`).join(" · ")}
+        </p>
+      ) : null}
       {data.agents.length === 0 ? (
         <EmptyState title="No agent labels yet" description="Issues pick up an agent when Linear adds an agent:* label or a pickup comment." />
       ) : (
@@ -28,6 +33,7 @@ export function AgentsPage() {
                 <TableHead className="text-right">This week</TableHead>
                 <TableHead className="text-right"><Hint label="Cycle" tip="Median time from the earliest pickup comment to done. Missing pickup is excluded." /></TableHead>
                 <TableHead className="text-right"><Hint label="Lead" tip="Median time from creation to done. Deleted issues are excluded." /></TableHead>
+                <TableHead className="text-right">PRs</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -47,6 +53,7 @@ export function AgentsPage() {
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{formatDuration(agent.medianCycleMs)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatDuration(agent.medianLeadMs)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{agent.prsMerged ?? 0}/{agent.prsOpened ?? 0}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

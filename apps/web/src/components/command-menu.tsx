@@ -25,6 +25,10 @@ const PAGES = [
   { to: "/flow", label: "Flow" },
   { to: "/activity", label: "Activity" },
   { to: "/issues", label: "Issues" },
+  { to: "/pulls", label: "Pull requests" },
+  { to: "/ci", label: "CI" },
+  { to: "/pending", label: "Pending" },
+  { to: "/sources", label: "Sources" },
   { to: "/sync", label: "Sync" },
   { to: "/achievements", label: "Achievements" },
   { to: `/recap/${new Date().getFullYear()}`, label: "Year recap" },
@@ -269,7 +273,7 @@ export function CommandMenu({
                 {results.issues.map((issue) => (
                   <CommandItem
                     key={issue.id}
-                    onSelect={() => go(`/issues/${issue.identifier ?? issue.id}`, issue.identifier ?? issue.title ?? "Issue", "Issue")}
+                    onSelect={() => go(`/issues/${encodeURIComponent(issue.displayId ?? issue.identifier ?? issue.id)}`, issue.displayId ?? issue.identifier ?? issue.title ?? "Issue", "Issue")}
                   >
                     <span className="text-muted-foreground">{issue.identifier}</span>
                     <span className="truncate">{issue.snippet ? <SearchSnippet value={issue.snippet} /> : issue.title}</span>

@@ -1,0 +1,123 @@
+import { useSearchParams } from "react-router";
+import { issueHref } from "@/components/source-badge";
+import { Page } from "@/components/page";
+import { BucketChart, TrendChart } from "@/components/series-chart";
+import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useSourcedApi } from "@/lib/api";
+import { formatDuration, formatWhen, shortDay } from "@/lib/format";
+import { Link } from "react-router";
+
+interface PullRow {
+  id: string;
+  displayId: string | null;
+  title: string | null;
+  stateName: string | null;
+  draft: boolean;
+  agentKey: string | null;
+  projectName: string | null;
+  createdAt: string | null;
+  mergedAt: string | null;
+  repo: string | null;
+  url: string | null;
+  ciStatus: string | null;
+  headBranch: string | null;
+  mergeMs: number | null;
+}
+
+interface PullDashboard {
+  pulls: PullRow[];
+  weeks: { week: string; opened: number; merged: number }[];
+  medianMergeMs: number | null;
+  sizes: { label: string; count: number }[];
+}
+
+export function PullsPage() {
+  const [params, setParams] = useSearchParams();
+  const repo = params.get("repo") ?? "";
+  const agent = params.get("agent") ?? "";
+  const state = params.get("state") ?? "";
+  const query = new URLSearchParams();
+  if (repo) query.set("repo", repo);
+  if (agent) query.set("agent", agent);
+  if (state) query.set("state", state);
+  const suffix = query.toString();
+  const { data, error, loading } = useSourcedApi<PullDashboard>(`/api/pulls${suffix ? `?${suffix}` : ""}`);
+  if (loading) return <PageSkeleton />;
+  if (error || !data) return <Page title="Pull requests"><ErrorState message={error ?? "No data"} /></Page>;
+  function set(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next);
+  }
+  return (
+    <Page title="Pull requests" description={`Median time to merge ${formatDuration(data.medianMergeMs)}. Filters follow the source selector plus the fields below.`}>
+      <div className="flex flex-wrap gap-2">
+        <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="owner/repo" value={repo} onChange={(event) => set("repo", event.target.value)} />
+        <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="agent" value={agent} onChange={(event) => set("agent", event.target.value)} />
+        <select className="h-8 rounded-md border bg-transparent px-2 text-sm" value={state} onChange={(event) => set("state", event.target.value)}>
+          <option value="">Any state</option>
+          <option value="open">Open</option>
+          <option value="merged">Merged</option>
+          <option value="closed">Closed</option>
+        </select>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle>Opened and merged</CardTitle></CardHeader>
+          <CardContent>
+            <TrendChart
+              data={data.weeks.map((row) => ({ label: shortDay(row.week), opened: row.opened, merged: row.merged }))}
+              config={{
+                opened: { label: "Opened", color: "var(--chart-1)" },
+                merged: { label: "Merged", color: "var(--chart-2)" },
+              }}
+            />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle>Size</CardTitle></CardHeader>
+          <CardContent><BucketChart data={data.sizes} /></CardContent>
+        </Card>
+      </div>
+      {data.pulls.length === 0 ? <EmptyState title="No pull requests" description="They appear after a GitHub sync, or when a Linear attachment points at one." /> : (
+        <div className="overflow-hidden rounded-xl border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Pull request</TableHead>
+                <TableHead>State</TableHead>
+                <TableHead>Agent</TableHead>
+                <TableHead>Project</TableHead>
+                <TableHead>Opened</TableHead>
+                <TableHead>Merged</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.pulls.map((pull) => (
+                <TableRow key={pull.id}>
+                  <TableCell>
+                    <Link to={issueHref(pull)} className="hover:underline">{pull.displayId}</Link>
+                    <div className="text-muted-foreground">{pull.title}</div>
+                    {pull.headBranch ? <div className="text-xs text-muted-foreground">{pull.headBranch}</div> : null}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline">{pull.draft ? "Draft" : pull.stateName}</Badge>
+                    {pull.ciStatus ? <Badge variant="secondary">CI {pull.ciStatus}</Badge> : null}
+                  </TableCell>
+                  <TableCell>{pull.agentKey ?? "—"}</TableCell>
+                  <TableCell>{pull.projectName ?? "—"}</TableCell>
+                  <TableCell>{formatWhen(pull.createdAt)}</TableCell>
+                  <TableCell>{pull.mergedAt ? `${formatWhen(pull.mergedAt)} · ${formatDuration(pull.mergeMs)}` : "—"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </Page>
+  );
+}
