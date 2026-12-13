@@ -1,4 +1,6 @@
 import { Link, useParams } from "react-router";
+import { ProjectBurndown } from "@/components/project-burndown";
+import { ProjectForecast } from "@/components/project-forecast";
 import { AgentMark } from "@/components/agent-mark";
 import { Markdown } from "@/components/markdown";
 import { IssueMeta, IssueTitle } from "@/components/issue-row";
@@ -12,7 +14,7 @@ import { useLayoutMode } from "@/hooks/use-layout";
 import { useSourcedApi } from "@/lib/api";
 import { projectHealth } from "@pm/core";
 import { useInsights } from "@/lib/insights";
-import { ProjectBurndown } from "@/components/project-burndown";
+
 import { healthBadge } from "@/views/analytics/health";
 import { formatWhen, percent, shortDay } from "@/lib/format";
 import type { ProjectDetail } from "@/lib/types";
@@ -121,6 +123,7 @@ export function ProjectPage() {
           </CardContent>
         </Card>
         <ProjectBurndown projectId={data.id} />
+        <ProjectForecast projectId={data.id} remaining={data.eta.remaining} />
         <Card>
           <CardHeader>
             <CardTitle>Commits per week</CardTitle>

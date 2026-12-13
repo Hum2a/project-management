@@ -818,3 +818,98 @@ export function burndownSeries(
     return { weekStart, remaining: scope - completed, scope, completed, ideal };
   });
 }
+
+export interface MonteCarloForecast {
+  /** Null when there is too little history; caller falls back to mean ETA. */
+  p50: string | null;
+  p85: string | null;
+  p95: string | null;
+  histogram: { weeks: number; count: number }[];
+  samples: number;
+  historyWeeks: number;
+  note: string | null;
+}
+
+/** Deterministic PRNG so forecasts are stable between renders/tests. */
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function weeklyThroughput(
+  issues: readonly InsightIssue[],
+  projectId: string,
+  now: Date,
+  windowWeeks = 12,
+): number[] {
+  const { y, m, d, dow } = londonParts(now);
+  const monday = addLondonDays(y, m, d, -(dow - 1));
+  const thisWeek = londonMidnight(monday.y, monday.m, monday.d);
+  const done = issues.filter(
+    (issue) => issue.projectId === projectId && issue.stateType === "completed" && !issue.deletedAt,
+  );
+  // Exclude the current partial week.
+  return Array.from({ length: windowWeeks }, (_, index) => {
+    const start = thisWeek - (windowWeeks - index) * 7 * DAY_MS;
+    return done.filter((issue) => {
+      const at = ts(issue.completedAt);
+      return at != null && at >= start && at < start + 7 * DAY_MS;
+    }).length;
+  });
+}
+
+export function monteCarloForecast(
+  throughput: readonly number[],
+  remaining: number,
+  now: Date,
+  options: { simulations?: number; seed?: number } = {},
+): MonteCarloForecast {
+  const history = throughput.filter((value) => Number.isFinite(value) && value >= 0);
+  const activeWeeks = history.filter((value) => value > 0).length;
+  if (remaining <= 0) {
+    return { p50: null, p85: null, p95: null, histogram: [], samples: 0, historyWeeks: history.length, note: "No remaining work." };
+  }
+  if (history.length < 4 || activeWeeks < 2) {
+    return {
+      p50: null,
+      p85: null,
+      p95: null,
+      histogram: [],
+      samples: 0,
+      historyWeeks: history.length,
+      note: "Too little throughput history for a Monte Carlo forecast; showing the mean-velocity ETA instead.",
+    };
+  }
+  const simulations = options.simulations ?? 2000;
+  const random = mulberry32(options.seed ?? 42);
+  const outcomes: number[] = [];
+  for (let run = 0; run < simulations; run += 1) {
+    let done = 0;
+    let weeks = 0;
+    while (done < remaining && weeks < 260) {
+      done += history[Math.floor(random() * history.length)]!;
+      weeks += 1;
+    }
+    outcomes.push(weeks);
+  }
+  outcomes.sort((a, b) => a - b);
+  const at = (p: number) => outcomes[Math.min(outcomes.length - 1, Math.floor((p / 100) * outcomes.length))]!;
+  const dateFor = (weeks: number) => new Date(now.getTime() + weeks * 7 * DAY_MS).toISOString();
+  const buckets = new Map<number, number>();
+  for (const weeks of outcomes) buckets.set(weeks, (buckets.get(weeks) ?? 0) + 1);
+  return {
+    p50: dateFor(at(50)),
+    p85: dateFor(at(85)),
+    p95: dateFor(at(95)),
+    histogram: [...buckets.entries()].map(([weeks, count]) => ({ weeks, count })).sort((a, b) => a.weeks - b.weeks),
+    samples: simulations,
+    historyWeeks: history.length,
+    note: null,
+  };
+}
