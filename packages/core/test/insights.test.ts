@@ -219,3 +219,21 @@ describe("burndownSeries", () => {
     expect(last.ideal).not.toBeNull();
   });
 });
+
+import { monteCarloForecast } from "../src/insights.ts";
+
+describe("monteCarloForecast", () => {
+  const now = new Date("2026-12-13T12:00:00Z");
+  it("produces ordered confidence dates from throughput history", () => {
+    const forecast = monteCarloForecast([2, 3, 1, 4, 2, 3, 0, 2], 10, now, { seed: 7 });
+    expect(forecast.p50).not.toBeNull();
+    expect(forecast.p50! <= forecast.p85!).toBe(true);
+    expect(forecast.p85! <= forecast.p95!).toBe(true);
+    expect(forecast.histogram.reduce((sum, bucket) => sum + bucket.count, 0)).toBe(2000);
+  });
+  it("falls back honestly with too little history", () => {
+    const forecast = monteCarloForecast([0, 1], 10, now);
+    expect(forecast.p50).toBeNull();
+    expect(forecast.note).toMatch(/Too little/);
+  });
+});
