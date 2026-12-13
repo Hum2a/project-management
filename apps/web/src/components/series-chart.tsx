@@ -56,10 +56,13 @@ export function BucketChart({
   data,
   color = "var(--chart-1)",
   tooltip = "hover",
+  ticks = "all",
 }: {
   data: { label: string; count: number }[];
   color?: string;
   tooltip?: "hover" | "click";
+  /** Sparse ticks keep long or numerous labels inside a phone-width chart. */
+  ticks?: "all" | "sparse";
 }) {
   const config = { count: { label: "Issues", color } } satisfies ChartConfig;
   return (
@@ -71,7 +74,14 @@ export function BucketChart({
       />
       <BarChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} aria-hidden>
         <CartesianGrid vertical={false} />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} tick={{ fontSize: 11 }} />
+        <XAxis
+          dataKey="label"
+          tickLine={false}
+          axisLine={false}
+          interval={ticks === "sparse" ? "preserveStartEnd" : 0}
+          tick={{ fontSize: 11 }}
+          tickFormatter={(value: string) => (ticks === "sparse" && value.length > 8 ? `${value.slice(0, 7)}…` : value)}
+        />
         <ChartTooltip trigger={tooltip} content={<ChartTooltipContent hideLabel />} />
         <Bar dataKey="count" fill="var(--color-count)" radius={4} />
       </BarChart>

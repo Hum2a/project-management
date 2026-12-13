@@ -129,6 +129,23 @@ test("mobile more opens saved views, the digest, and sync", async ({ page }) => 
   await expectNoOverflow(page);
 });
 
+test("charts stay inside a 375px screen", async ({ page }) => {
+  await installApi(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const routes = ["/flow", "/activity", "/projects/project-ledger", "/agents/agent%3Aquill", "/ci", "/pulls"];
+  for (const route of routes) {
+    await page.goto(route);
+    const chart = page.locator("[data-slot=chart]").first();
+    await expect(chart).toBeVisible();
+    const box = await chart.boundingBox();
+    expect(box?.width ?? 999).toBeLessThanOrEqual(375);
+    await expectNoOverflow(page);
+    if (route === "/ci") await expect(page.getByText("Hum2a/project-management")).toBeVisible();
+    if (route === "/pulls") await expect(page.getByText("PR-1")).toBeVisible();
+    if (route === "/activity") await expect(page.getByText("Hour of day")).toBeVisible();
+  }
+});
+
 test("desktop keeps the dense shell on the same API", async ({ page }) => {
   await installApi(page);
   await page.setViewportSize({ width: 1440, height: 900 });

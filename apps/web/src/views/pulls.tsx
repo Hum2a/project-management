@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useLayoutMode } from "@/hooks/use-layout";
 import { useSourcedApi } from "@/lib/api";
 import { formatDuration, formatWhen, shortDay } from "@/lib/format";
 import { Link } from "react-router";
@@ -35,6 +36,7 @@ interface PullDashboard {
 }
 
 export function PullsPage() {
+  const mobile = useLayoutMode() === "mobile";
   const [params, setParams] = useSearchParams();
   const repo = params.get("repo") ?? "";
   const agent = params.get("agent") ?? "";
@@ -70,20 +72,43 @@ export function PullsPage() {
           <CardHeader><CardTitle>Opened and merged</CardTitle></CardHeader>
           <CardContent>
             <TrendChart
-              data={data.weeks.map((row) => ({ label: shortDay(row.week), opened: row.opened, merged: row.merged }))}
-              config={{
-                opened: { label: "Opened", color: "var(--chart-1)" },
-                merged: { label: "Merged", color: "var(--chart-2)" },
-              }}
+              tooltip={mobile ? "click" : "hover"}
+              markers={mobile}
+              data={data.weeks.map((row) => ({
+                label: shortDay(row.week),
+                ...(mobile ? { merged: row.merged } : { opened: row.opened, merged: row.merged }),
+              }))}
+              config={
+                mobile
+                  ? { merged: { label: "Merged", color: "var(--chart-2)" } }
+                  : {
+                      opened: { label: "Opened", color: "var(--chart-1)" },
+                      merged: { label: "Merged", color: "var(--chart-2)" },
+                    }
+              }
             />
           </CardContent>
         </Card>
         <Card>
           <CardHeader><CardTitle>Size</CardTitle></CardHeader>
-          <CardContent><BucketChart data={data.sizes} /></CardContent>
+          <CardContent>
+            <BucketChart data={data.sizes} tooltip={mobile ? "click" : "hover"} ticks={mobile ? "sparse" : "all"} />
+          </CardContent>
         </Card>
       </div>
-      {data.pulls.length === 0 ? <EmptyState title="No pull requests" description="They appear after a GitHub sync, or when a Linear attachment points at one." /> : (
+      {data.pulls.length === 0 ? <EmptyState title="No pull requests" description="They appear after a GitHub sync, or when a Linear attachment points at one." /> : mobile ? (
+        <div className="flex flex-col gap-2">
+          {data.pulls.map((pull) => (
+            <div key={pull.id} className="flex flex-col gap-1 rounded-xl border p-3">
+              <Link to={issueHref(pull)} className="font-medium hover:underline">{pull.displayId}</Link>
+              <p className="text-sm">{pull.title}</p>
+              <p className="text-sm text-muted-foreground">
+                {pull.draft ? "Draft" : pull.stateName} · {pull.agentKey ?? "—"} · {formatWhen(pull.createdAt)}
+              </p>
+            </div>
+          ))}
+        </div>
+      ) : (
         <div className="overflow-hidden rounded-xl border">
           <Table>
             <TableHeader>

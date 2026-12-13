@@ -102,6 +102,8 @@ export function ProjectPage() {
           <CardContent>
             {(data.commits ?? []).length === 0 ? <p className="text-muted-foreground">No mapped repository commits yet.</p> : (
               <TrendChart
+                tooltip={mobile ? "click" : "hover"}
+                markers={mobile}
                 data={(data.commits ?? []).map((row) => ({ label: shortDay(row.week), commits: row.commits }))}
                 config={{ commits: { label: "Commits", color: "var(--chart-3)" } }}
               />
@@ -113,12 +115,11 @@ export function ProjectPage() {
             <CardTitle>Status</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className={mobile ? "overflow-x-auto" : undefined}>
-              <BucketChart
-                tooltip={mobile ? "click" : "hover"}
-                data={data.status.map((row) => ({ label: row.stateName ?? "Unknown", count: row.count }))}
-              />
-            </div>
+            <BucketChart
+              tooltip={mobile ? "click" : "hover"}
+              ticks={mobile ? "sparse" : "all"}
+              data={data.status.map((row) => ({ label: row.stateName ?? "Unknown", count: row.count }))}
+            />
           </CardContent>
         </Card>
       </div>

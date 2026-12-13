@@ -32,14 +32,11 @@ export function ActivityPage() {
             <CardTitle>Hour of day</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className={mobile ? "overflow-x-auto" : undefined}>
-              <div className={mobile ? "min-w-[36rem]" : undefined}>
-                <BucketChart
-                  tooltip={mobile ? "click" : "hover"}
-                  data={patterns.data.byHour.map((row) => ({ label: String(row.hour), count: row.count }))}
-                />
-              </div>
-            </div>
+            <BucketChart
+              tooltip={mobile ? "click" : "hover"}
+              ticks={mobile ? "sparse" : "all"}
+              data={patterns.data.byHour.map((row) => ({ label: String(row.hour), count: row.count }))}
+            />
           </CardContent>
         </Card>
         <Card>
