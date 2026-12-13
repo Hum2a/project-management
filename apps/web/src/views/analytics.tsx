@@ -8,6 +8,7 @@ import { ReworkSection } from "@/views/analytics/rework";
 import { EffortSection } from "@/views/analytics/effort";
 import { MilestonesSection } from "@/views/analytics/milestones";
 import { ComparePeriodsSection } from "@/views/analytics/compare-periods";
+import { SpecialisationSection } from "@/views/analytics/specialisation";
 import { LeaderboardSection } from "@/views/analytics/leaderboard";
 
 export function AnalyticsPage() {
@@ -30,6 +31,7 @@ export function AnalyticsPage() {
       <EffortSection data={data} />
       <MilestonesSection data={data} />
       <ComparePeriodsSection data={data} />
+      <SpecialisationSection data={data} />
     </Page>
   );
 }
