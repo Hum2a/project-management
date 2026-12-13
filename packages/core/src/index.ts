@@ -70,6 +70,14 @@ export {
   runSyncSlice,
 } from "./linear.ts";
 export { classifySearch, headlineOptions, likePattern, splitMarks } from "./search-text.ts";
+export {
+  groupIssues,
+  isIssueGroup,
+  pageLimit,
+  parseReorderIds,
+  parseSavedViewBody,
+} from "./saved-views.ts";
+export type { GroupableIssue, IssueGroup, IssueGroupBy, SavedViewDraft } from "./saved-views.ts";
 export type { MarkPart, SearchMode } from "./search-text.ts";
 export {
   SEARCH_HINTS,

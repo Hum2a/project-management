@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { applySearchToParams, priorityLabel, SEARCH_HINTS } from "@pm/core";
+import { applySearchToParams, groupIssues, isIssueGroup, priorityLabel, SEARCH_HINTS, type IssueGroupBy } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
+import { IssueBoard, IssueGroups } from "@/components/issue-layouts";
+import { SavedViewsBar } from "@/components/saved-views-bar";
 import { IssuePeekSheet } from "@/components/issue-peek-sheet";
+import { MobileFrame } from "@/components/mobile-frame";
 import { MobileIssues } from "@/components/mobile/issues";
 import { IssueMeta, IssueTitle, stateVariant } from "@/components/issue-row";
 import { issueHref } from "@/components/source-badge";
@@ -68,9 +71,19 @@ export function IssuesPage() {
   const queryText = params.get("q") ?? "";
   const [draft, setDraft] = useState(queryText);
   const meta = useApi<MetaResponse>("/api/meta");
+  const viewMode = params.get("view");
+  const table = viewMode === "table";
+  const board = viewMode === "board";
+  const groupBy: IssueGroupBy | null = isIssueGroup(params.get("group")) ? (params.get("group") as IssueGroupBy) : null;
+  const listQuery = new URLSearchParams(params);
+  if ((board || groupBy) && !listQuery.has("limit")) listQuery.set("limit", "200");
   const query = params.toString();
-  const list = useSourcedApi<{ page: number; pageSize: number; total: number; issues: IssueItem[] }>(`/api/issues?${query}`);
-  const issues = list.data?.issues ?? [];
+  const list = useSourcedApi<{ page: number; pageSize: number; total: number; issues: IssueItem[] }>(`/api/issues?${listQuery.toString()}`);
+  const sourceIssues = list.data?.issues ?? [];
+  const issues = useMemo(
+    () => (board ? groupIssues(sourceIssues, "state").flatMap((group) => group.issues) : sourceIssues),
+    [board, sourceIssues],
+  );
 
   useEffect(() => {
     registerFocusIssuesSearch(() => {
@@ -157,9 +170,30 @@ export function IssuesPage() {
   const page = list.data.page;
   const pages = Math.max(1, Math.ceil(list.data.total / list.data.pageSize));
   const peekIssue = issues[selectedIndex] ?? null;
-  const table = params.get("view") === "table";
   const hintPrefix = draft.match(/(?:^|\s)(-?[a-z]*)$/i)?.[1]?.replace(/^-/, "").toLowerCase() ?? "";
   const hints = SEARCH_HINTS.filter((hint) => hintPrefix.length === 0 || hint.replace(/^-/, "").startsWith(hintPrefix));
+  if (mode === "mobile" && (board || groupBy)) {
+    return (
+      <MobileFrame title={board ? "Board" : "Issues"} description={`${list.data.total} matching the current filters.`}>
+        <SavedViewsBar query={query} />
+        {board ? (
+          <IssueBoard
+            issues={issues}
+            selectedId={issues[selectedIndex]?.id ?? null}
+            onSelect={(issue) => setSelectedIndex(issues.findIndex((row) => row.id === issue.id))}
+          />
+        ) : groupBy ? (
+          <IssueGroups
+            issues={sourceIssues}
+            by={groupBy}
+            selectedId={issues[selectedIndex]?.id ?? null}
+            onSelect={(issue) => setSelectedIndex(issues.findIndex((row) => row.id === issue.id))}
+            rowRef={() => undefined}
+          />
+        ) : null}
+      </MobileFrame>
+    );
+  }
   if (mode === "mobile") {
     return (
       <MobileIssues
@@ -215,8 +249,22 @@ export function IssuesPage() {
             </div>
           ) : null}
         </div>
-        <Button size="sm" variant={table ? "outline" : "default"} onClick={() => setFilter("view", "all")}>List</Button>
+        <Button size="sm" variant={!table && !board ? "default" : "outline"} onClick={() => setFilter("view", "all")}>List</Button>
         <Button size="sm" variant={table ? "default" : "outline"} onClick={() => setFilter("view", "table")}>Table</Button>
+        <Button size="sm" variant={board ? "default" : "outline"} onClick={() => setFilter("view", "board")}>Board</Button>
+        {!table && !board ? (
+          <Filter
+            label="Group"
+            value={groupBy ?? "all"}
+            onChange={(value) => setFilter("group", value)}
+            options={[
+              { value: "agent", label: "Agent" },
+              { value: "project", label: "Project" },
+              { value: "state", label: "State" },
+              { value: "priority", label: "Priority" },
+            ]}
+          />
+        ) : null}
         {table ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -289,6 +337,7 @@ export function IssuesPage() {
         <Input className="w-36" type="date" aria-label="Created from" defaultValue={params.get("from") ?? ""} onChange={(event) => setFilter("from", event.target.value)} />
         <Input className="w-36" type="date" aria-label="Created to" defaultValue={params.get("to") ?? ""} onChange={(event) => setFilter("to", event.target.value)} />
       </div>
+      <SavedViewsBar query={query} />
       <div className="flex flex-wrap items-center gap-2">
         <Input className="w-40" placeholder="Preset name" value={presetName} onChange={(event) => setPresetName(event.target.value)} />
         <Button
@@ -311,8 +360,30 @@ export function IssuesPage() {
           </Button>
         ))}
       </div>
+      {(board || groupBy) && list.data.total > issues.length ? (
+        <p className="text-xs text-muted-foreground">Showing the first {issues.length} of {list.data.total}.</p>
+      ) : null}
       {list.data.issues.length === 0 ? (
         <EmptyState title="No issues match" description="Clear a filter or wait for the next sync." />
+      ) : board ? (
+        <IssueBoard
+          issues={issues}
+          selectedId={issues[selectedIndex]?.id ?? null}
+          onSelect={(issue) => setSelectedIndex(issues.findIndex((row) => row.id === issue.id))}
+        />
+      ) : groupBy ? (
+        <div role="listbox" aria-label="Issues" className="outline-none">
+          <IssueGroups
+            issues={sourceIssues}
+            by={groupBy}
+            selectedId={issues[selectedIndex]?.id ?? null}
+            onSelect={(issue) => setSelectedIndex(issues.findIndex((row) => row.id === issue.id))}
+            rowRef={(issue, node) => {
+              const index = issues.findIndex((row) => row.id === issue.id);
+              if (index >= 0) rowRefs.current[index] = node;
+            }}
+          />
+        </div>
       ) : table ? (
         <IssueTable
           issues={list.data.issues}

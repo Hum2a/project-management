@@ -46,6 +46,7 @@ import {
 } from "./read.ts";
 import { previewDigest, sendDigest } from "./digest.ts";
 import { readFilter } from "./filter.ts";
+import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, updateSavedView } from "./saved-views.ts";
 import { executeSync, resetSource, runScheduled } from "./sync.ts";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -161,6 +162,29 @@ app.get("/api/sources", (c) => withDb(c, async (sql) => {
   };
 }));
 app.get("/api/search", (c) => withDb(c, (sql) => search(sql, c.req.query("q") ?? "")));
+app.get("/api/saved-views", (c) => withDb(c, (sql) => listSavedViews(sql)));
+app.post("/api/saved-views/reorder", (c) => savedViewWrite(c, async (sql, body) => {
+  const parsed = readReorderBody(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 200, body: await reorderSavedViews(sql, parsed.ids) };
+}));
+app.post("/api/saved-views", (c) => savedViewWrite(c, async (sql, body) => {
+  const parsed = readSavedViewBody(body, "create");
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 201, body: await createSavedView(sql, parsed.value) };
+}));
+app.patch("/api/saved-views/:id", (c) => savedViewWrite(c, async (sql, body) => {
+  const parsed = readSavedViewBody(body, "patch");
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  const view = await updateSavedView(sql, c.req.param("id"), parsed.value);
+  if (!view) return { status: 404, body: { error: "not found" } };
+  return { status: 200, body: view };
+}));
+app.delete("/api/saved-views/:id", (c) => savedViewWrite(c, async (sql) => {
+  const removed = await deleteSavedView(sql, c.req.param("id"));
+  if (!removed) return { status: 404, body: { error: "not found" } };
+  return { status: 200, body: { ok: true } };
+}));
 app.get("/api/recap/:year", (c) => {
   const year = Number.parseInt(c.req.param("year"), 10);
   return withDb(c, (sql) => yearRecap(sql, year, resolveTimeZone(c.req.query("tz"))));
@@ -414,6 +438,23 @@ async function readJsonObject(request: Request): Promise<{ ok: true; value: Reco
     return { ok: true, value: parsed as Record<string, unknown> };
   } catch {
     return { ok: false, error: "invalid json" };
+  }
+}
+
+async function savedViewWrite(
+  c: { req: { raw: Request; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
+  run: (sql: ReturnType<typeof getSql>, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>,
+) {
+  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (limited(c.req.raw, "saved-views", 30)) return c.json({ error: "rate limited" }, 429);
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  const parsed = await readJsonObject(c.req.raw);
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  try {
+    const result = await run(getSql(c.env.DATABASE_URL), parsed.value);
+    return c.json(result.body, result.status);
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
   }
 }
 

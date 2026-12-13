@@ -10,6 +10,17 @@ export class ApiError extends Error {
   }
 }
 
+export function adminHeaders(): HeadersInit {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  try {
+    const stored = sessionStorage.getItem("pm-admin-token");
+    if (stored) headers.authorization = `Bearer ${stored}`;
+  } catch {
+    return headers;
+  }
+  return headers;
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   const body = (await response.json().catch(() => ({}))) as { error?: string };
