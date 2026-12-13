@@ -715,8 +715,8 @@ export function statementsFor(change: ChangeSet): Statement[] {
     ),
     jsonStatement(
       `INSERT INTO repo_ci_checks (repo, sha, ref, conclusion, recorded_at)
-       SELECT repo, sha, ref, conclusion, recorded_at
-       FROM jsonb_to_recordset($1::jsonb) AS x(repo text, sha text, ref text, conclusion text, recorded_at timestamptz)
+       SELECT repo, sha, ref, conclusion, COALESCE(recorded_at, "recordedAt", now())
+       FROM jsonb_to_recordset($1::jsonb) AS x(repo text, sha text, ref text, conclusion text, recorded_at timestamptz, "recordedAt" timestamptz)
        ON CONFLICT (repo, sha) DO UPDATE SET
          conclusion = EXCLUDED.conclusion,
          ref = COALESCE(EXCLUDED.ref, repo_ci_checks.ref),
