@@ -577,3 +577,37 @@ export function allProjectHealth(
     .map((project) => projectHealth(project, issues, updates, now))
     .sort((a, b) => a.score - b.score || (a.projectName ?? "").localeCompare(b.projectName ?? ""));
 }
+
+/* ---- Handoff matrix (#29) ---- */
+
+export interface HandoffCell {
+  from: string;
+  to: string;
+  count: number;
+  issueIds: string[];
+}
+
+export function handoffMatrix(
+  events: readonly InsightEvent[],
+  range: { from: number | null; to: number | null } = { from: null, to: null },
+): { agents: string[]; cells: HandoffCell[] } {
+  const map = new Map<string, HandoffCell>();
+  const agents = new Set<string>();
+  for (const event of events) {
+    if (event.eventType !== "agent_changed") continue;
+    const at = ts(event.occurredAt);
+    if (!inRange(at, range.from, range.to)) continue;
+    const payload = (event.payload ?? {}) as { from?: string | null; to?: string | null };
+    const from = payload.from ?? null;
+    const to = payload.to ?? null;
+    if (!from || !to || from === to) continue;
+    agents.add(from);
+    agents.add(to);
+    const key = `${from}→${to}`;
+    const cell = map.get(key) ?? { from, to, count: 0, issueIds: [] };
+    cell.count += 1;
+    if (event.issueId && !cell.issueIds.includes(event.issueId)) cell.issueIds.push(event.issueId);
+    map.set(key, cell);
+  }
+  return { agents: [...agents].sort(), cells: [...map.values()].sort((a, b) => b.count - a.count) };
+}
