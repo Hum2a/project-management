@@ -19,6 +19,8 @@ export {
 } from "./agents.ts";
 export type { StateChangePoint } from "./agents.ts";
 export { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
+export { describeEvent } from "./timeline.ts";
+export type { EventDescription } from "./timeline.ts";
 export { GITHUB_PENDING_QUERY, githubSearchUrl, isPullRequestUrl, parseGithubPending } from "./github.ts";
 export {
   asGithubCursor,

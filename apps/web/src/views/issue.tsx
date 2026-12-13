@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { describeEvent } from "@pm/core";
+import { AgentMark } from "@/components/agent-mark";
 import { Link, useParams } from "react-router";
 import { Page } from "@/components/page";
 import { stateVariant } from "@/components/issue-row";
@@ -84,12 +86,26 @@ export function IssuePage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {data.events.length === 0 ? <p className="text-muted-foreground">No events recorded.</p> : null}
-          {data.events.map((event) => (
-            <div key={event.id} className="flex flex-col gap-0.5 border-b pb-2">
-              <span className="text-muted-foreground">{formatWhenTime(event.occurredAt)} · {event.eventType}{event.actorName ? ` · ${event.actorName}` : ""}</span>
-              <span className="text-xs text-muted-foreground">{summarize(event.payload)}</span>
-            </div>
-          ))}
+          {data.events.map((event) => {
+            const described = describeEvent(event.eventType, event.payload);
+            return (
+              <div key={event.id} className="flex flex-col gap-0.5 border-b pb-2">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  {described.agentKeys.map((key) => (
+                    <AgentMark key={key} agentKey={key} className="size-5" />
+                  ))}
+                  <span>{described.text}</span>
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {formatWhenTime(event.occurredAt)}{event.actorName ? ` · ${event.actorName}` : ""}
+                </span>
+                <details className="text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">details</summary>
+                  <pre className="mt-1 max-h-48 overflow-auto">{JSON.stringify(event.payload ?? {}, null, 2)}</pre>
+                </details>
+              </div>
+            );
+          })}
         </CardContent>
       </Card>
       <div className="grid gap-3 lg:grid-cols-2">
@@ -153,11 +169,3 @@ function LinkForm({ issueId }: { issueId: string }) {
   );
 }
 
-function summarize(payload: unknown): string {
-  if (!payload || typeof payload !== "object") return "";
-  try {
-    return JSON.stringify(payload);
-  } catch {
-    return "";
-  }
-}
