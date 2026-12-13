@@ -15,6 +15,8 @@
     "build": "npm run build -w @pm/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "test:e2e": "npm run test:e2e -w @pm/web",
     "db:migrate": "node scripts/db-migrate.mjs",
     "db:seed": "node scripts/db-seed.mjs",
     "dev:worker": "npm run dev -w @pm/worker"

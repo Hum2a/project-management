@@ -338,7 +338,7 @@ export type SyncPhase =
 export interface SyncExtra {
   issueId: string;
   kind: "comments" | "history";
-  after: string;
+  after: string | null;
 }
 
 export interface SyncCursor {

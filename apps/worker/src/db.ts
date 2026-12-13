@@ -1,9 +1,11 @@
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { statementsFor, type Statement } from "@pm/core";
+import { localSql, useLocalPostgres } from "./pg.ts";
 
 export type Sql = NeonQueryFunction<false, false>;
 
 export function getSql(databaseUrl: string): Sql {
+  if (useLocalPostgres(databaseUrl)) return localSql(databaseUrl) as unknown as Sql;
   return neon(databaseUrl);
 }
 

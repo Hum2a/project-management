@@ -1,6 +1,8 @@
 import {
+  diffArchive,
   INITIAL_CURSOR,
   initialGithubCursor,
+  LINEAR_GRAPHQL_URL,
   parseAgentMap,
   parseGithubSources,
   providerFor,
@@ -8,6 +10,7 @@ import {
   type ChangeSet,
   type LabelRef,
   type SyncCursor,
+  type SyncExtra,
   type TicketRef,
 } from "@pm/core";
 import { applyChangeSet, getSql, runStatements, text, type Sql } from "./db.ts";
@@ -187,6 +190,14 @@ export async function executeSync(
             mode: typeof source.config.mode === "string" ? source.config.mode : null,
           });
     }
+    if (source.kind === "linear") {
+      const record = asRecord(backfill);
+      const extras = Array.isArray(record.extras) ? record.extras : [];
+      if (record.phase === "issue_extras" && extras.length === 0) {
+        const gaps = await historyGapExtras(sql);
+        if (gaps.length > 0) backfill = { ...record, extras: gaps };
+      }
+    }
     const incremental = !options.restart && !options.nightly && isDone(backfill);
     const cursor = incremental
       ? { ...source.sync_state, backfill }
@@ -249,9 +260,8 @@ export async function executeSync(
       await sql`UPDATE sync_state SET cursor = ${JSON.stringify(legacy.phase ? legacy : INITIAL_CURSOR)}::jsonb, last_error = ${result.error ?? null}, github_status = COALESCE(${githubStatus === "unknown" ? null : githubStatus}, github_status), updated_at = now() WHERE id = 1`;
     }
   }
-
   await finishSyncRun(sql, runId, phase, requests, error);
-  if (options.nightly && done) await recordArchiveCount(sql);
+  if (done) await reconcileSlice(env, sql);
   return { phase, done, paused, requests, githubStatus, error };
 }
 
@@ -263,7 +273,98 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
   }
   if (!env.DATABASE_URL) return;
   const nightly = controller.cron === NIGHTLY;
+  if (!nightly) {
+    const sql = getSql(env.DATABASE_URL);
+    const rows = await sql`SELECT cursor FROM sync_state WHERE id = 1`;
+    const cursor = asRecord(rows[0]?.cursor);
+    if (cursor.phase === "done") {
+      await reconcileSlice(env, sql);
+      return;
+    }
+  }
   await executeSync(env, { nightly });
+}
+
+async function historyGapExtras(sql: Sql): Promise<SyncExtra[]> {
+  const rows = await sql`SELECT i.id FROM issues i
+    WHERE i.deleted_at IS NULL AND (
+      NOT EXISTS (SELECT 1 FROM issue_events e WHERE e.issue_id = i.id)
+      OR (
+        i.created_at IS NOT NULL
+        AND EXISTS (SELECT 1 FROM issue_events e WHERE e.issue_id = i.id)
+        AND i.created_at < (SELECT min(e.occurred_at) FROM issue_events e WHERE e.issue_id = i.id) - interval '1 minute'
+      )
+    )
+    ORDER BY i.created_at DESC NULLS LAST
+    LIMIT 20`;
+  return rows.map((row) => ({ issueId: String(row.id), kind: "history" as const, after: null }));
+}
+
+const RECONCILE_QUERY = `query Reconcile($after: String) {
+  issues(first: 50, after: $after, includeArchived: true) {
+    pageInfo { hasNextPage endCursor }
+    nodes { id updatedAt }
+  }
+}`;
+
+async function reconcileSlice(env: Env, sql: Sql): Promise<void> {
+  if (!env.LINEAR_API_KEY) return;
+  try {
+    await sql`INSERT INTO reconcile_state (id, after, linear_count, missing_ids, stale_ids)
+      VALUES (1, NULL, 0, '[]'::jsonb, '[]'::jsonb)
+      ON CONFLICT (id) DO NOTHING`;
+    const stateRows = await sql`SELECT after, linear_count, missing_ids, stale_ids FROM reconcile_state WHERE id = 1`;
+    let after = text(stateRows[0]?.after);
+    let linearCount = Number(stateRows[0]?.linear_count ?? 0);
+    let missing = asIdList(stateRows[0]?.missing_ids);
+    let stale = asIdList(stateRows[0]?.stale_ids);
+    let finished = false;
+    for (let page = 0; page < 3; page += 1) {
+      const response = await fetch(LINEAR_GRAPHQL_URL, {
+        method: "POST",
+        headers: { authorization: env.LINEAR_API_KEY, "content-type": "application/json" },
+        body: JSON.stringify({ query: RECONCILE_QUERY, variables: { after } }),
+      });
+      if (!response.ok) return;
+      const body = await response.json() as { data?: { issues?: { nodes?: { id?: string; updatedAt?: string }[]; pageInfo?: { hasNextPage?: boolean; endCursor?: string | null } } } };
+      const connection = body.data?.issues;
+      const nodes = connection?.nodes ?? [];
+      const ids = nodes.map((node) => node.id).filter((id): id is string => Boolean(id));
+      const archive = ids.length === 0
+        ? []
+        : await sql.query(
+          `SELECT id, updated_at FROM issues WHERE id = ANY($1::text[])`,
+          [ids],
+        );
+      const diff = diffArchive(
+        nodes.filter((node): node is { id: string; updatedAt?: string } => Boolean(node.id)).map((node) => ({ id: node.id, updatedAt: node.updatedAt ?? null })),
+        archive.map((row) => ({ id: String(row.id), updatedAt: text(row.updated_at) })),
+      );
+      missing = [...missing, ...diff.missingIds].slice(0, 20);
+      stale = [...stale, ...diff.staleIds].slice(0, 20);
+      linearCount += nodes.length;
+      const hasNext = connection?.pageInfo?.hasNextPage === true && connection.pageInfo.endCursor;
+      after = hasNext ? connection?.pageInfo?.endCursor ?? null : null;
+      if (!hasNext) {
+        finished = true;
+        break;
+      }
+    }
+    await sql`UPDATE reconcile_state SET after = ${after}, linear_count = ${linearCount}, missing_ids = ${JSON.stringify(missing)}::jsonb, stale_ids = ${JSON.stringify(stale)}::jsonb, updated_at = now() WHERE id = 1`;
+    if (!finished) return;
+    const counts = await sql`SELECT count(*)::int AS archive_count FROM issues WHERE deleted_at IS NULL`;
+    const archiveCount = Number(counts[0]?.archive_count ?? 0);
+    await sql`INSERT INTO reconciliations (linear_count, archive_count, missing_ids, stale_ids, note)
+      VALUES (${linearCount}, ${archiveCount}, ${JSON.stringify(missing)}::jsonb, ${JSON.stringify(stale)}::jsonb, 'report only')`;
+    await sql`UPDATE reconcile_state SET after = NULL, linear_count = 0, missing_ids = '[]'::jsonb, stale_ids = '[]'::jsonb WHERE id = 1`;
+  } catch (error) {
+    if (!missingRelation(error)) throw error;
+  }
+}
+
+function asIdList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string").slice(0, 20);
 }
 
 async function startSyncRun(sql: Sql, trigger: string, phase: string): Promise<string | null> {
@@ -282,17 +383,6 @@ async function finishSyncRun(sql: Sql, id: string | null, phase: string, request
     await sql`UPDATE sync_runs SET finished_at = now(), end_phase = ${phase}, requests = ${requests}, error = ${error} WHERE id = ${id}::bigint`;
   } catch (caught) {
     if (!missingRelation(caught)) throw caught;
-  }
-}
-
-async function recordArchiveCount(sql: Sql): Promise<void> {
-  try {
-    const rows = await sql`SELECT count(*)::int AS archive_count FROM issues WHERE deleted_at IS NULL`;
-    const archiveCount = rows[0]?.archive_count ?? 0;
-    await sql`INSERT INTO reconciliations (linear_count, archive_count, missing_ids, stale_ids, note)
-      VALUES (NULL, ${archiveCount}, '[]'::jsonb, '[]'::jsonb, 'archive count only; linear comparison is a later slice')`;
-  } catch (error) {
-    if (!missingRelation(error)) throw error;
   }
 }
 

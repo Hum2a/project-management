@@ -84,7 +84,7 @@ function DesktopShell() {
   const [themeSettingsOpen, setThemeSettingsOpen] = useState(false);
   const [viewTick, setViewTick] = useState(0);
   const reducedMotion = useReducedMotion();
-  const health = useApi<{ freshness?: string; lastError?: string | null }>("/api/sync");
+  const health = useApi<{ freshness?: string; lastError?: string | null; alerts?: { message: string }[] }>("/api/sync");
   const saved = useApi<{ views: SavedView[] }>(viewTick ? `/api/saved-views?t=${viewTick}` : "/api/saved-views");
   const navigate = useNavigate();
   const location = useLocation();
@@ -209,6 +209,11 @@ function DesktopShell() {
         </SidebarFooter>
       </Sidebar>
       <SidebarInset>
+        {health.data?.alerts && health.data.alerts.length > 0 ? (
+          <NavLink to="/sync" className="block border-b bg-amber-500/15 px-4 py-2 text-sm">
+            {health.data.alerts[0]?.message} Open Sync.
+          </NavLink>
+        ) : null}
         <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur">
           <SidebarTrigger />
           <Separator orientation="vertical" className="h-4" />

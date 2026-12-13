@@ -1230,6 +1230,22 @@ export async function syncHealth(sql: Sql) {
   const lastWebhook = text(hook.last_received);
   const updatedAt = text(row?.updated_at);
   const lastError = text(row?.last_error);
+  const recentIssue = await sql`SELECT max(updated_at) AS updated_at FROM issues WHERE deleted_at IS NULL`;
+  const issueUpdated = text(recentIssue[0]?.updated_at);
+  const alerts: { level: "amber" | "red"; message: string }[] = [];
+  if (lastError) alerts.push({ level: "red", message: "The last sync stored an error." });
+  const webhookMs = lastWebhook ? Date.now() - Date.parse(lastWebhook) : Number.POSITIVE_INFINITY;
+  const issueMs = issueUpdated ? Date.now() - Date.parse(issueUpdated) : Number.POSITIVE_INFINITY;
+  if (webhookMs > 48 * 3_600_000 && issueMs <= 48 * 3_600_000) {
+    alerts.push({ level: "amber", message: "Webhooks have been quiet for 48 hours while issues in the archive changed." });
+  }
+  if (reconciliation && reconciliation.linearCount != null && reconciliation.archiveCount != null) {
+    const missing = Array.isArray(reconciliation.missingIds) ? reconciliation.missingIds.length : 0;
+    const stale = Array.isArray(reconciliation.staleIds) ? reconciliation.staleIds.length : 0;
+    if (missing > 0 || stale > 0 || reconciliation.linearCount !== reconciliation.archiveCount) {
+      alerts.push({ level: "amber", message: `Reconciliation drift: ${missing} missing, ${stale} stale.` });
+    }
+  }
   const freshest = [lastWebhook, updatedAt].filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
   const ageMs = freshest ? Date.now() - Date.parse(freshest) : null;
   const level = lastError ? "red" : ageMs == null ? "red" : ageMs <= 24 * 3_600_000 ? "green" : ageMs <= 72 * 3_600_000 ? "amber" : "red";
@@ -1245,5 +1261,6 @@ export async function syncHealth(sql: Sql) {
     freshness: level,
     runs,
     reconciliation,
+    alerts,
   };
 }

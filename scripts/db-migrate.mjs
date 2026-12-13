@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { neon } from "@neondatabase/serverless";
+import pg from "pg";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const databaseUrl = process.env.DATABASE_URL;
@@ -10,7 +11,30 @@ if (!databaseUrl) {
   process.exit(1);
 }
 
-const sql = neon(databaseUrl);
+const local = /^postgres(ql)?:\/\//i.test(databaseUrl) && !databaseUrl.includes("neon.tech");
+const pool = local ? new pg.Pool({ connectionString: databaseUrl }) : null;
+const sql = local
+  ? async (strings, ...values) => {
+      const text = strings.reduce((query, part, index) => query + part + (index < values.length ? `$${index + 1}` : ""), "");
+      const result = await pool.query(text, values);
+      return result.rows;
+    }
+  : neon(databaseUrl);
+if (local) {
+  sql.query = (text, params) => {
+    let pending = null;
+    const start = () => {
+      pending ??= pool.query(text, params).then((result) => result.rows);
+      return pending;
+    };
+    return { then: (ok, err) => start().then(ok, err) };
+  };
+  sql.transaction = async (queries) => {
+    const results = [];
+    for (const query of queries) results.push(await query);
+    return results;
+  };
+}
 function splitSql(source) {
   const statements = [];
   let current = "";
