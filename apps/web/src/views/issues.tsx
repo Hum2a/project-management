@@ -1,18 +1,48 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
+import { applySearchToParams, priorityLabel, SEARCH_HINTS } from "@pm/core";
+import { AgentMark } from "@/components/agent-mark";
 import { IssuePeekSheet } from "@/components/issue-peek-sheet";
-import { IssueMeta, IssueTitle } from "@/components/issue-row";
+import { IssueMeta, IssueTitle, stateVariant } from "@/components/issue-row";
 import { isShortcutSuppressed, isTypingTarget } from "@/lib/keyboard";
-import { registerFocusIssuesSearch } from "@/lib/shortcut-actions";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { registerFocusIssuesSearch } from "@/lib/shortcut-actions";
 import { useApi } from "@/lib/api";
+import { agentLabel } from "@/lib/agents";
+import { formatDuration, formatWhen } from "@/lib/format";
 import type { IssueItem, MetaResponse } from "@/lib/types";
 
 const PRESET_KEY = "pm-issue-presets";
+const COLUMN_KEY = "pm-issue-columns";
+
+const COLUMNS = [
+  { key: "identifier", label: "Identifier" },
+  { key: "title", label: "Title" },
+  { key: "state", label: "State" },
+  { key: "agent", label: "Agent" },
+  { key: "project", label: "Project" },
+  { key: "priority", label: "Priority" },
+  { key: "estimate", label: "Estimate" },
+  { key: "created", label: "Created" },
+  { key: "updated", label: "Updated" },
+  { key: "completed", label: "Completed" },
+  { key: "cycle", label: "Cycle time" },
+] as const;
+
+type ColumnKey = (typeof COLUMNS)[number]["key"];
 
 interface Preset {
   name: string;
@@ -27,6 +57,16 @@ export function IssuesPage() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [peekOpen, setPeekOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const [presetName, setPresetName] = useState("");
+  const [presets, setPresets] = useState<Preset[]>(() => readPresets());
+  const [columns, setColumns] = useState<ColumnKey[]>(() => readColumns());
+  const [hintsOpen, setHintsOpen] = useState(false);
+  const queryText = params.get("q") ?? "";
+  const [draft, setDraft] = useState(queryText);
+  const meta = useApi<MetaResponse>("/api/meta");
+  const query = params.toString();
+  const list = useApi<{ page: number; pageSize: number; total: number; issues: IssueItem[] }>(`/api/issues?${query}`);
+  const issues = list.data?.issues ?? [];
 
   useEffect(() => {
     registerFocusIssuesSearch(() => {
@@ -35,12 +75,10 @@ export function IssuesPage() {
     });
     return () => registerFocusIssuesSearch(null);
   }, []);
-  const [presetName, setPresetName] = useState("");
-  const [presets, setPresets] = useState<Preset[]>(() => readPresets());
-  const meta = useApi<MetaResponse>("/api/meta");
-  const query = params.toString();
-  const list = useApi<{ page: number; pageSize: number; total: number; issues: IssueItem[] }>(`/api/issues?${query}`);
-  const issues = list.data?.issues ?? [];
+
+  useEffect(() => {
+    setDraft(queryText);
+  }, [queryText]);
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -102,13 +140,22 @@ export function IssuesPage() {
     setParams(next);
   }
 
+  function commitSearch() {
+    setParams(applySearchToParams(params, draft));
+    setHintsOpen(false);
+  }
+
   if (meta.loading || list.loading) return <PageSkeleton />;
   if (meta.error || list.error || !meta.data || !list.data) {
     return <Page title="Issues"><ErrorState message={meta.error ?? list.error ?? "No data"} /></Page>;
   }
+
   const page = list.data.page;
   const pages = Math.max(1, Math.ceil(list.data.total / list.data.pageSize));
   const peekIssue = issues[selectedIndex] ?? null;
+  const table = params.get("view") === "table";
+  const hintPrefix = draft.match(/(?:^|\s)(-?[a-z]*)$/i)?.[1]?.replace(/^-/, "").toLowerCase() ?? "";
+  const hints = SEARCH_HINTS.filter((hint) => hintPrefix.length === 0 || hint.replace(/^-/, "").startsWith(hintPrefix));
 
   return (
     <Page title="Issues" description={`${list.data.total} matching the current filters. This URL is the saved view.`}>
@@ -116,21 +163,104 @@ export function IssuesPage() {
         {announcement}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Input
-          ref={searchRef}
-          className="w-56"
-          placeholder="Search title or identifier"
-          aria-label="Search issues"
-          defaultValue={params.get("q") ?? ""}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") setFilter("q", event.currentTarget.value);
-          }}
-        />
-        <Filter label="Agent" value={params.get("agent") ?? "all"} onChange={(value) => setFilter("agent", value)} options={meta.data.agents.map((agent) => ({ value: agent, label: agent.replace(/^agent:/, "") }))} />
+        <div className="relative w-full sm:w-72">
+          <Input
+            ref={searchRef}
+            className="w-full"
+            placeholder="Search or agent:muse state:review"
+            aria-label="Search issues"
+            value={draft}
+            onFocus={() => setHintsOpen(true)}
+            onBlur={() => window.setTimeout(() => setHintsOpen(false), 150)}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") commitSearch();
+            }}
+          />
+          {hintsOpen ? (
+            <div className="absolute z-30 mt-1 w-full rounded-lg border bg-popover p-2 text-xs text-muted-foreground shadow-md">
+              <p>Operators combine with the text. Unknown ones stay as text. Prefix - to exclude.</p>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {hints.slice(0, 8).map((hint) => (
+                  <button
+                    key={hint}
+                    type="button"
+                    className="rounded-md bg-muted px-1.5 py-0.5 text-foreground"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setDraft((current) => `${current.trim()} ${hint}`.trim());
+                      searchRef.current?.focus();
+                    }}
+                  >
+                    {hint}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+        <Button size="sm" variant={table ? "outline" : "default"} onClick={() => setFilter("view", "all")}>List</Button>
+        <Button size="sm" variant={table ? "default" : "outline"} onClick={() => setFilter("view", "table")}>Table</Button>
+        {table ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="outline">Columns</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuLabel>Visible columns</DropdownMenuLabel>
+              {COLUMNS.map((column) => (
+                <DropdownMenuCheckboxItem
+                  key={column.key}
+                  checked={column.key === "title" || columns.includes(column.key)}
+                  disabled={column.key === "title"}
+                  onCheckedChange={(checked) => {
+                    const next = checked
+                      ? [...columns, column.key]
+                      : columns.filter((key) => key !== column.key);
+                    const unique = COLUMNS.map((item) => item.key).filter((key) => next.includes(key));
+                    setColumns(unique);
+                    localStorage.setItem(COLUMN_KEY, JSON.stringify(unique));
+                  }}
+                  onSelect={(event) => event.preventDefault()}
+                >
+                  {column.label}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Filter label="Agent" value={params.get("agent") ?? "all"} onChange={(value) => setFilter("agent", value)} options={meta.data.agents.map((agent) => ({ value: agent, label: agentLabel(agent) }))} />
+        <Filter label="Not agent" value={params.get("notAgent") ?? "all"} onChange={(value) => setFilter("notAgent", value)} options={meta.data.agents.map((agent) => ({ value: agent, label: agentLabel(agent) }))} />
         <Filter label="Project" value={params.get("project") ?? "all"} onChange={(value) => setFilter("project", value)} options={meta.data.projects.map((project) => ({ value: project.id, label: project.name ?? project.id }))} />
         <Filter label="Milestone" value={params.get("milestone") ?? "all"} onChange={(value) => setFilter("milestone", value)} options={milestones.map((milestone) => ({ value: milestone.id, label: milestone.name ?? milestone.id }))} />
         <Filter label="State" value={params.get("state") ?? "all"} onChange={(value) => setFilter("state", value)} options={meta.data.states.map((state) => ({ value: state.name ?? state.type ?? "", label: state.name ?? state.type ?? "" }))} />
+        <Filter label="Not state" value={params.get("notState") ?? "all"} onChange={(value) => setFilter("notState", value)} options={meta.data.states.map((state) => ({ value: state.name ?? state.type ?? "", label: state.name ?? state.type ?? "" }))} />
         <Filter label="Label" value={params.get("label") ?? "all"} onChange={(value) => setFilter("label", value)} options={meta.data.labels.map((label) => ({ value: label.name ?? label.id, label: label.name ?? label.id }))} />
+        <Filter
+          label="Priority"
+          value={params.get("priority") ?? "all"}
+          onChange={(value) => setFilter("priority", value)}
+          options={[
+            { value: "1", label: "Urgent" },
+            { value: "2", label: "High" },
+            { value: "3", label: "Medium" },
+            { value: "4", label: "Low" },
+            { value: "0", label: "None" },
+          ]}
+        />
+        <Filter label="Not priority" value={params.get("notPriority") ?? "all"} onChange={(value) => setFilter("notPriority", value)} options={[{ value: "1", label: "Urgent" }, { value: "2", label: "High" }, { value: "3", label: "Medium" }, { value: "4", label: "Low" }, { value: "0", label: "None" }]} />
+        <Filter
+          label="Estimate"
+          value={params.get("estimate") ?? "all"}
+          onChange={(value) => setFilter("estimate", value)}
+          options={[{ value: "none", label: "None" }, ...meta.data.estimates.map((estimate) => ({ value: String(estimate), label: String(estimate) }))]}
+        />
+        <Filter label="Team" value={params.get("team") ?? "all"} onChange={(value) => setFilter("team", value)} options={meta.data.teams.map((team) => ({ value: team.key ?? team.id, label: team.key ?? team.name ?? team.id }))} />
+        <Filter label="Assignee" value={params.get("assignee") ?? "all"} onChange={(value) => setFilter("assignee", value)} options={meta.data.assignees.map((assignee) => ({ value: assignee.id, label: assignee.name ?? assignee.id }))} />
+        <Filter label="Cycle" value={params.get("cycle") ?? "all"} onChange={(value) => setFilter("cycle", value)} options={meta.data.cycles.map((cycle) => ({ value: cycle.id, label: cycle.name ?? (cycle.number != null ? `Cycle ${cycle.number}` : cycle.id) }))} />
+        <Filter label="Has PR" value={params.get("hasPr") ?? "all"} onChange={(value) => setFilter("hasPr", value)} options={[{ value: "1", label: "Has PR" }, { value: "0", label: "No PR" }]} />
         <Filter
           label="Archived"
           value={params.get("archived") ?? "all"}
@@ -140,8 +270,8 @@ export function IssuesPage() {
         <Button variant={params.get("blocked") === "1" ? "default" : "outline"} size="sm" onClick={() => setFilter("blocked", params.get("blocked") === "1" ? "all" : "1")}>Blocked</Button>
         <Button variant={params.get("stale") === "1" ? "default" : "outline"} size="sm" onClick={() => setFilter("stale", params.get("stale") === "1" ? "all" : "1")}>Stale</Button>
         <Button variant={params.get("deleted") === "show" ? "default" : "outline"} size="sm" onClick={() => setFilter("deleted", params.get("deleted") === "show" ? "all" : "show")}>Deleted</Button>
-        <Input className="w-36" type="date" defaultValue={params.get("from") ?? ""} onChange={(event) => setFilter("from", event.target.value)} />
-        <Input className="w-36" type="date" defaultValue={params.get("to") ?? ""} onChange={(event) => setFilter("to", event.target.value)} />
+        <Input className="w-36" type="date" aria-label="Created from" defaultValue={params.get("from") ?? ""} onChange={(event) => setFilter("from", event.target.value)} />
+        <Input className="w-36" type="date" aria-label="Created to" defaultValue={params.get("to") ?? ""} onChange={(event) => setFilter("to", event.target.value)} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Input className="w-40" placeholder="Preset name" value={presetName} onChange={(event) => setPresetName(event.target.value)} />
@@ -151,7 +281,7 @@ export function IssuesPage() {
           onClick={() => {
             const name = presetName.trim();
             if (!name) return;
-            const next = [...presets.filter((preset) => preset.name !== name), { name, search: query }];
+            const next = [...presets.filter((preset) => preset.name !== name), { name, search: params.toString() }];
             setPresets(next);
             localStorage.setItem(PRESET_KEY, JSON.stringify(next));
             setPresetName("");
@@ -167,6 +297,25 @@ export function IssuesPage() {
       </div>
       {list.data.issues.length === 0 ? (
         <EmptyState title="No issues match" description="Clear a filter or wait for the next sync." />
+      ) : table ? (
+        <IssueTable
+          issues={list.data.issues}
+          columns={columns}
+          sort={params.get("sort") ?? "updated"}
+          dir={params.get("dir") === "asc" ? "asc" : "desc"}
+          onSort={(key) => {
+            const next = new URLSearchParams(params);
+            const current = params.get("sort") ?? "updated";
+            const dir = params.get("dir") ?? "desc";
+            if (current === key) next.set("dir", dir === "asc" ? "desc" : "asc");
+            else {
+              next.set("sort", key);
+              next.set("dir", key === "title" || key === "identifier" || key === "agent" || key === "project" || key === "state" ? "asc" : "desc");
+            }
+            next.delete("page");
+            setParams(next);
+          }}
+        />
       ) : (
         <div
           role="listbox"
@@ -214,6 +363,79 @@ export function IssuesPage() {
   );
 }
 
+function IssueTable({
+  issues,
+  columns,
+  sort,
+  dir,
+  onSort,
+}: {
+  issues: IssueItem[];
+  columns: ColumnKey[];
+  sort: string;
+  dir: "asc" | "desc";
+  onSort: (key: ColumnKey) => void;
+}) {
+  const visible = COLUMNS.filter((column) => column.key === "title" || columns.includes(column.key));
+  return (
+    <div className="overflow-hidden rounded-xl border">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            {visible.map((column) => (
+              <TableHead key={column.key}>
+                <button type="button" className="inline-flex items-center gap-1 hover:underline" onClick={() => onSort(column.key)}>
+                  {column.label}
+                  {sort === column.key ? <span aria-hidden="true">{dir === "asc" ? "↑" : "↓"}</span> : null}
+                </button>
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {issues.map((issue) => (
+            <TableRow key={issue.id}>
+              {visible.map((column) => (
+                <TableCell key={column.key} className={column.key === "title" ? "max-w-80" : "whitespace-nowrap"}>
+                  <Cell column={column.key} issue={issue} />
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+function Cell({ column, issue }: { column: ColumnKey; issue: IssueItem }) {
+  if (column === "identifier" || column === "title") {
+    return column === "title" ? <IssueTitle issue={issue} /> : <span className="text-muted-foreground">{issue.identifier}</span>;
+  }
+  if (column === "state") return <Badge variant={stateVariant(issue.stateType)}>{issue.stateName ?? issue.stateType ?? "—"}</Badge>;
+  if (column === "agent") {
+    return issue.agentKey ? (
+      <span className="inline-flex items-center gap-1">
+        <AgentMark agentKey={issue.agentKey} className="size-4 text-[8px]" />
+        {agentLabel(issue.agentKey)}
+      </span>
+    ) : "—";
+  }
+  if (column === "project") return issue.projectName ?? "—";
+  if (column === "priority") return priorityLabel(issue.priority);
+  if (column === "estimate") return issue.estimate == null ? "—" : String(issue.estimate);
+  if (column === "created") return formatWhen(issue.createdAt);
+  if (column === "updated") return formatWhen(issue.updatedAt);
+  if (column === "completed") return formatWhen(issue.completedAt);
+  return formatDuration(cycleMs(issue));
+}
+
+function cycleMs(issue: IssueItem): number | null {
+  if (!issue.pickedUpAt || !issue.completedAt) return null;
+  const ms = new Date(issue.completedAt).getTime() - new Date(issue.pickedUpAt).getTime();
+  return Number.isFinite(ms) && ms >= 0 ? ms : null;
+}
+
 function setFilterPage(params: URLSearchParams, setParams: (next: URLSearchParams) => void, page: number) {
   const next = new URLSearchParams(params);
   if (page <= 1) next.delete("page");
@@ -232,6 +454,10 @@ function Filter({
   onChange: (value: string) => void;
   options: { value: string; label: string }[];
 }) {
+  const choices = options.filter((option) => option.value);
+  if (value !== "all" && !choices.some((option) => option.value === value)) {
+    choices.unshift({ value, label: value });
+  }
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger size="sm" aria-label={label}>
@@ -239,7 +465,7 @@ function Filter({
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="all">{label}</SelectItem>
-        {options.filter((option) => option.value).map((option) => (
+        {choices.map((option) => (
           <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
         ))}
       </SelectContent>
@@ -258,5 +484,17 @@ function readPresets(): Preset[] {
     return Array.isArray(parsed) ? parsed.filter((preset) => preset && typeof preset.name === "string") : [];
   } catch {
     return [];
+  }
+}
+
+function readColumns(): ColumnKey[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(COLUMN_KEY) ?? "null") as unknown;
+    if (!Array.isArray(parsed)) return COLUMNS.map((column) => column.key);
+    const known = new Set(COLUMNS.map((column) => column.key));
+    const selected = parsed.filter((key): key is ColumnKey => typeof key === "string" && known.has(key as ColumnKey));
+    return selected.length > 0 ? selected : COLUMNS.map((column) => column.key);
+  } catch {
+    return COLUMNS.map((column) => column.key);
   }
 }

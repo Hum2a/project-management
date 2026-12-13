@@ -5,6 +5,7 @@ export interface IssueItem {
   stateName: string | null;
   stateType: string | null;
   priority: number | null;
+  estimate: number | null;
   agentKey: string | null;
   projectId: string | null;
   projectName: string | null;
@@ -18,6 +19,7 @@ export interface IssueItem {
   blocked: boolean;
   startedAt: string | null;
   updatedAt: string | null;
+  pickedUpAt: string | null;
 }
 
 export interface OverviewResponse {
@@ -137,6 +139,10 @@ export interface MetaResponse {
   milestones: { id: string; name: string | null; projectId: string | null }[];
   states: { name: string | null; type: string | null }[];
   labels: { id: string; name: string | null }[];
+  teams: { id: string; key: string | null; name: string | null }[];
+  assignees: { id: string; name: string | null }[];
+  cycles: { id: string; name: string | null; number: number | null }[];
+  estimates: number[];
 }
 
 export interface IssueDetail extends IssueItem {

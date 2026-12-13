@@ -7,6 +7,7 @@ import {
   completionStreak,
   DEFAULT_TIME_ZONE,
   isPullRequestUrl,
+  issueFilterSql,
   KNOWN_AGENTS,
   median,
   projectEta,
@@ -47,9 +48,9 @@ const REVIEW_AT_WEEK = `(
   END
 )`;
 
-const ISSUE_COLUMNS = `i.id, i.identifier, i.title, i.state_name, i.state_type, i.priority, i.agent_key,
+const ISSUE_COLUMNS = `i.id, i.identifier, i.title, i.state_name, i.state_type, i.priority, i.estimate, i.agent_key,
   i.project_id, p.name AS project_name, m.name AS milestone_name, u.name AS assignee_name,
-  i.created_at, i.completed_at, i.archived_at, i.deleted_at, i.url, i.blocked, i.started_at, i.updated_at`;
+  i.created_at, i.completed_at, i.archived_at, i.deleted_at, i.url, i.blocked, i.started_at, i.updated_at, i.picked_up_at`;
 
 function issueItem(row: Record<string, unknown>) {
   return {
@@ -59,6 +60,7 @@ function issueItem(row: Record<string, unknown>) {
     stateName: text(row.state_name),
     stateType: text(row.state_type),
     priority: nullableNum(row.priority),
+    estimate: nullableNum(row.estimate),
     agentKey: canonicalAgentKey(text(row.agent_key)),
     projectId: text(row.project_id),
     projectName: text(row.project_name),
@@ -72,6 +74,7 @@ function issueItem(row: Record<string, unknown>) {
     blocked: row.blocked === true,
     startedAt: text(row.started_at),
     updatedAt: text(row.updated_at),
+    pickedUpAt: text(row.picked_up_at),
   };
 }
 
@@ -504,16 +507,34 @@ export async function patterns(sql: Sql, zone?: string) {
 export interface IssueQuery {
   q?: string;
   agent?: string;
+  notAgent?: string;
   project?: string;
+  notProject?: string;
   milestone?: string;
+  notMilestone?: string;
   state?: string;
+  notState?: string;
   label?: string;
+  notLabel?: string;
+  priority?: string;
+  notPriority?: string;
+  estimate?: string;
+  notEstimate?: string;
+  team?: string;
+  notTeam?: string;
+  assignee?: string;
+  notAssignee?: string;
+  cycle?: string;
+  notCycle?: string;
+  hasPr?: string;
   archived?: string;
   deleted?: string;
   from?: string;
   to?: string;
   blocked?: string;
   stale?: string;
+  sort?: string;
+  dir?: string;
   page?: string;
   noagent?: string;
   nopickup?: string;
@@ -522,57 +543,14 @@ export interface IssueQuery {
 }
 
 export async function issueList(sql: Sql, query: IssueQuery) {
-  const where: string[] = [];
-  const params: unknown[] = [];
-  const bind = (value: unknown) => {
-    params.push(value);
-    return `$${params.length}`;
-  };
-  if (query.q) {
-    const term = `%${query.q.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
-    const slot = bind(term);
-    where.push(`(i.identifier ILIKE ${slot} ESCAPE '\\' OR i.title ILIKE ${slot} ESCAPE '\\' OR coalesce(i.agent_key, '') ILIKE ${slot} ESCAPE '\\')`);
-  }
-  if (query.agent) {
-    const keys = agentKeysMatching(query.agent);
-    if (keys.length === 0) where.push("false");
-    else where.push(`lower(i.agent_key) IN (${keys.map((key) => bind(key)).join(", ")})`);
-  }
-  if (query.project) where.push(`i.project_id = ${bind(query.project)}`);
-  if (query.milestone) where.push(`i.milestone_id = ${bind(query.milestone)}`);
-  if (query.state) where.push(`(i.state_type = ${bind(query.state)} OR i.state_name = ${bind(query.state)})`);
-  if (query.label) {
-    where.push(
-      `EXISTS (SELECT 1 FROM jsonb_array_elements(i.labels) label WHERE label->>'id' = ${bind(query.label)} OR label->>'name' = ${bind(query.label)})`,
-    );
-  }
-  if (query.archived === "only") where.push("i.archived_at IS NOT NULL");
-  if (query.archived === "hide") where.push("i.archived_at IS NULL");
-  if (query.deleted !== "show") where.push("i.deleted_at IS NULL");
-  if (query.from) where.push(`i.created_at >= ${bind(query.from)}::timestamptz`);
-  if (query.to) where.push(`i.created_at < ${bind(query.to)}::timestamptz`);
-  if (query.blocked === "1") where.push("i.blocked");
-  if (query.noagent === "1") where.push("i.state_type = 'completed' AND (i.agent_key IS NULL OR i.agent_key = '')");
-  if (query.nopickup === "1") where.push("i.state_type = 'completed' AND i.agent_key IS NOT NULL AND i.agent_key <> '' AND i.picked_up_at IS NULL");
-  if (query.unknownagent === "1") {
-    const known = KNOWN_AGENTS.map((key) => bind(key)).join(", ");
-    where.push(`i.agent_key IS NOT NULL AND i.agent_key <> '' AND ${canonicalAgentSql("i.agent_key")} NOT IN (${known})`);
-  }
-  if (query.noproject === "1") where.push("i.project_id IS NULL");
-  if (query.stale === "1") {
-    where.push(
-      "i.state_type = 'started' AND coalesce(i.state_name, '') NOT ILIKE '%review%' AND coalesce(i.updated_at, i.started_at) < now() - interval '7 days'",
-    );
-  }
-  const page = Math.max(1, Number(query.page) || 1);
+  const filter = issueFilterSql(query);
   const limit = 40;
-  const offset = (page - 1) * limit;
-  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
-  const listSql = `SELECT ${ISSUE_COLUMNS} ${ISSUE_FROM} ${whereSql} ORDER BY i.updated_at DESC NULLS LAST, i.created_at DESC NULLS LAST LIMIT ${limit} OFFSET ${offset}`;
-  const countSql = `SELECT count(*)::int AS total FROM issues i ${whereSql}`;
-  const [rows, counts] = await Promise.all([sql.query(listSql, params), sql.query(countSql, params)]);
+  const offset = (filter.page - 1) * limit;
+  const listSql = `SELECT ${ISSUE_COLUMNS} ${ISSUE_FROM} ${filter.whereSql} ${filter.orderSql} LIMIT ${limit} OFFSET ${offset}`;
+  const countSql = `SELECT count(*)::int AS total FROM issues i ${filter.whereSql}`;
+  const [rows, counts] = await Promise.all([sql.query(listSql, filter.params), sql.query(countSql, filter.params)]);
   return {
-    page,
+    page: filter.page,
     pageSize: limit,
     total: num(counts[0]?.total),
     issues: rows.map((row) => issueItem(row)),
@@ -632,12 +610,16 @@ export async function issueDetail(sql: Sql, id: string) {
 }
 
 export async function meta(sql: Sql) {
-  const [agentRows, projectRows, milestoneRows, stateRows, labelRows] = await Promise.all([
+  const [agentRows, projectRows, milestoneRows, stateRows, labelRows, teamRows, assigneeRows, cycleRows, estimateRows] = await Promise.all([
     sql`SELECT DISTINCT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key FROM issues WHERE agent_key IS NOT NULL AND agent_key <> '' ORDER BY 1`,
     sql`SELECT id, name FROM projects ORDER BY name`,
     sql`SELECT id, name, project_id FROM milestones ORDER BY name`,
     sql`SELECT DISTINCT state_name, state_type FROM issues WHERE state_name IS NOT NULL ORDER BY 1`,
     sql`SELECT id, name FROM labels WHERE is_group = false AND deleted_at IS NULL ORDER BY name`,
+    sql`SELECT id, key, name FROM teams ORDER BY key NULLS LAST, name`,
+    sql`SELECT id, coalesce(display_name, name) AS name FROM users ORDER BY 2`,
+    sql`SELECT id, name, number FROM cycles ORDER BY ends_at DESC NULLS LAST, number DESC NULLS LAST`,
+    sql`SELECT DISTINCT estimate FROM issues WHERE estimate IS NOT NULL ORDER BY 1`,
   ]);
   return {
     agents: [...new Set(agentRows.map((row) => canonicalAgentKey(String(row.agent_key)) ?? String(row.agent_key)))].sort(),
@@ -645,6 +627,10 @@ export async function meta(sql: Sql) {
     milestones: milestoneRows.map((row) => ({ id: String(row.id), name: text(row.name), projectId: text(row.project_id) })),
     states: stateRows.map((row) => ({ name: text(row.state_name), type: text(row.state_type) })),
     labels: labelRows.map((row) => ({ id: String(row.id), name: text(row.name) })),
+    teams: teamRows.map((row) => ({ id: String(row.id), key: text(row.key), name: text(row.name) })),
+    assignees: assigneeRows.map((row) => ({ id: String(row.id), name: text(row.name) })),
+    cycles: cycleRows.map((row) => ({ id: String(row.id), name: text(row.name), number: nullableNum(row.number) })),
+    estimates: estimateRows.map((row) => num(row.estimate)),
   };
 }
 
