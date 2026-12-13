@@ -271,6 +271,14 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
   } catch (error) {
     console.error("digest cron failed", publicError(error));
   }
+  if (controller.cron === NIGHTLY) {
+    try {
+      const { writeNightlyArchive } = await import("./archive.ts");
+      await writeNightlyArchive(env);
+    } catch (error) {
+      console.error("archive cron failed", publicError(error));
+    }
+  }
   if (!env.DATABASE_URL) return;
   const nightly = controller.cron === NIGHTLY;
   if (!nightly) {

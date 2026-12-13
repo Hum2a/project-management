@@ -16,6 +16,11 @@ export interface Env {
     run(model: string, inputs: Record<string, unknown>): Promise<unknown>;
   };
   ASSETS: Fetcher;
+  /**
+   * Optional R2 bucket for the nightly JSONL archive.
+   * Leave it unbound until the bucket exists; the cron skips the upload.
+   */
+  ARCHIVE?: R2Bucket;
 }
 
 export function publicError(error: unknown): string {

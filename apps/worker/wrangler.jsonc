@@ -27,6 +27,8 @@
   // unfinished sync, and during the 22:00 Europe/London hour it can retry a
   // failed digest. 21:00 UTC is 22:00 London in BST; 22:00 UTC is 22:00 London
   // in GMT. The worker sends only when the London hour is 22.
+  // ARCHIVE is an optional R2 binding for the nightly JSONL backup.
+  // It stays out of this file until the bucket exists, so deploy does not fail.
   "triggers": {
     "crons": ["0 3 * * *", "*/15 * * * *", "0 21 * * *", "0 22 * * *"]
   }

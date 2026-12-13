@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useApi } from "@/lib/api";
+import { adminHeaders, useApi } from "@/lib/api";
 import { formatWhenTime } from "@/lib/format";
 
 interface SyncHealth {
@@ -34,6 +36,22 @@ interface SyncHealth {
 
 export function SyncPage() {
   const { data, error, loading } = useApi<SyncHealth>("/api/sync");
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  async function downloadArchive() {
+    setArchiveError(null);
+    const response = await fetch("/api/archive.jsonl", { headers: adminHeaders() });
+    if (!response.ok) {
+      setArchiveError(response.status === 401 ? "Admin token required." : "Archive download failed.");
+      return;
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "archive.jsonl";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Sync"><ErrorState message={error ?? "No data"} /></Page>;
   const empty = !data.updatedAt && !data.lastWebhookAt;
@@ -73,6 +91,10 @@ export function SyncPage() {
         </Card>
       </div>
       {data.lastError ? <p className="text-sm text-destructive">Last error: {data.lastError}</p> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" onClick={() => void downloadArchive()}>Download archive</Button>
+        {archiveError ? <p className="text-sm text-destructive">{archiveError}</p> : null}
+      </div>
       <Card>
         <CardHeader>
           <CardTitle>Recent runs</CardTitle>
