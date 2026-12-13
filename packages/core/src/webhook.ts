@@ -294,6 +294,18 @@ function applyIssue(
         catalog,
       }),
     );
+    if (updatedFrom && typeof updatedFrom.description === "string") {
+      change.events.push({
+        issueId: id,
+        eventType: "description_changed",
+        occurredAt,
+        actorId: actor.id,
+        actorName: actor.name,
+        source: "webhook",
+        externalId: `${webhookId}:description`,
+        payload: { from: updatedFrom.description, to: issue.description },
+      });
+    }
     if (change.events.every((item) => !item.externalId.startsWith(webhookId))) {
       change.events.push({
         issueId: id,

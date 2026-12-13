@@ -85,6 +85,15 @@ export function describeEvent(eventType: string, payload: unknown): EventDescrip
       if (from) return { text: `Unassigned from ${from}`, agentKeys };
       return { text: "Agent changed", agentKeys };
     }
+    case "description_changed": {
+      const from = str(p.from);
+      const to = str(p.to);
+      if (from || to) return { text: "Description updated", agentKeys: [] };
+      return {
+        text: "Description updated. Linear history does not include the previous or next body.",
+        agentKeys: [],
+      };
+    }
     case "title_changed": {
       const from = str(p.from);
       const to = str(p.to);
