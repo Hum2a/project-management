@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { AgentMark } from "@/components/agent-mark";
+import { issueHref, SourceBadge } from "@/components/source-badge";
 import { Badge } from "@/components/ui/badge";
 import type { IssueItem } from "@/lib/types";
 import { agentLabel } from "@/lib/agents";
@@ -12,10 +13,11 @@ export function stateVariant(type: string | null): "default" | "secondary" | "ou
   return "outline";
 }
 
-export function IssueTitle({ issue }: { issue: Pick<IssueItem, "id" | "identifier" | "title"> }) {
+export function IssueTitle({ issue }: { issue: Pick<IssueItem, "id" | "identifier" | "displayId" | "sourceKind" | "title"> }) {
   return (
-    <Link to={`/issues/${issue.identifier ?? issue.id}`} className="group flex min-w-0 items-baseline gap-2">
-      <span className="shrink-0 font-medium text-muted-foreground">{issue.identifier}</span>
+    <Link to={issueHref(issue)} className="group flex min-w-0 items-baseline gap-2">
+      <SourceBadge kind={issue.sourceKind} />
+      <span className="shrink-0 font-medium text-muted-foreground">{issue.displayId ?? issue.identifier}</span>
       <span className="truncate group-hover:underline">{issue.title}</span>
     </Link>
   );

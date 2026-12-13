@@ -18,6 +18,10 @@ const RecapPage = lazy(() => import("@/views/recap").then((module) => ({ default
 const GalaxyPage = lazy(() => import("@/views/galaxy").then((module) => ({ default: module.GalaxyPage })));
 const SearchPage = lazy(() => import("@/views/search").then((module) => ({ default: module.SearchPage })));
 const DocumentPage = lazy(() => import("@/views/document").then((module) => ({ default: module.DocumentPage })));
+const SourcesPage = lazy(() => import("@/views/sources").then((module) => ({ default: module.SourcesPage })));
+const PullsPage = lazy(() => import("@/views/pulls").then((module) => ({ default: module.PullsPage })));
+const CiPage = lazy(() => import("@/views/ci").then((module) => ({ default: module.CiPage })));
+const PendingPage = lazy(() => import("@/views/pending").then((module) => ({ default: module.PendingPage })));
 
 function PageRoute({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
@@ -43,6 +47,10 @@ export function App() {
           <Route path="galaxy" element={<PageRoute><GalaxyPage /></PageRoute>} />
           <Route path="search" element={<PageRoute><SearchPage /></PageRoute>} />
           <Route path="documents/:id" element={<PageRoute><DocumentPage /></PageRoute>} />
+          <Route path="sources" element={<PageRoute><SourcesPage /></PageRoute>} />
+          <Route path="pulls" element={<PageRoute><PullsPage /></PageRoute>} />
+          <Route path="ci" element={<PageRoute><CiPage /></PageRoute>} />
+          <Route path="pending" element={<PageRoute><PendingPage /></PageRoute>} />
         </Route>
       </Routes>
     </BrowserRouter>

@@ -37,6 +37,22 @@ export function normalizeSignatureHeader(header: string): string {
  * Verify Linear-Signature: HMAC-SHA256 of the raw request body, hex-encoded.
  * The secret is the LINEAR_WEBHOOK_SECRET value configured on the webhook.
  */
+/**
+ * GitHub `X-Hub-Signature-256` is `sha256=` plus the hex HMAC of the raw body.
+ * An empty secret never verifies, so the route stays off until the secret is set.
+ */
+export async function verifyGithubSignature(
+  rawBody: string,
+  header: string | null,
+  secret: string,
+): Promise<boolean> {
+  if (!header || !secret) return false;
+  const presented = normalizeSignatureHeader(header);
+  if (!/^[0-9a-f]{64}$/.test(presented)) return false;
+  const expected = await hmacSha256Hex(secret, rawBody);
+  return timingSafeEqualHex(expected, presented);
+}
+
 export async function verifyLinearSignature(
   rawBody: string,
   header: string | null,

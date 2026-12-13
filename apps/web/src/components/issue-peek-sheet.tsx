@@ -15,11 +15,11 @@ export function IssuePeekSheet({
   open,
   onOpenChange,
 }: {
-  issueRef: { id: string; identifier: string | null } | null;
+  issueRef: { id: string; identifier: string | null; displayId?: string | null } | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const path = issueRef && open ? `/api/issues/${encodeURIComponent(issueRef.identifier ?? issueRef.id)}` : null;
+  const path = issueRef && open ? `/api/issues/${encodeURIComponent(issueRef.displayId ?? issueRef.identifier ?? issueRef.id)}` : null;
   const { data, loading, error } = useApi<IssueDetail>(path);
 
   return (
@@ -27,7 +27,7 @@ export function IssuePeekSheet({
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
         <SheetHeader className="border-b px-4 py-3 text-left">
           <SheetTitle className="text-base leading-snug">
-            {issueRef?.identifier ? `${issueRef.identifier} ` : ""}
+            {issueRef?.displayId ?? issueRef?.identifier ? `${issueRef.displayId ?? issueRef.identifier} ` : ""}
             {data?.title ?? "Issue preview"}
           </SheetTitle>
           <SheetDescription className="sr-only">Side peek preview of the selected issue.</SheetDescription>
@@ -40,7 +40,7 @@ export function IssuePeekSheet({
         {issueRef ? (
           <div className="flex gap-2 border-t p-4">
             <Button asChild size="sm">
-              <Link to={`/issues/${issueRef.identifier ?? issueRef.id}`} onClick={() => onOpenChange(false)}>
+              <Link to={`/issues/${encodeURIComponent(issueRef.displayId ?? issueRef.identifier ?? issueRef.id)}`} onClick={() => onOpenChange(false)}>
                 Open issue
               </Link>
             </Button>

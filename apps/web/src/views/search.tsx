@@ -56,8 +56,8 @@ function Results({ data }: { data: SearchResponse }) {
     <div className="flex flex-col gap-6">
       <Group title="Issues" count={data.issues.length}>
         {data.issues.map((issue) => (
-          <Link key={issue.id} to={`/issues/${issue.identifier ?? issue.id}`} className="flex flex-col gap-0.5 hover:underline">
-            <span>{issue.identifier} {issue.title}</span>
+          <Link key={issue.id} to={`/issues/${encodeURIComponent(issue.displayId ?? issue.identifier ?? issue.id)}`} className="flex flex-col gap-0.5 hover:underline">
+            <span>{issue.displayId ?? issue.identifier} {issue.title}</span>
             <span className="text-sm text-muted-foreground"><SearchSnippet value={issue.snippet ?? issue.title} /></span>
           </Link>
         ))}

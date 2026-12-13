@@ -11,18 +11,21 @@ import {
   resolveDigestDate,
   resolveTimeZone,
   verifyAccessJwt,
+  githubProvider,
+  parseAgentMap,
   verifyLinearSignature,
   webhookReceiptId,
   type LabelRef,
   type RateBucket,
 } from "@pm/core";
-import { applyChangeSet, getSql, text } from "./db.ts";
+import { applyChangeSet, getSql, num, text } from "./db.ts";
 import type { Env } from "./env.ts";
 import { publicError } from "./env.ts";
 import {
   activity,
   agentProfile,
   agents,
+  ciReport,
   dataQuality,
   documentDetail,
   flow,
@@ -31,14 +34,19 @@ import {
   meta,
   overview,
   patterns,
+  pendingIssues,
   projectDetail,
   projects,
+  pullDashboard,
+  repoMaps,
+  saveRepoMap,
   search,
   syncHealth,
   yearRecap,
 } from "./read.ts";
 import { previewDigest, sendDigest } from "./digest.ts";
-import { executeSync, runScheduled } from "./sync.ts";
+import { readFilter } from "./filter.ts";
+import { executeSync, resetSource, runScheduled } from "./sync.ts";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -89,30 +97,69 @@ app.use("*", async (c, next) => {
 
 app.get("/api/health", (c) => c.json({ ok: true }));
 
-app.get("/api/overview", (c) => withDb(c, (sql) => overview(sql, resolveTimeZone(c.req.query("tz")))));
-app.get("/api/agents", (c) => withDb(c, (sql) => agents(sql, resolveTimeZone(c.req.query("tz")))));
-app.get("/api/agents/:key", (c) => withDb(c, (sql) => agentProfile(sql, c.req.param("key"), resolveTimeZone(c.req.query("tz")))));
-app.get("/api/projects", (c) => withDb(c, (sql) => projects(sql)));
+const filterOf = (c: { req: { query: (name: string) => string | undefined } }) =>
+  readFilter({ source: c.req.query("source"), scope: c.req.query("scope") });
+
+app.get("/api/overview", (c) => withDb(c, (sql) => overview(sql, resolveTimeZone(c.req.query("tz")), filterOf(c))));
+app.get("/api/agents", (c) => withDb(c, (sql) => agents(sql, resolveTimeZone(c.req.query("tz")), filterOf(c))));
+app.get("/api/agents/:key", (c) => withDb(c, (sql) => agentProfile(sql, c.req.param("key"), resolveTimeZone(c.req.query("tz")), filterOf(c))));
+app.get("/api/projects", (c) => withDb(c, (sql) => projects(sql, filterOf(c))));
 app.get("/api/projects/:id", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
-  const detail = await projectDetail(getSql(c.env.DATABASE_URL), c.req.param("id"));
+  const detail = await projectDetail(getSql(c.env.DATABASE_URL), c.req.param("id"), filterOf(c));
   if (!detail) return c.json({ error: "not found" }, 404);
   return c.json(detail);
 });
-app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, resolveTimeZone(c.req.query("tz")))));
+app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, resolveTimeZone(c.req.query("tz")), filterOf(c))));
 app.get("/api/activity", (c) =>
-  withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40))),
+  withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40), filterOf(c))),
 );
-app.get("/api/patterns", (c) => withDb(c, (sql) => patterns(sql, resolveTimeZone(c.req.query("tz")))));
+app.get("/api/patterns", (c) => withDb(c, (sql) => patterns(sql, resolveTimeZone(c.req.query("tz")), filterOf(c))));
 app.get("/api/quality", (c) => withDb(c, (sql) => dataQuality(sql)));
 app.get("/api/issues", (c) => withDb(c, (sql) => issueList(sql, c.req.query())));
+app.get("/api/pulls", (c) => withDb(c, (sql) => pullDashboard(sql, c.req.query())));
+app.get("/api/ci", (c) => withDb(c, (sql) => ciReport(sql, c.req.query())));
+app.get("/api/pending", (c) => withDb(c, (sql) => pendingIssues(sql, c.req.query())));
+app.get("/api/repo-maps", (c) => withDb(c, (sql) => repoMaps(sql)));
+app.post("/api/repo-maps", async (c) => {
+  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  const body = await c.req.json().catch(() => null) as { repo?: string; projectId?: string | null } | null;
+  const repo = body?.repo?.trim();
+  if (!repo) return c.json({ error: "repo is required" }, 400);
+  await saveRepoMap(getSql(c.env.DATABASE_URL), repo, body?.projectId?.trim() || null);
+  return c.json({ ok: true });
+});
 app.get("/api/issues/:id", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const detail = await issueDetail(getSql(c.env.DATABASE_URL), c.req.param("id"));
   if (!detail) return c.json({ error: "not found" }, 404);
   return c.json(detail);
 });
-app.get("/api/meta", (c) => withDb(c, (sql) => meta(sql)));
+app.get("/api/meta", (c) => withDb(c, (sql) => meta(sql, filterOf(c))));
+app.get("/api/sources", (c) => withDb(c, async (sql) => {
+  const rows = await sql`SELECT s.id, s.kind, s.name, s.config, s.sync_state, s.last_sync_at, s.last_error,
+      (SELECT count(*)::int FROM issues i WHERE i.source_id = s.id OR (s.id = 'linear' AND COALESCE(i.source_kind, 'linear') = 'linear' AND i.source_id IS NULL)) AS issues,
+      (SELECT count(*)::int FROM issues i WHERE (i.source_id = s.id OR (s.id = 'linear' AND COALESCE(i.source_kind, 'linear') = 'linear')) AND COALESCE(i.kind, 'issue') = 'pull_request') AS pull_requests
+    FROM sources s ORDER BY s.kind, s.name`;
+  return {
+    sources: rows.map((row) => {
+      const state = row.sync_state && typeof row.sync_state === "object" ? (row.sync_state as { backfill?: { phase?: string } }) : {};
+      const phase = state.backfill?.phase ?? "idle";
+      return {
+        id: String(row.id),
+        kind: text(row.kind),
+        name: text(row.name),
+        config: row.config ?? {},
+        phase,
+        lastSyncAt: text(row.last_sync_at),
+        lastError: text(row.last_error),
+        issues: num(row.issues),
+        pullRequests: num(row.pull_requests),
+      };
+    }),
+  };
+}));
 app.get("/api/search", (c) => withDb(c, (sql) => search(sql, c.req.query("q") ?? "")));
 app.get("/api/recap/:year", (c) => {
   const year = Number.parseInt(c.req.param("year"), 10);
@@ -179,14 +226,16 @@ app.post("/api/sync", async (c) => {
   if (limited(c.req.raw, "sync", 10)) return c.json({ error: "rate limited" }, 429);
   if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   let restart = false;
+  let sourceId: string | undefined;
   try {
     const body = await c.req.json();
     restart = Boolean(body && typeof body === "object" && "restart" in body && body.restart);
+    if (body && typeof body === "object" && "sourceId" in body && typeof body.sourceId === "string") sourceId = body.sourceId;
   } catch {
     restart = false;
   }
   try {
-    const result = await executeSync(c.env, { restart });
+    const result = await executeSync(c.env, { restart, sourceId });
     return c.json(result, result.error ? 502 : 200);
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
@@ -207,6 +256,19 @@ app.post("/api/digest/preview", async (c) => {
   }
 });
 
+app.post("/api/sources/:id/sync", async (c) => {
+  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  const sourceId = c.req.param("id");
+  await resetSource(getSql(c.env.DATABASE_URL), sourceId);
+  try {
+    const result = await executeSync(c.env, { restart: true, sourceId });
+    return c.json(result, result.error ? 502 : 200);
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
+  }
+});
+
 app.post("/api/digest/send", async (c) => {
   if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   const body = await readJsonObject(c.req.raw);
@@ -218,6 +280,76 @@ app.post("/api/digest/send", async (c) => {
     if (!result.ok) return c.json({ ok: false, date: result.date, error: result.error }, result.httpStatus);
     if (result.skipped) return c.json({ ok: true, date: result.date, skipped: true, reason: result.reason });
     return c.json({ ok: true, date: result.date, skipped: false, id: result.id, subject: result.subject });
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
+  }
+});
+
+app.post("/api/links", async (c) => {
+  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  const body = await c.req.json().catch(() => null) as { fromTicket?: string; toTicket?: string; linkType?: string } | null;
+  const fromTicket = body?.fromTicket?.trim();
+  const toTicket = body?.toTicket?.trim();
+  const linkType = body?.linkType?.trim() || "references";
+  if (!fromTicket || !toTicket) return c.json({ error: "fromTicket and toTicket are required" }, 400);
+  const id = `${fromTicket}|${toTicket}|${linkType}|manual`;
+  const sql = getSql(c.env.DATABASE_URL);
+  await sql`INSERT INTO ticket_links (id, from_ticket, to_ticket, link_type, detected_by, confidence, manual, suppressed)
+    VALUES (${id}, ${fromTicket}, ${toTicket}, ${linkType}, 'manual', 1, true, false)
+    ON CONFLICT (from_ticket, to_ticket, link_type, detected_by) DO UPDATE SET manual = true, suppressed = false`;
+  return c.json({ ok: true, id });
+});
+
+app.delete("/api/links", async (c) => {
+  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  const body = await c.req.json().catch(() => null) as { fromTicket?: string; toTicket?: string; linkType?: string } | null;
+  const fromTicket = body?.fromTicket?.trim();
+  const toTicket = body?.toTicket?.trim();
+  if (!fromTicket || !toTicket) return c.json({ error: "fromTicket and toTicket are required" }, 400);
+  const sql = getSql(c.env.DATABASE_URL);
+  const linkType = body?.linkType?.trim();
+  if (linkType) {
+    await sql`UPDATE ticket_links SET suppressed = true, manual = true
+      WHERE ((from_ticket = ${fromTicket} AND to_ticket = ${toTicket}) OR (from_ticket = ${toTicket} AND to_ticket = ${fromTicket}))
+        AND link_type = ${linkType}`;
+  } else {
+    await sql`UPDATE ticket_links SET suppressed = true, manual = true
+      WHERE (from_ticket = ${fromTicket} AND to_ticket = ${toTicket}) OR (from_ticket = ${toTicket} AND to_ticket = ${fromTicket})`;
+  }
+  return c.json({ ok: true });
+});
+
+app.post("/api/github/webhook", async (c) => {
+  const secret = c.env.GITHUB_WEBHOOK_SECRET;
+  if (!secret || !c.env.DATABASE_URL) return c.json({ error: "webhook is not configured" }, 503);
+  const raw = await c.req.text();
+  const headers = { get: (name: string) => c.req.header(name) ?? null };
+  if (!(await githubProvider.verifyWebhook(raw, headers, secret))) return c.json({ error: "invalid signature" }, 401);
+  const event = c.req.header("x-github-event") ?? "";
+  if (event === "ping") return c.json({ ok: true, ping: true });
+  try {
+    const sql = getSql(c.env.DATABASE_URL);
+    const delivery = c.req.header("x-github-delivery");
+    const receiptId = await webhookReceiptId(delivery ? `github:${delivery}` : null, raw);
+    const inserted = await sql`INSERT INTO webhook_receipts (id, webhook_id, type, action, payload, applied)
+      VALUES (${receiptId}, ${c.req.header("x-github-hook-id")}, ${event}, ${c.req.header("x-github-delivery")}, ${raw}::jsonb, false)
+      ON CONFLICT (id) DO NOTHING
+      RETURNING id`;
+    if (inserted.length === 0) {
+      const existing = await sql`SELECT applied FROM webhook_receipts WHERE id = ${receiptId}`;
+      if (existing[0]?.applied === true) return c.json({ ok: true, duplicate: true });
+    }
+    const change = await githubProvider.handleWebhook(raw, headers, {
+      source: { id: "github", kind: "github", name: "GitHub", config: {} },
+      cursor: null,
+      credentials: { token: c.env.GITHUB_TOKEN, webhookSecret: secret },
+      agentMap: parseAgentMap(c.env.GITHUB_AGENT_MAP),
+    });
+    await applyChangeSet(sql, change);
+    await sql`UPDATE webhook_receipts SET applied = true WHERE id = ${receiptId}`;
+    return c.json({ ok: true, event });
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
   }

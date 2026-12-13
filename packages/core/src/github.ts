@@ -1,5 +1,5 @@
 import { asArray, asRecord, num, str, timestamp } from "./json.ts";
-import type { GithubPendingWrite } from "./types.ts";
+import type { GithubPendingWrite, RepoCommitWrite } from "./types.ts";
 
 export const GITHUB_PENDING_QUERY = "label:linear-pending is:issue user:Hum2a";
 
@@ -28,6 +28,10 @@ export function parseGithubPending(
     if (!url || number == null || !title) continue;
     const repo = repoFromUrl(url);
     if (!repo) continue;
+    const labels = (asArray(row.labels) ?? [])
+      .map((label) => str(asRecord(label)?.name))
+      .filter((name): name is string => Boolean(name));
+    const agent = labels.find((name) => name.toLowerCase().startsWith("agent:"))?.slice(6).toLowerCase() ?? null;
     items.push({
       repo,
       number,
@@ -36,6 +40,9 @@ export function parseGithubPending(
       state: str(row.state) ?? "open",
       updatedAt: timestamp(row.updated_at),
       syncedAt,
+      body: typeof row.body === "string" ? row.body : null,
+      labels,
+      agentKey: agent,
     });
   }
   return { items, total: num(record?.total_count) ?? items.length };
@@ -44,6 +51,25 @@ export function parseGithubPending(
 function repoFromUrl(url: string): string | null {
   const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/\d+/.exec(url);
   return match?.[1] ?? null;
+}
+
+/** GitHub `/stats/commit_activity`: weekly buckets with seven daily counts. */
+export function parseCommitActivity(body: unknown, repo: string): RepoCommitWrite[] {
+  const weeks = asArray(body) ?? [];
+  const recent = weeks.slice(-16);
+  const rows: RepoCommitWrite[] = [];
+  for (const week of recent) {
+    const record = asRecord(week);
+    const start = num(record?.week);
+    const days = asArray(record?.days);
+    if (start == null || !days) continue;
+    days.forEach((count, index) => {
+      const commits = num(count) ?? 0;
+      const date = new Date((start + index * 86400) * 1000);
+      rows.push({ repo, day: date.toISOString().slice(0, 10), commits });
+    });
+  }
+  return rows;
 }
 
 export function isPullRequestUrl(url: string | null): boolean {

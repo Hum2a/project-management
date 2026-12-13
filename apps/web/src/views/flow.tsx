@@ -3,12 +3,12 @@ import { Page } from "@/components/page";
 import { BucketChart, TrendChart } from "@/components/series-chart";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useApi } from "@/lib/api";
+import { useSourcedApi } from "@/lib/api";
 import { shortDay } from "@/lib/format";
 import type { FlowResponse, IssueItem } from "@/lib/types";
 
 export function FlowPage() {
-  const { data, error, loading } = useApi<FlowResponse>("/api/flow");
+  const { data, error, loading } = useSourcedApi<FlowResponse>("/api/flow");
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Flow"><ErrorState message={error ?? "No data"} /></Page>;
   return (

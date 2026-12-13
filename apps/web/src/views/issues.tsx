@@ -4,6 +4,7 @@ import { applySearchToParams, priorityLabel, SEARCH_HINTS } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
 import { IssuePeekSheet } from "@/components/issue-peek-sheet";
 import { IssueMeta, IssueTitle, stateVariant } from "@/components/issue-row";
+import { issueHref } from "@/components/source-badge";
 import { isShortcutSuppressed, isTypingTarget } from "@/lib/keyboard";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
@@ -20,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { registerFocusIssuesSearch } from "@/lib/shortcut-actions";
-import { useApi } from "@/lib/api";
+import { useApi, useSourcedApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
 import { formatDuration, formatWhen } from "@/lib/format";
 import type { IssueItem, MetaResponse } from "@/lib/types";
@@ -65,7 +66,7 @@ export function IssuesPage() {
   const [draft, setDraft] = useState(queryText);
   const meta = useApi<MetaResponse>("/api/meta");
   const query = params.toString();
-  const list = useApi<{ page: number; pageSize: number; total: number; issues: IssueItem[] }>(`/api/issues?${query}`);
+  const list = useSourcedApi<{ page: number; pageSize: number; total: number; issues: IssueItem[] }>(`/api/issues?${query}`);
   const issues = list.data?.issues ?? [];
 
   useEffect(() => {
@@ -115,7 +116,7 @@ export function IssuesPage() {
       if (key === "Enter") {
         event.preventDefault();
         const issue = issues[selectedIndex];
-        if (issue) navigate(`/issues/${issue.identifier ?? issue.id}`);
+        if (issue) navigate(issueHref(issue));
         return;
       }
       if (key === " " || key === "Spacebar") {
@@ -340,7 +341,7 @@ export function IssuesPage() {
                 }`}
                 onMouseEnter={() => setSelectedIndex(index)}
                 onClick={() => setSelectedIndex(index)}
-                onDoubleClick={() => navigate(`/issues/${issue.identifier ?? issue.id}`)}
+                onDoubleClick={() => navigate(issueHref(issue))}
               >
                 <IssueTitle issue={issue} />
                 <IssueMeta issue={issue} />
@@ -350,7 +351,7 @@ export function IssuesPage() {
         </div>
       )}
       <IssuePeekSheet
-        issueRef={peekIssue ? { id: peekIssue.id, identifier: peekIssue.identifier } : null}
+        issueRef={peekIssue ? { id: peekIssue.id, identifier: peekIssue.identifier, displayId: peekIssue.displayId } : null}
         open={peekOpen}
         onOpenChange={setPeekOpen}
       />

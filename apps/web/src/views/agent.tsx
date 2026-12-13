@@ -7,19 +7,19 @@ import { BucketChart, TrendChart } from "@/components/series-chart";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { agentLabel } from "@/lib/agents";
-import { useApi } from "@/lib/api";
+import { useSourcedApi } from "@/lib/api";
 import { formatDuration, formatWhenTime, shortDay } from "@/lib/format";
 import type { AgentProfile } from "@/lib/types";
 
 export function AgentPage() {
   const { key = "" } = useParams();
-  const { data, error, loading } = useApi<AgentProfile>(key ? `/api/agents/${encodeURIComponent(key)}` : null);
+  const { data, error, loading } = useSourcedApi<AgentProfile>(key ? `/api/agents/${encodeURIComponent(key)}` : null);
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Agent"><ErrorState message={error ?? "No data"} /></Page>;
   return (
     <Page
       title={agentLabel(data.agentKey)}
-      description={`${data.done} done · ${data.wip} in flight · median cycle ${formatDuration(data.medianCycleMs)}`}
+      description={`${data.done} done · ${data.wip} in flight · ${data.prsMerged ?? 0} PRs merged of ${data.prsOpened ?? 0} opened · median cycle ${formatDuration(data.medianCycleMs)}`}
       actions={<AgentMark agentKey={data.agentKey} className="size-9 text-sm" />}
     >
       <Card>

@@ -4,12 +4,12 @@ import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { useApi } from "@/lib/api";
+import { useSourcedApi } from "@/lib/api";
 import { formatWhen, percent } from "@/lib/format";
 import type { ProjectRow } from "@/lib/types";
 
 export function ProjectsPage() {
-  const { data, error, loading } = useApi<{ projects: ProjectRow[] }>("/api/projects");
+  const { data, error, loading } = useSourcedApi<{ projects: ProjectRow[] }>("/api/projects");
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Projects"><ErrorState message={error ?? "No data"} /></Page>;
   return (

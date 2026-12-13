@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 
 export class ApiError extends Error {
   status: number;
@@ -41,4 +42,19 @@ export function useApi<T>(path: string | null) {
   }, [path]);
 
   return { data, error, loading };
+}
+
+export function withSource(path: string, params: URLSearchParams): string {
+  const url = new URL(path, "http://local");
+  const source = params.get("source");
+  const scope = params.get("scope");
+  if (source && source !== "all") url.searchParams.set("source", source);
+  if (scope && scope !== "all") url.searchParams.set("scope", scope);
+  return `${url.pathname}${url.search}`;
+}
+
+/** Same as useApi, plus the shell's source and scope filters. */
+export function useSourcedApi<T>(path: string | null) {
+  const [params] = useSearchParams();
+  return useApi<T>(path ? withSource(path, params) : null);
 }

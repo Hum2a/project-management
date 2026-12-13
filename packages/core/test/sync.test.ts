@@ -69,6 +69,13 @@ describe("backfill pagination", () => {
     const second = bodies[1] as { query: string; variables: { after: string | null } };
     expect(first.query).toBe(ISSUES_QUERY);
     expect(first.query).toContain("includeArchived: true");
+    expect(first.query).toContain("slaStartedAt");
+    expect(first.query).toContain("branchName");
+    expect(first.query).toContain("subscribers");
+    expect(first.query).toContain("reactions");
+    expect(first.query).toContain("parent");
+    expect(result.batches[0]?.issues[0]?.displayId).toBe("linear:LAB-issue-a");
+    expect(result.batches[0]?.issues[0]?.sourceKind).toBe("linear");
     expect(first.variables.after).toBeNull();
     expect(second.variables.after).toBe("cursor-2");
     expect(result.batches[0]?.issues.map((issue) => issue.id)).toEqual(["issue-a"]);
