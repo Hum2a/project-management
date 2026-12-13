@@ -772,3 +772,49 @@ export function effortByAgent(
     })
     .sort((a, b) => b.points - a.points || b.completed - a.completed);
 }
+
+/* ---- Project burndown / forecast / scope (#35, #36, #37) ---- */
+
+export interface BurndownPoint {
+  weekStart: number;
+  remaining: number;
+  scope: number;
+  completed: number;
+  ideal: number | null;
+}
+
+export function burndownSeries(
+  issues: readonly InsightIssue[],
+  project: InsightProject,
+  now: Date,
+  mode: "count" | "points" = "count",
+  weeks = 16,
+): BurndownPoint[] {
+  const mine = issues.filter((issue) => issue.projectId === project.id && !issue.deletedAt);
+  const weight = (issue: InsightIssue) => (mode === "points" ? (issue.estimate ?? 0) : 1);
+  const { y, m, d, dow } = londonParts(now);
+  const monday = addLondonDays(y, m, d, -(dow - 1));
+  const thisWeek = londonMidnight(monday.y, monday.m, monday.d);
+  const startMs = project.startDate ? ts(`${project.startDate.slice(0, 10)}T00:00:00Z`) : null;
+  const targetMs = project.targetDate ? ts(`${project.targetDate.slice(0, 10)}T00:00:00Z`) : null;
+  const totalScope = mine.reduce((sum, issue) => sum + weight(issue), 0);
+  return Array.from({ length: weeks }, (_, index) => {
+    const weekStart = thisWeek - (weeks - 1 - index) * 7 * DAY_MS;
+    const weekEnd = weekStart + 7 * DAY_MS;
+    const scope = mine
+      .filter((issue) => (ts(issue.createdAt) ?? Number.POSITIVE_INFINITY) < weekEnd)
+      .reduce((sum, issue) => sum + weight(issue), 0);
+    const completed = mine
+      .filter((issue) => {
+        const at = ts(issue.completedAt);
+        return at != null && at < weekEnd;
+      })
+      .reduce((sum, issue) => sum + weight(issue), 0);
+    let ideal: number | null = null;
+    if (startMs != null && targetMs != null && targetMs > startMs) {
+      const fraction = Math.min(1, Math.max(0, (weekEnd - startMs) / (targetMs - startMs)));
+      ideal = Math.round(totalScope * (1 - fraction) * 10) / 10;
+    }
+    return { weekStart, remaining: scope - completed, scope, completed, ideal };
+  });
+}
