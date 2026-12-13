@@ -154,6 +154,7 @@ export function IssuesPage() {
     const next = new URLSearchParams(params);
     if (!value || value === "all") next.delete(key);
     else next.set(key, value);
+    if ((key === "from" || key === "to") && value) next.set("range", "custom");
     next.delete("page");
     setParams(next);
   }

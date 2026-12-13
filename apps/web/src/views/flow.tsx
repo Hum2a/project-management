@@ -1,20 +1,119 @@
+import { useState } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 import { IssueMeta, IssueTitle } from "@/components/issue-row";
 import { Page } from "@/components/page";
-import { BucketChart, TrendChart } from "@/components/series-chart";
+import { BucketChart, CycleScatter, StackedBarChart, TrendChart } from "@/components/series-chart";
 import { ErrorState, PageSkeleton } from "@/components/states";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useLayoutMode } from "@/hooks/use-layout";
+import { agentColor, agentLabel } from "@/lib/agents";
 import { useSourcedApi } from "@/lib/api";
 import { shortDay } from "@/lib/format";
-import type { FlowResponse, IssueItem } from "@/lib/types";
+import { withScope } from "@/lib/scope";
+import type { CycleResponse, FlowResponse, IssueItem, VelocityResponse } from "@/lib/types";
 
 export function FlowPage() {
   const mobile = useLayoutMode() === "mobile";
+  const [params] = useSearchParams();
+  const [unit, setUnit] = useState<"issues" | "points">("issues");
+  const navigate = useNavigate();
   const { data, error, loading } = useSourcedApi<FlowResponse>("/api/flow");
+  const velocity = useSourcedApi<VelocityResponse>(`/api/velocity?unit=${unit}`);
+  const cycle = useSourcedApi<CycleResponse>("/api/cycle-time");
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Flow"><ErrorState message={error ?? "No data"} /></Page>;
+  const velocitySeries = (velocity.data?.series ?? []).map((row) => ({ ...row, label: shortDay(String(row.week ?? "")) }));
+  const velocityAgents = (velocity.data?.agents ?? []).map((key) => ({ key, label: agentLabel(key), color: agentColor(key) }));
   return (
     <Page title="Flow" description={data.note}>
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between gap-3">
+          <div>
+            <CardTitle>Velocity</CardTitle>
+            <CardDescription>
+              Weekly completions by agent, with a 4-week rolling average. Hover a week to see each agent.
+              {velocity.data?.unestimated ? ` ${velocity.data.unestimated} completed issues have no estimate and add nothing to points.` : ""}
+            </CardDescription>
+          </div>
+          <div className="flex gap-1">
+            <Button size="sm" variant={unit === "issues" ? "default" : "outline"} onClick={() => setUnit("issues")}>Issues</Button>
+            <Button size="sm" variant={unit === "points" ? "default" : "outline"} onClick={() => setUnit("points")}>Points</Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {velocity.error ? <ErrorState message={velocity.error} /> : null}
+          {velocity.loading ? <p className="text-muted-foreground">Loading velocity…</p> : null}
+          {!velocity.loading && velocitySeries.length === 0 ? <p className="text-muted-foreground">No completions in this range.</p> : null}
+          {velocitySeries.length > 0 ? <StackedBarChart data={velocitySeries} series={velocityAgents} /> : null}
+        </CardContent>
+      </Card>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Cycle time</CardTitle>
+            <CardDescription>
+              {cycle.data?.note} {cycle.data ? `${cycle.data.missingPickup} completed issues have no pickup time.` : ""}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {cycle.data ? (
+              <TrendChart
+                data={cycle.data.weeks.map((row) => ({
+                  label: shortDay(row.week),
+                  p50: row.cycleP50 == null ? null : Math.round(row.cycleP50 / 3_600_000),
+                  p85: row.cycleP85 == null ? null : Math.round(row.cycleP85 / 3_600_000),
+                  p95: row.cycleP95 == null ? null : Math.round(row.cycleP95 / 3_600_000),
+                }))}
+                config={{
+                  p50: { label: "p50 hours", color: "var(--chart-2)" },
+                  p85: { label: "p85 hours", color: "var(--chart-1)" },
+                  p95: { label: "p95 hours", color: "var(--chart-4)" },
+                }}
+              />
+            ) : null}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Lead time</CardTitle>
+            <CardDescription>Hours from creation to completion.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {cycle.data ? (
+              <TrendChart
+                data={cycle.data.weeks.map((row) => ({
+                  label: shortDay(row.week),
+                  p50: row.leadP50 == null ? null : Math.round(row.leadP50 / 3_600_000),
+                  p85: row.leadP85 == null ? null : Math.round(row.leadP85 / 3_600_000),
+                  p95: row.leadP95 == null ? null : Math.round(row.leadP95 / 3_600_000),
+                }))}
+                config={{
+                  p50: { label: "p50 hours", color: "var(--chart-2)" },
+                  p85: { label: "p85 hours", color: "var(--chart-1)" },
+                  p95: { label: "p95 hours", color: "var(--chart-4)" },
+                }}
+              />
+            ) : null}
+          </CardContent>
+        </Card>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Completed issues</CardTitle>
+          <CardDescription>Each point is one issue. Click it to open the issue.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {cycle.data && cycle.data.points.length > 0 ? (
+            <CycleScatter
+              points={cycle.data.points.flatMap((point) => point.completedAt ? [{ id: point.id, x: Date.parse(point.completedAt), y: point.cycleMs / 3_600_000 }] : [])}
+              onOpen={(id) => navigate(withScope(`/issues/${id}`, params))}
+            />
+          ) : (
+            <p className="text-muted-foreground">{cycle.data ? "No issues with a pickup time in this range." : "Loading cycle time…"}</p>
+          )}
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle>Cumulative flow</CardTitle>

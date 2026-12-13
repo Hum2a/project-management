@@ -119,9 +119,13 @@ export {
   bucketDurations,
   calendarDay,
   completionStreak,
+  percentileCont,
   projectEta,
   resolveTimeZone,
+  rollingAverage,
 } from "./metrics.ts";
+export { resolveScope, startOfZonedDay } from "./scope.ts";
+export type { RangeKey, ResolvedScope } from "./scope.ts";
 export type { RateBucket } from "./metrics.ts";
 export { diffArchive } from "./reconcile.ts";
 export type { ArchiveDiff, Stamp } from "./reconcile.ts";

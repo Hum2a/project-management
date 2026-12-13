@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { SearchSnippet } from "@/components/search-snippet";
 import { api } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
 import { pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
+import { withScope } from "@/lib/scope";
 import type { SearchResponse } from "@/lib/types";
 import {
   Command,
@@ -73,6 +74,7 @@ export function CommandMenu({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [params] = useSearchParams();
   const { theme, setTheme } = useTheme();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResponse>(EMPTY_RESULTS);
@@ -115,7 +117,7 @@ export function CommandMenu({
   function go(path: string, label: string, group: string) {
     pushCommandRecent({ path, label, group });
     onOpenChange(false);
-    navigate(path);
+    navigate(withScope(path, params));
   }
 
   function exportCurrentView() {

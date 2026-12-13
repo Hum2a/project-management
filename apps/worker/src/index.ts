@@ -9,6 +9,7 @@ import {
   receiptReplayAction,
   readWebhookTimestamp,
   resolveDigestDate,
+  resolveScope,
   resolveTimeZone,
   verifyAccessJwt,
   githubProvider,
@@ -18,6 +19,7 @@ import {
   type LabelRef,
   type RateBucket,
 } from "@pm/core";
+import { cycleTime, velocity } from "./analytics.ts";
 import { applyChangeSet, getSql, num, text } from "./db.ts";
 import type { Env } from "./env.ts";
 import { publicError } from "./env.ts";
@@ -104,9 +106,11 @@ app.get("/api/health", (c) => c.json({ ok: true }));
 const filterOf = (c: { req: { query: (name: string) => string | undefined } }) =>
   readFilter({ source: c.req.query("source"), scope: c.req.query("scope") });
 
-app.get("/api/overview", (c) => withDb(c, (sql) => overview(sql, resolveTimeZone(c.req.query("tz")), filterOf(c))));
-app.get("/api/agents", (c) => withDb(c, (sql) => agents(sql, resolveTimeZone(c.req.query("tz")), filterOf(c))));
-app.get("/api/agents/:key", (c) => withDb(c, (sql) => agentProfile(sql, c.req.param("key"), resolveTimeZone(c.req.query("tz")), filterOf(c))));
+app.get("/api/overview", (c) => withDb(c, (sql) => overview(sql, readScope(c), filterOf(c))));
+app.get("/api/agents", (c) => withDb(c, (sql) => agents(sql, readScope(c), filterOf(c))));
+app.get("/api/agents/:key", (c) => withDb(c, (sql) => agentProfile(sql, c.req.param("key"), readScope(c), filterOf(c))));
+app.get("/api/velocity", (c) => withDb(c, (sql) => velocity(sql, readScope(c), c.req.query("unit") === "points" ? "points" : "issues")));
+app.get("/api/cycle-time", (c) => withDb(c, (sql) => cycleTime(sql, readScope(c))));
 app.get("/api/projects", (c) => withDb(c, (sql) => projects(sql, filterOf(c))));
 app.get("/api/projects/:id", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
@@ -115,11 +119,11 @@ app.get("/api/projects/:id", async (c) => {
   return c.json(detail);
 });
 app.get("/api/insights", (c) => withDb(c, (sql) => insights(sql, filterOf(c))));
-app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, resolveTimeZone(c.req.query("tz")), filterOf(c))));
+app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, readScope(c), filterOf(c))));
 app.get("/api/activity", (c) =>
-  withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40), filterOf(c))),
+  withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40), readScope(c), filterOf(c))),
 );
-app.get("/api/patterns", (c) => withDb(c, (sql) => patterns(sql, resolveTimeZone(c.req.query("tz")), filterOf(c))));
+app.get("/api/patterns", (c) => withDb(c, (sql) => patterns(sql, readScope(c), filterOf(c))));
 app.get("/api/quality", (c) => withDb(c, (sql) => dataQuality(sql)));
 app.get("/api/issues", (c) => withDb(c, (sql) => issueList(sql, c.req.query())));
 app.get("/api/issues.csv", async (c) => {
@@ -496,6 +500,16 @@ async function isAdmin(request: Request, env: Env): Promise<boolean> {
   if (!jwt) return false;
   const result = await verifyAccessJwt(jwt, Date.now());
   return result.ok;
+}
+
+function readScope(c: { req: { query: (key: string) => string | undefined } }) {
+  return resolveScope({
+    range: c.req.query("range"),
+    from: c.req.query("from"),
+    to: c.req.query("to"),
+    agent: c.req.query("agent"),
+    timeZone: c.req.query("tz"),
+  });
 }
 
 async function withDb(

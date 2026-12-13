@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { IssueTitle } from "@/components/issue-row";
 import { Page } from "@/components/page";
 import { BucketChart } from "@/components/series-chart";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useSearchParams } from "react-router";
 import { useLayoutMode } from "@/hooks/use-layout";
 import { api, useSourcedApi, withSource } from "@/lib/api";
 import { formatWhenTime } from "@/lib/format";
@@ -18,6 +18,9 @@ export function ActivityPage() {
   const initial = useSourcedApi<{ events: ActivityEvent[] }>("/api/activity");
   const [extra, setExtra] = useState<ActivityEvent[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
+  useEffect(() => {
+    setExtra([]);
+  }, [params]);
   if (patterns.loading || initial.loading) return <PageSkeleton />;
   if (patterns.error || initial.error || !patterns.data || !initial.data) {
     return <Page title="Activity"><ErrorState message={patterns.error ?? initial.error ?? "No data"} /></Page>;

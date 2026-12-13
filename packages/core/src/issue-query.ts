@@ -1,4 +1,5 @@
 import { KNOWN_AGENTS, agentKeysMatching, canonicalAgentSql } from "./agents.ts";
+import { resolveScope } from "./scope.ts";
 
 /** Issue list filters, search operators, and a whitelist sort clause. */
 
@@ -96,6 +97,8 @@ export interface IssueListQuery {
   stale?: string;
   from?: string;
   to?: string;
+  range?: string;
+  tz?: string;
   sort?: string;
   dir?: string;
   page?: string;
@@ -284,8 +287,9 @@ export function issueFilterSql(query: IssueListQuery): IssueFilterSql {
     where.push(`NOT EXISTS (SELECT 1 FROM ticket_links filter_mirror WHERE filter_mirror.suppressed = false AND filter_mirror.link_type = 'mirror' AND filter_mirror.from_ticket = i.id)`);
   }
 
-  if (query.from && isTimestamp(query.from)) where.push(`i.created_at >= ${bind(query.from)}::timestamptz`);
-  if (query.to && isTimestamp(query.to)) where.push(`i.created_at < ${bind(query.to)}::timestamptz`);
+  const bounds = resolveScope({ range: query.range, from: query.from, to: query.to, timeZone: query.tz });
+  if (bounds.from) where.push(`i.created_at >= ${bind(bounds.from)}::timestamptz`);
+  if (bounds.to) where.push(`i.created_at < ${bind(bounds.to)}::timestamptz`);
 
   const sortKey = query.sort && SORT_COLUMNS[query.sort] ? query.sort : "updated";
   const direction = query.dir === "asc" ? "ASC" : "DESC";
@@ -481,8 +485,4 @@ function splitList(value: string | undefined): string[] {
 
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
-
-function isTimestamp(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}([T\s].+)?$/.test(value) && !Number.isNaN(Date.parse(value));
 }

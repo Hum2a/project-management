@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { allowRequest, bucketDurations, calendarDay, completionStreak, projectEta, resolveTimeZone } from "../src/metrics.ts";
+import { allowRequest, bucketDurations, calendarDay, completionStreak, percentileCont, projectEta, resolveTimeZone, rollingAverage } from "../src/metrics.ts";
+import { resolveScope, startOfZonedDay } from "../src/scope.ts";
 import { buildSampleChangeSet, SAMPLE_NOTE } from "../src/sample.ts";
 
 describe("dashboard metrics", () => {
@@ -25,6 +26,12 @@ describe("dashboard metrics", () => {
     // 2026-06-30 23:30 UTC is 2026-07-01 00:30 in Europe/London (BST, UTC+1).
     expect(calendarDay(new Date("2026-06-30T23:30:00.000Z"), "Europe/London")).toBe("2026-07-01");
     expect(calendarDay(new Date("2026-06-30T23:30:00.000Z"), "UTC")).toBe("2026-06-30");
+    expect(startOfZonedDay("2026-07-01", "Europe/London")).toBe("2026-06-30T23:00:00.000Z");
+    const week = resolveScope({ range: "7d" }, new Date("2026-06-30T23:30:00.000Z"));
+    expect(week.from).toBe(startOfZonedDay("2026-06-25", "Europe/London"));
+    expect(week.to).toBe(startOfZonedDay("2026-07-02", "Europe/London"));
+    expect(percentileCont([10, 20, 30, 40], 0.5)).toBe(25);
+    expect(rollingAverage([1, 1, 1, 5], 4)).toEqual([null, null, null, 2]);
   });
 
   it("stops a burst before the limit without keeping old hits", () => {

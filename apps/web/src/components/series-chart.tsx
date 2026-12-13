@@ -1,4 +1,4 @@
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ComposedChart, Line, Scatter, ScatterChart, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { ChartDataTable } from "@/components/chart-data-table";
 import { useColorblindCharts } from "@/hooks/use-colorblind-charts";
@@ -12,7 +12,7 @@ export function TrendChart({
   tooltip = "hover",
   markers = false,
 }: {
-  data: Record<string, string | number>[];
+  data: Record<string, string | number | null>[];
   config: ChartConfig;
   className?: string;
   tooltip?: "hover" | "click";
@@ -85,6 +85,68 @@ export function BucketChart({
         <ChartTooltip trigger={tooltip} content={<ChartTooltipContent hideLabel />} />
         <Bar dataKey="count" fill="var(--color-count)" radius={4} />
       </BarChart>
+    </ChartContainer>
+  );
+}
+
+export function StackedBarChart({
+  data,
+  series,
+}: {
+  data: Record<string, string | number | null>[];
+  series: { key: string; label: string; color: string }[];
+}) {
+  const config: ChartConfig = { rolling: { label: "4-week average", color: "var(--foreground)" } };
+  for (const item of series) config[item.key] = { label: item.label, color: item.color };
+  return (
+    <ChartContainer config={config} className="aspect-auto h-64 w-full">
+      <ComposedChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={24} />
+        <YAxis width={32} tickLine={false} axisLine={false} allowDecimals={false} />
+        <ChartTooltip content={<ChartTooltipContent />} />
+        <ChartLegend content={<ChartLegendContent />} />
+        {series.map((item) => (
+          <Bar key={item.key} dataKey={item.key} stackId="agents" fill={`var(--color-${item.key})`} />
+        ))}
+        <Line dataKey="rolling" type="monotone" stroke="var(--color-rolling)" strokeWidth={2} dot={false} connectNulls={false} />
+      </ComposedChart>
+    </ChartContainer>
+  );
+}
+
+export function CycleScatter({
+  points,
+  onOpen,
+}: {
+  points: { id: string; x: number; y: number }[];
+  onOpen: (id: string) => void;
+}) {
+  const config = { y: { label: "Cycle hours", color: "var(--chart-1)" } } satisfies ChartConfig;
+  return (
+    <ChartContainer config={config} className="aspect-auto h-64 w-full">
+      <ScatterChart margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+        <CartesianGrid />
+        <XAxis
+          dataKey="x"
+          type="number"
+          name="Completed"
+          domain={["dataMin", "dataMax"]}
+          tickFormatter={(value: number) => new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" })}
+        />
+        <YAxis dataKey="y" width={36} name="Hours" tickLine={false} axisLine={false} />
+        <ChartTooltip cursor={{ strokeDasharray: "3 3" }} content={<ChartTooltipContent />} />
+        <Scatter
+          data={points}
+          fill="var(--color-y)"
+          className="cursor-pointer"
+          onClick={(item) => {
+            const record = item as unknown as { id?: string; payload?: { id?: string } };
+            const id = record.payload?.id ?? record.id;
+            if (id) onOpen(id);
+          }}
+        />
+      </ScatterChart>
     </ChartContainer>
   );
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applySearchToParams, issueFilterSql, splitSearch } from "../src/issue-query.ts";
+import { startOfZonedDay } from "../src/scope.ts";
 
 describe("search operators", () => {
   it("parses known operators and leaves unknown ones in the text", () => {
@@ -75,6 +76,6 @@ describe("issue filter sql", () => {
   it("ignores dates that are not timestamps", () => {
     const sql = issueFilterSql({ from: "yesterday", to: "2026-01-02" });
     expect(sql.whereSql).not.toContain("yesterday");
-    expect(sql.params).toContain("2026-01-02");
+    expect(sql.params).toContain(startOfZonedDay("2026-01-03"));
   });
 });

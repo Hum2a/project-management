@@ -146,6 +146,30 @@ export interface ProjectDetail extends ProjectRow {
   }[];
 }
 
+export interface VelocityResponse {
+  unit: "issues" | "points";
+  timeZone: string;
+  agents: string[];
+  unestimated: number;
+  series: Record<string, string | number | null>[];
+}
+
+export interface CycleResponse {
+  timeZone: string;
+  missingPickup: number;
+  note: string;
+  weeks: {
+    week: string;
+    cycleP50: number | null;
+    cycleP85: number | null;
+    cycleP95: number | null;
+    leadP50: number | null;
+    leadP85: number | null;
+    leadP95: number | null;
+  }[];
+  points: { id: string; identifier: string | null; completedAt: string | null; cycleMs: number }[];
+}
+
 export interface FlowResponse {
   cfd: { week: string; backlog: number; started: number; review: number; completed: number; canceled: number }[];
   throughput: { week: string; created: number; completed: number }[];
