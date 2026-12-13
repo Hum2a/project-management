@@ -111,6 +111,27 @@ for (const viewport of MOBILE) {
   });
 }
 
+test("mobile more opens saved views, the digest, and sync", async ({ page }) => {
+  await installApi(page);
+  await page.addInitScript(() => {
+    localStorage.setItem("pm-issue-presets", JSON.stringify([{ name: "Quill review", search: "agent=agent%3Aquill" }]));
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/");
+  await page.getByRole("tab", { name: "More" }).click();
+  await page.getByRole("link", { name: "Saved views" }).click();
+  await expect(page.getByRole("link", { name: "Quill review" })).toBeVisible();
+  await expectNoOverflow(page);
+  await page.getByRole("tab", { name: "More" }).click();
+  await page.getByRole("link", { name: "Digest" }).click();
+  await expect(page.getByText("Monday archive")).toBeVisible();
+  await expectNoOverflow(page);
+  await page.getByRole("tab", { name: "More" }).click();
+  await page.getByRole("link", { name: "Sync", exact: true }).click();
+  await expect(page.getByText("green", { exact: true })).toBeVisible();
+  await expectNoOverflow(page);
+});
+
 test("desktop keeps the dense shell on the same API", async ({ page }) => {
   await installApi(page);
   await page.setViewportSize({ width: 1440, height: 900 });

@@ -30,6 +30,8 @@ const PAGES = [
   { to: "/pending", label: "Pending" },
   { to: "/sources", label: "Sources" },
   { to: "/sync", label: "Sync" },
+  { to: "/views", label: "Saved views" },
+  { to: "/digest", label: "Digest" },
   { to: "/achievements", label: "Achievements" },
   { to: `/recap/${new Date().getFullYear()}`, label: "Year recap" },
   { to: "/galaxy", label: "Project galaxy" },

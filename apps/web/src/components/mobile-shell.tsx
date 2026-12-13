@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { Folder } from "@/components/animate-ui/icons/folder";
 import { Kanban } from "@/components/animate-ui/icons/kanban";
 import { LayoutDashboard } from "@/components/animate-ui/icons/layout-dashboard";
@@ -17,6 +17,12 @@ const TABS = [
   { to: "/issues", label: "Issues", icon: Kanban, end: false },
   { to: "/agents", label: "Agents", icon: Users, end: false },
   { to: "/projects", label: "Projects", icon: Folder, end: false },
+] as const;
+
+const MORE = [
+  { to: "/views", label: "Saved views" },
+  { to: "/digest", label: "Digest" },
+  { to: "/sync", label: "Sync" },
 ] as const;
 
 const ChromeContext = createContext<{ openSearch: () => void }>({ openSearch: () => undefined });
@@ -59,6 +65,7 @@ export function MobileShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const { pathname } = useLocation();
   const detail = isDetail(pathname);
 
@@ -98,7 +105,7 @@ export function MobileShell() {
           <nav
             role="tablist"
             aria-label="Primary"
-            className="grid shrink-0 grid-cols-4 border-t bg-background pb-[env(safe-area-inset-bottom)]"
+            className="grid shrink-0 grid-cols-5 border-t bg-background pb-[env(safe-area-inset-bottom)]"
           >
             {TABS.map((tab) => (
               <NavLink
@@ -117,8 +124,39 @@ export function MobileShell() {
                 {tab.label}
               </NavLink>
             ))}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={moreOpen}
+              className={cn(
+                "flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px]",
+                moreOpen ? "text-foreground" : "text-muted-foreground",
+              )}
+              onClick={() => setMoreOpen((open) => !open)}
+            >
+              More
+            </button>
           </nav>
         )}
+        {moreOpen ? (
+          <div
+            data-testid="mobile-more"
+            role="dialog"
+            aria-label="More"
+            className="fixed inset-x-0 bottom-14 z-40 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          >
+            {MORE.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className="flex min-h-11 items-center text-sm"
+                onClick={() => setMoreOpen(false)}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </div>
+        ) : null}
         <CommandMenu
           open={searchOpen}
           onOpenChange={setSearchOpen}
