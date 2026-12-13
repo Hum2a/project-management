@@ -20,6 +20,8 @@ export {
 export type { StateChangePoint } from "./agents.ts";
 export { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
 export { describeEvent } from "./timeline.ts";
+export { ISSUE_CSV_COLUMNS, csvCell, issuesToCsv } from "./csv.ts";
+export type { CsvIssue } from "./csv.ts";
 export type { EventDescription } from "./timeline.ts";
 export { GITHUB_PENDING_QUERY, githubSearchUrl, isPullRequestUrl, parseGithubPending } from "./github.ts";
 export {

@@ -4,6 +4,7 @@ import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { SearchSnippet } from "@/components/search-snippet";
 import { api } from "@/lib/api";
+import { exportIssuesCsv } from "@/lib/issues-export";
 import { agentLabel } from "@/lib/agents";
 import { pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
 import type { SearchResponse } from "@/lib/types";
@@ -121,38 +122,9 @@ export function CommandMenu({
       toast.error("Open Issues with filters first");
       return;
     }
-    const search = location.search.replace(/^\?/, "");
     try {
-      type Row = { identifier: string | null; title: string | null; stateName: string | null; agentKey: string | null };
-      const issues: Row[] = [];
-      let page = 1;
-      let pages = 1;
-      do {
-        const data = await api<{ page: number; issues: Row[]; total: number; pageSize: number }>(
-          `/api/issues?${search}${search ? "&" : ""}page=${page}`,
-        );
-        issues.push(...data.issues);
-        pages = Math.ceil(data.total / data.pageSize);
-        page += 1;
-      } while (page <= pages && page <= 25);
-      const rows = [
-        ["identifier", "title", "state", "agent"],
-        ...issues.map((issue) => [
-          issue.identifier ?? "",
-          (issue.title ?? "").replace(/"/g, '""'),
-          issue.stateName ?? "",
-          agentLabel(issue.agentKey),
-        ]),
-      ];
-      const csv = rows.map((row) => row.map((cell) => `"${cell}"`).join(",")).join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = "issues-export.csv";
-      anchor.click();
-      URL.revokeObjectURL(url);
-      toast.success(`Exported ${issues.length} issues`);
+      const count = await exportIssuesCsv(location.search.replace(/^\?/, ""));
+      toast.success(`Exported ${count} issues`);
       onOpenChange(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Export failed");

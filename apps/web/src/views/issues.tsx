@@ -27,6 +27,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { registerFocusIssuesSearch } from "@/lib/shortcut-actions";
 import { useApi, useSourcedApi } from "@/lib/api";
+import { exportIssuesCsv } from "@/lib/issues-export";
+import { toast } from "sonner";
 import { agentLabel } from "@/lib/agents";
 import { formatDuration, formatWhen } from "@/lib/format";
 import type { IssueItem, MetaResponse } from "@/lib/types";
@@ -250,6 +252,7 @@ export function IssuesPage() {
           ) : null}
         </div>
         <Button size="sm" variant={!table && !board ? "default" : "outline"} onClick={() => setFilter("view", "all")}>List</Button>
+        <Button size="sm" variant="outline" onClick={() => void exportIssuesCsv(query).then((count) => toast.success(`Exported ${count} issues`)).catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Export failed"))}>Export CSV</Button>
         <Button size="sm" variant={table ? "default" : "outline"} onClick={() => setFilter("view", "table")}>Table</Button>
         <Button size="sm" variant={board ? "default" : "outline"} onClick={() => setFilter("view", "board")}>Board</Button>
         {!table && !board ? (
