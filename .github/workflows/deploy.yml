@@ -1,0 +1,53 @@
+name: deploy
+
+# Production deploy for projects.humza.website. Runs on every push to main.
+# Worker secrets (DATABASE_URL, LINEAR_*, ADMIN_TOKEN, GITHUB_TOKEN, RESEND_API_KEY,
+# DIGEST_*) live on the Worker and are kept by a plain `wrangler deploy`.
+# Do not pass --secrets-file here, and do not commit secrets or addresses.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Use npm 11
+        run: npm install -g npm@11.6.2
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test
+      - run: npm run build
+      - name: Apply database migrations
+        run: npm run db:migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Deploy the Worker (production only)
+        run: npx wrangler deploy -c apps/worker/wrangler.jsonc --keep-vars
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Smoke test the live site
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://projects.humza.website/api/sync || true)
+            echo "attempt $i: GET /api/sync -> $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 10
+          done
+          exit 1
