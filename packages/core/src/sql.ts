@@ -21,9 +21,37 @@ export interface Statement {
   params: unknown[];
 }
 
-function jsonStatement(text: string, rows: unknown[]): Statement | null {
-  if (rows.length === 0) return null;
-  return { text, params: [JSON.stringify(rows)] };
+/** Last row for a conflict key wins. Postgres rejects a multi-row upsert that touches the same row twice. */
+export function dedupeByKey(rows: unknown[], keys: readonly string[]): unknown[] {
+  const indexByKey = new Map<string, number>();
+  const unique: unknown[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") {
+      unique.push(row);
+      continue;
+    }
+    const record = row as Record<string, unknown>;
+    const parts = keys.map((key) => record[key]);
+    if (parts.some((part) => part == null || part === "")) {
+      unique.push(row);
+      continue;
+    }
+    const key = parts.map((part) => String(part)).join("\0");
+    const existing = indexByKey.get(key);
+    if (existing == null) {
+      indexByKey.set(key, unique.length);
+      unique.push(row);
+    } else {
+      unique[existing] = row;
+    }
+  }
+  return unique;
+}
+
+function jsonStatement(text: string, rows: unknown[], conflictKeys: readonly string[]): Statement | null {
+  const unique = dedupeByKey(rows, conflictKeys);
+  if (unique.length === 0) return null;
+  return { text, params: [JSON.stringify(unique)] };
 }
 
 function keep(statements: Array<Statement | null>): Statement[] {
@@ -315,6 +343,7 @@ export function statementsFor(change: ChangeSet): Statement[] {
        FROM jsonb_to_recordset($1::jsonb) AS x(id text, key text, name text, raw jsonb)
        ON CONFLICT (id) DO UPDATE SET key = EXCLUDED.key, name = EXCLUDED.name, raw = EXCLUDED.raw, synced_at = now()`,
       change.teams.map(teamRow),
+      ["id"],
     ),
     jsonStatement(
       `INSERT INTO users (id, name, display_name, email, active, raw)
@@ -328,6 +357,7 @@ export function statementsFor(change: ChangeSet): Statement[] {
          raw = EXCLUDED.raw,
          synced_at = now()`,
       change.users.map(userRow),
+      ["id"],
     ),
     jsonStatement(
       `INSERT INTO projects (id, name, slug, description, state, progress, start_date, target_date, url, team_id, updated_at, archived_at, raw)
@@ -348,6 +378,7 @@ export function statementsFor(change: ChangeSet): Statement[] {
          raw = EXCLUDED.raw,
          synced_at = now()`,
       change.projects.map(projectRow),
+      ["id"],
     ),
     jsonStatement(
       `INSERT INTO milestones (id, project_id, name, description, target_date, sort_order, raw)
@@ -362,6 +393,7 @@ export function statementsFor(change: ChangeSet): Statement[] {
          raw = EXCLUDED.raw,
          synced_at = now()`,
       change.milestones.map(milestoneRow),
+      ["id"],
     ),
     jsonStatement(
       `INSERT INTO labels (id, name, color, parent_id, is_group, team_id, deleted_at, raw)
@@ -377,6 +409,7 @@ export function statementsFor(change: ChangeSet): Statement[] {
          raw = EXCLUDED.raw,
          synced_at = now()`,
       change.labels.map(labelRow),
+      ["id"],
     ),
     jsonStatement(
       `INSERT INTO cycles (id, team_id, name, number, starts_at, ends_at, completed_at, raw)
@@ -392,8 +425,9 @@ export function statementsFor(change: ChangeSet): Statement[] {
          raw = EXCLUDED.raw,
          synced_at = now()`,
       change.cycles.map(cycleRow),
+      ["id"],
     ),
-    jsonStatement(ISSUE_UPSERT, change.issues.map(issueRow)),
+    jsonStatement(ISSUE_UPSERT, change.issues.map(issueRow), ["id"]),
     jsonStatement(
       `INSERT INTO comments (id, issue_id, body, user_id, user_name, url, created_at, updated_at, deleted_at, raw)
        SELECT id, issue_id, body, user_id, user_name, url, created_at, updated_at, deleted_at, COALESCE(raw, '{}'::jsonb)
@@ -410,6 +444,7 @@ export function statementsFor(change: ChangeSet): Statement[] {
          raw = EXCLUDED.raw,
          synced_at = now()`,
       change.comments.map(commentRow),
+      ["id"],
     ),
     jsonStatement(
       `INSERT INTO attachments (id, issue_id, title, subtitle, url, source_type, metadata, created_at, updated_at, deleted_at, raw)
@@ -428,6 +463,7 @@ export function statementsFor(change: ChangeSet): Statement[] {
          raw = EXCLUDED.raw,
          synced_at = now()`,
       change.attachments.map(attachmentRow),
+      ["id"],
     ),
     jsonStatement(
       `INSERT INTO issue_events (issue_id, event_type, occurred_at, actor_id, actor_name, source, external_id, payload)
@@ -435,6 +471,7 @@ export function statementsFor(change: ChangeSet): Statement[] {
        FROM jsonb_to_recordset($1::jsonb) AS x(issue_id text, event_type text, occurred_at timestamptz, actor_id text, actor_name text, source text, external_id text, payload jsonb)
        ON CONFLICT (source, external_id) DO NOTHING`,
       change.events.map(eventRow),
+      ["source", "external_id"],
     ),
     jsonStatement(
       `INSERT INTO issue_relations (id, issue_id, related_issue_id, type, direction, raw)
@@ -447,6 +484,7 @@ export function statementsFor(change: ChangeSet): Statement[] {
          direction = EXCLUDED.direction,
          raw = EXCLUDED.raw`,
       change.relations.map(relationRow),
+      ["id"],
     ),
     jsonStatement(
       `INSERT INTO project_updates (id, project_id, body, health, user_id, url, created_at, updated_at, deleted_at, raw)
@@ -462,6 +500,7 @@ export function statementsFor(change: ChangeSet): Statement[] {
          raw = EXCLUDED.raw,
          synced_at = now()`,
       change.projectUpdates.map(updateRow),
+      ["id"],
     ),
     jsonStatement(
       `INSERT INTO documents (id, title, content, project_id, creator_id, url, updated_at, archived_at, deleted_at, raw)
@@ -479,6 +518,7 @@ export function statementsFor(change: ChangeSet): Statement[] {
          raw = EXCLUDED.raw,
          synced_at = now()`,
       change.documents.map(documentRow),
+      ["id"],
     ),
     jsonStatement(
       `INSERT INTO github_pending_issues (repo, number, title, url, state, updated_at, synced_at)
@@ -491,6 +531,7 @@ export function statementsFor(change: ChangeSet): Statement[] {
          updated_at = EXCLUDED.updated_at,
          synced_at = EXCLUDED.synced_at`,
       change.githubPending.map(githubRow),
+      ["repo", "number"],
     ),
     issueIds.length === 0
       ? null

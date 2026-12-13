@@ -401,21 +401,36 @@ function pushRelations(change: ChangeSet, issueId: string, record: Record<string
   }
 }
 
+function mergeBy<T>(into: T[], extra: T[], keyOf: (row: T) => string): void {
+  const index = new Map<string, number>();
+  into.forEach((row, position) => index.set(keyOf(row), position));
+  for (const row of extra) {
+    const key = keyOf(row);
+    const existing = index.get(key);
+    if (existing == null) {
+      index.set(key, into.length);
+      into.push(row);
+    } else {
+      into[existing] = row;
+    }
+  }
+}
+
 function mergeChange(into: ChangeSet, extra: ChangeSet): void {
-  into.teams.push(...extra.teams);
-  into.users.push(...extra.users);
-  into.projects.push(...extra.projects);
-  into.milestones.push(...extra.milestones);
-  into.labels.push(...extra.labels);
-  into.cycles.push(...extra.cycles);
-  into.issues.push(...extra.issues);
-  into.comments.push(...extra.comments);
-  into.attachments.push(...extra.attachments);
-  into.projectUpdates.push(...extra.projectUpdates);
-  into.documents.push(...extra.documents);
-  into.events.push(...extra.events);
-  into.relations.push(...extra.relations);
-  into.githubPending.push(...extra.githubPending);
+  mergeBy(into.teams, extra.teams, (row) => row.id);
+  mergeBy(into.users, extra.users, (row) => row.id);
+  mergeBy(into.projects, extra.projects, (row) => row.id);
+  mergeBy(into.milestones, extra.milestones, (row) => row.id);
+  mergeBy(into.labels, extra.labels, (row) => row.id);
+  mergeBy(into.cycles, extra.cycles, (row) => row.id);
+  mergeBy(into.issues, extra.issues, (row) => row.id);
+  mergeBy(into.comments, extra.comments, (row) => row.id);
+  mergeBy(into.attachments, extra.attachments, (row) => row.id);
+  mergeBy(into.projectUpdates, extra.projectUpdates, (row) => row.id);
+  mergeBy(into.documents, extra.documents, (row) => row.id);
+  mergeBy(into.events, extra.events, (row) => `${row.source}\0${row.externalId}`);
+  mergeBy(into.relations, extra.relations, (row) => row.id);
+  mergeBy(into.githubPending, extra.githubPending, (row) => `${row.repo}\0${row.number}`);
 }
 
 function labelFromNode(node: unknown): LabelWrite | null {

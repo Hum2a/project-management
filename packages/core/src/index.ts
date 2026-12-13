@@ -39,7 +39,7 @@ export {
   readWebhookTimestamp,
   verifyLinearSignature,
 } from "./signature.ts";
-export { pruneGithubPending, statementsFor } from "./sql.ts";
+export { dedupeByKey, pruneGithubPending, statementsFor } from "./sql.ts";
 export type { Statement } from "./sql.ts";
 export { WebhookParseError, parseWebhook } from "./webhook.ts";
 export type { ParsedWebhook } from "./webhook.ts";
