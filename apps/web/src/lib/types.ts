@@ -134,6 +134,15 @@ export interface ProjectDetail extends ProjectRow {
   eta: { remaining: number; weeklyVelocity: number; weeks: number | null; projectedDate: string | null };
   blocked: IssueItem[];
   commits?: { week: string; commits: number }[];
+  activity?: {
+    kind: "update" | "document";
+    id: string;
+    at: string | null;
+    health: string | null;
+    body: string | null;
+    title: string | null;
+    url: string | null;
+  }[];
 }
 
 export interface FlowResponse {

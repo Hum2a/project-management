@@ -472,6 +472,32 @@ export async function projectDetail(sql: Sql, id: string, filter: ReadFilter = A
     GROUP BY 1
     ORDER BY 1`;
   const commits = commitRows.map((row) => ({ week: day(row.week) ?? "", commits: num(row.commits) }));
+  const updates = await sql`SELECT id, body, health, created_at, url FROM project_updates
+    WHERE project_id = ${projectId} AND deleted_at IS NULL
+    ORDER BY created_at DESC NULLS LAST LIMIT 40`;
+  const docs = await sql`SELECT id, title, updated_at, url FROM documents
+    WHERE project_id = ${projectId} AND deleted_at IS NULL
+    ORDER BY updated_at DESC NULLS LAST LIMIT 40`;
+  const activity = [
+    ...updates.map((row) => ({
+      kind: "update" as const,
+      id: String(row.id),
+      at: text(row.created_at),
+      health: text(row.health),
+      body: text(row.body),
+      title: null as string | null,
+      url: text(row.url),
+    })),
+    ...docs.map((row) => ({
+      kind: "document" as const,
+      id: String(row.id),
+      at: text(row.updated_at),
+      health: null as string | null,
+      body: null as string | null,
+      title: text(row.title),
+      url: text(row.url),
+    })),
+  ].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
   return {
     id: projectId,
     name: text(project.name),
@@ -498,6 +524,7 @@ export async function projectDetail(sql: Sql, id: string, filter: ReadFilter = A
     eta: projectEta(num(remaining.remaining), num(remaining.recent_done), new Date()),
     blocked: blocked.map((row) => issueItem(row)),
     commits,
+    activity,
   };
 }
 

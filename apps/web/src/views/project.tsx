@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router";
 import { AgentMark } from "@/components/agent-mark";
+import { Markdown } from "@/components/markdown";
 import { IssueMeta, IssueTitle } from "@/components/issue-row";
 import { Page } from "@/components/page";
 import { BucketChart, TrendChart } from "@/components/series-chart";
@@ -136,6 +137,28 @@ export function ProjectPage() {
               </Link>
               <span className="text-muted-foreground tabular-nums">{person.done} done · {person.inProgress} active</span>
             </div>
+          ))}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Activity</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {(data.activity ?? []).length === 0 ? <p className="text-muted-foreground">No project updates or documents yet.</p> : null}
+          {(data.activity ?? []).map((item) => (
+            <article key={`${item.kind}-${item.id}`} className="border-b pb-3">
+              <p className="text-xs text-muted-foreground">
+                {item.kind === "document" ? "Document" : "Update"}
+                {item.health ? ` · ${item.health}` : ""}
+                {item.at ? ` · ${formatWhen(item.at)}` : ""}
+              </p>
+              {item.kind === "document" ? (
+                <Link className="font-medium hover:underline" to={`/documents/${item.id}`}>{item.title ?? "Document"}</Link>
+              ) : item.body ? (
+                <Markdown value={item.body} />
+              ) : null}
+            </article>
           ))}
         </CardContent>
       </Card>
