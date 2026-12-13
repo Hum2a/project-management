@@ -306,3 +306,118 @@ export function leaderboard(
   });
   return rows;
 }
+
+/* ---- Agent comparison (#28) ---- */
+
+export interface AgentComparison {
+  agentKey: string;
+  completed: number;
+  points: number;
+  wip: number;
+  medianCycleMs: number | null;
+  /** Weekly completions, oldest first, aligned across agents. */
+  throughput: { weekStart: number; done: number }[];
+  /** Cycle-time histogram buckets (hours). */
+  cycleBuckets: { label: string; count: number }[];
+  projectMix: { projectName: string; done: number }[];
+  /** Completions by Europe/London hour of day, 0-23. */
+  byHour: number[];
+}
+
+const CYCLE_BUCKET_EDGES: { label: string; maxMs: number }[] = [
+  { label: "<1h", maxMs: 3_600_000 },
+  { label: "1–4h", maxMs: 4 * 3_600_000 },
+  { label: "4–24h", maxMs: 24 * 3_600_000 },
+  { label: "1–3d", maxMs: 3 * 86_400_000 },
+  { label: "3–7d", maxMs: 7 * 86_400_000 },
+  { label: ">7d", maxMs: Number.POSITIVE_INFINITY },
+];
+
+export function londonHourOf(epochMs: number): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: LONDON,
+    hour: "numeric",
+    hour12: false,
+  }).formatToParts(new Date(epochMs));
+  return Number(parts.find((part) => part.type === "hour")?.value ?? 0) % 24;
+}
+
+export function compareAgents(
+  issues: readonly InsightIssue[],
+  agentKeys: readonly string[],
+  now: Date,
+  weeks = 12,
+): AgentComparison[] {
+  const { y, m, d, dow } = londonParts(now);
+  const monday = addLondonDays(y, m, d, -(dow - 1));
+  const thisWeek = londonMidnight(monday.y, monday.m, monday.d);
+  const weekStarts = Array.from({ length: weeks }, (_, i) => thisWeek - (weeks - 1 - i) * 7 * 86_400_000);
+  return agentKeys.map((agentKey) => {
+    const mine = issues.filter((issue) => issue.agentKey === agentKey && !issue.deletedAt);
+    const done = mine.filter((issue) => issue.stateType === "completed" && ts(issue.completedAt) != null);
+    const cycles = done
+      .map((issue) => {
+        const picked = ts(issue.pickedUpAt);
+        const completed = ts(issue.completedAt);
+        return picked != null && completed != null && completed >= picked ? completed - picked : null;
+      })
+      .filter((value): value is number => value != null);
+    const projects = new Map<string, number>();
+    for (const issue of done) {
+      const name = issue.projectName ?? "No project";
+      projects.set(name, (projects.get(name) ?? 0) + 1);
+    }
+    const byHour = Array.from({ length: 24 }, () => 0);
+    for (const issue of done) {
+      const at = ts(issue.completedAt);
+      if (at != null) byHour[londonHourOf(at)] = (byHour[londonHourOf(at)] ?? 0) + 1;
+    }
+    return {
+      agentKey,
+      completed: done.length,
+      points: done.reduce((sum, issue) => sum + (issue.estimate ?? 0), 0),
+      wip: mine.filter((issue) => issue.stateType === "started").length,
+      medianCycleMs: medianOf(cycles),
+      throughput: weekStarts.map((weekStart) => ({
+        weekStart,
+        done: done.filter((issue) => {
+          const at = ts(issue.completedAt);
+          return at != null && at >= weekStart && at < weekStart + 7 * 86_400_000;
+        }).length,
+      })),
+      cycleBuckets: CYCLE_BUCKET_EDGES.map((edge, index) => ({
+        label: edge.label,
+        count: cycles.filter(
+          (ms) => ms < edge.maxMs && (index === 0 || ms >= CYCLE_BUCKET_EDGES[index - 1]!.maxMs),
+        ).length,
+      })),
+      projectMix: [...projects.entries()]
+        .map(([projectName, count]) => ({ projectName, done: count }))
+        .sort((a, b) => b.done - a.done)
+        .slice(0, 8),
+      byHour,
+    };
+  });
+}
+
+/** Handoffs between a selected set of agents, from agent_changed events. */
+export function handoffsBetween(
+  events: readonly InsightEvent[],
+  agentKeys: readonly string[],
+): { from: string; to: string; count: number; issueIds: string[] }[] {
+  const selected = new Set(agentKeys);
+  const map = new Map<string, { from: string; to: string; count: number; issueIds: string[] }>();
+  for (const event of events) {
+    if (event.eventType !== "agent_changed") continue;
+    const payload = (event.payload ?? {}) as { from?: string | null; to?: string | null };
+    const from = payload.from ?? null;
+    const to = payload.to ?? null;
+    if (!from || !to || from === to || !selected.has(from) || !selected.has(to)) continue;
+    const key = `${from}→${to}`;
+    const row = map.get(key) ?? { from, to, count: 0, issueIds: [] };
+    row.count += 1;
+    if (event.issueId && !row.issueIds.includes(event.issueId)) row.issueIds.push(event.issueId);
+    map.set(key, row);
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count);
+}

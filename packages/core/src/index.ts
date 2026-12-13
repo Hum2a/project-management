@@ -20,7 +20,7 @@ export {
 export type { StateChangePoint } from "./agents.ts";
 export { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
 export { describeEvent } from "./timeline.ts";
-export { leaderboard, londonMidnight, medianOf, percentileOf, periodRange, ts } from "./insights.ts";
+export { compareAgents, handoffsBetween, leaderboard, londonHourOf, londonMidnight, medianOf, percentileOf, periodRange, ts } from "./insights.ts";
 export type {
   InsightCycle,
   InsightEvent,
@@ -28,6 +28,7 @@ export type {
   InsightMilestone,
   InsightProject,
   LeaderboardPeriod,
+  AgentComparison,
   LeaderboardRow,
   PeriodRange,
 } from "./insights.ts";

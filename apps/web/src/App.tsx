@@ -21,6 +21,7 @@ const DocumentPage = lazy(() => import("@/views/document").then((module) => ({ d
 const SourcesPage = lazy(() => import("@/views/sources").then((module) => ({ default: module.SourcesPage })));
 const PullsPage = lazy(() => import("@/views/pulls").then((module) => ({ default: module.PullsPage })));
 const CiPage = lazy(() => import("@/views/ci").then((module) => ({ default: module.CiPage })));
+const ComparePage = lazy(() => import("@/views/compare").then((module) => ({ default: module.ComparePage })));
 const AnalyticsPage = lazy(() => import("@/views/analytics").then((module) => ({ default: module.AnalyticsPage })));
 const PendingPage = lazy(() => import("@/views/pending").then((module) => ({ default: module.PendingPage })));
 
@@ -35,6 +36,7 @@ export function App() {
         <Route element={<Shell />}>
           <Route index element={<PageRoute><OverviewPage /></PageRoute>} />
           <Route path="agents" element={<PageRoute><AgentsPage /></PageRoute>} />
+          <Route path="agents/compare" element={<PageRoute><ComparePage /></PageRoute>} />
           <Route path="agents/:key" element={<PageRoute><AgentPage /></PageRoute>} />
           <Route path="projects" element={<PageRoute><ProjectsPage /></PageRoute>} />
           <Route path="projects/:id" element={<PageRoute><ProjectPage /></PageRoute>} />

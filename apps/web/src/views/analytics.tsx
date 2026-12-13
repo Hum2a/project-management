@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { useInsights } from "@/lib/insights";
@@ -15,6 +16,7 @@ export function AnalyticsPage() {
   }
   return (
     <Page title="Analytics" description="Leaderboards, comparisons and project health computed from the archive.">
+      <p className="text-sm"><Link className="text-primary hover:underline" to="/agents/compare">Compare agents side by side →</Link></p>
       <LeaderboardSection data={data} />
     </Page>
   );
