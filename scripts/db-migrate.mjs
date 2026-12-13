@@ -11,6 +11,38 @@ if (!databaseUrl) {
 }
 
 const sql = neon(databaseUrl);
+function splitSql(source) {
+  const statements = [];
+  let current = "";
+  let dollar = null;
+  const keep = (statement) => statement.split("\n").some((line) => line.trim() && !line.trim().startsWith("--"));
+  for (let index = 0; index < source.length; index += 1) {
+    if (!dollar && source.startsWith("--", index)) {
+      const end = source.indexOf("\n", index);
+      current += end === -1 ? source.slice(index) : source.slice(index, end + 1);
+      index = end === -1 ? source.length : end;
+      continue;
+    }
+    const tag = source.slice(index).match(/^\$[A-Za-z0-9_]*\$/);
+    if (tag) {
+      dollar = dollar === tag[0] ? null : dollar ?? tag[0];
+      current += tag[0];
+      index += tag[0].length - 1;
+      continue;
+    }
+    if (source[index] === ";" && !dollar) {
+      const statement = current.trim();
+      if (statement && keep(statement)) statements.push(statement);
+      current = "";
+      continue;
+    }
+    current += source[index];
+  }
+  const tail = current.trim();
+  if (tail && keep(tail)) statements.push(tail);
+  return statements;
+}
+
 await sql`CREATE TABLE IF NOT EXISTS schema_migrations (
   id text PRIMARY KEY,
   applied_at timestamptz NOT NULL DEFAULT now()
@@ -25,10 +57,7 @@ for (const file of files) {
     continue;
   }
   const source = await readFile(path.join(directory, file), "utf8");
-  const statements = source
-    .split(/;\s*(?:\r?\n|$)/)
-    .map((statement) => statement.trim())
-    .filter((statement) => statement.split("\n").some((line) => line.trim() && !line.trim().startsWith("--")));
+  const statements = splitSql(source);
   await sql.transaction(statements.map((statement) => sql.query(statement)));
   await sql`INSERT INTO schema_migrations (id) VALUES (${file})`;
   console.log(`applied ${file}`);
