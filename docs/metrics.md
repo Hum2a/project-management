@@ -14,3 +14,14 @@ Definitions match `packages/core/src/metrics.ts`, `packages/core/src/agents.ts`,
 | Freshness | Green if a webhook or sync landed within 24h, amber within 72h, red otherwise or when `last_error` is set. | Empty tables are red. |
 
 Agent keys `mudkip` and `turtwig` are aliases of `grok` and `muse`. On 13 Dec 2026 the live archive had 15 issues stored as `mudkip` and 2 as `turtwig`.
+
+## Project health
+
+`projectHealth` in `packages/core/src/insights.ts` scores each project 0–100
+(≥75 on track, ≥50 at risk, otherwise off track; no remaining work = 100).
+Deductions, capped per signal: stale share of open issues up to −25, blocked
+share up to −25, no completions in 4 weeks −20 (velocity halved vs the prior
+4 weeks −10), scope growth (created > completed over 4 weeks) up to −15,
+target date passed −20 or ETA after target −15, latest Linear project-update
+health off-track −15 / at-risk −8. The project page and Analytics list the
+reasons behind each score.

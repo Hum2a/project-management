@@ -306,3 +306,274 @@ export function leaderboard(
   });
   return rows;
 }
+
+/* ---- Agent comparison (#28) ---- */
+
+export interface AgentComparison {
+  agentKey: string;
+  completed: number;
+  points: number;
+  wip: number;
+  medianCycleMs: number | null;
+  /** Weekly completions, oldest first, aligned across agents. */
+  throughput: { weekStart: number; done: number }[];
+  /** Cycle-time histogram buckets (hours). */
+  cycleBuckets: { label: string; count: number }[];
+  projectMix: { projectName: string; done: number }[];
+  /** Completions by Europe/London hour of day, 0-23. */
+  byHour: number[];
+}
+
+const CYCLE_BUCKET_EDGES: { label: string; maxMs: number }[] = [
+  { label: "<1h", maxMs: 3_600_000 },
+  { label: "1–4h", maxMs: 4 * 3_600_000 },
+  { label: "4–24h", maxMs: 24 * 3_600_000 },
+  { label: "1–3d", maxMs: 3 * 86_400_000 },
+  { label: "3–7d", maxMs: 7 * 86_400_000 },
+  { label: ">7d", maxMs: Number.POSITIVE_INFINITY },
+];
+
+export function londonHourOf(epochMs: number): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: LONDON,
+    hour: "numeric",
+    hour12: false,
+  }).formatToParts(new Date(epochMs));
+  return Number(parts.find((part) => part.type === "hour")?.value ?? 0) % 24;
+}
+
+export function compareAgents(
+  issues: readonly InsightIssue[],
+  agentKeys: readonly string[],
+  now: Date,
+  weeks = 12,
+): AgentComparison[] {
+  const { y, m, d, dow } = londonParts(now);
+  const monday = addLondonDays(y, m, d, -(dow - 1));
+  const thisWeek = londonMidnight(monday.y, monday.m, monday.d);
+  const weekStarts = Array.from({ length: weeks }, (_, i) => thisWeek - (weeks - 1 - i) * 7 * 86_400_000);
+  return agentKeys.map((agentKey) => {
+    const mine = issues.filter((issue) => issue.agentKey === agentKey && !issue.deletedAt);
+    const done = mine.filter((issue) => issue.stateType === "completed" && ts(issue.completedAt) != null);
+    const cycles = done
+      .map((issue) => {
+        const picked = ts(issue.pickedUpAt);
+        const completed = ts(issue.completedAt);
+        return picked != null && completed != null && completed >= picked ? completed - picked : null;
+      })
+      .filter((value): value is number => value != null);
+    const projects = new Map<string, number>();
+    for (const issue of done) {
+      const name = issue.projectName ?? "No project";
+      projects.set(name, (projects.get(name) ?? 0) + 1);
+    }
+    const byHour = Array.from({ length: 24 }, () => 0);
+    for (const issue of done) {
+      const at = ts(issue.completedAt);
+      if (at != null) byHour[londonHourOf(at)] = (byHour[londonHourOf(at)] ?? 0) + 1;
+    }
+    return {
+      agentKey,
+      completed: done.length,
+      points: done.reduce((sum, issue) => sum + (issue.estimate ?? 0), 0),
+      wip: mine.filter((issue) => issue.stateType === "started").length,
+      medianCycleMs: medianOf(cycles),
+      throughput: weekStarts.map((weekStart) => ({
+        weekStart,
+        done: done.filter((issue) => {
+          const at = ts(issue.completedAt);
+          return at != null && at >= weekStart && at < weekStart + 7 * 86_400_000;
+        }).length,
+      })),
+      cycleBuckets: CYCLE_BUCKET_EDGES.map((edge, index) => ({
+        label: edge.label,
+        count: cycles.filter(
+          (ms) => ms < edge.maxMs && (index === 0 || ms >= CYCLE_BUCKET_EDGES[index - 1]!.maxMs),
+        ).length,
+      })),
+      projectMix: [...projects.entries()]
+        .map(([projectName, count]) => ({ projectName, done: count }))
+        .sort((a, b) => b.done - a.done)
+        .slice(0, 8),
+      byHour,
+    };
+  });
+}
+
+/** Handoffs between a selected set of agents, from agent_changed events. */
+export function handoffsBetween(
+  events: readonly InsightEvent[],
+  agentKeys: readonly string[],
+): { from: string; to: string; count: number; issueIds: string[] }[] {
+  const selected = new Set(agentKeys);
+  const map = new Map<string, { from: string; to: string; count: number; issueIds: string[] }>();
+  for (const event of events) {
+    if (event.eventType !== "agent_changed") continue;
+    const payload = (event.payload ?? {}) as { from?: string | null; to?: string | null };
+    const from = payload.from ?? null;
+    const to = payload.to ?? null;
+    if (!from || !to || from === to || !selected.has(from) || !selected.has(to)) continue;
+    const key = `${from}→${to}`;
+    const row = map.get(key) ?? { from, to, count: 0, issueIds: [] };
+    row.count += 1;
+    if (event.issueId && !row.issueIds.includes(event.issueId)) row.issueIds.push(event.issueId);
+    map.set(key, row);
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count);
+}
+
+/* ---- Project health (#34) ---- */
+
+export type HealthLevel = "on-track" | "at-risk" | "off-track";
+
+export interface ProjectHealth {
+  projectId: string;
+  projectName: string | null;
+  level: HealthLevel;
+  /** 0-100, higher is healthier. Weights documented in docs/metrics.md. */
+  score: number;
+  reasons: string[];
+  remaining: number;
+  stale: number;
+  blocked: number;
+  etaDate: string | null;
+}
+
+export interface ProjectUpdateSummary {
+  projectId: string | null;
+  health: string | null;
+  createdAt: string | null;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Health from stale/blocked share, velocity trend, scope growth,
+ * target-date-vs-ETA and the latest Linear project-update health.
+ * Start at 100; deductions (capped per signal) are documented in
+ * docs/metrics.md. >=75 on track, >=50 at risk, otherwise off track.
+ * Projects with no remaining work are on track.
+ */
+export function projectHealth(
+  project: InsightProject,
+  issues: readonly InsightIssue[],
+  updates: readonly ProjectUpdateSummary[],
+  now: Date,
+): ProjectHealth {
+  const mine = issues.filter((issue) => issue.projectId === project.id && !issue.deletedAt);
+  const open = mine.filter((issue) => issue.stateType !== "completed" && issue.stateType !== "canceled");
+  const nowMs = now.getTime();
+  const stale = open.filter((issue) => {
+    if (issue.stateType !== "started" || /review/i.test(issue.stateName ?? "")) return false;
+    const touched = Math.max(ts(issue.updatedAt) ?? 0, ts(issue.startedAt) ?? 0);
+    return touched > 0 && nowMs - touched > 7 * DAY_MS;
+  }).length;
+  const blocked = open.filter((issue) => issue.blocked).length;
+  const completedIn = (from: number, to: number) =>
+    mine.filter((issue) => {
+      const at = ts(issue.completedAt);
+      return issue.stateType === "completed" && at != null && at >= from && at < to;
+    }).length;
+  const recentDone = completedIn(nowMs - 28 * DAY_MS, nowMs + DAY_MS);
+  const priorDone = completedIn(nowMs - 56 * DAY_MS, nowMs - 28 * DAY_MS);
+  const weeklyVelocity = recentDone / 4;
+  const etaMs =
+    open.length === 0 ? null : weeklyVelocity > 0 ? nowMs + (open.length / weeklyVelocity) * 7 * DAY_MS : null;
+  const createdRecent = mine.filter((issue) => {
+    const at = ts(issue.createdAt);
+    return at != null && at >= nowMs - 28 * DAY_MS;
+  }).length;
+  const latestUpdate = updates
+    .filter((update) => update.projectId === project.id)
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0];
+
+  if (open.length === 0) {
+    return {
+      projectId: project.id,
+      projectName: project.name,
+      level: "on-track",
+      score: 100,
+      reasons: [mine.length === 0 ? "No issues in the archive yet" : "No remaining work"],
+      remaining: 0,
+      stale: 0,
+      blocked: 0,
+      etaDate: null,
+    };
+  }
+
+  let score = 100;
+  const reasons: string[] = [];
+
+  const staleShare = stale / open.length;
+  if (stale > 0) {
+    score -= Math.min(25, Math.round(staleShare * 50));
+    reasons.push(`${stale} of ${open.length} open issues stale (untouched >7 days)`);
+  }
+  const blockedShare = blocked / open.length;
+  if (blocked > 0) {
+    score -= Math.min(25, Math.round(blockedShare * 60));
+    reasons.push(`${blocked} open issue${blocked === 1 ? "" : "s"} blocked`);
+  }
+  if (recentDone === 0) {
+    score -= 20;
+    reasons.push("No completions in the last 4 weeks");
+  } else if (priorDone > 0 && recentDone < priorDone / 2) {
+    score -= 10;
+    reasons.push(`Velocity halved: ${recentDone} completions in 4 weeks vs ${priorDone} before`);
+  } else {
+    reasons.push(`${recentDone} completions in the last 4 weeks (${weeklyVelocity.toFixed(1)}/week)`);
+  }
+  if (createdRecent > recentDone && createdRecent >= 3) {
+    score -= Math.min(15, (createdRecent - recentDone) * 2);
+    reasons.push(`Scope growing: ${createdRecent} created vs ${recentDone} completed in 4 weeks`);
+  }
+  const targetMs = ts(project.targetDate ? `${project.targetDate.slice(0, 10)}T00:00:00Z` : null);
+  if (targetMs != null) {
+    if (targetMs < nowMs) {
+      score -= 20;
+      reasons.push(`Target date ${project.targetDate!.slice(0, 10)} has passed with ${open.length} remaining`);
+    } else if (etaMs != null && etaMs > targetMs) {
+      score -= 15;
+      reasons.push(
+        `ETA ${new Date(etaMs).toISOString().slice(0, 10)} is after target ${project.targetDate!.slice(0, 10)}`,
+      );
+    } else if (etaMs != null) {
+      reasons.push(`ETA ${new Date(etaMs).toISOString().slice(0, 10)} is before target ${project.targetDate!.slice(0, 10)}`);
+    }
+  }
+  const updateHealth = (latestUpdate?.health ?? "").toLowerCase();
+  if (updateHealth.includes("off") || updateHealth === "red") {
+    score -= 15;
+    reasons.push(`Latest Linear project update says “${latestUpdate!.health}”`);
+  } else if (updateHealth.includes("risk") || updateHealth === "yellow" || updateHealth === "amber") {
+    score -= 8;
+    reasons.push(`Latest Linear project update says “${latestUpdate!.health}”`);
+  } else if (updateHealth) {
+    reasons.push(`Latest Linear project update says “${latestUpdate!.health}”`);
+  }
+
+  score = Math.max(0, Math.min(100, score));
+  return {
+    projectId: project.id,
+    projectName: project.name,
+    level: score >= 75 ? "on-track" : score >= 50 ? "at-risk" : "off-track",
+    score,
+    reasons,
+    remaining: open.length,
+    stale,
+    blocked,
+    etaDate: etaMs == null ? null : new Date(etaMs).toISOString(),
+  };
+}
+
+export function allProjectHealth(
+  projects: readonly InsightProject[],
+  issues: readonly InsightIssue[],
+  updates: readonly ProjectUpdateSummary[],
+  now: Date,
+): ProjectHealth[] {
+  return projects
+    .filter((project) => !project.archivedAt)
+    .map((project) => projectHealth(project, issues, updates, now))
+    .sort((a, b) => a.score - b.score || (a.projectName ?? "").localeCompare(b.projectName ?? ""));
+}
