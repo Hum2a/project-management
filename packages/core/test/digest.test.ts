@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   DIGEST_AGENTS,
+  DIGEST_HTML_MAX_BYTES,
+  DIGEST_HIGHLIGHTS,
   assembleDigest,
   canClaimDigestSend,
   digestForceFlag,
@@ -285,16 +287,18 @@ describe("digest grouping", () => {
     const text = renderDigestText(model);
     expect(html).toContain("width=device-width");
     expect(html).toContain("max-width:560px");
+    expect(html).toContain("color-scheme");
     expect(html).toContain("https://projects.humza.website");
     expect(html).toContain("https://projects.humza.website/agents/grok");
     expect(html).toContain("https://linear.app/issue/HUM-1");
-    expect(html).toContain("Moved to in progress");
-    expect(html).toContain("No activity");
-    expect(html).toContain("slopbot");
-    expect(text).toContain("HUM-1 Ship digest · Atlas");
+    expect(html).toContain("Done today");
+    expect(html).toContain("Open full report");
+    expect(html).not.toContain("Needs your call");
+    expect(html).not.toContain("slopbot");
+    expect(text).toContain("HUM-1 Ship digest");
     expect(text).toContain("https://projects.humza.website/agents/muse");
-    expect(text).toContain("No activity:");
-    expect(text).toContain("Open in progress: grok 3, muse 1, dot 2");
+    expect(text).toContain("Open full report");
+    expect(text).toContain("In progress: 6");
   });
 
   it("escapes issue titles in HTML", () => {
@@ -328,11 +332,12 @@ describe("digest grouping", () => {
     expect(quiet.agents).toEqual([]);
     const html = renderDigestHtml(quiet);
     const text = renderDigestText(quiet);
-    expect(html).toContain("Quiet day");
+    expect(html).toContain("Nothing finished or opened today");
     expect(html).toContain("https://projects.humza.website/agents/grok");
-    expect(text).toContain("Quiet day");
-    expect(text).toContain("grok 2");
-    expect(text).not.toContain("Completed");
+    expect(html).toContain("Open full report");
+    expect(text).toContain("Nothing finished or opened today");
+    expect(text).toContain("grok — 0 done, 2 in progress");
+    expect(text).not.toContain("HUM-");
   });
 
   it("builds the sample subject for a full day of completions", () => {
@@ -350,5 +355,85 @@ describe("digest grouping", () => {
       openInProgress: [],
     });
     expect(full.subject).toBe("Agent report: Sun 13 Dec — 24 done across 5 agents");
+  });
+
+  it("renders the glance layout from a fixture and stays under 100KB", () => {
+    const calls = [
+      issue("humza", "HUM-90", "Ship the billing change", "Atlas"),
+      issue("grok", "HUM-91", "Decision on the archive question", "Beacon"),
+    ];
+    const fixture = assembleDigest({
+      date: "2026-12-13",
+      completed: [
+        issue("grok", "HUM-1", "Ship digest", "Atlas"),
+        issue("grok", "HUM-2", "Fix cron", "Atlas"),
+        issue("grok", "HUM-3", "Cover the edge", "Atlas"),
+        issue("grok", "HUM-4", "Fourth item", "Atlas"),
+        issue("muse", "HUM-5", "Write copy", "Beacon"),
+      ],
+      created: [issue("dot", "HUM-6", "Opened today", "Beacon")],
+      events: [],
+      startedCandidates: [],
+      comments: [],
+      openInProgress: [
+        { agentKey: "grok", count: 2 },
+        { agentKey: "muse", count: 1 },
+        { agentKey: "slopbot", count: 0 },
+      ],
+      pullsMerged: 2,
+      baseline: { done: 1, opened: 2, pullsMerged: 0.5 },
+      needsCall: [
+        { issue: calls[0]!, reason: "Assigned to you" },
+        { issue: calls[1]!, reason: "Flagged for decision" },
+      ],
+    });
+    expect(fixture.glance).toMatchObject({ done: 5, opened: 1, inProgress: 3, pullsMerged: 2 });
+    expect(fixture.glance.deltas.done).toBe(4);
+    expect(fixture.summary.source).toBe("template");
+    expect(fixture.summary.text).toContain("grok led with 4 done");
+    const html = renderDigestHtml(fixture);
+    const text = renderDigestText(fixture);
+    expect(html).toContain("Needs your call");
+    expect(html).toContain("Assigned to you");
+    expect(html).toContain("Flagged for decision");
+    expect(html).toContain("HUM-90");
+    expect(html).toContain("#4c8dff");
+    expect(html).toContain("+1 more");
+    expect(html).not.toContain("HUM-4");
+    expect(html).not.toContain("slopbot");
+    expect(html).toContain("Open full report");
+    expect(html).toContain("+4 vs avg");
+    const grokAt = html.indexOf(">grok<");
+    const museAt = html.indexOf(">muse<");
+    expect(grokAt).toBeGreaterThan(0);
+    expect(museAt).toBeGreaterThan(grokAt);
+    expect(text).toContain("Needs your call");
+    expect(text).toContain("+1 more");
+    expect((html.match(/linear\.app\/issue\/HUM-/g) ?? []).length).toBeLessThanOrEqual(
+      (DIGEST_HIGHLIGHTS + 2) * 4,
+    );
+    expect(Buffer.byteLength(html, "utf8")).toBeLessThan(DIGEST_HTML_MAX_BYTES);
+    expect(DIGEST_HTML_MAX_BYTES).toBeLessThan(100 * 1024);
+
+    const longTitle = "Rewrite the nightly mail ".repeat(30);
+    const crowdedAgents = ["grok", "muse", "dot", "claude", "antigravity", "masterb8er", "bgr8m8", "opencode"];
+    const piled = crowdedAgents.flatMap((agent, agentIndex) =>
+      Array.from({ length: 40 }, (_, index) =>
+        issue(agent, `ID-${agentIndex}-${index}`, longTitle, `Project ${index % 15}`, `${agent}-${index}`),
+      ),
+    );
+    const crowded = assembleDigest({
+      date: "2026-12-13",
+      completed: piled,
+      created: piled.slice(0, 20),
+      events: [],
+      startedCandidates: [],
+      comments: [],
+      openInProgress: crowdedAgents.map((agentKey) => ({ agentKey, count: 3 })),
+      needsCall: piled.slice(0, 12).map((item) => ({ issue: item, reason: "Assigned to you" })),
+    });
+    const crowdedHtml = renderDigestHtml(crowded);
+    expect(Buffer.byteLength(crowdedHtml, "utf8")).toBeLessThan(DIGEST_HTML_MAX_BYTES);
+    expect(crowdedHtml).toContain("+37 more");
   });
 });
