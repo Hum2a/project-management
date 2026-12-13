@@ -7,6 +7,7 @@ import { ErrorState, PageSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useLayoutMode } from "@/hooks/use-layout";
+import { bucketDurations } from "@pm/core";
 import { agentColor, agentLabel } from "@/lib/agents";
 import { useSourcedApi } from "@/lib/api";
 import { shortDay } from "@/lib/format";
@@ -187,6 +188,33 @@ export function FlowPage() {
           </CardContent>
         </Card>
       </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Aging work in progress</CardTitle>
+          <CardDescription>Age since start, or pickup when start is missing. Items older than 7 days and not in review are marked stale.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {(data.wip ?? []).length === 0 ? <p className="text-muted-foreground">Nothing is in progress.</p> : (
+            <BucketChart
+              data={bucketDurations((data.wip ?? []).map((issue) => issue.ageMs))}
+              color="var(--chart-4)"
+              tooltip={mobile ? "click" : "hover"}
+              ticks={mobile ? "sparse" : "all"}
+            />
+          )}
+          {(data.wip ?? []).map((issue) => (
+            <div key={issue.id} className="flex items-baseline justify-between gap-3">
+              <div className="min-w-0">
+                <IssueTitle issue={issue} />
+                <IssueMeta issue={issue} />
+              </div>
+              <span className={issue.stale ? "shrink-0 text-sm text-destructive tabular-nums" : "shrink-0 text-sm text-muted-foreground tabular-nums"}>
+                {Math.max(0, Math.round(issue.ageMs / 86_400_000))}d{issue.stale ? " stale" : ""}
+              </span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
       <div className="grid gap-3 lg:grid-cols-2">
         <IssueCard title="Stale in progress" issues={data.stale} empty="Nothing has sat in progress for more than 7 days." />
         <IssueCard title="Blocked" issues={data.blocked} empty="No blocked issues." />

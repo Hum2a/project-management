@@ -33,3 +33,15 @@ from a review state back to a non-review started state (review bounce), a
 reopen from completed to started, or an agent change after the issue had been
 in review. Rework rate is distinct rework issues divided by the agent's
 completed issues. See `reworkByAgent` in `packages/core/src/insights.ts`.
+
+## Aging work in progress
+
+Flow lists started issues by age since `started_at`, or `picked_up_at` when
+start is missing. Age buckets use the shared duration buckets. An item is
+stale when it is not in review and the age is at least 7 days.
+
+## Effort, not cost
+
+Effort is estimates, time to close, and pull requests. This archive does not
+store subscription prices, usage rates, or cost per issue. Cost tracking was
+declined: there is no settings table and no currency on agent pages.

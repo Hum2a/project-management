@@ -176,6 +176,7 @@ export interface FlowResponse {
   backlogAge: { label: string; count: number }[];
   stale: IssueItem[];
   blocked: IssueItem[];
+  wip?: (IssueItem & { ageMs: number; stale: boolean })[];
   note: string;
 }
 
