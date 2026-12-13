@@ -7,6 +7,7 @@ export function AgentMark({ agentKey, className }: { agentKey: string | null | u
       className={cn("inline-flex size-6 shrink-0 items-center justify-center rounded-md text-[10px] font-semibold text-white", className)}
       style={{ background: agentColor(agentKey) }}
       title={agentLabel(agentKey)}
+      aria-label={agentLabel(agentKey)}
     >
       {agentInitials(agentKey)}
     </span>
