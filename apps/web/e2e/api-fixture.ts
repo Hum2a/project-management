@@ -164,6 +164,44 @@ export async function fulfillApi(route: Route) {
   if (path.startsWith("/api/issues/")) return json(route, apiBodies.issue);
   if (path === "/api/meta") return json(route, apiBodies.meta);
   if (path === "/api/search") return json(route, apiBodies.search);
+  if (path === "/api/saved-views") {
+    return json(route, {
+      views: [
+        {
+          id: "view-quill",
+          name: "Quill review",
+          query: "agent=agent%3Aquill",
+          icon: null,
+          pinned: false,
+          sort: 0,
+          updatedAt: "2026-12-13T18:00:00.000Z",
+        },
+      ],
+    });
+  }
+  if (path === "/api/sync" && route.request().method() === "GET") {
+    return json(route, {
+      phase: "done",
+      done: true,
+      githubStatus: "ok",
+      lastError: null,
+      updatedAt: "2026-12-13T18:00:00.000Z",
+      lastWebhookAt: "2026-12-13T18:00:00.000Z",
+      webhooksLast24h: 3,
+      unappliedReceipts: 0,
+      freshness: "green",
+      runs: [],
+      reconciliation: null,
+    });
+  }
+  if (path === "/api/digest/preview") {
+    return json(route, {
+      date: "2026-12-13",
+      subject: "Monday archive",
+      html: "<p>Completed 4.</p>",
+      text: "Completed 4.",
+    });
+  }
   if (path === "/api/flow") {
     return json(route, { cfd: [], throughput: [], backlogAge: [], stale: [], blocked: [], note: "Fixture" });
   }
