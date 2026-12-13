@@ -1,0 +1,38 @@
+import { lazy, Suspense, type ReactNode } from "react";
+import { BrowserRouter, Route, Routes } from "react-router";
+import { Shell } from "@/components/shell";
+import { PageSkeleton } from "@/components/states";
+
+const OverviewPage = lazy(() => import("@/views/overview").then((module) => ({ default: module.OverviewPage })));
+const AgentsPage = lazy(() => import("@/views/agents").then((module) => ({ default: module.AgentsPage })));
+const AgentPage = lazy(() => import("@/views/agent").then((module) => ({ default: module.AgentPage })));
+const ProjectsPage = lazy(() => import("@/views/projects").then((module) => ({ default: module.ProjectsPage })));
+const ProjectPage = lazy(() => import("@/views/project").then((module) => ({ default: module.ProjectPage })));
+const FlowPage = lazy(() => import("@/views/flow").then((module) => ({ default: module.FlowPage })));
+const ActivityPage = lazy(() => import("@/views/activity").then((module) => ({ default: module.ActivityPage })));
+const IssuesPage = lazy(() => import("@/views/issues").then((module) => ({ default: module.IssuesPage })));
+const IssuePage = lazy(() => import("@/views/issue").then((module) => ({ default: module.IssuePage })));
+
+function PageRoute({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route element={<Shell />}>
+          <Route index element={<PageRoute><OverviewPage /></PageRoute>} />
+          <Route path="agents" element={<PageRoute><AgentsPage /></PageRoute>} />
+          <Route path="agents/:key" element={<PageRoute><AgentPage /></PageRoute>} />
+          <Route path="projects" element={<PageRoute><ProjectsPage /></PageRoute>} />
+          <Route path="projects/:id" element={<PageRoute><ProjectPage /></PageRoute>} />
+          <Route path="flow" element={<PageRoute><FlowPage /></PageRoute>} />
+          <Route path="activity" element={<PageRoute><ActivityPage /></PageRoute>} />
+          <Route path="issues" element={<PageRoute><IssuesPage /></PageRoute>} />
+          <Route path="issues/:id" element={<PageRoute><IssuePage /></PageRoute>} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  );
+}

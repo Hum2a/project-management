@@ -1,0 +1,267 @@
+import { emptyChangeSet, type ChangeSet, type IssueWrite, type LabelRef } from "./types.ts";
+
+/** Synthetic rows for local development and unit tests. Never a Linear export. */
+export const SAMPLE_NOTE =
+  "Synthetic sample data for local development and tests. It is not a Linear export and must not be loaded in production.";
+
+export const SAMPLE_CATALOG: LabelRef[] = [
+  { id: "sample:label:group", name: "Workers", parentId: null, isGroup: true },
+  { id: "sample:label:grok", name: "agent:grok", parentId: "sample:label:group", isGroup: false },
+  { id: "sample:label:muse", name: "agent:muse", parentId: "sample:label:group", isGroup: false },
+  { id: "sample:label:claude", name: "agent:claude", parentId: "sample:label:group", isGroup: false },
+  { id: "sample:label:dot", name: "agent:dot", parentId: "sample:label:group", isGroup: false },
+  { id: "sample:label:humza", name: "agent:humza", parentId: null, isGroup: false },
+  { id: "sample:label:blocked", name: "blocked", parentId: null, isGroup: false },
+];
+
+function issue(partial: Pick<IssueWrite, "id" | "identifier" | "title"> & Partial<IssueWrite>): IssueWrite {
+  return {
+    description: "Synthetic sample issue. Not from Linear.",
+    stateId: "sample:state:todo",
+    stateName: "Todo",
+    stateType: "unstarted",
+    priority: 3,
+    estimate: 2,
+    projectId: "sample:project:atlas",
+    milestoneId: null,
+    teamId: "sample:team:lab",
+    cycleId: null,
+    assigneeId: "sample:user:ada",
+    creatorId: "sample:user:ada",
+    agentLabelId: null,
+    agentKey: null,
+    agentKnown: true,
+    fullSnapshot: true,
+    url: `https://example.test/issue/${partial.identifier}`,
+    createdAt: "2026-04-01T09:00:00.000Z",
+    updatedAt: "2026-04-02T09:00:00.000Z",
+    startedAt: null,
+    completedAt: null,
+    canceledAt: null,
+    archivedAt: null,
+    deletedAt: null,
+    touchDeleted: false,
+    pickedUpAt: null,
+    blocked: false,
+    blockedKnown: true,
+    labels: [],
+    raw: { sample: true },
+    ...partial,
+  };
+}
+
+/** A small fictional workspace. Every id starts with `sample:`. */
+export function buildSampleChangeSet(): ChangeSet {
+  const change = emptyChangeSet();
+  change.teams.push({ id: "sample:team:lab", key: "LAB", name: "Sample Lab", raw: { sample: true } });
+  change.users.push(
+    { id: "sample:user:ada", name: "Ada Sample", displayName: "Ada Sample", email: "ada@example.test", active: true, raw: { sample: true } },
+    { id: "sample:user:bot", name: "Sample Bot", displayName: "Sample Bot", email: "bot@example.test", active: true, raw: { sample: true } },
+  );
+  change.projects.push(
+    {
+      id: "sample:project:atlas",
+      name: "Atlas",
+      slug: "atlas",
+      description: "Synthetic project.",
+      state: "started",
+      progress: 0.4,
+      startDate: "2026-03-01",
+      targetDate: "2026-07-01",
+      url: "https://example.test/atlas",
+      teamId: "sample:team:lab",
+      updatedAt: "2026-05-20T00:00:00.000Z",
+      archivedAt: null,
+      raw: { sample: true },
+    },
+    {
+      id: "sample:project:lumen",
+      name: "Lumen",
+      slug: "lumen",
+      description: "Synthetic project.",
+      state: "planned",
+      progress: 0.1,
+      startDate: "2026-04-01",
+      targetDate: "2026-08-01",
+      url: "https://example.test/lumen",
+      teamId: "sample:team:lab",
+      updatedAt: "2026-05-20T00:00:00.000Z",
+      archivedAt: null,
+      raw: { sample: true },
+    },
+  );
+  change.milestones.push(
+    { id: "sample:ms:foundations", projectId: "sample:project:atlas", name: "Foundations", description: null, targetDate: "2026-04-15", sortOrder: 1, raw: { sample: true } },
+    { id: "sample:ms:beta", projectId: "sample:project:atlas", name: "Beta", description: null, targetDate: "2026-06-15", sortOrder: 2, raw: { sample: true } },
+  );
+  for (const label of SAMPLE_CATALOG) {
+    change.labels.push({
+      id: label.id,
+      name: label.name,
+      color: "#888888",
+      parentId: label.parentId,
+      isGroup: label.isGroup,
+      teamId: "sample:team:lab",
+      deletedAt: null,
+      raw: { sample: true },
+    });
+  }
+  change.issues.push(
+    issue({
+      id: "sample:issue:1",
+      identifier: "LAB-1",
+      title: "Sketch the archive schema",
+      stateName: "Done",
+      stateType: "completed",
+      agentKey: "grok",
+      agentLabelId: "sample:label:grok",
+      milestoneId: "sample:ms:foundations",
+      createdAt: "2026-03-02T10:00:00.000Z",
+      startedAt: "2026-03-02T12:00:00.000Z",
+      completedAt: "2026-03-04T15:00:00.000Z",
+      pickedUpAt: "2026-03-02T12:00:00.000Z",
+      archivedAt: "2026-03-20T00:00:00.000Z",
+      labels: [{ id: "sample:label:grok", name: "agent:grok" }],
+    }),
+    issue({
+      id: "sample:issue:2",
+      identifier: "LAB-2",
+      title: "Wire the webhook receiver",
+      stateName: "In Progress",
+      stateType: "started",
+      agentKey: "muse",
+      agentLabelId: "sample:label:muse",
+      createdAt: "2026-05-01T10:00:00.000Z",
+      startedAt: "2026-05-02T10:00:00.000Z",
+      updatedAt: "2026-05-28T10:00:00.000Z",
+      pickedUpAt: "2026-05-02T10:00:00.000Z",
+      labels: [{ id: "sample:label:muse", name: "agent:muse" }],
+    }),
+    issue({
+      id: "sample:issue:3",
+      identifier: "LAB-3",
+      title: "Stale migration draft",
+      stateName: "In Progress",
+      stateType: "started",
+      agentKey: "claude",
+      agentLabelId: "sample:label:claude",
+      projectId: "sample:project:lumen",
+      createdAt: "2026-04-01T10:00:00.000Z",
+      startedAt: "2026-04-02T10:00:00.000Z",
+      updatedAt: "2026-04-03T10:00:00.000Z",
+      pickedUpAt: "2026-04-02T10:00:00.000Z",
+      labels: [{ id: "sample:label:claude", name: "agent:claude" }],
+    }),
+    issue({
+      id: "sample:issue:4",
+      identifier: "LAB-4",
+      title: "Waiting on a decision",
+      stateName: "Todo",
+      stateType: "unstarted",
+      blocked: true,
+      agentKey: "dot",
+      agentLabelId: "sample:label:dot",
+      labels: [
+        { id: "sample:label:dot", name: "agent:dot" },
+        { id: "sample:label:blocked", name: "blocked" },
+      ],
+    }),
+    issue({
+      id: "sample:issue:5",
+      identifier: "LAB-5",
+      title: "Legacy handoff note",
+      stateName: "Done",
+      stateType: "completed",
+      agentKey: "humza",
+      agentLabelId: "sample:label:humza",
+      milestoneId: "sample:ms:foundations",
+      createdAt: "2026-03-10T10:00:00.000Z",
+      startedAt: "2026-03-11T10:00:00.000Z",
+      completedAt: "2026-03-12T10:00:00.000Z",
+      pickedUpAt: "2026-03-11T09:00:00.000Z",
+      labels: [{ id: "sample:label:humza", name: "agent:humza" }],
+    }),
+    issue({
+      id: "sample:issue:6",
+      identifier: "LAB-6",
+      title: "Removed from the board",
+      stateName: "Canceled",
+      stateType: "canceled",
+      canceledAt: "2026-04-08T10:00:00.000Z",
+      deletedAt: "2026-04-09T10:00:00.000Z",
+      touchDeleted: true,
+      agentKey: null,
+      labels: [],
+    }),
+    issue({
+      id: "sample:issue:7",
+      identifier: "LAB-7",
+      title: "Review the burn-up",
+      stateName: "In Review",
+      stateType: "started",
+      agentKey: "grok",
+      agentLabelId: "sample:label:grok",
+      milestoneId: "sample:ms:beta",
+      createdAt: "2026-05-10T10:00:00.000Z",
+      startedAt: "2026-05-11T10:00:00.000Z",
+      pickedUpAt: "2026-05-11T10:00:00.000Z",
+      labels: [{ id: "sample:label:grok", name: "agent:grok" }],
+    }),
+  );
+  change.comments.push({
+    id: "sample:comment:1",
+    issueId: "sample:issue:1",
+    body: "Picked up by agent:grok",
+    userId: "sample:user:bot",
+    userName: "Sample Bot",
+    url: null,
+    createdAt: "2026-03-02T12:00:00.000Z",
+    updatedAt: "2026-03-02T12:00:00.000Z",
+    deletedAt: null,
+    raw: { sample: true },
+  });
+  change.events.push(
+    {
+      issueId: "sample:issue:1",
+      eventType: "state_changed",
+      occurredAt: "2026-03-04T15:00:00.000Z",
+      actorId: "sample:user:bot",
+      actorName: "Sample Bot",
+      source: "sample",
+      externalId: "sample:event:1",
+      payload: { to: { name: "Done", type: "completed" }, sample: true },
+    },
+    {
+      issueId: "sample:issue:7",
+      eventType: "agent_changed",
+      occurredAt: "2026-05-12T11:00:00.000Z",
+      actorId: "sample:user:ada",
+      actorName: "Ada Sample",
+      source: "sample",
+      externalId: "sample:event:2",
+      payload: { from: "muse", to: "grok", sample: true },
+    },
+  );
+  change.attachments.push({
+    id: "sample:attachment:1",
+    issueId: "sample:issue:1",
+    title: "Sample pull request",
+    subtitle: null,
+    url: "https://github.com/example/widget/pull/12",
+    sourceType: "github",
+    metadata: { sample: true },
+    createdAt: "2026-03-03T10:00:00.000Z",
+    updatedAt: "2026-03-03T10:00:00.000Z",
+    deletedAt: null,
+    raw: { sample: true },
+  });
+  change.relations.push({
+    id: "sample:relation:1",
+    issueId: "sample:issue:4",
+    relatedIssueId: "sample:issue:2",
+    type: "blocks",
+    direction: "incoming",
+    raw: { sample: true },
+  });
+  return change;
+}

@@ -1,0 +1,101 @@
+import { Link, useParams } from "react-router";
+import { Page } from "@/components/page";
+import { stateVariant } from "@/components/issue-row";
+import { ErrorState, PageSkeleton } from "@/components/states";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { agentLabel } from "@/lib/agents";
+import { useApi } from "@/lib/api";
+import { formatDuration, formatWhenTime } from "@/lib/format";
+import type { IssueDetail } from "@/lib/types";
+
+export function IssuePage() {
+  const { id = "" } = useParams();
+  const { data, error, loading } = useApi<IssueDetail>(id ? `/api/issues/${encodeURIComponent(id)}` : null);
+  if (loading) return <PageSkeleton />;
+  if (error || !data) return <Page title="Issue"><ErrorState message={error ?? "Not found"} /></Page>;
+  const cycle = data.pickedUpAt && data.completedAt ? new Date(data.completedAt).getTime() - new Date(data.pickedUpAt).getTime() : null;
+  return (
+    <Page
+      title={`${data.identifier ?? ""} ${data.title ?? ""}`.trim()}
+      actions={data.url ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in Linear</a> : null}
+    >
+      <div className="flex flex-wrap gap-1.5">
+        <Badge variant={stateVariant(data.stateType)}>{data.stateName ?? data.stateType}</Badge>
+        {data.agentKey ? <Badge variant="secondary">{agentLabel(data.agentKey)}</Badge> : null}
+        {data.projectId ? <Badge variant="outline" asChild><Link to={`/projects/${data.projectId}`}>{data.projectName}</Link></Badge> : null}
+        {data.milestoneName ? <Badge variant="outline">{data.milestoneName}</Badge> : null}
+        {data.blocked ? <Badge variant="destructive">Blocked</Badge> : null}
+        {data.labels.map((label) => (
+          <Badge key={label.id ?? label.name} variant="outline">{label.name}</Badge>
+        ))}
+      </div>
+      <div className="grid gap-2 text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+        <span>Created {formatWhenTime(data.createdAt)}</span>
+        <span>Picked up {formatWhenTime(data.pickedUpAt)}</span>
+        <span>Completed {formatWhenTime(data.completedAt)}</span>
+        <span>Cycle {formatDuration(cycle)}</span>
+      </div>
+      {data.description ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Description</CardTitle>
+          </CardHeader>
+          <CardContent className="whitespace-pre-wrap">{data.description}</CardContent>
+        </Card>
+      ) : null}
+      <Card>
+        <CardHeader>
+          <CardTitle>Timeline</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {data.events.length === 0 ? <p className="text-muted-foreground">No events recorded.</p> : null}
+          {data.events.map((event) => (
+            <div key={event.id} className="flex flex-col gap-0.5 border-b pb-2">
+              <span className="text-muted-foreground">{formatWhenTime(event.occurredAt)} · {event.eventType}{event.actorName ? ` · ${event.actorName}` : ""}</span>
+              <span className="text-xs text-muted-foreground">{summarize(event.payload)}</span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Comments</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {data.comments.length === 0 ? <p className="text-muted-foreground">No comments.</p> : null}
+            {data.comments.map((comment) => (
+              <div key={comment.id} className={comment.deletedAt ? "text-muted-foreground line-through" : ""}>
+                <div className="text-xs text-muted-foreground">{comment.userName} · {formatWhenTime(comment.createdAt)}</div>
+                <p className="whitespace-pre-wrap">{comment.body}</p>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Attachments</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            {data.attachments.length === 0 ? <p className="text-muted-foreground">No attachments.</p> : null}
+            {data.attachments.map((attachment) => (
+              <a key={attachment.id} href={attachment.url ?? undefined} className="hover:underline" target="_blank" rel="noreferrer">
+                {attachment.pullRequest ? "PR · " : ""}{attachment.title ?? attachment.url}
+              </a>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+    </Page>
+  );
+}
+
+function summarize(payload: unknown): string {
+  if (!payload || typeof payload !== "object") return "";
+  try {
+    return JSON.stringify(payload);
+  } catch {
+    return "";
+  }
+}

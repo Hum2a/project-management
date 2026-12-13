@@ -1,0 +1,51 @@
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
+
+export function TrendChart({
+  data,
+  config,
+  className,
+}: {
+  data: Record<string, string | number>[];
+  config: ChartConfig;
+  className?: string;
+}) {
+  const keys = Object.keys(config);
+  return (
+    <ChartContainer config={config} className={className ?? "aspect-auto h-56 w-full"}>
+      <AreaChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={24} />
+        <YAxis width={28} tickLine={false} axisLine={false} allowDecimals={false} />
+        <ChartTooltip content={<ChartTooltipContent />} />
+        {keys.length > 1 ? <ChartLegend content={<ChartLegendContent />} /> : null}
+        {keys.map((key) => (
+          <Area
+            key={key}
+            dataKey={key}
+            type="monotone"
+            stroke={`var(--color-${key})`}
+            fill={`var(--color-${key})`}
+            fillOpacity={0.18}
+            strokeWidth={1.5}
+            stackId={keys.length > 2 ? "flow" : undefined}
+          />
+        ))}
+      </AreaChart>
+    </ChartContainer>
+  );
+}
+
+export function BucketChart({ data, color = "var(--chart-1)" }: { data: { label: string; count: number }[]; color?: string }) {
+  const config = { count: { label: "Issues", color } } satisfies ChartConfig;
+  return (
+    <ChartContainer config={config} className="aspect-auto h-44 w-full">
+      <BarChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} tick={{ fontSize: 11 }} />
+        <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+        <Bar dataKey="count" fill="var(--color-count)" radius={4} />
+      </BarChart>
+    </ChartContainer>
+  );
+}

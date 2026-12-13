@@ -1,0 +1,48 @@
+import { Link } from "react-router";
+import { Page } from "@/components/page";
+import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { useApi } from "@/lib/api";
+import { formatWhen, percent } from "@/lib/format";
+import type { ProjectRow } from "@/lib/types";
+
+export function ProjectsPage() {
+  const { data, error, loading } = useApi<{ projects: ProjectRow[] }>("/api/projects");
+  if (loading) return <PageSkeleton />;
+  if (error || !data) return <Page title="Projects"><ErrorState message={error ?? "No data"} /></Page>;
+  return (
+    <Page title="Projects" description="Scope, progress, and who is still in flight.">
+      {data.projects.length === 0 ? (
+        <EmptyState title="No projects" description="Projects appear after the first Linear sync." />
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {data.projects.map((project) => {
+            const ratio = project.issueCount === 0 ? 0 : percent(project.completedCount, project.issueCount);
+            const linear = project.progress == null ? ratio : project.progress <= 1 ? Math.round(project.progress * 100) : Math.round(project.progress);
+            return (
+              <Link key={project.id} to={`/projects/${project.id}`}>
+                <Card className="h-full transition-colors hover:bg-muted/40">
+                  <CardHeader>
+                    <div className="flex items-center justify-between gap-2">
+                      <CardTitle className="truncate">{project.name}</CardTitle>
+                      {project.state ? <Badge variant="outline">{project.state}</Badge> : null}
+                    </div>
+                    <CardDescription>
+                      {project.completedCount}/{project.issueCount} done · {project.startedCount} started
+                      {project.targetDate ? ` · target ${formatWhen(project.targetDate)}` : ""}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <Progress value={linear} />
+                  </CardContent>
+                </Card>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </Page>
+  );
+}

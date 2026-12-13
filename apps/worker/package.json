@@ -1,0 +1,21 @@
+{
+  "name": "@pm/worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev -c wrangler.jsonc",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "cf-typegen": "wrangler types -c wrangler.jsonc"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "1.2.2",
+    "@pm/core": "0.1.0",
+    "hono": "4.13.8"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20250906.0",
+    "typescript": "5.9.3",
+    "wrangler": "4.136.3"
+  }
+}

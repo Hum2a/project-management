@@ -1,0 +1,13 @@
+# Copy to apps/worker/.dev.vars for `wrangler dev`. Never commit the copy.
+# Production values are Worker secrets, not vars in wrangler.jsonc:
+#   npx wrangler secret put DATABASE_URL -c apps/worker/wrangler.jsonc
+#   npx wrangler secret put LINEAR_API_KEY -c apps/worker/wrangler.jsonc
+#   npx wrangler secret put LINEAR_WEBHOOK_SECRET -c apps/worker/wrangler.jsonc
+#   npx wrangler secret put ADMIN_TOKEN -c apps/worker/wrangler.jsonc
+#   npx wrangler secret put GITHUB_TOKEN -c apps/worker/wrangler.jsonc   # optional
+
+DATABASE_URL=
+LINEAR_API_KEY=
+LINEAR_WEBHOOK_SECRET=
+ADMIN_TOKEN=
+GITHUB_TOKEN=

@@ -1,0 +1,28 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // One Worker serves the API and the Vite build (Workers Static Assets).
+  // Account that holds the humza.website zone (same account as kart.humza.website).
+  "name": "project-management",
+  "account_id": "e6d408ebc85e159e6e22ee963641d342",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "compatibility_flags": ["nodejs_compat"],
+  // No workers.dev hostname and no preview URLs. Mudkip deploys to the custom domain.
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // The bare /api prefix is required. A pattern of /api/* does not match /api.
+    "run_worker_first": ["/api", "/api/*"]
+  },
+  "routes": [{ "pattern": "projects.humza.website", "custom_domain": true }],
+  // Nightly refresh at 03:00 UTC. The quarter-hour trigger only continues a
+  // sync that has not finished, so a backfill can complete inside Workers'
+  // per-invocation subrequest cap without waiting a full day between pages.
+  "triggers": {
+    "crons": ["0 3 * * *", "*/15 * * * *"]
+  }
+}
