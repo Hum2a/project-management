@@ -1275,3 +1275,38 @@ export function labelAnalytics(issues: readonly InsightIssue[]): LabelAnalytics 
 function sumCounts(counts: Record<string, number>): number {
   return Object.values(counts).reduce((sum, value) => sum + value, 0);
 }
+
+/* ---- Cycle analytics (#101) ---- */
+
+export interface CycleRow {
+  id: string;
+  name: string | null;
+  number: number | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  planned: number;
+  completed: number;
+  completionRate: number | null;
+}
+
+export function cycleAnalytics(
+  cycles: readonly InsightCycle[],
+  issues: readonly InsightIssue[],
+): CycleRow[] {
+  return cycles
+    .map((cycle) => {
+      const mine = issues.filter((issue) => issue.cycleId === cycle.id && !issue.deletedAt);
+      const completed = mine.filter((issue) => issue.stateType === "completed").length;
+      return {
+        id: cycle.id,
+        name: cycle.name,
+        number: cycle.number,
+        startsAt: cycle.startsAt,
+        endsAt: cycle.endsAt,
+        planned: mine.length,
+        completed,
+        completionRate: mine.length ? completed / mine.length : null,
+      };
+    })
+    .sort((a, b) => (b.startsAt ?? "").localeCompare(a.startsAt ?? ""));
+}
