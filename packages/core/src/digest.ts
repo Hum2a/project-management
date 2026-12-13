@@ -168,6 +168,11 @@ export function londonHour(instant: Date): number {
   return wallClock(instant).hour;
 }
 
+/** Start of the London day `days` before `dateKey`, and the start of `dateKey`. */
+export function londonTrailingStart(dateKey: string, days: number): string {
+  return londonDayBounds(addCalendarDays(dateKey, -days)).start;
+}
+
 export function londonDayBounds(dateKey: string): { start: string; end: string } {
   if (!isLondonDateKey(dateKey)) throw new Error("date must be YYYY-MM-DD");
   return {
@@ -250,6 +255,35 @@ export interface DigestStartedCandidate extends DigestIssueRef {
   stateName: string | null;
 }
 
+export interface DigestCall {
+  issue: DigestIssueRef;
+  reason: string;
+}
+
+/** Per-day averages for the seven London days before this report. */
+export interface DigestBaseline {
+  done: number;
+  opened: number;
+  pullsMerged: number;
+}
+
+export interface DigestGlance {
+  done: number;
+  inProgress: number;
+  opened: number;
+  pullsMerged: number;
+  deltas: {
+    done: number | null;
+    opened: number | null;
+    pullsMerged: number | null;
+  };
+}
+
+export interface DigestSummary {
+  text: string;
+  source: "template" | "ai";
+}
+
 export interface DigestAssembleInput {
   date: string;
   completed: DigestIssueRef[];
@@ -258,6 +292,10 @@ export interface DigestAssembleInput {
   startedCandidates: DigestStartedCandidate[];
   comments: DigestCommentInput[];
   openInProgress: Array<{ agentKey: string | null; count: number }>;
+  pullsMerged?: number;
+  baseline?: DigestBaseline;
+  needsCall?: DigestCall[];
+  summary?: DigestSummary;
 }
 
 export interface DigestNotable {
@@ -309,6 +347,9 @@ export interface DigestModel {
   agents: DigestAgentSection[];
   quietAgents: Array<{ agentKey: string; openInProgress: number }>;
   openInProgress: Array<{ agentKey: string | null; count: number }>;
+  glance: DigestGlance;
+  needsCall: DigestCall[];
+  summary: DigestSummary;
 }
 
 function normalizeAgent(agentKey: string | null | undefined): string | null {
@@ -512,6 +553,20 @@ export function assembleDigest(input: DigestAssembleInput): DigestModel {
     completingAgents,
   };
   const hasActivity = totals.completed + totals.created + totals.started + totals.comments + totals.notable > 0;
+  const inProgress = [...open.values()].reduce((sum, count) => sum + count, 0);
+  const glance = buildGlance(totals.completed, totals.created, inProgress, input.pullsMerged ?? 0, input.baseline);
+  const needsCall = dedupeCalls(input.needsCall ?? []);
+  const leader = [...agents].sort((left, right) => right.completed.length - left.completed.length || left.name.localeCompare(right.name))[0];
+  const summary = input.summary ?? {
+    text: digestTemplateSummary({
+      hasActivity,
+      glance,
+      needsCall: needsCall.length,
+      leaderName: leader && leader.completed.length > 0 ? leader.name : null,
+      leaderDone: leader?.completed.length ?? 0,
+    }),
+    source: "template" as const,
+  };
   const openInProgress = [...open.entries()]
     .filter(([, count]) => count > 0)
     .map(([agentKey, count]) => ({ agentKey, count }))
@@ -527,7 +582,77 @@ export function assembleDigest(input: DigestAssembleInput): DigestModel {
     agents,
     quietAgents,
     openInProgress,
+    glance,
+    needsCall,
+    summary,
   };
+}
+
+function dedupeCalls(calls: readonly DigestCall[]): DigestCall[] {
+  const seen = new Set<string>();
+  const result: DigestCall[] = [];
+  for (const call of calls) {
+    const issue = normalizeIssue(call.issue);
+    if (seen.has(issue.id)) continue;
+    seen.add(issue.id);
+    result.push({ issue, reason: call.reason.trim() || "Needs a decision" });
+  }
+  return result;
+}
+
+function averageDelta(today: number, average: number | undefined): number | null {
+  if (average == null || !Number.isFinite(average)) return null;
+  return Math.round((today - average) * 10) / 10;
+}
+
+function buildGlance(done: number, opened: number, inProgress: number, pullsMerged: number, baseline: DigestBaseline | undefined): DigestGlance {
+  return {
+    done,
+    inProgress,
+    opened,
+    pullsMerged,
+    deltas: {
+      done: averageDelta(done, baseline?.done),
+      opened: averageDelta(opened, baseline?.opened),
+      pullsMerged: averageDelta(pullsMerged, baseline?.pullsMerged),
+    },
+  };
+}
+
+export function digestTemplateSummary(input: {
+  hasActivity: boolean;
+  glance: DigestGlance;
+  needsCall: number;
+  leaderName: string | null;
+  leaderDone: number;
+}): string {
+  const { glance } = input;
+  if (!input.hasActivity) {
+    const progress = glance.inProgress === 1 ? "1 issue is still in progress." : `${glance.inProgress} issues are still in progress.`;
+    return `Nothing finished or opened today. ${progress}`;
+  }
+  const first = `${glance.done} finished and ${glance.opened} opened, with ${glance.inProgress} in progress.`;
+  if (input.leaderName && input.leaderDone > 0 && input.needsCall > 0) {
+    const call = input.needsCall === 1 ? "1 needs your call" : `${input.needsCall} need your call`;
+    return `${first} ${input.leaderName} led with ${input.leaderDone} done, and ${call}.`;
+  }
+  if (input.leaderName && input.leaderDone > 0) return `${first} ${input.leaderName} led with ${input.leaderDone} done.`;
+  if (input.needsCall > 0) {
+    const call = input.needsCall === 1 ? "1 issue needs your call." : `${input.needsCall} issues need your call.`;
+    return `${first} ${call}`;
+  }
+  return first;
+}
+
+/** An AI sentence is usable when every number in it already appears in the facts. */
+export function summaryIsGrounded(text: string, facts: Record<string, number | string | null>): boolean {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length < 8 || clean.length > 360) return false;
+  const sentences = clean.split(/[.!?]+/).map((part) => part.trim()).filter(Boolean);
+  if (sentences.length < 1 || sentences.length > 2) return false;
+  if (/```|\b(select|insert|update|delete|drop)\b/i.test(clean)) return false;
+  const allowed = new Set(JSON.stringify(facts).match(/\d+/g) ?? []);
+  return (clean.match(/\d+/g) ?? []).every((number) => allowed.has(number));
 }
 
 function itemHasActivity(section: DigestAgentSection): boolean {
@@ -572,135 +697,225 @@ function esc(value: string): string {
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
 const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
 
-function statsLine(model: DigestModel): string {
-  const parts = [
-    `${model.totals.completed} completed`,
-    `${model.totals.created} created`,
-    `${model.totals.started} moved to in progress`,
-    `${model.totals.comments} comments`,
-  ];
-  if (model.totals.notable > 0) parts.push(`${model.totals.notable} other`);
-  return parts.join(" · ");
+/** Highlights listed under an agent. The rest collapse into “+N more”. */
+export const DIGEST_HIGHLIGHTS = 3;
+
+/** Gmail clips at 102KB. Rendered HTML stays under this. */
+export const DIGEST_HTML_MAX_BYTES = 80 * 1024;
+
+const CALLS_SHOWN = 5;
+const TITLE_MAX = 72;
+
+const AGENT_DOTS: Record<string, string> = {
+  grok: "#4c8dff",
+  muse: "#c084fc",
+  dot: "#e0b341",
+  claude: "#e08a4f",
+  antigravity: "#3db7d6",
+  masterb8er: "#e06a4f",
+  bgr8m8: "#3dae6a",
+  "lifesmart-junior": "#3dbea0",
+  "adens-bot": "#9a7de0",
+  slopbot: "#c47a5a",
+  opencode: "#6a93d6",
+  humza: "#8b93a7",
+};
+
+const DOT_FALLBACK = ["#5e6ad2", "#4c8dff", "#3dae6a", "#e08a4f", "#c084fc", "#3db7d6", "#e0b341"];
+
+function clip(value: string, max: number): string {
+  const flat = value.replace(/\s+/g, " ").trim();
+  if (flat.length <= max) return flat;
+  return `${flat.slice(0, max - 1)}…`;
 }
 
-function issueLabel(issue: DigestIssueRef): string {
-  const ident = issue.identifier ?? "Issue";
-  const title = issue.title ?? "Untitled";
-  return `${ident} ${title}`;
+function dotColor(agentKey: string | null): string {
+  if (!agentKey) return "#8b93a7";
+  const known = AGENT_DOTS[agentKey.toLowerCase()];
+  if (known) return known;
+  let hash = 0;
+  for (const char of agentKey) hash = (hash + char.charCodeAt(0)) % DOT_FALLBACK.length;
+  return DOT_FALLBACK[hash] ?? "#5e6ad2";
 }
 
-function renderIssueHtml(issue: DigestIssueRef, detail: string | null): string {
+function formatDelta(delta: number | null): string | null {
+  if (delta == null) return null;
+  if (delta === 0) return "same as avg";
+  const rounded = Math.round(delta * 10) / 10;
+  const body = Number.isInteger(rounded) ? String(Math.abs(rounded)) : Math.abs(rounded).toFixed(1);
+  return `${rounded > 0 ? "+" : "−"}${body} vs avg`;
+}
+
+interface BoardRow {
+  name: string;
+  agentKey: string | null;
+  href: string | null;
+  color: string;
+  done: number;
+  inProgress: number;
+  highlights: DigestIssueRef[];
+  hidden: number;
+}
+
+function boardRows(model: DigestModel): BoardRow[] {
+  const rows = new Map<string, BoardRow>();
+  const keyOf = (agentKey: string | null) => agentKey ?? "";
+  const ensure = (agentKey: string | null, name: string, href: string | null, inProgress: number): BoardRow => {
+    const key = keyOf(agentKey);
+    const existing = rows.get(key);
+    if (existing) {
+      existing.inProgress = Math.max(existing.inProgress, inProgress);
+      return existing;
+    }
+    const row: BoardRow = {
+      name,
+      agentKey,
+      href,
+      color: dotColor(agentKey),
+      done: 0,
+      inProgress,
+      highlights: [],
+      hidden: 0,
+    };
+    rows.set(key, row);
+    return row;
+  };
+  for (const agent of model.agents) {
+    const pool = dedupeIssues([...agent.completed, ...agent.started, ...agent.created]);
+    const row = ensure(agent.agentKey, agent.name, agent.href, agent.openInProgress);
+    row.done = agent.completed.length;
+    row.highlights = pool.slice(0, DIGEST_HIGHLIGHTS);
+    row.hidden = Math.max(0, pool.length - row.highlights.length);
+  }
+  for (const open of model.openInProgress) {
+    if (open.count <= 0) continue;
+    ensure(open.agentKey, open.agentKey ?? "Unassigned", open.agentKey ? agentDashboardUrl(open.agentKey) : null, open.count);
+  }
+  return [...rows.values()]
+    .filter((row) => row.done > 0 || row.inProgress > 0 || row.highlights.length > 0)
+    .sort((left, right) => right.done - left.done || right.inProgress - left.inProgress || left.name.localeCompare(right.name));
+}
+
+function bar(done: number, maxDone: number): string {
+  const width = maxDone <= 0 || done <= 0 ? 0 : Math.max(6, Math.round((64 * done) / maxDone));
+  const rest = 64 - width;
+  const filled = width > 0
+    ? `<td width="${width}" bgcolor="#5e6ad2" style="width:${width}px;height:8px;background-color:#5e6ad2;font-size:1px;line-height:8px;">&nbsp;</td>`
+    : "";
+  const empty = rest > 0
+    ? `<td width="${rest}" bgcolor="#e6e6e6" style="width:${rest}px;height:8px;background-color:#e6e6e6;font-size:1px;line-height:8px;">&nbsp;</td>`
+    : "";
+  return `<table role="presentation" width="64" cellpadding="0" cellspacing="0" border="0" style="width:64px;border-collapse:collapse;"><tr>${filled}${empty}</tr></table>`;
+}
+
+function statTile(label: string, value: number, delta: number | null): string {
+  const deltaText = formatDelta(delta);
+  const deltaColor = delta == null || delta === 0 ? "#6b6f76" : delta > 0 ? "#1f7a4d" : "#9a3412";
+  const deltaHtml = deltaText
+    ? `<div style="margin-top:4px;font-size:12px;line-height:1.3;color:${deltaColor};">${esc(deltaText)}</div>`
+    : "";
+  return `<td width="50%" bgcolor="#ffffff" style="width:50%;background-color:#ffffff;border:1px solid #e4e4e7;border-radius:10px;padding:12px 12px 14px;vertical-align:top;">
+    <div style="font-size:12px;line-height:1.3;color:#6b6f76;">${esc(label)}</div>
+    <div style="margin-top:4px;font-size:28px;line-height:1.1;font-weight:650;color:#18181b;">${value}</div>
+    ${deltaHtml}
+  </td>`;
+}
+
+function issueLine(issue: DigestIssueRef): string {
   const href = issueHref(issue);
   const ident = esc(issue.identifier ?? "Issue");
-  const title = esc(issue.title ?? "Untitled");
-  const project = esc(issue.projectName ?? "No project");
-  const identHtml = `<span style="font-family:${MONO};font-size:12px;color:#5e6ad2;">${ident}</span>`;
-  const titleHtml = `<span style="color:#202124;font-weight:600;"> ${title}</span>`;
+  const title = esc(clip(issue.title ?? "Untitled", TITLE_MAX));
+  const label = `<span style="font-family:${MONO};font-size:12px;color:#5e6ad2;">${ident}</span> <span style="color:#18181b;">${title}</span>`;
   const linked = href
-    ? `<a href="${esc(href)}" style="color:#5e6ad2;text-decoration:none;">${identHtml}</a><a href="${esc(href)}" style="color:#202124;text-decoration:none;">${titleHtml}</a>`
-    : `${identHtml}${titleHtml}`;
-  const extra = detail ? `<div style="margin-top:2px;color:#6b6f76;font-size:13px;line-height:1.4;">${esc(detail)}</div>` : "";
-  return `<tr><td style="padding:10px 0;border-top:1px solid #ececef;font-family:${FONT};">
-    <div style="font-size:14px;line-height:1.4;">${linked}</div>
-    <div style="margin-top:2px;color:#6b6f76;font-size:12px;line-height:1.4;">${project}</div>
-    ${extra}
-  </td></tr>`;
+    ? `<a href="${esc(href)}" style="color:#18181b;text-decoration:none;">${label}</a>`
+    : label;
+  return `<div style="padding:7px 0 0;font-size:14px;line-height:1.4;">${linked}</div>`;
 }
 
-function sectionTable(title: string, rows: string): string {
-  if (!rows) return "";
-  return `<div style="margin:18px 0 0;font-family:${FONT};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#6b6f76;">${esc(title)}</div>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">${rows}</table>`;
+function moreLink(hidden: number, href: string): string {
+  if (hidden <= 0) return "";
+  return `<div style="padding-top:6px;font-size:13px;line-height:1.4;"><a href="${esc(href)}" style="color:#5e6ad2;font-weight:600;text-decoration:none;">+${hidden} more</a></div>`;
 }
 
 function renderActiveHtml(model: DigestModel): string {
-  const projectRows = model.projects
-    .map((project) => {
-      const bits = [`${project.completed} done`, `${project.created} created`, `${project.started} started`];
-      return `<tr><td style="padding:10px 0;border-top:1px solid #ececef;font-family:${FONT};">
-        <div style="font-size:14px;font-weight:600;color:#202124;">${esc(project.name)}</div>
-        <div style="margin-top:2px;font-size:12px;color:#6b6f76;">${esc(bits.join(" · "))}</div>
-      </td></tr>`;
-    })
-    .join("");
-
-  const agentBlocks = model.agents
-    .map((agent) => {
-      const name = agent.href
-        ? `<a href="${esc(agent.href)}" style="color:#202124;text-decoration:none;font-weight:600;">${esc(agent.name)}</a>`
-        : `<span style="font-weight:600;color:#202124;">${esc(agent.name)}</span>`;
-      const completed = agent.completed.map((issue) => renderIssueHtml(issue, null)).join("");
-      const created = agent.created.map((issue) => renderIssueHtml(issue, null)).join("");
-      const started = agent.started.map((issue) => renderIssueHtml(issue, null)).join("");
-      const comments = agent.comments
-        .map((comment) => renderIssueHtml(comment.issue, comment.snippet ? `${comment.userName ?? "Someone"}: ${comment.snippet}` : comment.userName))
-        .join("");
-      const notable = agent.notable.map((item) => renderIssueHtml(item.issue, item.summary)).join("");
-      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:16px;background:#ffffff;border:1px solid #e6e6e6;border-radius:12px;">
-        <tr><td style="padding:16px 18px 18px;font-family:${FONT};">
-          <div style="font-size:18px;line-height:1.3;">${name}</div>
-          <div style="margin-top:4px;font-size:13px;color:#6b6f76;">${agent.completed.length} done · ${agent.openInProgress} open in progress</div>
-          ${sectionTable("Completed", completed)}
-          ${sectionTable("Created", created)}
-          ${sectionTable("Moved to in progress", started)}
-          ${sectionTable("Comments", comments)}
-          ${sectionTable("Other", notable)}
-        </td></tr>
-      </table>`;
-    })
-    .join("");
-
-  const quiet = model.quietAgents
-    .map((agent) => {
-      const href = agentDashboardUrl(agent.agentKey);
-      const extra = agent.openInProgress > 0 ? ` (${agent.openInProgress} in progress)` : "";
-      return `<a href="${esc(href)}" style="color:#5e6ad2;text-decoration:none;">${esc(agent.agentKey)}</a>${esc(extra)}`;
-    })
-    .join(", ");
-
-  const openBits = model.openInProgress
-    .map((row) => {
-      const name = row.agentKey ?? "unassigned";
-      const href = row.agentKey ? agentDashboardUrl(row.agentKey) : null;
-      const label = href
-        ? `<a href="${esc(href)}" style="color:#5e6ad2;text-decoration:none;">${esc(name)}</a>`
-        : esc(name);
-      return `${label} ${row.count}`;
-    })
-    .join(" · ");
-
-  return emailDocument(model, statsLine(model), `
-    ${card(`<div style="font-family:${FONT};font-size:13px;line-height:1.5;color:#6b6f76;">${esc(statsLine(model))}</div>
-      ${projectRows ? `<div style="margin:16px 0 0;font-family:${FONT};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#6b6f76;">Projects</div>
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">${projectRows}</table>` : ""}`)}
-    ${agentBlocks}
-    ${card(`<div style="font-family:${FONT};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#6b6f76;">No activity</div>
-      <div style="margin-top:6px;font-family:${FONT};font-size:14px;line-height:1.5;color:#202124;">${quiet || "Every tracked agent had something today."}</div>`)}
-    ${card(`<div style="font-family:${FONT};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#6b6f76;">Open in progress</div>
-      <div style="margin-top:6px;font-family:${FONT};font-size:14px;line-height:1.5;color:#202124;">${openBits || "Nothing is in progress."}</div>`)}
+  const board = boardRows(model);
+  const maxDone = board.reduce((max, row) => Math.max(max, row.done), 0);
+  const calls = model.needsCall.slice(0, CALLS_SHOWN);
+  const hiddenCalls = model.needsCall.length - calls.length;
+  const callBlock = calls.length === 0 ? "" : card(`
+    <div style="font-size:13px;font-weight:650;letter-spacing:0.02em;color:#9a3412;">Needs your call</div>
+    ${calls.map((call) => `<div style="padding-top:8px;font-size:14px;line-height:1.4;">
+      ${issueLine(call.issue).replace('padding:7px 0 0;', 'padding:0;')}
+      <div style="font-size:12px;color:#6b6f76;">${esc(call.reason)}</div>
+    </div>`).join("")}
+    ${moreLink(hiddenCalls, model.dashboardUrl)}
   `);
+  const rows = board.map((row) => {
+    const name = row.href
+      ? `<a href="${esc(row.href)}" style="color:#18181b;font-weight:600;text-decoration:none;">${esc(row.name)}</a>`
+      : `<span style="color:#18181b;font-weight:600;">${esc(row.name)}</span>`;
+    const moreHref = row.href ?? model.dashboardUrl;
+    return `<tr>
+      <td width="16" valign="middle" style="width:16px;padding:8px 8px 8px 0;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+          <td width="10" height="10" bgcolor="${row.color}" style="width:10px;height:10px;background-color:${row.color};border-radius:5px;font-size:1px;line-height:10px;">&nbsp;</td>
+        </tr></table>
+      </td>
+      <td valign="middle" style="padding:8px 8px 8px 0;font-size:14px;line-height:1.3;">${name}</td>
+      <td width="92" valign="middle" align="right" style="width:92px;padding:8px 8px 8px 0;font-size:12px;line-height:1.3;color:#6b6f76;white-space:nowrap;">${row.done} done · ${row.inProgress} now</td>
+      <td width="64" valign="middle" style="width:64px;padding:8px 0;">${bar(row.done, maxDone)}</td>
+    </tr>
+    ${row.highlights.length || row.hidden ? `<tr><td></td><td colspan="3" style="padding:0 0 8px;">${row.highlights.map(issueLine).join("")}${moreLink(row.hidden, moreHref)}</td></tr>` : ""}`;
+  }).join("");
+  const boardBlock = rows
+    ? card(`<div style="font-size:13px;font-weight:650;color:#18181b;">Agents</div>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:4px;">${rows}</table>`)
+    : "";
+  const summaryLabel = model.summary.source === "ai"
+    ? `<div style="font-size:11px;letter-spacing:0.08em;text-transform:uppercase;font-weight:650;color:#5e6ad2;">AI summary</div>`
+    : "";
+  return emailDocument(model, model.summary.text, `
+    ${statGrid(model)}
+    ${card(`${summaryLabel}<div style="font-size:15px;line-height:1.45;color:#18181b;${summaryLabel ? "margin-top:6px;" : ""}">${esc(model.summary.text)}</div>`)}
+    ${callBlock}
+    ${boardBlock}
+    ${reportButton(model.dashboardUrl)}
+  `);
+}
+
+function statGrid(model: DigestModel): string {
+  const gap = `<td width="8" style="width:8px;font-size:1px;line-height:1px;">&nbsp;</td>`;
+  const rowGap = `<tr><td colspan="3" height="8" style="height:8px;font-size:1px;line-height:8px;">&nbsp;</td></tr>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:16px;">
+    <tr>
+      ${statTile("Done today", model.glance.done, model.glance.deltas.done)}
+      ${gap}
+      ${statTile("In progress", model.glance.inProgress, null)}
+    </tr>
+    ${rowGap}
+    <tr>
+      ${statTile("Opened", model.glance.opened, model.glance.deltas.opened)}
+      ${gap}
+      ${statTile("PRs merged", model.glance.pullsMerged, model.glance.deltas.pullsMerged)}
+    </tr>
+  </table>`;
+}
+
+function reportButton(href: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:18px;"><tr>
+    <td bgcolor="#5e6ad2" style="background-color:#5e6ad2;border-radius:8px;">
+      <a href="${esc(href)}" style="display:inline-block;padding:12px 18px;font-size:14px;line-height:1.2;font-weight:650;color:#ffffff;text-decoration:none;">Open full report</a>
+    </td>
+  </tr></table>`;
 }
 
 function renderQuietHtml(model: DigestModel): string {
-  const openBits = model.openInProgress
-    .map((row) => {
-      const name = row.agentKey ?? "unassigned";
-      const href = row.agentKey ? agentDashboardUrl(row.agentKey) : null;
-      const label = href ? `<a href="${esc(href)}" style="color:#5e6ad2;text-decoration:none;">${esc(name)}</a>` : esc(name);
-      return `${label} ${row.count}`;
-    })
-    .join(" · ");
-  return emailDocument(model, "Quiet day. No agent activity.", `
-    ${card(`<div style="font-family:${FONT};font-size:18px;font-weight:600;color:#202124;">Quiet day</div>
-      <div style="margin-top:8px;font-family:${FONT};font-size:14px;line-height:1.5;color:#6b6f76;">No issues were completed, created, moved to in progress, or commented on ${esc(formatDigestDateLong(model.date))}.</div>`)}
-    ${card(`<div style="font-family:${FONT};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#6b6f76;">Open in progress</div>
-      <div style="margin-top:6px;font-family:${FONT};font-size:14px;line-height:1.5;color:#202124;">${openBits || "Nothing is in progress."}</div>`)}
-  `);
+  return renderActiveHtml(model);
 }
 
 function card(inner: string): string {
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:16px;background:#ffffff;border:1px solid #e6e6e6;border-radius:12px;" bgcolor="#ffffff">
-    <tr><td style="padding:16px 18px;font-family:${FONT};">${inner}</td></tr>
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;margin-top:12px;background-color:#ffffff;border:1px solid #e4e4e7;border-radius:12px;">
+    <tr><td style="padding:14px 16px;font-family:${FONT};color:#18181b;">${inner}</td></tr>
   </table>`;
 }
 
@@ -712,24 +927,19 @@ function emailDocument(model: DigestModel, preheader: string, body: string): str
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
 <title>${esc(model.subject)}</title>
 </head>
-<body style="margin:0;padding:0;background:#f3f4f6;">
-<div style="display:none;max-height:0;overflow:hidden;color:#f3f4f6;">${esc(preheader)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f3f4f6" style="width:100%;background:#f3f4f6;">
-  <tr><td align="center" style="padding:24px 12px;">
+<body bgcolor="#f4f4f5" style="margin:0;padding:0;background-color:#f4f4f5;color:#18181b;">
+<div style="display:none;max-height:0;overflow:hidden;color:#f4f4f5;">${esc(preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f4f4f5" style="width:100%;background-color:#f4f4f5;">
+  <tr><td align="center" style="padding:20px 12px;">
     <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;">
-      <tr><td style="font-family:${FONT};padding:0 4px 4px;">
-        <a href="${esc(model.dashboardUrl)}" style="color:#5e6ad2;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;text-decoration:none;font-weight:600;">Projects</a>
-        <div style="margin-top:10px;font-size:22px;line-height:1.3;font-weight:600;color:#202124;">${esc(longDate)}</div>
-        <div style="margin-top:4px;font-size:14px;color:#6b6f76;">London</div>
+      <tr><td style="font-family:${FONT};color:#18181b;padding:0 2px 2px;">
+        <a href="${esc(model.dashboardUrl)}" style="color:#5e6ad2;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;text-decoration:none;font-weight:650;">Projects</a>
+        <div style="margin-top:8px;font-size:22px;line-height:1.25;font-weight:650;color:#18181b;">${esc(longDate)}</div>
       </td></tr>
-      <tr><td>${body}
-        <div style="margin-top:18px;font-family:${FONT};font-size:14px;">
-          <a href="${esc(model.dashboardUrl)}" style="color:#5e6ad2;text-decoration:none;font-weight:600;">Open the dashboard</a>
-        </div>
-        <div style="margin-top:8px;font-family:${FONT};font-size:12px;color:#8b8e96;line-height:1.4;">Agent report for the Europe/London day, sent around 22:00.</div>
-      </td></tr>
+      <tr><td>${body}</td></tr>
     </table>
   </td></tr>
 </table>
@@ -741,66 +951,55 @@ export function renderDigestHtml(model: DigestModel): string {
   return model.hasActivity ? renderActiveHtml(model) : renderQuietHtml(model);
 }
 
-function textIssue(issue: DigestIssueRef, detail: string | null): string {
+function textIssue(issue: DigestIssueRef): string {
   const href = issueHref(issue);
-  const lines = [`  ${issueLabel(issue)} · ${issue.projectName ?? "No project"}`];
-  if (detail) lines.push(`    ${detail}`);
-  if (href) lines.push(`    ${href}`);
+  const title = clip(issue.title ?? "Untitled", TITLE_MAX);
+  const lines = [`  ${issue.identifier ?? "Issue"} ${title}`];
+  if (href) lines.push(`  ${href}`);
   return lines.join("\n");
 }
 
 export function renderDigestText(model: DigestModel): string {
   const longDate = formatDigestDateLong(model.date);
-  if (!model.hasActivity) {
-    const open = model.openInProgress.map((row) => `  ${row.agentKey ?? "unassigned"} ${row.count}`).join("\n");
-    return [
-      model.subject,
-      "",
-      "Quiet day",
-      `No issues were completed, created, moved to in progress, or commented on ${longDate}.`,
-      "",
-      open ? `Open in progress\n${open}` : "Nothing is in progress.",
-      "",
-      model.dashboardUrl,
-      "",
-    ].join("\n");
-  }
-
-  const lines: string[] = [model.subject, "", statsLine(model), "", `Dashboard: ${model.dashboardUrl}`, ""];
-  if (model.projects.length > 0) {
-    lines.push("Projects");
-    for (const project of model.projects) {
-      lines.push(`  ${project.name} — ${project.completed} done, ${project.created} created, ${project.started} started`);
+  const lines: string[] = [
+    model.subject,
+    longDate,
+    "",
+    model.summary.source === "ai" ? "AI summary" : "Summary",
+    model.summary.text,
+    "",
+    `Done today: ${model.glance.done}${formatDelta(model.glance.deltas.done) ? ` (${formatDelta(model.glance.deltas.done)})` : ""}`,
+    `In progress: ${model.glance.inProgress}`,
+    `Opened: ${model.glance.opened}${formatDelta(model.glance.deltas.opened) ? ` (${formatDelta(model.glance.deltas.opened)})` : ""}`,
+    `PRs merged: ${model.glance.pullsMerged}${formatDelta(model.glance.deltas.pullsMerged) ? ` (${formatDelta(model.glance.deltas.pullsMerged)})` : ""}`,
+    "",
+  ];
+  if (model.needsCall.length > 0) {
+    lines.push("Needs your call");
+    for (const call of model.needsCall.slice(0, CALLS_SHOWN)) {
+      lines.push(textIssue(call.issue));
+      lines.push(`  ${call.reason}`);
+    }
+    if (model.needsCall.length > CALLS_SHOWN) {
+      lines.push(`  +${model.needsCall.length - CALLS_SHOWN} more`);
+      lines.push(`  ${model.dashboardUrl}`);
     }
     lines.push("");
   }
-  for (const agent of model.agents) {
-    lines.push(`${agent.name} — ${agent.completed.length} done, ${agent.openInProgress} open in progress`);
-    if (agent.href) lines.push(agent.href);
-    const blocks: Array<[string, string[]]> = [
-      ["Completed", agent.completed.map((issue) => textIssue(issue, null))],
-      ["Created", agent.created.map((issue) => textIssue(issue, null))],
-      ["Moved to in progress", agent.started.map((issue) => textIssue(issue, null))],
-      ["Comments", agent.comments.map((comment) => textIssue(comment.issue, comment.snippet ? `${comment.userName ?? "Someone"}: ${comment.snippet}` : comment.userName))],
-      ["Other", agent.notable.map((item) => textIssue(item.issue, item.summary))],
-    ];
-    for (const [title, rows] of blocks) {
-      if (rows.length === 0) continue;
-      lines.push(`  ${title}`);
-      lines.push(...rows);
+  const board = boardRows(model);
+  if (board.length === 0) lines.push("No agent activity.");
+  for (const row of board) {
+    lines.push(`${row.name} — ${row.done} done, ${row.inProgress} in progress`);
+    if (row.href) lines.push(row.href);
+    for (const issue of row.highlights) lines.push(textIssue(issue));
+    if (row.hidden > 0) {
+      lines.push(`  +${row.hidden} more`);
+      lines.push(`  ${row.href ?? model.dashboardUrl}`);
     }
     lines.push("");
   }
-  const quiet = model.quietAgents
-    .map((agent) => (agent.openInProgress > 0 ? `${agent.agentKey} (${agent.openInProgress} in progress)` : agent.agentKey))
-    .join(", ");
-  lines.push(`No activity: ${quiet}`);
-  lines.push("");
-  if (model.openInProgress.length > 0) {
-    lines.push(`Open in progress: ${model.openInProgress.map((row) => `${row.agentKey ?? "unassigned"} ${row.count}`).join(", ")}`);
-  } else {
-    lines.push("Open in progress: none");
-  }
+  lines.push("Open full report");
+  lines.push(model.dashboardUrl);
   lines.push("");
   return lines.join("\n");
 }

@@ -145,8 +145,10 @@ export {
   londonCalendarDate,
   londonDayBounds,
   londonHour,
+  londonTrailingStart,
   renderDigestHtml,
   renderDigestText,
+  summaryIsGrounded,
   resolveDigestDate,
   shouldSendDigestCron,
 } from "./digest.ts";

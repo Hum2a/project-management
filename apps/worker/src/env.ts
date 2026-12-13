@@ -11,6 +11,10 @@ export interface Env {
   DIGEST_TO?: string;
   DIGEST_FROM?: string;
   RESEND_API_KEY?: string;
+  /** Workers AI binding. No API key. Absent in local runs that have not bound it. */
+  AI?: {
+    run(model: string, inputs: Record<string, unknown>): Promise<unknown>;
+  };
   ASSETS: Fetcher;
 }
 

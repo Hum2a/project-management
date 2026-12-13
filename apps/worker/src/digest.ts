@@ -8,6 +8,7 @@ import {
   digestSkipReason,
   londonCalendarDate,
   londonDayBounds,
+  londonTrailingStart,
   renderDigestHtml,
   renderDigestText,
   shouldSendDigestCron,
@@ -18,6 +19,7 @@ import {
   type DigestStartedCandidate,
 } from "@pm/core";
 import { getSql, num, text, type Sql } from "./db.ts";
+import { withAiSummary } from "./digest-summary.ts";
 import type { Env } from "./env.ts";
 import { publicError } from "./env.ts";
 
@@ -59,7 +61,8 @@ function payloadFrom(value: unknown): unknown {
 
 async function loadDigest(sql: Sql, date: string): Promise<DigestModel> {
   const { start, end } = londonDayBounds(date);
-  const [completedRows, createdRows, eventRows, startedRows, commentRows, openRows] = await Promise.all([
+  const priorStart = londonTrailingStart(date, 7);
+  const [completedRows, createdRows, eventRows, startedRows, commentRows, openRows, baselineRows, pullsTodayRows, pullsWeekRows, callRows] = await Promise.all([
     sql`SELECT i.id, i.identifier, i.title, i.url, i.agent_key, p.name AS project_name
       FROM issues i
       LEFT JOIN projects p ON p.id = i.project_id
@@ -100,6 +103,38 @@ async function loadDigest(sql: Sql, date: string): Promise<DigestModel> {
         AND i.state_type = 'started'
         AND coalesce(i.state_name, '') NOT ILIKE '%review%'
       GROUP BY i.agent_key`,
+    sql`SELECT
+        count(*) FILTER (WHERE completed_at >= ${priorStart}::timestamptz AND completed_at < ${start}::timestamptz)::int AS done,
+        count(*) FILTER (WHERE created_at >= ${priorStart}::timestamptz AND created_at < ${start}::timestamptz)::int AS opened
+      FROM issues
+      WHERE deleted_at IS NULL`,
+    sql`SELECT count(DISTINCT i.id)::int AS count
+      FROM issues i
+      JOIN attachments a ON a.issue_id = i.id AND a.deleted_at IS NULL
+      WHERE i.deleted_at IS NULL
+        AND i.completed_at >= ${start}::timestamptz
+        AND i.completed_at < ${end}::timestamptz
+        AND a.url ~* 'github\\.com/.+/pull/[0-9]+'`,
+    sql`SELECT count(DISTINCT i.id)::int AS count
+      FROM issues i
+      JOIN attachments a ON a.issue_id = i.id AND a.deleted_at IS NULL
+      WHERE i.deleted_at IS NULL
+        AND i.completed_at >= ${priorStart}::timestamptz
+        AND i.completed_at < ${start}::timestamptz
+        AND a.url ~* 'github\\.com/.+/pull/[0-9]+'`,
+    sql`SELECT i.id, i.identifier, i.title, i.url, i.agent_key, p.name AS project_name,
+        (i.agent_key = 'humza') AS yours
+      FROM issues i
+      LEFT JOIN projects p ON p.id = i.project_id
+      WHERE i.deleted_at IS NULL
+        AND i.archived_at IS NULL
+        AND coalesce(i.state_type, '') NOT IN ('completed', 'canceled')
+        AND (
+          i.agent_key = 'humza'
+          OR coalesce(i.labels::text, '') ILIKE '%decision%'
+        )
+      ORDER BY i.updated_at DESC NULLS LAST
+      LIMIT 12`,
   ]);
 
   const events: DigestEventInput[] = eventRows.map((row) => ({
@@ -122,6 +157,8 @@ async function loadDigest(sql: Sql, date: string): Promise<DigestModel> {
     createdAt: text(row.created_at) ?? "",
   }));
 
+  const baseline = baselineRows[0] ?? {};
+  const pullsMerged = num(pullsTodayRows[0]?.count);
   return assembleDigest({
     date,
     completed: completedRows.map((row) => issueFrom(row, text(row.id) ?? "")),
@@ -130,12 +167,27 @@ async function loadDigest(sql: Sql, date: string): Promise<DigestModel> {
     startedCandidates,
     comments,
     openInProgress: openRows.map((row) => ({ agentKey: text(row.agent_key), count: num(row.count) })),
+    pullsMerged,
+    baseline: {
+      done: num(baseline.done) / 7,
+      opened: num(baseline.opened) / 7,
+      pullsMerged: num(pullsWeekRows[0]?.count) / 7,
+    },
+    needsCall: callRows.map((row) => ({
+      issue: issueFrom(row, text(row.id) ?? ""),
+      reason: row.yours === true ? "Assigned to you" : "Flagged for decision",
+    })),
   });
 }
 
-export async function previewDigest(env: Env, date: string): Promise<DigestPreview> {
+async function prepareDigest(env: Env, date: string): Promise<DigestModel> {
   if (!env.DATABASE_URL) throw new Error("database is not configured");
-  const model = await loadDigest(getSql(env.DATABASE_URL), date);
+  const sql = getSql(env.DATABASE_URL);
+  return withAiSummary(env, sql, await loadDigest(sql, date));
+}
+
+export async function previewDigest(env: Env, date: string): Promise<DigestPreview> {
+  const model = await prepareDigest(env, date);
   return { date, subject: model.subject, html: renderDigestHtml(model), text: renderDigestText(model) };
 }
 
@@ -210,7 +262,7 @@ export async function sendDigest(env: Env, options: { date: string; force: boole
   if (recipients.length === 0) return { ok: true, skipped: true, date, reason: "DIGEST_TO is not set" };
   if (!env.DATABASE_URL) return { ok: false, skipped: false, date, error: "database is not configured", httpStatus: 503 };
   const sql = getSql(env.DATABASE_URL);
-  const model = await loadDigest(sql, date);
+  const model = await prepareDigest(env, date);
   // Claim before Resend. The WHERE clause matches canClaimDigestSend, so a
   // second cron loses the insert and never sends.
   const claimed = await claimDigest(sql, date, force);
