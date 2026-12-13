@@ -472,6 +472,67 @@ export async function projectDetail(sql: Sql, id: string, filter: ReadFilter = A
     GROUP BY 1
     ORDER BY 1`;
   const commits = commitRows.map((row) => ({ week: day(row.week) ?? "", commits: num(row.commits) }));
+  const updates = await sql`SELECT id, body, health, created_at, url FROM project_updates
+    WHERE project_id = ${projectId} AND deleted_at IS NULL
+    ORDER BY created_at DESC NULLS LAST LIMIT 40`;
+  const docs = await sql`SELECT id, title, updated_at, url FROM documents
+    WHERE project_id = ${projectId} AND deleted_at IS NULL
+    ORDER BY updated_at DESC NULLS LAST LIMIT 40`;
+  const finishedMilestones = await sql`SELECT m.id, m.name, max(i.completed_at) AS completed_at
+    FROM milestones m
+    JOIN issues i ON i.milestone_id = m.id AND i.deleted_at IS NULL AND ${sql.unsafe(statsSql(filter, "i"))}
+    WHERE m.project_id = ${projectId}
+    GROUP BY m.id
+    HAVING count(*) > 0
+      AND count(*) FILTER (WHERE i.state_type = 'completed' AND i.completed_at IS NOT NULL) = count(*)`;
+  const finishedIssues = await sql`SELECT i.id, coalesce(i.display_id, i.identifier) AS identifier, i.title, i.completed_at
+    FROM issues i
+    WHERE i.project_id = ${projectId} AND i.deleted_at IS NULL AND i.completed_at IS NOT NULL
+      AND ${sql.unsafe(statsSql(filter, "i"))}
+    ORDER BY i.completed_at DESC
+    LIMIT 40`;
+  const activity = [
+    ...updates.map((row) => ({
+      kind: "update" as const,
+      id: String(row.id),
+      at: text(row.created_at),
+      health: text(row.health),
+      body: text(row.body),
+      title: null as string | null,
+      url: text(row.url),
+      identifier: null as string | null,
+    })),
+    ...docs.map((row) => ({
+      kind: "document" as const,
+      id: String(row.id),
+      at: text(row.updated_at),
+      health: null as string | null,
+      body: null as string | null,
+      title: text(row.title),
+      url: text(row.url),
+      identifier: null as string | null,
+    })),
+    ...finishedMilestones.map((row) => ({
+      kind: "milestone" as const,
+      id: String(row.id),
+      at: text(row.completed_at),
+      health: null as string | null,
+      body: null as string | null,
+      title: text(row.name),
+      url: null as string | null,
+      identifier: null as string | null,
+    })),
+    ...finishedIssues.map((row) => ({
+      kind: "issue" as const,
+      id: String(row.id),
+      at: text(row.completed_at),
+      health: null as string | null,
+      body: null as string | null,
+      title: text(row.title),
+      url: null as string | null,
+      identifier: text(row.identifier),
+    })),
+  ].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "")).slice(0, 40);
   return {
     id: projectId,
     name: text(project.name),
@@ -498,6 +559,7 @@ export async function projectDetail(sql: Sql, id: string, filter: ReadFilter = A
     eta: projectEta(num(remaining.remaining), num(remaining.recent_done), new Date()),
     blocked: blocked.map((row) => issueItem(row)),
     commits,
+    activity,
   };
 }
 
