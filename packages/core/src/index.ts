@@ -20,7 +20,7 @@ export {
 export type { StateChangePoint } from "./agents.ts";
 export { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
 export { describeEvent } from "./timeline.ts";
-export { compareAgents, handoffsBetween, leaderboard, londonHourOf, londonMidnight, medianOf, percentileOf, periodRange, ts } from "./insights.ts";
+export { allProjectHealth, compareAgents, handoffsBetween, leaderboard, londonHourOf, londonMidnight, medianOf, percentileOf, projectHealth, periodRange, ts } from "./insights.ts";
 export type {
   InsightCycle,
   InsightEvent,
@@ -29,7 +29,10 @@ export type {
   InsightProject,
   LeaderboardPeriod,
   AgentComparison,
+  HealthLevel,
   LeaderboardRow,
+  ProjectHealth,
+  ProjectUpdateSummary,
   PeriodRange,
 } from "./insights.ts";
 export type { EventDescription } from "./timeline.ts";

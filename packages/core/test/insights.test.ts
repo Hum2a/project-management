@@ -105,3 +105,38 @@ describe("compareAgents", () => {
     expect(result).toEqual([{ from: "grok", to: "muse", count: 1, issueIds: ["x"] }]);
   });
 });
+
+import { projectHealth } from "../src/insights.ts";
+
+describe("projectHealth", () => {
+  const now = new Date("2026-12-13T12:00:00Z");
+  const project = { id: "p1", name: "Alpha", state: "started", startDate: null, targetDate: "2026-12-20", archivedAt: null, updatedAt: null, url: null };
+  it("flags stale, blocked, passed-target projects with reasons", () => {
+    const health = projectHealth(
+      { ...project, targetDate: "2026-12-01" },
+      [
+        issue({ id: "1", projectId: "p1", stateType: "started", stateName: "In Progress", blocked: true, updatedAt: "2026-11-01T00:00:00Z", startedAt: "2026-11-01T00:00:00Z", createdAt: "2026-11-01T00:00:00Z" }),
+        issue({ id: "2", projectId: "p1", stateType: "unstarted", createdAt: "2026-11-01T00:00:00Z" }),
+      ],
+      [{ projectId: "p1", health: "atRisk", createdAt: "2026-12-10T00:00:00Z" }],
+      now,
+    );
+    expect(health.level).toBe("off-track");
+    expect(health.reasons.join(" ")).toMatch(/stale/);
+    expect(health.reasons.join(" ")).toMatch(/blocked/);
+    expect(health.reasons.join(" ")).toMatch(/passed/);
+  });
+  it("is on track with recent completions and no open risk", () => {
+    const health = projectHealth(
+      project,
+      [
+        issue({ id: "1", projectId: "p1", stateType: "completed", completedAt: "2026-12-10T00:00:00Z", createdAt: "2026-11-01T00:00:00Z" }),
+        issue({ id: "2", projectId: "p1", stateType: "unstarted", createdAt: "2026-11-01T00:00:00Z" }),
+      ],
+      [],
+      now,
+    );
+    expect(health.level).toBe("on-track");
+    expect(health.score).toBeGreaterThanOrEqual(75);
+  });
+});

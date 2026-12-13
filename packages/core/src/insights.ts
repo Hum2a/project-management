@@ -421,3 +421,159 @@ export function handoffsBetween(
   }
   return [...map.values()].sort((a, b) => b.count - a.count);
 }
+
+/* ---- Project health (#34) ---- */
+
+export type HealthLevel = "on-track" | "at-risk" | "off-track";
+
+export interface ProjectHealth {
+  projectId: string;
+  projectName: string | null;
+  level: HealthLevel;
+  /** 0-100, higher is healthier. Weights documented in docs/metrics.md. */
+  score: number;
+  reasons: string[];
+  remaining: number;
+  stale: number;
+  blocked: number;
+  etaDate: string | null;
+}
+
+export interface ProjectUpdateSummary {
+  projectId: string | null;
+  health: string | null;
+  createdAt: string | null;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Health from stale/blocked share, velocity trend, scope growth,
+ * target-date-vs-ETA and the latest Linear project-update health.
+ * Start at 100; deductions (capped per signal) are documented in
+ * docs/metrics.md. >=75 on track, >=50 at risk, otherwise off track.
+ * Projects with no remaining work are on track.
+ */
+export function projectHealth(
+  project: InsightProject,
+  issues: readonly InsightIssue[],
+  updates: readonly ProjectUpdateSummary[],
+  now: Date,
+): ProjectHealth {
+  const mine = issues.filter((issue) => issue.projectId === project.id && !issue.deletedAt);
+  const open = mine.filter((issue) => issue.stateType !== "completed" && issue.stateType !== "canceled");
+  const nowMs = now.getTime();
+  const stale = open.filter((issue) => {
+    if (issue.stateType !== "started" || /review/i.test(issue.stateName ?? "")) return false;
+    const touched = Math.max(ts(issue.updatedAt) ?? 0, ts(issue.startedAt) ?? 0);
+    return touched > 0 && nowMs - touched > 7 * DAY_MS;
+  }).length;
+  const blocked = open.filter((issue) => issue.blocked).length;
+  const completedIn = (from: number, to: number) =>
+    mine.filter((issue) => {
+      const at = ts(issue.completedAt);
+      return issue.stateType === "completed" && at != null && at >= from && at < to;
+    }).length;
+  const recentDone = completedIn(nowMs - 28 * DAY_MS, nowMs + DAY_MS);
+  const priorDone = completedIn(nowMs - 56 * DAY_MS, nowMs - 28 * DAY_MS);
+  const weeklyVelocity = recentDone / 4;
+  const etaMs =
+    open.length === 0 ? null : weeklyVelocity > 0 ? nowMs + (open.length / weeklyVelocity) * 7 * DAY_MS : null;
+  const createdRecent = mine.filter((issue) => {
+    const at = ts(issue.createdAt);
+    return at != null && at >= nowMs - 28 * DAY_MS;
+  }).length;
+  const latestUpdate = updates
+    .filter((update) => update.projectId === project.id)
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0];
+
+  if (open.length === 0) {
+    return {
+      projectId: project.id,
+      projectName: project.name,
+      level: "on-track",
+      score: 100,
+      reasons: [mine.length === 0 ? "No issues in the archive yet" : "No remaining work"],
+      remaining: 0,
+      stale: 0,
+      blocked: 0,
+      etaDate: null,
+    };
+  }
+
+  let score = 100;
+  const reasons: string[] = [];
+
+  const staleShare = stale / open.length;
+  if (stale > 0) {
+    score -= Math.min(25, Math.round(staleShare * 50));
+    reasons.push(`${stale} of ${open.length} open issues stale (untouched >7 days)`);
+  }
+  const blockedShare = blocked / open.length;
+  if (blocked > 0) {
+    score -= Math.min(25, Math.round(blockedShare * 60));
+    reasons.push(`${blocked} open issue${blocked === 1 ? "" : "s"} blocked`);
+  }
+  if (recentDone === 0) {
+    score -= 20;
+    reasons.push("No completions in the last 4 weeks");
+  } else if (priorDone > 0 && recentDone < priorDone / 2) {
+    score -= 10;
+    reasons.push(`Velocity halved: ${recentDone} completions in 4 weeks vs ${priorDone} before`);
+  } else {
+    reasons.push(`${recentDone} completions in the last 4 weeks (${weeklyVelocity.toFixed(1)}/week)`);
+  }
+  if (createdRecent > recentDone && createdRecent >= 3) {
+    score -= Math.min(15, (createdRecent - recentDone) * 2);
+    reasons.push(`Scope growing: ${createdRecent} created vs ${recentDone} completed in 4 weeks`);
+  }
+  const targetMs = ts(project.targetDate ? `${project.targetDate.slice(0, 10)}T00:00:00Z` : null);
+  if (targetMs != null) {
+    if (targetMs < nowMs) {
+      score -= 20;
+      reasons.push(`Target date ${project.targetDate!.slice(0, 10)} has passed with ${open.length} remaining`);
+    } else if (etaMs != null && etaMs > targetMs) {
+      score -= 15;
+      reasons.push(
+        `ETA ${new Date(etaMs).toISOString().slice(0, 10)} is after target ${project.targetDate!.slice(0, 10)}`,
+      );
+    } else if (etaMs != null) {
+      reasons.push(`ETA ${new Date(etaMs).toISOString().slice(0, 10)} is before target ${project.targetDate!.slice(0, 10)}`);
+    }
+  }
+  const updateHealth = (latestUpdate?.health ?? "").toLowerCase();
+  if (updateHealth.includes("off") || updateHealth === "red") {
+    score -= 15;
+    reasons.push(`Latest Linear project update says “${latestUpdate!.health}”`);
+  } else if (updateHealth.includes("risk") || updateHealth === "yellow" || updateHealth === "amber") {
+    score -= 8;
+    reasons.push(`Latest Linear project update says “${latestUpdate!.health}”`);
+  } else if (updateHealth) {
+    reasons.push(`Latest Linear project update says “${latestUpdate!.health}”`);
+  }
+
+  score = Math.max(0, Math.min(100, score));
+  return {
+    projectId: project.id,
+    projectName: project.name,
+    level: score >= 75 ? "on-track" : score >= 50 ? "at-risk" : "off-track",
+    score,
+    reasons,
+    remaining: open.length,
+    stale,
+    blocked,
+    etaDate: etaMs == null ? null : new Date(etaMs).toISOString(),
+  };
+}
+
+export function allProjectHealth(
+  projects: readonly InsightProject[],
+  issues: readonly InsightIssue[],
+  updates: readonly ProjectUpdateSummary[],
+  now: Date,
+): ProjectHealth[] {
+  return projects
+    .filter((project) => !project.archivedAt)
+    .map((project) => projectHealth(project, issues, updates, now))
+    .sort((a, b) => a.score - b.score || (a.projectName ?? "").localeCompare(b.projectName ?? ""));
+}

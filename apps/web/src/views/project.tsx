@@ -9,6 +9,9 @@ import { Progress } from "@/components/ui/progress";
 import { agentLabel } from "@/lib/agents";
 import { useLayoutMode } from "@/hooks/use-layout";
 import { useSourcedApi } from "@/lib/api";
+import { projectHealth } from "@pm/core";
+import { useInsights } from "@/lib/insights";
+import { healthBadge } from "@/views/analytics/health";
 import { formatWhen, percent, shortDay } from "@/lib/format";
 import type { ProjectDetail } from "@/lib/types";
 
@@ -16,6 +19,7 @@ export function ProjectPage() {
   const mobile = useLayoutMode() === "mobile";
   const { id = "" } = useParams();
   const { data, error, loading } = useSourcedApi<ProjectDetail>(id ? `/api/projects/${encodeURIComponent(id)}` : null);
+  const insights = useInsights();
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Project"><ErrorState message={error ?? "Not found"} /></Page>;
   const eta = data.eta.projectedDate
@@ -29,6 +33,25 @@ export function ProjectPage() {
       description={data.description ?? undefined}
       actions={data.url ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in Linear</a> : null}
     >
+      {insights.data ? (() => {
+        const project = insights.data.projects.find((row) => row.id === data.id);
+        if (!project) return null;
+        const health = projectHealth(project, insights.data.issues, insights.data.projectUpdates, new Date());
+        return (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">Health {healthBadge(health.level, health.score)}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ul className="list-inside list-disc text-sm text-muted-foreground">
+                {health.reasons.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        );
+      })() : null}
       <div className="grid gap-3 sm:grid-cols-3">
         <Card>
           <CardHeader>
