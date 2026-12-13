@@ -3,11 +3,12 @@ export type OverviewCardId =
   | "stats-mini"
   | "weekly-chart"
   | "data-quality"
+  | "live-activity"
   | "empty-hint";
 
 const KEY = "pm-overview-layout";
 
-const DEFAULT_ORDER: OverviewCardId[] = ["empty-hint", "stats-primary", "stats-mini", "weekly-chart", "data-quality"];
+const DEFAULT_ORDER: OverviewCardId[] = ["empty-hint", "live-activity", "stats-primary", "stats-mini", "weekly-chart", "data-quality"];
 
 const DEFAULT_VISIBLE: Record<OverviewCardId, boolean> = {
   "empty-hint": true,
@@ -15,6 +16,7 @@ const DEFAULT_VISIBLE: Record<OverviewCardId, boolean> = {
   "stats-mini": true,
   "weekly-chart": true,
   "data-quality": true,
+  "live-activity": true,
 };
 
 export const OVERVIEW_CARD_LABELS: Record<OverviewCardId, string> = {
@@ -23,6 +25,7 @@ export const OVERVIEW_CARD_LABELS: Record<OverviewCardId, string> = {
   "stats-mini": "Mini metrics",
   "weekly-chart": "Weekly chart",
   "data-quality": "Data quality",
+  "live-activity": "Live activity",
 };
 
 export interface OverviewLayout {

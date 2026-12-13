@@ -29,6 +29,12 @@ function localTs(column: string, zone?: string): string {
   return `(${column} AT TIME ZONE '${zoneName(zone)}')`;
 }
 
+function dayIsNext(previous: string, next: string): boolean {
+  const a = Date.parse(`${previous}T00:00:00Z`);
+  const b = Date.parse(`${next}T00:00:00Z`);
+  return b - a === 86_400_000;
+}
+
 const REVIEW_AT_WEEK = `(
   CASE
     WHEN EXISTS (
@@ -666,6 +672,74 @@ export async function search(sql: Sql, q: string) {
       issueIdentifier: text(row.identifier),
       issueTitle: text(row.title),
     })),
+  };
+}
+
+export async function yearRecap(sql: Sql, year: number, zone = "Europe/London") {
+  const now = new Date();
+  const currentYear = now.getUTCFullYear();
+  const safeYear = Number.isFinite(year) && year >= 2000 && year <= currentYear + 1 ? year : currentYear;
+  const start = `${safeYear}-01-01T00:00:00Z`;
+  const end =
+    safeYear === currentYear
+      ? now.toISOString()
+      : `${safeYear + 1}-01-01T00:00:00Z`;
+  const localDay = `to_char(${localTs("completed_at", zone)}, 'YYYY-MM-DD')`;
+  const localHour = `extract(hour from ${localTs("completed_at", zone)})::int`;
+
+  const totals = await sql`SELECT count(*)::int AS shipped
+    FROM issues
+    WHERE completed_at >= ${start}::timestamptz AND completed_at < ${end}::timestamptz AND deleted_at IS NULL`;
+
+  const topAgents = await sql`SELECT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key, count(*)::int AS done
+    FROM issues
+    WHERE completed_at >= ${start}::timestamptz AND completed_at < ${end}::timestamptz AND deleted_at IS NULL AND agent_key IS NOT NULL AND agent_key <> ''
+    GROUP BY 1 ORDER BY done DESC LIMIT 3`;
+
+  const busiest = await sql`SELECT ${sql.unsafe(localDay)} AS day, count(*)::int AS done
+    FROM issues
+    WHERE completed_at >= ${start}::timestamptz AND completed_at < ${end}::timestamptz AND deleted_at IS NULL
+    GROUP BY 1 ORDER BY done DESC LIMIT 1`;
+
+  const favoriteHour = await sql`SELECT ${sql.unsafe(localHour)} AS hour, count(*)::int AS done
+    FROM issues
+    WHERE completed_at >= ${start}::timestamptz AND completed_at < ${end}::timestamptz AND deleted_at IS NULL
+    GROUP BY 1 ORDER BY done DESC LIMIT 1`;
+
+  const topProject = await sql`SELECT p.id, p.name, count(*)::int AS done
+    FROM issues i
+    LEFT JOIN projects p ON p.id = i.project_id
+    WHERE i.completed_at >= ${start}::timestamptz AND i.completed_at < ${end}::timestamptz AND i.deleted_at IS NULL
+    GROUP BY p.id, p.name ORDER BY done DESC LIMIT 1`;
+
+  const streakRows = await sql`SELECT ${sql.unsafe(localDay)} AS day FROM issues
+    WHERE completed_at >= ${start}::timestamptz AND completed_at < ${end}::timestamptz AND deleted_at IS NULL
+    GROUP BY 1 ORDER BY 1`;
+
+  const sortedDays = streakRows.map((row) => String(row.day)).sort();
+  let longestStreak = 0;
+  let run = 0;
+  let previous: string | null = null;
+  for (const day of sortedDays) {
+    if (previous && dayIsNext(previous, day)) run += 1;
+    else run = 1;
+    longestStreak = Math.max(longestStreak, run);
+    previous = day;
+  }
+
+  return {
+    year: safeYear,
+    shipped: num(totals[0]?.shipped),
+    topAgents: topAgents.map((row) => ({
+      agentKey: text(row.agent_key),
+      done: num(row.done),
+    })),
+    busiestDay: busiest[0] ? { day: String(busiest[0].day), done: num(busiest[0].done) } : null,
+    favoriteHour: favoriteHour[0] ? { hour: num(favoriteHour[0].hour), done: num(favoriteHour[0].done) } : null,
+    biggestProject: topProject[0]
+      ? { id: text(topProject[0].id), name: text(topProject[0].name), done: num(topProject[0].done) }
+      : null,
+    longestStreakDays: longestStreak,
   };
 }
 

@@ -25,6 +25,9 @@ const PAGES = [
   { to: "/activity", label: "Activity" },
   { to: "/issues", label: "Issues" },
   { to: "/sync", label: "Sync" },
+  { to: "/achievements", label: "Achievements" },
+  { to: `/recap/${new Date().getFullYear()}`, label: "Year recap" },
+  { to: "/galaxy", label: "Project galaxy" },
 ];
 
 const ISSUE_PRESETS_KEY = "pm-issue-presets";

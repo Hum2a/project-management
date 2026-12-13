@@ -45,6 +45,12 @@ const NAV = [
   { to: "/sync", label: "Sync", icon: Activity, end: false },
 ] as const;
 
+const DELIGHT = [
+  { to: "/achievements", label: "Achievements" },
+  { to: `/recap/${new Date().getFullYear()}`, label: "Year recap" },
+  { to: "/galaxy", label: "Galaxy" },
+] as const;
+
 function freshnessClass(level: string | undefined): string {
   if (level === "green") return "bg-emerald-500";
   if (level === "amber") return "bg-amber-500";
@@ -116,6 +122,20 @@ export function Shell() {
                         <item.icon className="size-4" size={16} animateOnHover={!reducedMotion} />
                         <span>{item.label}</span>
                       </NavLink>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+          <SidebarGroup>
+            <SidebarGroupLabel>Delight</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {DELIGHT.map((item) => (
+                  <SidebarMenuItem key={item.to}>
+                    <SidebarMenuButton asChild tooltip={item.label}>
+                      <NavLink to={item.to}>{item.label}</NavLink>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}
