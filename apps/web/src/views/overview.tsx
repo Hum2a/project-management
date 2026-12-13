@@ -2,8 +2,10 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { AnimatedNumber } from "@/components/animated-number";
 import { LiveActivityTicker } from "@/components/live-activity-ticker";
+import { MobileOverview } from "@/components/mobile/overview";
 import { OverviewLayoutDialog } from "@/components/overview-layout-dialog";
 import { Page } from "@/components/page";
+import { useLayoutMode } from "@/hooks/use-layout";
 import { TrendChart } from "@/components/series-chart";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -26,6 +28,7 @@ const HINTS = {
 export function OverviewPage() {
   const [layout, setLayout] = useState(readOverviewLayout);
   const [layoutOpen, setLayoutOpen] = useState(false);
+  const mode = useLayoutMode();
   const { data, error, loading } = useSourcedApi<OverviewResponse>("/api/overview");
   const quality = useApi<{
     completedUnattributed: number;
@@ -35,6 +38,7 @@ export function OverviewPage() {
   }>("/api/quality");
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Overview"><ErrorState message={error ?? "No data"} /></Page>;
+  if (mode === "mobile") return <MobileOverview data={data} />;
   const weeks = data.weeks.map((week) => ({ label: shortDay(week.week), created: week.created, completed: week.completed }));
 
   const sections: Record<OverviewCardId, ReactNode> = {

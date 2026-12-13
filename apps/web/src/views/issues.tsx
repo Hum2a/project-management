@@ -3,8 +3,10 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { applySearchToParams, priorityLabel, SEARCH_HINTS } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
 import { IssuePeekSheet } from "@/components/issue-peek-sheet";
+import { MobileIssues } from "@/components/mobile/issues";
 import { IssueMeta, IssueTitle, stateVariant } from "@/components/issue-row";
 import { issueHref } from "@/components/source-badge";
+import { useLayoutMode } from "@/hooks/use-layout";
 import { isShortcutSuppressed, isTypingTarget } from "@/lib/keyboard";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
@@ -54,6 +56,7 @@ export function IssuesPage() {
   const navigate = useNavigate();
   const searchRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const mode = useLayoutMode();
   const [params, setParams] = useSearchParams();
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [peekOpen, setPeekOpen] = useState(false);
@@ -157,7 +160,19 @@ export function IssuesPage() {
   const table = params.get("view") === "table";
   const hintPrefix = draft.match(/(?:^|\s)(-?[a-z]*)$/i)?.[1]?.replace(/^-/, "").toLowerCase() ?? "";
   const hints = SEARCH_HINTS.filter((hint) => hintPrefix.length === 0 || hint.replace(/^-/, "").startsWith(hintPrefix));
-
+  if (mode === "mobile") {
+    return (
+      <MobileIssues
+        params={params}
+        setParams={setParams}
+        meta={meta.data}
+        issues={list.data.issues}
+        total={list.data.total}
+        page={page}
+        pages={pages}
+      />
+    );
+  }
   return (
     <Page title="Issues" description={`${list.data.total} matching the current filters. This URL is the saved view.`}>
       <div className="sr-only" aria-live="polite" aria-atomic="true">

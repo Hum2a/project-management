@@ -60,12 +60,14 @@ export function CommandMenu({
   onSync,
   onOpenShortcuts,
   onOpenAppearance,
+  presentation = "dialog",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSync: () => Promise<void>;
   onOpenShortcuts: () => void;
   onOpenAppearance: () => void;
+  presentation?: "dialog" | "sheet";
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -169,168 +171,200 @@ export function CommandMenu({
   const trimmed = query.trim().toLowerCase();
   const showDefault = trimmed.length < 2;
 
+  const palette = (
+    <>
+      <CommandInput
+        placeholder="Commands, issues, agents, comments…"
+        value={query}
+        onValueChange={setQuery}
+        aria-label="Search the archive"
+        fieldSize={presentation === "sheet" ? "lg" : "default"}
+      />
+      <CommandList className={presentation === "sheet" ? "max-h-none flex-1" : undefined}>
+        <CommandEmpty>No matches.</CommandEmpty>
+
+        {showDefault && recent.length > 0 ? (
+          <CommandGroup heading="Recent">
+            {recent.map((item) => (
+              <CommandItem key={item.id} onSelect={() => go(item.path, item.label, item.group)}>
+                <span className="text-muted-foreground">{item.group}</span>
+                <span className="truncate">{item.label}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+
+        {showDefault ? (
+          <CommandGroup heading="Actions">
+            <CommandItem onSelect={() => void onSync().then(() => onOpenChange(false))}>Sync now</CommandItem>
+            <CommandItem onSelect={cycleTheme}>Toggle theme (light / dark / system)</CommandItem>
+            <CommandItem onSelect={() => { onOpenAppearance(); onOpenChange(false); }}>Appearance settings</CommandItem>
+            <CommandItem onSelect={() => { onOpenShortcuts(); onOpenChange(false); }}>Keyboard shortcuts</CommandItem>
+            <CommandItem onSelect={() => void exportCurrentView()}>Export current Issues view (CSV)</CommandItem>
+            <CommandItem onSelect={() => go(`/issues?from=${daysAgoIso(7)}`, "Last 7 days", "Date range")}>
+              Date range: last 7 days
+            </CommandItem>
+            <CommandItem onSelect={() => go(`/issues?from=${daysAgoIso(30)}`, "Last 30 days", "Date range")}>
+              Date range: last 30 days
+            </CommandItem>
+            <CommandItem onSelect={() => go(`/issues?from=${daysAgoIso(90)}`, "Last 90 days", "Date range")}>
+              Date range: last 90 days
+            </CommandItem>
+          </CommandGroup>
+        ) : null}
+
+        {quickFilters.length > 0 ? (
+          <CommandGroup heading="Quick filters">
+            {quickFilters.map((filter) => (
+              <CommandItem key={filter.path} onSelect={() => go(filter.path, filter.label, "Filter")}>
+                {filter.label}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+
+        {showDefault && savedViews.length > 0 ? (
+          <>
+            <CommandSeparator />
+            <CommandGroup heading="Saved views">
+              {savedViews.map((view) => (
+                <CommandItem key={view.name} onSelect={() => go(`/issues?${view.search}`, view.name, "Saved view")}>
+                  {view.name}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </>
+        ) : null}
+
+        {showDefault ? (
+          <CommandGroup heading="Views">
+            {PAGES.map((page) => (
+              <CommandItem key={page.to} onSelect={() => go(page.to, page.label, "View")}>
+                {page.label}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+
+        {results.agents.length > 0 ? (
+          <CommandGroup heading="Agents">
+            {results.agents.map((agent) => {
+              const key = agent.agentKey;
+              if (!key) return null;
+              return (
+                <CommandItem
+                  key={key}
+                  onSelect={() => go(`/agents/${encodeURIComponent(key.replace(/^agent:/, ""))}`, agentLabel(key), "Agent")}
+                >
+                  <span>{agentLabel(agent.agentKey)}</span>
+                  <span className="text-muted-foreground tabular-nums">{agent.done} issues</span>
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        ) : null}
+
+        {!showDefault ? (
+          <CommandGroup heading="Search">
+            <CommandItem onSelect={() => go(`/search?q=${encodeURIComponent(query.trim())}`, query.trim(), "Search")}>
+              All results for “{query.trim()}”
+              {results.mode === "prefix" ? <span className="text-muted-foreground">direct match</span> : null}
+            </CommandItem>
+          </CommandGroup>
+        ) : null}
+
+        {results.issues.length > 0 ? (
+          <>
+            <CommandSeparator />
+            <CommandGroup heading="Issues">
+              {results.issues.map((issue) => (
+                <CommandItem
+                  key={issue.id}
+                  value={`${issue.identifier ?? ""} ${issue.title ?? ""}`}
+                  onSelect={() => go(`/issues/${issue.identifier ?? issue.id}`, issue.identifier ?? issue.title ?? "Issue", "Issue")}
+                >
+                  <span className="text-muted-foreground">{issue.identifier}</span>
+                  <span className="truncate">{issue.snippet ? <SearchSnippet value={issue.snippet} /> : issue.title}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </>
+        ) : null}
+
+        {results.projects.length > 0 ? (
+          <CommandGroup heading="Projects">
+            {results.projects.map((project) => (
+              <CommandItem key={project.id} onSelect={() => go(`/projects/${project.id}`, project.name ?? "Project", "Project")}>
+                {project.name}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+
+        {(results.documents ?? []).length > 0 ? (
+          <CommandGroup heading="Documents">
+            {(results.documents ?? []).map((document) => (
+              <CommandItem
+                key={document.id}
+                onSelect={() => go(`/documents/${document.id}`, document.title ?? "Document", "Document")}
+              >
+                <span className="truncate">{document.title ?? "Document"}</span>
+                <span className="truncate text-muted-foreground"><SearchSnippet value={document.snippet} /></span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+
+        {results.comments.length > 0 ? (
+          <CommandGroup heading="Comments">
+            {results.comments.map((comment) => (
+              <CommandItem
+                key={comment.id}
+                onSelect={() =>
+                  go(
+                    `/issues/${comment.issueIdentifier ?? comment.issueId}`,
+                    comment.issueIdentifier ?? comment.issueTitle ?? "Issue",
+                    "Comment",
+                  )
+                }
+              >
+                <span className="text-muted-foreground">{comment.issueIdentifier}</span>
+                <span className="truncate">{comment.snippet ? <SearchSnippet value={comment.snippet} /> : snippet(comment.body)}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+      </CommandList>
+    </>
+  );
+
+  if (presentation === "sheet") {
+    if (!open) return null;
+    return (
+      <div
+        data-testid="search-sheet"
+        className="fixed inset-0 z-50 flex flex-col bg-background pt-[env(safe-area-inset-top)]"
+      >
+        <div className="flex items-center justify-between px-4 py-2">
+          <p className="text-sm font-medium">Search</p>
+          <button type="button" className="min-h-11 px-3 text-sm" onClick={() => onOpenChange(false)}>
+            Close
+          </button>
+        </div>
+        <Command label="Search the archive" shouldFilter={false} className="flex min-h-0 flex-1 flex-col rounded-none bg-transparent">
+          {palette}
+        </Command>
+      </div>
+    );
+  }
+
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <Command shouldFilter={false}>
-        <CommandInput placeholder="Commands, issues, agents, comments…" value={query} onValueChange={setQuery} />
-        <CommandList>
-          <CommandEmpty>No matches.</CommandEmpty>
-
-          {showDefault && recent.length > 0 ? (
-            <CommandGroup heading="Recent">
-              {recent.map((item) => (
-                <CommandItem key={item.id} onSelect={() => go(item.path, item.label, item.group)}>
-                  <span className="text-muted-foreground">{item.group}</span>
-                  <span className="truncate">{item.label}</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ) : null}
-
-          {showDefault ? (
-            <CommandGroup heading="Actions">
-              <CommandItem onSelect={() => void onSync().then(() => onOpenChange(false))}>Sync now</CommandItem>
-              <CommandItem onSelect={cycleTheme}>Toggle theme (light / dark / system)</CommandItem>
-              <CommandItem onSelect={() => { onOpenAppearance(); onOpenChange(false); }}>Appearance settings</CommandItem>
-              <CommandItem onSelect={() => { onOpenShortcuts(); onOpenChange(false); }}>Keyboard shortcuts</CommandItem>
-              <CommandItem onSelect={() => void exportCurrentView()}>Export current Issues view (CSV)</CommandItem>
-              <CommandItem onSelect={() => go(`/issues?from=${daysAgoIso(7)}`, "Last 7 days", "Date range")}>
-                Date range: last 7 days
-              </CommandItem>
-              <CommandItem onSelect={() => go(`/issues?from=${daysAgoIso(30)}`, "Last 30 days", "Date range")}>
-                Date range: last 30 days
-              </CommandItem>
-              <CommandItem onSelect={() => go(`/issues?from=${daysAgoIso(90)}`, "Last 90 days", "Date range")}>
-                Date range: last 90 days
-              </CommandItem>
-            </CommandGroup>
-          ) : null}
-
-          {quickFilters.length > 0 ? (
-            <CommandGroup heading="Quick filters">
-              {quickFilters.map((filter) => (
-                <CommandItem key={filter.path} onSelect={() => go(filter.path, filter.label, "Filter")}>
-                  {filter.label}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ) : null}
-
-          {showDefault && savedViews.length > 0 ? (
-            <>
-              <CommandSeparator />
-              <CommandGroup heading="Saved views">
-                {savedViews.map((view) => (
-                  <CommandItem key={view.name} onSelect={() => go(`/issues?${view.search}`, view.name, "Saved view")}>
-                    {view.name}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </>
-          ) : null}
-
-          {showDefault ? (
-            <CommandGroup heading="Views">
-              {PAGES.map((page) => (
-                <CommandItem key={page.to} onSelect={() => go(page.to, page.label, "View")}>
-                  {page.label}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ) : null}
-
-          {results.agents.length > 0 ? (
-            <CommandGroup heading="Agents">
-              {results.agents.map((agent) => {
-                const key = agent.agentKey;
-                if (!key) return null;
-                return (
-                  <CommandItem
-                    key={key}
-                    onSelect={() => go(`/agents/${encodeURIComponent(key.replace(/^agent:/, ""))}`, agentLabel(key), "Agent")}
-                  >
-                    <span>{agentLabel(agent.agentKey)}</span>
-                    <span className="text-muted-foreground tabular-nums">{agent.done} issues</span>
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-          ) : null}
-
-          {!showDefault ? (
-            <CommandGroup heading="Search">
-              <CommandItem onSelect={() => go(`/search?q=${encodeURIComponent(query.trim())}`, query.trim(), "Search")}>
-                All results for “{query.trim()}”
-                {results.mode === "prefix" ? <span className="text-muted-foreground">direct match</span> : null}
-              </CommandItem>
-            </CommandGroup>
-          ) : null}
-
-          {results.issues.length > 0 ? (
-            <>
-              <CommandSeparator />
-              <CommandGroup heading="Issues">
-                {results.issues.map((issue) => (
-                  <CommandItem
-                    key={issue.id}
-                    onSelect={() => go(`/issues/${encodeURIComponent(issue.displayId ?? issue.identifier ?? issue.id)}`, issue.displayId ?? issue.identifier ?? issue.title ?? "Issue", "Issue")}
-                  >
-                    <span className="text-muted-foreground">{issue.identifier}</span>
-                    <span className="truncate">{issue.snippet ? <SearchSnippet value={issue.snippet} /> : issue.title}</span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </>
-          ) : null}
-
-          {results.projects.length > 0 ? (
-            <CommandGroup heading="Projects">
-              {results.projects.map((project) => (
-                <CommandItem key={project.id} onSelect={() => go(`/projects/${project.id}`, project.name ?? "Project", "Project")}>
-                  {project.name}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ) : null}
-
-          {(results.documents ?? []).length > 0 ? (
-            <CommandGroup heading="Documents">
-              {(results.documents ?? []).map((document) => (
-                <CommandItem
-                  key={document.id}
-                  onSelect={() => go(`/documents/${document.id}`, document.title ?? "Document", "Document")}
-                >
-                  <span className="truncate">{document.title ?? "Document"}</span>
-                  <span className="truncate text-muted-foreground"><SearchSnippet value={document.snippet} /></span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ) : null}
-
-          {results.comments.length > 0 ? (
-            <CommandGroup heading="Comments">
-              {results.comments.map((comment) => (
-                <CommandItem
-                  key={comment.id}
-                  onSelect={() =>
-                    go(
-                      `/issues/${comment.issueIdentifier ?? comment.issueId}`,
-                      comment.issueIdentifier ?? comment.issueTitle ?? "Issue",
-                      "Comment",
-                    )
-                  }
-                >
-                  <span className="text-muted-foreground">{comment.issueIdentifier}</span>
-                  <span className="truncate">{comment.snippet ? <SearchSnippet value={comment.snippet} /> : snippet(comment.body)}</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ) : null}
-        </CommandList>
-      </Command>
+      <Command shouldFilter={false}>{palette}</Command>
     </CommandDialog>
   );
 }
+
 
 function snippet(body: string | null): string {
   if (!body) return "Comment";

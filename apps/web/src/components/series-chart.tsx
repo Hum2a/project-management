@@ -9,10 +9,14 @@ export function TrendChart({
   data,
   config,
   className,
+  tooltip = "hover",
+  markers = false,
 }: {
   data: Record<string, string | number>[];
   config: ChartConfig;
   className?: string;
+  tooltip?: "hover" | "click";
+  markers?: boolean;
 }) {
   const keys = Object.keys(config);
   const colorblind = useColorblindCharts();
@@ -27,7 +31,7 @@ export function TrendChart({
         <CartesianGrid vertical={false} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={24} />
         <YAxis width={28} tickLine={false} axisLine={false} allowDecimals={false} />
-        <ChartTooltip content={<ChartTooltipContent />} />
+        <ChartTooltip trigger={tooltip} content={<ChartTooltipContent />} />
         {keys.length > 1 ? <ChartLegend content={<ChartLegendContent />} /> : null}
         {keys.map((key, index) => (
           <Area
@@ -37,8 +41,9 @@ export function TrendChart({
             stroke={`var(--color-${key})`}
             fill={`var(--color-${key})`}
             fillOpacity={0.18}
-            strokeWidth={1.5}
+            strokeWidth={markers ? 2.5 : 1.5}
             strokeDasharray={colorblind ? SERIES_DASHES[index % SERIES_DASHES.length] : undefined}
+            dot={markers ? { r: 3, strokeWidth: 0 } : false}
             stackId={keys.length > 2 ? "flow" : undefined}
           />
         ))}
@@ -47,7 +52,15 @@ export function TrendChart({
   );
 }
 
-export function BucketChart({ data, color = "var(--chart-1)" }: { data: { label: string; count: number }[]; color?: string }) {
+export function BucketChart({
+  data,
+  color = "var(--chart-1)",
+  tooltip = "hover",
+}: {
+  data: { label: string; count: number }[];
+  color?: string;
+  tooltip?: "hover" | "click";
+}) {
   const config = { count: { label: "Issues", color } } satisfies ChartConfig;
   return (
     <ChartContainer config={config} className="aspect-auto h-44 w-full">
@@ -59,7 +72,7 @@ export function BucketChart({ data, color = "var(--chart-1)" }: { data: { label:
       <BarChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} aria-hidden>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} tick={{ fontSize: 11 }} />
-        <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+        <ChartTooltip trigger={tooltip} content={<ChartTooltipContent hideLabel />} />
         <Bar dataKey="count" fill="var(--color-count)" radius={4} />
       </BarChart>
     </ChartContainer>

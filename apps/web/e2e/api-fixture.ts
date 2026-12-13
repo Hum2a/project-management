@@ -1,0 +1,177 @@
+import type { Route } from "@playwright/test";
+
+const issue = {
+  id: "issue-real-1",
+  identifier: "API-306",
+  title: "Worker archive row",
+  stateName: "In Review",
+  stateType: "started",
+  priority: 2,
+  agentKey: "agent:quill",
+  projectId: "project-ledger",
+  projectName: "Ledger",
+  milestoneName: null,
+  assigneeName: null,
+  createdAt: "2026-11-02T12:00:00.000Z",
+  completedAt: null,
+  archivedAt: null,
+  deletedAt: null,
+  url: "https://linear.app/example/issue/API-306",
+  blocked: false,
+  startedAt: "2026-11-03T12:00:00.000Z",
+  updatedAt: "2026-12-01T12:00:00.000Z",
+};
+
+const heatmap = Array.from({ length: 26 }, (_, index) => {
+  const date = new Date(Date.UTC(2026, 11, 13));
+  date.setUTCDate(date.getUTCDate() - index * 7);
+  return { date: date.toISOString().slice(0, 10), count: (index % 5) + 1 };
+});
+
+export const apiBodies = {
+  overview: {
+    totals: {
+      created: 306,
+      completed: 120,
+      inFlight: 40,
+      inProgress: 28,
+      inReview: 12,
+      archived: 9,
+      canceled: 4,
+      deleted: 1,
+      blocked: 3,
+      stale: 2,
+    },
+    compare: { thisCreated: 8, lastCreated: 5, thisCompleted: 6, lastCompleted: 4 },
+    streak: { currentDays: 4, longestDays: 11 },
+    weeks: [
+      { week: "2026-11-02", created: 4, completed: 2 },
+      { week: "2026-11-09", created: 6, completed: 5 },
+      { week: "2026-11-16", created: 3, completed: 7 },
+      { week: "2026-11-23", created: 5, completed: 4 },
+    ],
+    github: { pending: 1, linkedPullRequests: 14, status: "ok" },
+    sync: { phase: "done", updatedAt: "2026-12-13T18:00:00.000Z", lastError: null },
+  },
+  agents: {
+    agents: [
+      {
+        agentKey: "agent:quill",
+        done: 40,
+        inProgress: 3,
+        inReview: 1,
+        wip: 4,
+        canceled: 0,
+        thisWeek: 2,
+        lastWeek: 1,
+        medianCycleMs: 86_400_000,
+        medianLeadMs: 172_800_000,
+      },
+    ],
+  },
+  agent: {
+    agentKey: "agent:quill",
+    done: 40,
+    inProgress: 3,
+    inReview: 1,
+    wip: 4,
+    canceled: 0,
+    medianCycleMs: 86_400_000,
+    medianLeadMs: 172_800_000,
+    heatmap,
+    throughput: [
+      { week: "2026-11-02", done: 2 },
+      { week: "2026-11-09", done: 5 },
+      { week: "2026-11-16", done: 3 },
+    ],
+    cycleBuckets: [{ label: "1d", count: 4 }],
+    leadBuckets: [{ label: "2d", count: 3 }],
+    projects: [{ projectId: "project-ledger", projectName: "Ledger", done: 10, inProgress: 1, inReview: 1 }],
+    wipItems: [issue],
+    recentCompletions: [],
+    handoffs: [],
+    pullRequests: [],
+  },
+  projects: {
+    projects: [
+      {
+        id: "project-ledger",
+        name: "Ledger",
+        state: "started",
+        progress: 0.4,
+        archivedAt: null,
+        targetDate: null,
+        issueCount: 20,
+        completedCount: 8,
+        startedCount: 6,
+      },
+    ],
+  },
+  issues: { page: 1, pageSize: 40, total: 306, issues: [issue] },
+  issue: {
+    ...issue,
+    description: "Loaded from the issue endpoint.",
+    estimate: null,
+    pickedUpAt: "2026-11-03T12:00:00.000Z",
+    canceledAt: null,
+    teamName: "Product",
+    labels: [{ id: "label-1", name: "agent:quill" }],
+    events: [
+      {
+        id: "event-1",
+        eventType: "state",
+        occurredAt: "2026-12-01T12:00:00.000Z",
+        actorName: "Quill",
+        source: "linear",
+        payload: { to: "In Review" },
+      },
+    ],
+    comments: [],
+    attachments: [],
+  },
+  meta: {
+    agents: ["agent:quill"],
+    projects: [{ id: "project-ledger", name: "Ledger" }],
+    milestones: [],
+    states: [
+      { name: "In Review", type: "started" },
+      { name: "Done", type: "completed" },
+    ],
+    labels: [{ id: "label-1", name: "agent:quill" }],
+    teams: [{ id: "team-product", key: "product", name: "Product" }],
+    assignees: [],
+    cycles: [],
+    estimates: [1, 2, 3, 5],
+  },
+  search: {
+    issues: [{ id: issue.id, identifier: issue.identifier, title: issue.title, agentKey: issue.agentKey }],
+    projects: [{ id: "project-ledger", name: "Ledger" }],
+  },
+};
+
+export async function fulfillApi(route: Route) {
+  const url = new URL(route.request().url());
+  const path = url.pathname;
+  if (path === "/api/overview") return json(route, apiBodies.overview);
+  if (path === "/api/quality") {
+    return json(route, { completedUnattributed: 0, completedNoPickup: 1, unknownAgent: 0, noProject: 0 });
+  }
+  if (path === "/api/agents") return json(route, apiBodies.agents);
+  if (path.startsWith("/api/agents/")) return json(route, apiBodies.agent);
+  if (path === "/api/projects") return json(route, apiBodies.projects);
+  if (path.startsWith("/api/projects/")) return json(route, { ...apiBodies.projects.projects[0], description: null, url: null, milestones: [], status: [], burnup: [], contributors: [], eta: { remaining: 0, weeklyVelocity: 0, weeks: null, projectedDate: null }, blocked: [] });
+  if (path === "/api/issues") return json(route, apiBodies.issues);
+  if (path.startsWith("/api/issues/")) return json(route, apiBodies.issue);
+  if (path === "/api/meta") return json(route, apiBodies.meta);
+  if (path === "/api/search") return json(route, apiBodies.search);
+  if (path === "/api/flow") {
+    return json(route, { cfd: [], throughput: [], backlogAge: [], stale: [], blocked: [], note: "Fixture" });
+  }
+  if (path === "/api/activity") return json(route, { events: [] });
+  if (path === "/api/patterns") return json(route, { byHour: [], byDow: [] });
+  return json(route, { error: `unmocked ${path}` }, 404);
+}
+
+function json(route: Route, body: unknown, status = 200) {
+  return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+}

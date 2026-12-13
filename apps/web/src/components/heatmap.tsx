@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 function londonToday(): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -23,7 +23,13 @@ function weekday(iso: string): number {
   return new Date(`${iso}T12:00:00.000Z`).getUTCDay();
 }
 
-export function Heatmap({ cells }: { cells: { date: string; count: number }[] }) {
+export function Heatmap({
+  cells,
+  windowWeeks,
+}: {
+  cells: { date: string; count: number }[];
+  windowWeeks?: number;
+}) {
   const { weeks, max } = useMemo(() => {
     const counts = new Map(cells.map((cell) => [cell.date, cell.count]));
     const end = londonToday();
@@ -42,6 +48,18 @@ export function Heatmap({ cells }: { cells: { date: string; count: number }[] })
   }, [cells]);
 
   const flat = weeks.flat();
+  const scroller = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node || !windowWeeks) return;
+    const observer = new ResizeObserver(() => setWidth(node.clientWidth));
+    observer.observe(node);
+    setWidth(node.clientWidth);
+    return () => observer.disconnect();
+  }, [windowWeeks]);
+  const cellPx = windowWeeks && width > 0 ? Math.max(8, Math.floor((width - (windowWeeks - 1) * 2) / windowWeeks)) : undefined;
 
   return (
     <div className="flex flex-col gap-2">
@@ -62,22 +80,37 @@ export function Heatmap({ cells }: { cells: { date: string; count: number }[] })
           ))}
         </tbody>
       </table>
-      <div className="overflow-x-auto">
-        <div className="flex gap-0.5" role="img" aria-hidden>
+      <div ref={scroller} data-testid={windowWeeks ? "heatmap" : undefined} className="overflow-x-auto">
+        <div className="flex w-max gap-0.5" role="img" aria-hidden>
           {weeks.map((week, weekIndex) => (
             <div key={week[0]?.date ?? weekIndex} className="flex flex-col gap-0.5">
-              {week.map((cell) => (
-                <span
-                  key={cell.date}
-                  title={`${cell.date}: ${cell.count}`}
-                  className="size-2.5 rounded-[2px]"
-                  style={{ background: heatColor(cell.count, max) }}
-                />
-              ))}
+              {week.map((cell) =>
+                windowWeeks ? (
+                  <button
+                    key={cell.date}
+                    type="button"
+                    title={`${cell.date}: ${cell.count}`}
+                    aria-label={`${cell.date}: ${cell.count}`}
+                    className="rounded-[2px]"
+                    style={{ width: cellPx ?? 10, height: cellPx ?? 10, background: heatColor(cell.count, max) }}
+                    onClick={() => setPicked(`${cell.date}: ${cell.count}`)}
+                  />
+                ) : (
+                  <span
+                    key={cell.date}
+                    title={`${cell.date}: ${cell.count}`}
+                    className="size-2.5 rounded-[2px]"
+                    style={{ background: heatColor(cell.count, max) }}
+                  />
+                ),
+              )}
             </div>
           ))}
         </div>
       </div>
+      {windowWeeks ? (
+        <p className="text-[11px] text-muted-foreground">{picked ?? `Last year · ${windowWeeks} weeks across, swipe for the rest`}</p>
+      ) : null}
       <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
         <span>Less</span>
         {[0, 0.25, 0.5, 0.75, 1].map((level) => (

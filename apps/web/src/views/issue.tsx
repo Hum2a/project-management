@@ -52,7 +52,7 @@ export function IssuePage() {
           <CardContent className="whitespace-pre-wrap">{data.description}</CardContent>
         </Card>
       ) : null}
-      <Card>
+      <Card data-testid="issue-timeline">
         <CardHeader>
           <CardTitle>{data.kind === "pull_request" ? "Tickets this pull request touches" : "Linked pull requests and issues"}</CardTitle>
         </CardHeader>

@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
+import { useLocation } from "react-router";
+import { MobileFrame } from "@/components/mobile-frame";
 import { PageHeaderEffects } from "@/components/page-header-effects";
+import { useLayoutMode } from "@/hooks/use-layout";
 
 export function Page({
   title,
@@ -12,6 +15,17 @@ export function Page({
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const mode = useLayoutMode();
+  const { pathname } = useLocation();
+  if (mode === "mobile") {
+    const depth = pathname.split("/").filter(Boolean).length;
+    return (
+      <MobileFrame title={title} description={description} back={depth > 1}>
+        {actions ? <div className="mb-3 flex justify-end">{actions}</div> : null}
+        {children}
+      </MobileFrame>
+    );
+  }
   return (
     <div data-slot="page" className="relative flex min-h-0 flex-1 flex-col">
       <div data-slot="page-effects" className="pointer-events-none absolute inset-0">

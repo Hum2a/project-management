@@ -1,0 +1,107 @@
+import { createContext, useContext, useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router";
+import { Folder } from "@/components/animate-ui/icons/folder";
+import { Kanban } from "@/components/animate-ui/icons/kanban";
+import { LayoutDashboard } from "@/components/animate-ui/icons/layout-dashboard";
+import { Users } from "@/components/animate-ui/icons/users";
+import { CommandMenu } from "@/components/command-menu";
+import { ShortcutsDialog } from "@/components/shortcuts-dialog";
+import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
+import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+
+const TABS = [
+  { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
+  { to: "/issues", label: "Issues", icon: Kanban, end: false },
+  { to: "/agents", label: "Agents", icon: Users, end: false },
+  { to: "/projects", label: "Projects", icon: Folder, end: false },
+] as const;
+
+const ChromeContext = createContext<{ openSearch: () => void }>({ openSearch: () => undefined });
+
+export function useChrome() {
+  return useContext(ChromeContext);
+}
+
+function isDetail(pathname: string) {
+  return /^\/(issues|agents|projects)\/[^/]+$/.test(pathname);
+}
+
+export function MobileShell() {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
+  const { pathname } = useLocation();
+  const detail = isDetail(pathname);
+
+  async function runSync() {
+    try {
+      const stored = sessionStorage.getItem("pm-admin-token");
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (stored) headers.authorization = `Bearer ${stored}`;
+      const result = await api<{ phase: string; done: boolean; error?: string }>("/api/sync", {
+        method: "POST",
+        headers,
+        body: "{}",
+      });
+      toast.success(result.done ? "Sync is up to date" : `Sync paused at ${result.phase}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Sync failed");
+    }
+  }
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <ChromeContext.Provider value={{ openSearch: () => setSearchOpen(true) }}>
+      <div data-testid="shell" data-layout="mobile" className="flex h-dvh flex-col overflow-hidden bg-background">
+        <Outlet />
+        {detail ? null : (
+          <nav
+            role="tablist"
+            aria-label="Primary"
+            className="grid shrink-0 grid-cols-4 border-t bg-background pb-[env(safe-area-inset-bottom)]"
+          >
+            {TABS.map((tab) => (
+              <NavLink
+                key={tab.to}
+                to={tab.to}
+                end={tab.end}
+                role="tab"
+                className={({ isActive }) =>
+                  cn(
+                    "flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px]",
+                    isActive ? "text-foreground" : "text-muted-foreground",
+                  )
+                }
+              >
+                <tab.icon className="size-5" size={20} />
+                {tab.label}
+              </NavLink>
+            ))}
+          </nav>
+        )}
+        <CommandMenu
+          open={searchOpen}
+          onOpenChange={setSearchOpen}
+          presentation="sheet"
+          onSync={runSync}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+          onOpenAppearance={() => setThemeOpen(true)}
+        />
+        <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+        <ThemeSettingsSheet open={themeOpen} onOpenChange={setThemeOpen} />
+      </div>
+    </ChromeContext.Provider>
+  );
+}

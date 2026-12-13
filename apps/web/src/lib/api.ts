@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
+import { useRefresh } from "@/lib/refresh";
 
 export class ApiError extends Error {
   status: number;
@@ -17,6 +18,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function useApi<T>(path: string | null) {
+  const { nonce, track } = useRefresh();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(path != null);
@@ -24,6 +26,7 @@ export function useApi<T>(path: string | null) {
   useEffect(() => {
     if (!path) return;
     let cancel = false;
+    const done = track();
     setLoading(true);
     setError(null);
     api<T>(path)
@@ -34,12 +37,14 @@ export function useApi<T>(path: string | null) {
         if (!cancel) setError(reason instanceof Error ? reason.message : "Request failed");
       })
       .finally(() => {
+        done();
         if (!cancel) setLoading(false);
       });
     return () => {
       cancel = true;
+      done();
     };
-  }, [path]);
+  }, [path, nonce, track]);
 
   return { data, error, loading };
 }
