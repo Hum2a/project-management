@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { registerFocusIssuesSearch } from "@/lib/shortcut-actions";
 import { Link, useSearchParams } from "react-router";
 import { IssueMeta, IssueTitle } from "@/components/issue-row";
 import { Page } from "@/components/page";
@@ -17,7 +18,16 @@ interface Preset {
 }
 
 export function IssuesPage() {
+  const searchRef = useRef<HTMLInputElement>(null);
   const [params, setParams] = useSearchParams();
+
+  useEffect(() => {
+    registerFocusIssuesSearch(() => {
+      searchRef.current?.focus();
+      searchRef.current?.select();
+    });
+    return () => registerFocusIssuesSearch(null);
+  }, []);
   const [presetName, setPresetName] = useState("");
   const [presets, setPresets] = useState<Preset[]>(() => readPresets());
   const meta = useApi<MetaResponse>("/api/meta");
@@ -47,8 +57,10 @@ export function IssuesPage() {
     <Page title="Issues" description={`${list.data.total} matching the current filters. This URL is the saved view.`}>
       <div className="flex flex-wrap items-center gap-2">
         <Input
+          ref={searchRef}
           className="w-56"
           placeholder="Search title or identifier"
+          aria-label="Search issues"
           defaultValue={params.get("q") ?? ""}
           onKeyDown={(event) => {
             if (event.key === "Enter") setFilter("q", event.currentTarget.value);

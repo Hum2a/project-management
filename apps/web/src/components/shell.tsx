@@ -11,6 +11,8 @@ import { Search } from "@/components/animate-ui/icons/search";
 import { Sun } from "@/components/animate-ui/icons/sun";
 import { Users } from "@/components/animate-ui/icons/users";
 import { CommandMenu } from "@/components/command-menu";
+import { ShortcutsDialog } from "@/components/shortcuts-dialog";
+import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -44,22 +46,17 @@ const NAV = [
 
 export function Shell() {
   const [open, setOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tokenOpen, setTokenOpen] = useState(false);
   const [token, setToken] = useState("");
   const [syncing, setSyncing] = useState(false);
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useAppShortcuts({
+    onOpenCommandPalette: () => setOpen(true),
+    onOpenShortcutsHelp: () => setShortcutsOpen(true),
+  });
 
   async function runSync() {
     setSyncing(true);
@@ -149,6 +146,7 @@ export function Shell() {
         <Outlet />
       </SidebarInset>
       <CommandMenu open={open} onOpenChange={setOpen} />
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <Dialog open={tokenOpen} onOpenChange={setTokenOpen}>
         <DialogContent>
           <DialogHeader>
