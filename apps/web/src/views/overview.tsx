@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { AnimatedNumber } from "@/components/animated-number";
+import { CaptureCard } from "@/components/export-png";
 import { LiveActivityTicker } from "@/components/live-activity-ticker";
 import { MobileOverview } from "@/components/mobile/overview";
 import { OverviewLayoutDialog } from "@/components/overview-layout-dialog";
@@ -51,12 +52,14 @@ export function OverviewPage() {
       ) : null,
     "live-activity": <LiveActivityTicker />,
     "stats-primary": (
+      <CaptureCard filename="overview-stats.png">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Issues" value={data.totals.created} hint={`${data.totals.archived} archived · ${data.totals.deleted} deleted`} />
         <Stat label="Done" value={data.totals.completed} hint={`${delta(data.compare.thisCompleted, data.compare.lastCompleted)} vs last week`} />
         <Stat label="In flight" value={data.totals.inFlight} hint={`${data.totals.inProgress} in progress · ${data.totals.inReview} in review`} />
         <Stat label="Completion streak" value={`${data.streak.currentDays}d`} hint={`Longest ${data.streak.longestDays}d`} tip={HINTS.streak} />
       </div>
+      </CaptureCard>
     ),
     "stats-mini": (
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -77,6 +80,7 @@ export function OverviewPage() {
       </div>
     ) : null,
     "weekly-chart": (
+      <CaptureCard filename="overview-weekly.png">
       <Card>
         <CardHeader>
           <CardTitle>Created and completed</CardTitle>
@@ -97,6 +101,7 @@ export function OverviewPage() {
           {data.sync.lastError ? <p className="mt-3 text-destructive">Last sync error: {data.sync.lastError}</p> : null}
         </CardContent>
       </Card>
+      </CaptureCard>
     ),
     orphans: (
       <div className="grid gap-3 lg:grid-cols-2">

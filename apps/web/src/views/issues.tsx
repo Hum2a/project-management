@@ -4,6 +4,7 @@ import { applySearchToParams, groupIssues, isIssueGroup, priorityLabel, SEARCH_H
 import { AgentMark } from "@/components/agent-mark";
 import { IssueBoard, IssueGroups } from "@/components/issue-layouts";
 import { SavedViewsBar } from "@/components/saved-views-bar";
+import { issuesCsvHref } from "@/lib/export-href";
 import { IssuePeekSheet } from "@/components/issue-peek-sheet";
 import { MobileFrame } from "@/components/mobile-frame";
 import { MobileIssues } from "@/components/mobile/issues";
@@ -252,6 +253,9 @@ export function IssuesPage() {
         <Button size="sm" variant={!table && !board ? "default" : "outline"} onClick={() => setFilter("view", "all")}>List</Button>
         <Button size="sm" variant={table ? "default" : "outline"} onClick={() => setFilter("view", "table")}>Table</Button>
         <Button size="sm" variant={board ? "default" : "outline"} onClick={() => setFilter("view", "board")}>Board</Button>
+        <Button size="sm" variant="outline" asChild>
+          <a href={issuesCsvHref(params)}>Export CSV</a>
+        </Button>
         {!table && !board ? (
           <Filter
             label="Group"

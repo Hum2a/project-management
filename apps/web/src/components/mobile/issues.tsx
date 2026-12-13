@@ -12,6 +12,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { issuesCsvHref } from "@/lib/export-href";
 import type { IssueItem, MetaResponse } from "@/lib/types";
 
 const CHIPS = [
@@ -65,6 +66,7 @@ export function MobileIssues({
 
   return (
     <MobileFrame title="Issues" description={`${total} from the archive`}>
+      <a className="mb-3 inline-flex min-h-11 items-center text-sm underline" href={issuesCsvHref(params)}>Export CSV</a>
       <div className="flex gap-2 overflow-x-auto pb-3">
         {CHIPS.map((chip) => (
           <button
