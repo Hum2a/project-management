@@ -57,7 +57,7 @@ const NAV = [
   { to: "/pending", label: "Pending", icon: Search, end: false },
   { to: "/sources", label: "Sources", icon: Folder, end: false },
   { to: "/sync", label: "Sync", icon: Activity, end: false },
-  { to: "/digests", label: "Digests", icon: Activity, end: false },
+  { to: "/digests", label: "Weekly reports", icon: Activity, end: false },
   { to: "/ask", label: "Ask", icon: Search, end: false },
 ] as const;
 
