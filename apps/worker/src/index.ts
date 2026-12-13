@@ -53,6 +53,7 @@ import { historyCompletions, historyMeta, historyView } from "./history.ts";
 import { readFilter } from "./filter.ts";
 import { insights } from "./insights.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, updateSavedView } from "./saved-views.ts";
+import { exportArchive } from "./archive.ts";
 import { executeSync, resetSource, runScheduled } from "./sync.ts";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -139,6 +140,22 @@ app.get("/api/activity", (c) =>
 app.get("/api/patterns", (c) => withDb(c, (sql) => patterns(sql, readScope(c), filterOf(c))));
 app.get("/api/quality", (c) => withDb(c, (sql) => dataQuality(sql)));
 app.get("/api/issues", (c) => withDb(c, (sql) => issueList(sql, c.req.query())));
+app.get("/api/archive.jsonl", async (c) => {
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  try {
+    const body = await exportArchive(getSql(c.env.DATABASE_URL));
+    return new Response(body, {
+      headers: {
+        "content-type": "application/x-ndjson; charset=utf-8",
+        "content-disposition": 'attachment; filename="archive.jsonl"',
+        "cache-control": "private, no-store",
+      },
+    });
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
+  }
+});
 app.get("/api/issues.csv", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   try {

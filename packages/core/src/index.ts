@@ -107,6 +107,7 @@ export {
 export type { AgentAtTime, CompletionEvent, HistoryTotals, IssueAtTime, TravelEvent, TravelIssue, WorkspaceAtTime } from "./time-travel.ts";
 export type { RelationRole } from "./relations.ts";
 export { csvCell, issuesToCsv, ISSUE_CSV_HEADER } from "./csv.ts";
+export { ARCHIVE_RETENTION_DAYS, archiveLine, archiveObjectKey, expiredArchiveKeys, parseArchiveLine, restoreAllowed } from "./archive.ts";
 export type { IssueCsvRow } from "./csv.ts";
 export {
   groupIssues,
