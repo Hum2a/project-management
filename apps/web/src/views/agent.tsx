@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router";
+import { NarrativeCard } from "@/components/narrative-card";
 import { MobileAgent } from "@/components/mobile/agent";
 import { AgentMark } from "@/components/agent-mark";
 import { useLayoutMode } from "@/hooks/use-layout";
@@ -9,7 +10,7 @@ import { BucketChart, TrendChart } from "@/components/series-chart";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { agentLabel } from "@/lib/agents";
-import { useSourcedApi } from "@/lib/api";
+import { useApi, useSourcedApi } from "@/lib/api";
 import { formatDuration, formatWhenTime, shortDay } from "@/lib/format";
 import type { AgentProfile } from "@/lib/types";
 
@@ -17,15 +18,27 @@ export function AgentPage() {
   const mode = useLayoutMode();
   const { key = "" } = useParams();
   const { data, error, loading } = useSourcedApi<AgentProfile>(key ? `/api/agents/${encodeURIComponent(key)}` : null);
+  const standup = useApi<{ aiConfigured: boolean; structured: string; narrative: string | null }>(
+    key ? `/api/agents/${encodeURIComponent(key)}/standup` : null,
+  );
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Agent"><ErrorState message={error ?? "No data"} /></Page>;
-  if (mode === "mobile") return <MobileAgent data={data} />;
+  const week = standup.data?.structured ? (
+    <NarrativeCard
+      title="This week"
+      structured={standup.data.structured}
+      narrative={standup.data.aiConfigured ? standup.data.narrative : null}
+      aiConfigured
+    />
+  ) : null;
+  if (mode === "mobile") return <MobileAgent data={data} summary={week} />;
   return (
     <Page
       title={agentLabel(data.agentKey)}
       description={`${data.done} done · ${data.wip} in flight · ${data.prsMerged ?? 0} PRs merged of ${data.prsOpened ?? 0} opened · median cycle ${formatDuration(data.medianCycleMs)}`}
       actions={<AgentMark agentKey={data.agentKey} className="size-9 text-sm" />}
     >
+      {week}
       <Card>
         <CardHeader>
           <CardTitle>Activity</CardTitle>

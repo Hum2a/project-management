@@ -24,6 +24,8 @@ const MORE = [
   { to: "/replay", label: "Replay" },
   { to: "/views", label: "Saved views" },
   { to: "/digest", label: "Digest" },
+  { to: "/digests", label: "Weekly digests" },
+  { to: "/ask", label: "Ask the archive" },
   { to: "/sync", label: "Sync" },
 ] as const;
 

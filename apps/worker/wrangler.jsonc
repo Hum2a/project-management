@@ -30,6 +30,6 @@
   // ARCHIVE is an optional R2 binding for the nightly JSONL backup.
   // It stays out of this file until the bucket exists, so deploy does not fail.
   "triggers": {
-    "crons": ["0 3 * * *", "*/15 * * * *", "0 21 * * *", "0 22 * * *"]
+    "crons": ["0 3 * * *", "*/15 * * * *", "0 21 * * *", "0 22 * * *", "0 6 * * 1"]
   }
 }

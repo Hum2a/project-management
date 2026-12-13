@@ -218,7 +218,7 @@ async function markDigest(sql: Sql, date: string, status: string, resendEmailId:
     WHERE date = ${date}::date`;
 }
 
-async function postResend(apiKey: string, message: { from: string; to: string[]; subject: string; html: string; text: string }): Promise<
+export async function postResend(apiKey: string, message: { from: string; to: string[]; subject: string; html: string; text: string }): Promise<
   { ok: true; id: string } | { ok: false; error: string }
 > {
   const response = await fetch(RESEND_URL, {
@@ -248,6 +248,23 @@ async function postResend(apiKey: string, message: { from: string; to: string[];
   }
   if (!id) return { ok: false, error: "Resend responded without an email id" };
   return { ok: true, id };
+}
+
+/** Reads Resend's delivery event before a send is reported as successful. */
+export async function confirmResend(apiKey: string, id: string): Promise<{ ok: boolean; status: string }> {
+  const response = await fetch(`${RESEND_URL}/${encodeURIComponent(id)}`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  if (!response.ok) return { ok: false, status: `http_${response.status}` };
+  let status = "unknown";
+  try {
+    const parsed = (await response.json()) as { last_event?: unknown };
+    if (typeof parsed.last_event === "string" && parsed.last_event) status = parsed.last_event;
+  } catch {
+    return { ok: false, status: "unreadable" };
+  }
+  const failed = status === "bounced" || status === "complained" || status === "failed" || status === "suppressed";
+  return { ok: !failed, status };
 }
 
 export async function sendDigest(env: Env, options: { date: string; force: boolean }): Promise<DigestSendResult> {

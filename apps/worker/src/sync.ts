@@ -15,6 +15,7 @@ import {
 } from "@pm/core";
 import { applyChangeSet, getSql, runStatements, text, type Sql } from "./db.ts";
 import { runDigestCron } from "./digest.ts";
+import { runInsightCron } from "./narratives.ts";
 import type { Env } from "./env.ts";
 import { publicError } from "./env.ts";
 
@@ -278,6 +279,11 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
     } catch (error) {
       console.error("archive cron failed", publicError(error));
     }
+  }
+  try {
+    await runInsightCron(controller.cron, env);
+  } catch (error) {
+    console.error("insight cron failed", publicError(error));
   }
   if (!env.DATABASE_URL) return;
   const nightly = controller.cron === NIGHTLY;

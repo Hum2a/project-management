@@ -1,0 +1,106 @@
+import {
+  AI_CACHE_TTL_MS,
+  AI_DAILY_CALL_CAP,
+  WORKERS_AI_MODEL,
+  narrativeIsGrounded,
+  readAiText,
+  sha256Hex,
+  stableJson,
+  summaryPrompt,
+} from "@pm/core";
+import type { Sql } from "./db.ts";
+import type { Env } from "./env.ts";
+
+export interface NarrativeResult {
+  configured: boolean;
+  text: string | null;
+  model: string | null;
+  cached: boolean;
+  limited: boolean;
+}
+
+const empty: NarrativeResult = { configured: false, text: null, model: null, cached: false, limited: false };
+
+async function remember(
+  sql: Sql,
+  input: { cacheKey: string; kind: string; subjectId: string; body: string },
+): Promise<void> {
+  const expires = new Date(Date.now() + AI_CACHE_TTL_MS).toISOString();
+  await sql`INSERT INTO ai_cache (cache_key, kind, subject_id, model, body, expires_at)
+    VALUES (${input.cacheKey}, ${input.kind}, ${input.subjectId}, ${WORKERS_AI_MODEL}, ${input.body}, ${expires}::timestamptz)
+    ON CONFLICT (cache_key) DO UPDATE SET body = EXCLUDED.body, model = EXCLUDED.model, expires_at = EXCLUDED.expires_at, created_at = now()`;
+}
+
+async function reserveCall(sql: Sql): Promise<"ok" | "limited"> {
+  const reserved = await sql`INSERT INTO ai_usage (day, calls)
+    VALUES ((now() AT TIME ZONE 'UTC')::date, 1)
+    ON CONFLICT (day) DO UPDATE SET calls = ai_usage.calls + 1
+    WHERE ai_usage.calls < ${AI_DAILY_CALL_CAP}
+    RETURNING calls`;
+  return reserved.length === 0 ? "limited" : "ok";
+}
+
+async function runModel(env: Env, system: string, user: string): Promise<string | null> {
+  if (!env.AI) return null;
+  try {
+    const raw = await env.AI.run(WORKERS_AI_MODEL, {
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+      max_tokens: 320,
+    });
+    return readAiText(raw);
+  } catch {
+    return null;
+  }
+}
+
+export async function narrate(
+  env: Env,
+  sql: Sql,
+  input: { kind: string; subjectId: string; facts: unknown; refresh?: boolean },
+): Promise<NarrativeResult> {
+  if (!env.AI) return empty;
+  const cacheKey = `${input.kind}:${input.subjectId}:${(await sha256Hex(stableJson(input.facts))).slice(0, 24)}`;
+  if (!input.refresh) {
+    const cached = await sql`SELECT body, model FROM ai_cache WHERE cache_key = ${cacheKey} AND expires_at > now()`;
+    const row = cached[0];
+    if (row && typeof row.body === "string") {
+      return {
+        configured: true,
+        text: row.body,
+        model: typeof row.model === "string" ? row.model : WORKERS_AI_MODEL,
+        cached: true,
+        limited: false,
+      };
+    }
+  }
+  if ((await reserveCall(sql)) === "limited") {
+    return { configured: true, text: null, model: WORKERS_AI_MODEL, cached: false, limited: true };
+  }
+  const prompt = summaryPrompt(input.facts);
+  const text = await runModel(env, prompt.system, prompt.user);
+  if (!text || !narrativeIsGrounded(text, input.facts)) {
+    return { configured: true, text: null, model: WORKERS_AI_MODEL, cached: false, limited: false };
+  }
+  await remember(sql, { cacheKey, kind: input.kind, subjectId: input.subjectId, body: text });
+  return { configured: true, text, model: WORKERS_AI_MODEL, cached: false, limited: false };
+}
+
+/** Classifies a question into the query catalog. The model never supplies SQL. */
+export async function classifyQuestion(env: Env, sql: Sql, question: string, catalog: string): Promise<string | null> {
+  if (!env.AI) return null;
+  const cacheKey = `ask-route:${(await sha256Hex(question.trim().toLowerCase())).slice(0, 24)}`;
+  const cached = await sql`SELECT body FROM ai_cache WHERE cache_key = ${cacheKey} AND expires_at > now()`;
+  if (typeof cached[0]?.body === "string") return cached[0].body;
+  if ((await reserveCall(sql)) === "limited") return null;
+  const text = await runModel(
+    env,
+    "Choose one query from the catalog. Reply with JSON only: {\"queryId\": string or null, \"params\": {}}. Do not write SQL.",
+    `${catalog}\n\nQuestion: ${question.slice(0, 500)}`,
+  );
+  if (!text) return null;
+  await remember(sql, { cacheKey, kind: "ask-route", subjectId: question.slice(0, 80), body: text });
+  return text;
+}
