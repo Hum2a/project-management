@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Activity } from "@/components/animate-ui/icons/activity";
@@ -6,7 +6,6 @@ import { ChartColumn } from "@/components/animate-ui/icons/chart-column";
 import { Folder } from "@/components/animate-ui/icons/folder";
 import { Kanban } from "@/components/animate-ui/icons/kanban";
 import { LayoutDashboard } from "@/components/animate-ui/icons/layout-dashboard";
-import { Moon } from "@/components/animate-ui/icons/moon";
 import { Search } from "@/components/animate-ui/icons/search";
 import { Sun } from "@/components/animate-ui/icons/sun";
 import { Users } from "@/components/animate-ui/icons/users";
@@ -33,7 +32,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
-import { useTheme } from "next-themes";
+import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
 
 const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
@@ -50,7 +49,7 @@ export function Shell() {
   const [tokenOpen, setTokenOpen] = useState(false);
   const [token, setToken] = useState("");
   const [syncing, setSyncing] = useState(false);
-  const { theme, setTheme } = useTheme();
+  const [themeSettingsOpen, setThemeSettingsOpen] = useState(false);
   const navigate = useNavigate();
 
   useAppShortcuts({
@@ -136,10 +135,10 @@ export function Shell() {
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Toggle color theme"
-              onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+              aria-label="Appearance settings"
+              onClick={() => setThemeSettingsOpen(true)}
             >
-              {theme === "light" ? <Moon size={16} className="size-4" animateOnHover /> : <Sun size={16} className="size-4" animateOnHover />}
+              <Sun size={16} className="size-4" animateOnHover />
             </Button>
           </div>
         </header>
@@ -147,6 +146,7 @@ export function Shell() {
       </SidebarInset>
       <CommandMenu open={open} onOpenChange={setOpen} />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <ThemeSettingsSheet open={themeSettingsOpen} onOpenChange={setThemeSettingsOpen} />
       <Dialog open={tokenOpen} onOpenChange={setTokenOpen}>
         <DialogContent>
           <DialogHeader>

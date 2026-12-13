@@ -9,7 +9,14 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <script>
       try {
-        if (localStorage.getItem("pm-theme") === "light") document.documentElement.classList.remove("dark");
+        var t = localStorage.getItem("pm-theme");
+        if (t === "light") document.documentElement.classList.remove("dark");
+        else if (t === "system" && matchMedia("(prefers-color-scheme: light)").matches) {
+          document.documentElement.classList.remove("dark");
+        }
+        document.documentElement.dataset.density = localStorage.getItem("pm-density") === "compact" ? "compact" : "comfortable";
+        document.documentElement.dataset.accent = localStorage.getItem("pm-accent") || "violet";
+        document.documentElement.dataset.pageEffects = localStorage.getItem("pm-page-effects") === "0" ? "off" : "on";
       } catch {}
     </script>
   </head>
