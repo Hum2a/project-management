@@ -302,3 +302,103 @@ describe("heatmap and streaks", () => {
     expect(rows.find((row) => row.agentKey === "muse")).toMatchObject({ currentDays: 2, longestDays: 2 });
   });
 });
+
+import { agingWip } from "../src/insights.ts";
+
+describe("agingWip", () => {
+  it("ages started issues and flags stale ones", () => {
+    const rows = agingWip(
+      [
+        issue({ id: "1", agentKey: "muse", stateType: "started", stateName: "In Progress", pickedUpAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z" }),
+        issue({ id: "2", agentKey: "grok", stateType: "started", stateName: "In Review", startedAt: "2026-12-12T00:00:00Z", updatedAt: "2026-12-12T00:00:00Z" }),
+        issue({ id: "3", agentKey: "grok", stateType: "completed", completedAt: "2026-12-12T00:00:00Z" }),
+      ],
+      new Date("2026-12-13T00:00:00Z"),
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.issue.id).toBe("1");
+    expect(rows[0]?.stale).toBe(true);
+    expect(rows[1]?.stale).toBe(false);
+  });
+});
+
+import { periodSummary } from "../src/insights.ts";
+
+describe("periodSummary", () => {
+  it("summarises a window", () => {
+    const summary = periodSummary(
+      [
+        issue({ id: "1", agentKey: "muse", projectName: "Alpha", stateType: "completed", createdAt: "2026-12-01T00:00:00Z", pickedUpAt: "2026-12-02T00:00:00Z", completedAt: "2026-12-04T00:00:00Z" }),
+        issue({ id: "2", agentKey: "grok", projectName: "Alpha", stateType: "completed", createdAt: "2026-11-01T00:00:00Z", completedAt: "2026-12-05T00:00:00Z" }),
+      ],
+      Date.parse("2026-12-01T00:00:00Z"),
+      Date.parse("2026-12-31T00:00:00Z"),
+    );
+    expect(summary).toMatchObject({ created: 1, completed: 2, activeAgents: 2, medianCycleMs: 2 * 86_400_000 });
+    expect(summary.topProjects).toEqual([{ projectName: "Alpha", completed: 2 }]);
+  });
+});
+
+import { agentSpecialisation } from "../src/insights.ts";
+
+describe("agentSpecialisation", () => {
+  it("mixes completed work by project and type label", () => {
+    const rows = agentSpecialisation([
+      issue({ id: "1", agentKey: "muse", stateType: "completed", projectName: "Alpha", labels: ["Bug", "agent:muse"] }),
+      issue({ id: "2", agentKey: "muse", stateType: "completed", projectName: "Alpha", labels: ["Feature"] }),
+      issue({ id: "3", agentKey: "muse", stateType: "completed", projectName: "Beta", labels: [] }),
+    ]);
+    expect(rows[0]?.byProject[0]).toMatchObject({ name: "Alpha", count: 2 });
+    expect(rows[0]?.byLabel.map((row) => row.name).sort()).toEqual(["Bug", "Feature", "Unlabelled"]);
+  });
+});
+
+import { agentWorkload } from "../src/insights.ts";
+
+describe("agentWorkload", () => {
+  it("flags idle agents with queued work", () => {
+    const rows = agentWorkload(
+      [
+        issue({ id: "1", agentKey: "muse", stateType: "unstarted" }),
+        issue({ id: "2", agentKey: "muse", stateType: "completed", completedAt: "2026-12-10T00:00:00Z" }),
+        issue({ id: "3", agentKey: "grok", stateType: "started" }),
+      ],
+      new Date("2026-12-13T00:00:00Z"),
+    );
+    expect(rows[0]).toMatchObject({ agentKey: "muse", wip: 0, queued: 1, daysSinceLastCompletion: 3, idleWithQueue: true });
+    expect(rows[1]).toMatchObject({ agentKey: "grok", wip: 1, idleWithQueue: false });
+  });
+});
+
+import { labelAnalytics } from "../src/insights.ts";
+
+describe("labelAnalytics", () => {
+  it("breaks completions down by type label, month, project and agent", () => {
+    const result = labelAnalytics([
+      issue({ id: "1", agentKey: "muse", projectName: "Alpha", stateType: "completed", labels: ["Bug"], completedAt: "2026-12-01T00:00:00Z" }),
+      issue({ id: "2", agentKey: "muse", projectName: "Alpha", stateType: "completed", labels: ["polish"], completedAt: "2026-12-02T00:00:00Z" }),
+      issue({ id: "3", agentKey: "grok", projectName: "Beta", stateType: "completed", labels: [], completedAt: "2026-11-02T00:00:00Z" }),
+    ]);
+    expect(result.totals).toContainEqual({ label: "Bug", count: 1 });
+    expect(result.byMonth.map((row) => row.month)).toEqual(["2026-11", "2026-12"]);
+    expect(result.byProject[0]).toMatchObject({ projectName: "Alpha" });
+    expect(result.byAgent[0]?.counts).toMatchObject({ Bug: 1, polish: 1 });
+  });
+});
+
+import { cycleAnalytics } from "../src/insights.ts";
+
+describe("cycleAnalytics", () => {
+  it("reports planned vs completed per cycle", () => {
+    const rows = cycleAnalytics(
+      [{ id: "c1", name: "Cycle 1", number: 1, startsAt: "2026-12-01T00:00:00Z", endsAt: "2026-12-14T00:00:00Z", completedAt: null }],
+      [
+        issue({ id: "1", cycleId: "c1", stateType: "completed" }),
+        issue({ id: "2", cycleId: "c1", stateType: "started" }),
+        issue({ id: "3", cycleId: null, stateType: "completed" }),
+      ],
+    );
+    expect(rows[0]).toMatchObject({ planned: 2, completed: 1, completionRate: 0.5 });
+    expect(cycleAnalytics([], [])).toEqual([]);
+  });
+});

@@ -20,7 +20,7 @@ export {
 export type { StateChangePoint } from "./agents.ts";
 export { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
 export { describeEvent } from "./timeline.ts";
-export { agentStreaks, allProjectHealth, burndownSeries, compareAgents, completionHeatmap, effortByAgent, handoffMatrix, handoffsBetween, leaderboard, milestoneTimeline, monteCarloForecast, londonHourOf, londonMidnight, medianOf, percentileOf, projectHealth, reworkByAgent, scopeChange, periodRange, ts, weeklyThroughput } from "./insights.ts";
+export { agentSpecialisation, agentWorkload, agentStreaks, agingWip, allProjectHealth, burndownSeries, compareAgents, cycleAnalytics, completionHeatmap, effortByAgent, handoffMatrix, handoffsBetween, labelAnalytics, leaderboard, milestoneTimeline, monteCarloForecast, londonHourOf, londonMidnight, medianOf, percentileOf, periodSummary, projectHealth, reworkByAgent, scopeChange, periodRange, ts, weeklyThroughput } from "./insights.ts";
 export type {
   InsightCycle,
   InsightEvent,
@@ -30,9 +30,11 @@ export type {
   LeaderboardPeriod,
   AgentComparison,
   BurndownPoint,
+  CycleRow,
   EffortRow,
   HandoffCell,
   HealthLevel,
+  LabelAnalytics,
   LeaderboardRow,
   MilestoneRow,
   MonteCarloForecast,
@@ -40,8 +42,11 @@ export type {
   ProjectUpdateSummary,
   ReworkRow,
   ScopeChange,
+  SpecialisationRow,
   StreakRow,
+  WorkloadRow,
   PeriodRange,
+  PeriodSummary,
 } from "./insights.ts";
 export type { EventDescription } from "./timeline.ts";
 export { GITHUB_PENDING_QUERY, githubSearchUrl, isPullRequestUrl, parseGithubPending } from "./github.ts";
