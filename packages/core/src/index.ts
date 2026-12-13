@@ -156,7 +156,7 @@ export {
   isLondonDateKey,
   londonCalendarDate,
   londonDayBounds,
-  londonHourOf,
+  londonHour,
   renderDigestHtml,
   renderDigestText,
   resolveDigestDate,
