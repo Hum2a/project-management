@@ -4,8 +4,10 @@ import {
   ACCENT_OPTIONS,
   readAccent,
   readDensity,
+  readColorblindCharts,
   readPageEffectsEnabled,
   setAccent,
+  setColorblindCharts,
   setDensity,
   setPageEffectsEnabled,
   type AccentId,
@@ -22,12 +24,14 @@ export function ThemeSettingsSheet({ open, onOpenChange }: { open: boolean; onOp
   const [density, setDensityState] = useState<Density>("comfortable");
   const [accent, setAccentState] = useState<AccentId>("violet");
   const [pageEffects, setPageEffectsState] = useState(true);
+  const [colorblindCharts, setColorblindChartsState] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setDensityState(readDensity());
     setAccentState(readAccent());
     setPageEffectsState(readPageEffectsEnabled());
+    setColorblindChartsState(readColorblindCharts());
   }, [open]);
 
   return (
@@ -97,6 +101,22 @@ export function ThemeSettingsSheet({ open, onOpenChange }: { open: boolean; onOp
                 </Button>
               ))}
             </div>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label>Charts</Label>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              value={colorblindCharts ? "on" : "off"}
+              onValueChange={(value) => {
+                const enabled = value === "on";
+                setColorblindChartsState(enabled);
+                setColorblindCharts(enabled);
+              }}
+            >
+              <ToggleGroupItem value="off">Default palette</ToggleGroupItem>
+              <ToggleGroupItem value="on">Color-blind safe</ToggleGroupItem>
+            </ToggleGroup>
           </div>
           <div className="flex flex-col gap-2">
             <Label>Page effects</Label>

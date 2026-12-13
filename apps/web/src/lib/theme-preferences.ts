@@ -4,6 +4,7 @@ export type AccentId = "violet" | "blue" | "teal" | "rose" | "amber";
 export const DENSITY_KEY = "pm-density";
 export const ACCENT_KEY = "pm-accent";
 export const PAGE_EFFECTS_KEY = "pm-page-effects";
+export const COLORBLIND_CHARTS_KEY = "pm-colorblind-charts";
 
 export function readDensity(): Density {
   try {
@@ -26,6 +27,14 @@ export function readAccent(): AccentId {
   return "violet";
 }
 
+export function readColorblindCharts(): boolean {
+  try {
+    return localStorage.getItem(COLORBLIND_CHARTS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function readPageEffectsEnabled(): boolean {
   try {
     return localStorage.getItem(PAGE_EFFECTS_KEY) !== "0";
@@ -34,14 +43,21 @@ export function readPageEffectsEnabled(): boolean {
   }
 }
 
-export function applyThemePreferences(prefs?: { density?: Density; accent?: AccentId; pageEffects?: boolean }) {
+export function applyThemePreferences(prefs?: {
+  density?: Density;
+  accent?: AccentId;
+  pageEffects?: boolean;
+  colorblindCharts?: boolean;
+}) {
   const density = prefs?.density ?? readDensity();
   const accent = prefs?.accent ?? readAccent();
   const pageEffects = prefs?.pageEffects ?? readPageEffectsEnabled();
+  const colorblindCharts = prefs?.colorblindCharts ?? readColorblindCharts();
   const root = document.documentElement;
   root.dataset.density = density;
   root.dataset.accent = accent;
   root.dataset.pageEffects = pageEffects ? "on" : "off";
+  root.dataset.colorblindCharts = colorblindCharts ? "on" : "off";
 }
 
 export function setDensity(density: Density) {
@@ -57,6 +73,11 @@ export function setAccent(accent: AccentId) {
 export function setPageEffectsEnabled(enabled: boolean) {
   localStorage.setItem(PAGE_EFFECTS_KEY, enabled ? "1" : "0");
   applyThemePreferences({ pageEffects: enabled });
+}
+
+export function setColorblindCharts(enabled: boolean) {
+  localStorage.setItem(COLORBLIND_CHARTS_KEY, enabled ? "1" : "0");
+  applyThemePreferences({ colorblindCharts: enabled });
 }
 
 export const ACCENT_OPTIONS: { id: AccentId; label: string; hue: number }[] = [

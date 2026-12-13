@@ -20,6 +20,8 @@
         document.documentElement.dataset.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches
           ? "true"
           : "false";
+        document.documentElement.dataset.colorblindCharts =
+          localStorage.getItem("pm-colorblind-charts") === "1" ? "on" : "off";
       } catch {}
     </script>
   </head>

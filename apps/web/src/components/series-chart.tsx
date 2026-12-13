@@ -1,5 +1,8 @@
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
+import { useColorblindCharts } from "@/hooks/use-colorblind-charts";
+
+const SERIES_DASHES = ["", "6 4", "2 4", "8 3 2 3"];
 
 export function TrendChart({
   data,
@@ -11,6 +14,7 @@ export function TrendChart({
   className?: string;
 }) {
   const keys = Object.keys(config);
+  const colorblind = useColorblindCharts();
   return (
     <ChartContainer config={config} className={className ?? "aspect-auto h-56 w-full"}>
       <AreaChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
@@ -19,7 +23,7 @@ export function TrendChart({
         <YAxis width={28} tickLine={false} axisLine={false} allowDecimals={false} />
         <ChartTooltip content={<ChartTooltipContent />} />
         {keys.length > 1 ? <ChartLegend content={<ChartLegendContent />} /> : null}
-        {keys.map((key) => (
+        {keys.map((key, index) => (
           <Area
             key={key}
             dataKey={key}
@@ -28,6 +32,7 @@ export function TrendChart({
             fill={`var(--color-${key})`}
             fillOpacity={0.18}
             strokeWidth={1.5}
+            strokeDasharray={colorblind ? SERIES_DASHES[index % SERIES_DASHES.length] : undefined}
             stackId={keys.length > 2 ? "flow" : undefined}
           />
         ))}
