@@ -140,3 +140,20 @@ describe("projectHealth", () => {
     expect(health.score).toBeGreaterThanOrEqual(75);
   });
 });
+
+import { handoffMatrix } from "../src/insights.ts";
+
+describe("handoffMatrix", () => {
+  it("weights directed handoffs and respects the range", () => {
+    const events = [
+      { issueId: "1", eventType: "agent_changed", occurredAt: "2026-12-10T00:00:00Z", payload: { from: "grok", to: "muse" } },
+      { issueId: "2", eventType: "agent_changed", occurredAt: "2026-12-11T00:00:00Z", payload: { from: "grok", to: "muse" } },
+      { issueId: "3", eventType: "agent_changed", occurredAt: "2026-01-01T00:00:00Z", payload: { from: "muse", to: "grok" } },
+    ];
+    const all = handoffMatrix(events);
+    expect(all.agents).toEqual(["grok", "muse"]);
+    expect(all.cells[0]).toMatchObject({ from: "grok", to: "muse", count: 2 });
+    const recent = handoffMatrix(events, { from: Date.parse("2026-12-01T00:00:00Z"), to: null });
+    expect(recent.cells).toHaveLength(1);
+  });
+});
