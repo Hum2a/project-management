@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { stateVariant } from "@/components/issue-row";
+import { Markdown } from "@/components/markdown";
 import { PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -77,7 +78,7 @@ function IssuePeekBody({ issue }: { issue: IssueDetail }) {
       {issue.description ? (
         <div>
           <h3 className="mb-1 text-sm font-medium">Description</h3>
-          <p className="whitespace-pre-wrap text-sm text-muted-foreground">{issue.description}</p>
+          <Markdown value={issue.description} />
         </div>
       ) : null}
       {issue.comments.length > 0 ? (
@@ -87,7 +88,7 @@ function IssuePeekBody({ issue }: { issue: IssueDetail }) {
             {issue.comments.slice(-3).map((comment) => (
               <li key={comment.id}>
                 <span className="text-xs text-muted-foreground">{comment.userName}</span>
-                <p className="whitespace-pre-wrap">{comment.body}</p>
+                {comment.body ? <Markdown value={comment.body} /> : null}
               </li>
             ))}
           </ul>

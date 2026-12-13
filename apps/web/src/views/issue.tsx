@@ -2,6 +2,7 @@ import { useState } from "react";
 import { describeEvent } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
 import { Link, useParams } from "react-router";
+import { Markdown } from "@/components/markdown";
 import { Page } from "@/components/page";
 import { stateVariant } from "@/components/issue-row";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -60,7 +61,7 @@ export function IssuePage() {
           <CardHeader>
             <CardTitle>Description</CardTitle>
           </CardHeader>
-          <CardContent className="whitespace-pre-wrap">{data.description}</CardContent>
+          <CardContent><Markdown value={data.description} /></CardContent>
         </Card>
       ) : null}
       <Card data-testid="issue-timeline">
@@ -127,7 +128,7 @@ export function IssuePage() {
             {data.comments.map((comment) => (
               <div key={comment.id} className={comment.deletedAt ? "text-muted-foreground line-through" : ""}>
                 <div className="text-xs text-muted-foreground">{comment.userName} · {formatWhenTime(comment.createdAt)}</div>
-                <p className="whitespace-pre-wrap">{comment.body}</p>
+                {comment.body ? <Markdown value={comment.body} /> : null}
               </div>
             ))}
           </CardContent>
