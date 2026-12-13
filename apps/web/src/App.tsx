@@ -21,6 +21,7 @@ const DocumentPage = lazy(() => import("@/views/document").then((module) => ({ d
 const SourcesPage = lazy(() => import("@/views/sources").then((module) => ({ default: module.SourcesPage })));
 const PullsPage = lazy(() => import("@/views/pulls").then((module) => ({ default: module.PullsPage })));
 const CiPage = lazy(() => import("@/views/ci").then((module) => ({ default: module.CiPage })));
+const AnalyticsPage = lazy(() => import("@/views/analytics").then((module) => ({ default: module.AnalyticsPage })));
 const PendingPage = lazy(() => import("@/views/pending").then((module) => ({ default: module.PendingPage })));
 
 function PageRoute({ children }: { children: ReactNode }) {
@@ -37,6 +38,7 @@ export function App() {
           <Route path="agents/:key" element={<PageRoute><AgentPage /></PageRoute>} />
           <Route path="projects" element={<PageRoute><ProjectsPage /></PageRoute>} />
           <Route path="projects/:id" element={<PageRoute><ProjectPage /></PageRoute>} />
+          <Route path="analytics" element={<PageRoute><AnalyticsPage /></PageRoute>} />
           <Route path="flow" element={<PageRoute><FlowPage /></PageRoute>} />
           <Route path="activity" element={<PageRoute><ActivityPage /></PageRoute>} />
           <Route path="issues" element={<PageRoute><IssuesPage /></PageRoute>} />
