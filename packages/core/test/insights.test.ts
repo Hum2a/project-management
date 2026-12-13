@@ -338,3 +338,17 @@ describe("periodSummary", () => {
     expect(summary.topProjects).toEqual([{ projectName: "Alpha", completed: 2 }]);
   });
 });
+
+import { agentSpecialisation } from "../src/insights.ts";
+
+describe("agentSpecialisation", () => {
+  it("mixes completed work by project and type label", () => {
+    const rows = agentSpecialisation([
+      issue({ id: "1", agentKey: "muse", stateType: "completed", projectName: "Alpha", labels: ["Bug", "agent:muse"] }),
+      issue({ id: "2", agentKey: "muse", stateType: "completed", projectName: "Alpha", labels: ["Feature"] }),
+      issue({ id: "3", agentKey: "muse", stateType: "completed", projectName: "Beta", labels: [] }),
+    ]);
+    expect(rows[0]?.byProject[0]).toMatchObject({ name: "Alpha", count: 2 });
+    expect(rows[0]?.byLabel.map((row) => row.name).sort()).toEqual(["Bug", "Feature", "Unlabelled"]);
+  });
+});
