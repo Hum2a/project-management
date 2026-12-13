@@ -32,6 +32,55 @@ export interface ParsedWebhook {
   change: ChangeSet;
 }
 
+/** One stored webhook_receipts row. `id` is the delivery, not the webhook. */
+export interface WebhookReceipt {
+  id: string;
+  webhookId: string | null;
+  applied: boolean;
+}
+
+async function sha256Hex(message: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(message));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Idempotency key for one Linear delivery. Prefer the Linear-Delivery header.
+ * When it is missing, hash the raw body so two different payloads still apply
+ * and an exact replay still collides.
+ */
+export async function webhookReceiptId(
+  deliveryHeader: string | null | undefined,
+  rawBody: string,
+): Promise<string> {
+  const header = deliveryHeader?.trim() ?? "";
+  if (header.length > 0) return header;
+  return sha256Hex(rawBody);
+}
+
+/**
+ * Mirrors INSERT ... ON CONFLICT (id) DO NOTHING, then skip only when that row
+ * is already applied. A crash before `applied` flips leaves the row retriable.
+ */
+export function claimWebhookReceipt(
+  receipts: Map<string, WebhookReceipt>,
+  id: string,
+  webhookId: string | null,
+): { apply: boolean; duplicate: boolean } {
+  const existing = receipts.get(id);
+  if (!existing) {
+    receipts.set(id, { id, webhookId, applied: false });
+    return { apply: true, duplicate: false };
+  }
+  if (existing.applied) return { apply: false, duplicate: true };
+  return { apply: true, duplicate: false };
+}
+
+export function markWebhookReceiptApplied(receipts: Map<string, WebhookReceipt>, id: string): void {
+  const existing = receipts.get(id);
+  if (existing) existing.applied = true;
+}
+
 const HANDLED = new Set([
   "Issue",
   "Comment",
