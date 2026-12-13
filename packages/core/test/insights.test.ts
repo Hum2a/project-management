@@ -352,3 +352,20 @@ describe("agentSpecialisation", () => {
     expect(rows[0]?.byLabel.map((row) => row.name).sort()).toEqual(["Bug", "Feature", "Unlabelled"]);
   });
 });
+
+import { agentWorkload } from "../src/insights.ts";
+
+describe("agentWorkload", () => {
+  it("flags idle agents with queued work", () => {
+    const rows = agentWorkload(
+      [
+        issue({ id: "1", agentKey: "muse", stateType: "unstarted" }),
+        issue({ id: "2", agentKey: "muse", stateType: "completed", completedAt: "2026-12-10T00:00:00Z" }),
+        issue({ id: "3", agentKey: "grok", stateType: "started" }),
+      ],
+      new Date("2026-12-13T00:00:00Z"),
+    );
+    expect(rows[0]).toMatchObject({ agentKey: "muse", wip: 0, queued: 1, daysSinceLastCompletion: 3, idleWithQueue: true });
+    expect(rows[1]).toMatchObject({ agentKey: "grok", wip: 1, idleWithQueue: false });
+  });
+});
