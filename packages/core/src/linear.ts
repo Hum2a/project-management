@@ -1,0 +1,775 @@
+import { earliestPickup, resolveIssueAgent } from "./agents.ts";
+import { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
+import { githubSearchUrl, parseGithubPending } from "./github.ts";
+import { asArray, asRecord, bool, num, str, timestamp } from "./json.ts";
+import {
+  emptyChangeSet,
+  type ChangeSet,
+  type CommentWrite,
+  type IssueWrite,
+  type LabelRef,
+  type LabelWrite,
+  type PageInfo,
+  type SyncCursor,
+  type SyncExtra,
+  type SyncPhase,
+  type UserWrite,
+} from "./types.ts";
+
+export const LINEAR_GRAPHQL_URL = "https://api.linear.app/graphql";
+
+export const INITIAL_CURSOR: SyncCursor = {
+  phase: "teams",
+  after: null,
+  extras: [],
+  githubPage: 1,
+  githubStartedAt: null,
+};
+
+const NEXT_PHASE: Record<SyncPhase, SyncPhase> = {
+  teams: "users",
+  users: "projects",
+  projects: "labels",
+  labels: "cycles",
+  cycles: "issues",
+  issues: "issue_extras",
+  issue_extras: "github",
+  github: "done",
+  done: "done",
+};
+
+export const TEAMS_QUERY = `query SyncTeams($after: String) {
+  teams(first: 50, after: $after) {
+    nodes { id name key }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+export const USERS_QUERY = `query SyncUsers($after: String) {
+  users(first: 50, after: $after, includeDisabled: true) {
+    nodes { id name displayName email active }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+export const PROJECTS_QUERY = `query SyncProjects($after: String) {
+  projects(first: 40, after: $after, includeArchived: true) {
+    nodes {
+      id name slugId description state progress startDate targetDate url updatedAt archivedAt
+      teams { nodes { id } }
+      projectMilestones { nodes { id name description targetDate sortOrder } }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+export const LABELS_QUERY = `query SyncLabels($after: String) {
+  issueLabels(first: 100, after: $after) {
+    nodes { id name color isGroup parent { id } team { id } }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+export const CYCLES_QUERY = `query SyncCycles($after: String) {
+  cycles(first: 50, after: $after, includeArchived: true) {
+    nodes { id name number startsAt endsAt completedAt team { id } }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+export const ISSUES_QUERY = `query SyncIssues($after: String) {
+  issues(first: 25, after: $after, includeArchived: true) {
+    nodes {
+      id identifier title description url priority estimate
+      createdAt updatedAt startedAt completedAt canceledAt archivedAt
+      state { id name type }
+      team { id key name }
+      project { id name }
+      projectMilestone { id name }
+      assignee { id name displayName email }
+      creator { id name displayName email }
+      labels { nodes { id name parent { id name } } }
+      cycle { id }
+      comments(first: 20, includeArchived: true) {
+        nodes { id body url createdAt updatedAt user { id name displayName } }
+        pageInfo { hasNextPage endCursor }
+      }
+      history(first: 25) {
+        nodes {
+          id createdAt
+          actor { id name }
+          fromState { id name type }
+          toState { id name type }
+          fromTitle toTitle
+          addedLabels { id name parent { id name } }
+          removedLabels { id name parent { id name } }
+          archived trashed
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+      attachments(first: 20) {
+        nodes { id title subtitle url sourceType metadata createdAt updatedAt }
+      }
+      relations(first: 10) { nodes { id type relatedIssue { id identifier } } }
+      inverseRelations(first: 10) { nodes { id type issue { id identifier } } }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+export const ISSUE_COMMENTS_QUERY = `query SyncIssueComments($id: String!, $after: String) {
+  issue(id: $id) {
+    id
+    comments(first: 50, after: $after, includeArchived: true) {
+      nodes { id body url createdAt updatedAt user { id name displayName } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}`;
+
+export const ISSUE_HISTORY_QUERY = `query SyncIssueHistory($id: String!, $after: String) {
+  issue(id: $id) {
+    id
+    history(first: 50, after: $after) {
+      nodes {
+        id createdAt
+        actor { id name }
+        fromState { id name type }
+        toState { id name type }
+        fromTitle toTitle
+        addedLabels { id name parent { id name } }
+        removedLabels { id name parent { id name } }
+        archived trashed
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}`;
+
+export interface RateLimitSnapshot {
+  requestRemaining: number | null;
+  complexityRemaining: number | null;
+  resetAtMs: number | null;
+}
+
+export function readRateLimit(headers: { get(name: string): string | null }): RateLimitSnapshot {
+  const read = (name: string) => {
+    const raw = headers.get(name);
+    if (raw == null || raw.trim() === "") return null;
+    const value = Number(raw);
+    return Number.isFinite(value) ? value : null;
+  };
+  const reset = read("X-RateLimit-Requests-Reset") ?? read("X-RateLimit-Complexity-Reset") ?? read("X-RateLimit-Reset");
+  return {
+    requestRemaining: read("X-RateLimit-Requests-Remaining"),
+    complexityRemaining: read("X-RateLimit-Complexity-Remaining"),
+    resetAtMs: reset == null ? null : reset < 1e12 ? reset * 1000 : reset,
+  };
+}
+
+/** Milliseconds to wait before another Linear call, or null when the budget is fine. */
+export function pauseForLimit(limit: RateLimitSnapshot, now: number): number | null {
+  const lowRequests = limit.requestRemaining != null && limit.requestRemaining <= 1;
+  const lowComplexity = limit.complexityRemaining != null && limit.complexityRemaining < 400;
+  if (!lowRequests && !lowComplexity) return null;
+  if (limit.resetAtMs == null) return 60_000;
+  return Math.max(0, limit.resetAtMs - now);
+}
+
+export interface HeaderBag {
+  get(name: string): string | null;
+}
+
+export interface SyncSliceResult {
+  cursor: SyncCursor;
+  batches: ChangeSet[];
+  requests: number;
+  paused: boolean;
+  pauseMs: number;
+  done: boolean;
+  githubStatus: "ok" | "skipped" | "not-run";
+  error?: string;
+}
+
+interface StepRequest {
+  kind: "linear" | "github";
+  query?: string;
+  variables?: Record<string, unknown>;
+  url?: string;
+}
+
+function pageOf(connection: unknown): { nodes: unknown[]; page: PageInfo } {
+  const record = asRecord(connection);
+  const info = asRecord(record?.pageInfo);
+  return {
+    nodes: asArray(record?.nodes) ?? [],
+    page: {
+      hasNextPage: info?.hasNextPage === true,
+      endCursor: typeof info?.endCursor === "string" ? info.endCursor : null,
+    },
+  };
+}
+
+function userWrite(record: Record<string, unknown> | null): UserWrite | null {
+  const id = str(record?.id);
+  if (!record || !id) return null;
+  return {
+    id,
+    name: str(record.name),
+    displayName: str(record.displayName) ?? str(record.name),
+    email: str(record.email),
+    active: bool(record.active),
+    raw: record,
+  };
+}
+
+function commentWrite(node: unknown, issueId: string | null): CommentWrite | null {
+  const record = asRecord(node);
+  const id = str(record?.id);
+  if (!record || !id) return null;
+  const user = asRecord(record.user);
+  return {
+    id,
+    issueId: issueId ?? str(asRecord(record.issue)?.id) ?? str(record.issueId),
+    body: typeof record.body === "string" ? record.body : null,
+    userId: str(user?.id),
+    userName: str(user?.displayName) ?? str(user?.name),
+    url: str(record.url),
+    createdAt: timestamp(record.createdAt),
+    updatedAt: timestamp(record.updatedAt),
+    deletedAt: null,
+    raw: record,
+  };
+}
+
+export function parseIssueNode(node: unknown, catalog: readonly LabelRef[]): {
+  change: ChangeSet;
+  extras: SyncExtra[];
+} {
+  const change = emptyChangeSet();
+  const extras: SyncExtra[] = [];
+  const record = asRecord(node);
+  const id = str(record?.id);
+  if (!record || !id) return { change, extras };
+
+  const state = asRecord(record.state);
+  const team = asRecord(record.team);
+  const labels = labelsFromUnknown(asRecord(record.labels)?.nodes, catalog);
+  const commentsConn = pageOf(record.comments);
+  const historyConn = pageOf(record.history);
+  const comments = commentsConn.nodes
+    .map((item) => commentWrite(item, id))
+    .filter((item): item is CommentWrite => item != null);
+  const pickup = earliestPickup(comments.map((comment) => ({ body: comment.body ?? "", createdAt: comment.createdAt })));
+  const historyPickup = historyPickupAt(historyConn.nodes, catalog);
+  const pickedUpAt = [pickup?.pickedUpAt, historyPickup].filter((value): value is string => value != null).sort()[0] ?? null;
+  const agent = resolveIssueAgent({
+    labels,
+    catalog,
+    comments: comments.map((comment) => ({ body: comment.body ?? "", createdAt: comment.createdAt })),
+  });
+  const labelBlocked = labels.some((label) => {
+    const name = label.name.toLowerCase();
+    return name === "blocked" || name.startsWith("blocked:");
+  });
+  const inverse = asArray(asRecord(record.inverseRelations)?.nodes) ?? [];
+  const relationBlocked = inverse.some((item) => str(asRecord(item)?.type) === "blocks");
+
+  const issue: IssueWrite = {
+    id,
+    identifier: str(record.identifier),
+    title: str(record.title),
+    description: typeof record.description === "string" ? record.description : null,
+    stateId: str(state?.id),
+    stateName: str(state?.name),
+    stateType: str(state?.type),
+    priority: num(record.priority),
+    estimate: num(record.estimate),
+    projectId: str(asRecord(record.project)?.id),
+    milestoneId: str(asRecord(record.projectMilestone)?.id),
+    teamId: str(team?.id),
+    cycleId: str(asRecord(record.cycle)?.id),
+    assigneeId: str(asRecord(record.assignee)?.id),
+    creatorId: str(asRecord(record.creator)?.id),
+    agentLabelId: agent.agentLabelId,
+    agentKey: agent.agentKey,
+    agentKnown: true,
+    fullSnapshot: true,
+    url: str(record.url),
+    createdAt: timestamp(record.createdAt),
+    updatedAt: timestamp(record.updatedAt),
+    startedAt: timestamp(record.startedAt),
+    completedAt: timestamp(record.completedAt),
+    canceledAt: timestamp(record.canceledAt),
+    archivedAt: timestamp(record.archivedAt),
+    deletedAt: null,
+    touchDeleted: false,
+    pickedUpAt: pickedUpAt ?? agent.pickedUpAt,
+    blocked: labelBlocked || relationBlocked,
+    blockedKnown: true,
+    labels: labels.filter((label) => label.name).map((label) => ({ id: label.id, name: label.name })),
+    raw: record,
+  };
+  change.issues.push(issue);
+  const teamId = str(team?.id);
+  if (teamId) change.teams.push({ id: teamId, key: str(team?.key), name: str(team?.name), raw: team });
+  const assignee = userWrite(asRecord(record.assignee));
+  const creator = userWrite(asRecord(record.creator));
+  if (assignee) change.users.push(assignee);
+  if (creator) change.users.push(creator);
+  change.comments.push(...comments);
+  for (const comment of comments) {
+    if (!comment.createdAt) continue;
+    change.events.push({
+      issueId: id,
+      eventType: "comment",
+      occurredAt: comment.createdAt,
+      actorId: comment.userId,
+      actorName: comment.userName,
+      source: "sync",
+      externalId: `comment:${comment.id}`,
+      payload: { commentId: comment.id, body: comment.body },
+    });
+  }
+  for (const historyNode of historyConn.nodes) {
+    change.events.push(...historyNodeToEvents(id, historyNode, catalog));
+  }
+  for (const attachmentNode of asArray(asRecord(record.attachments)?.nodes) ?? []) {
+    const attachment = asRecord(attachmentNode);
+    const attachmentId = str(attachment?.id);
+    if (!attachment || !attachmentId) continue;
+    change.attachments.push({
+      id: attachmentId,
+      issueId: id,
+      title: str(attachment.title),
+      subtitle: str(attachment.subtitle),
+      url: str(attachment.url),
+      sourceType: str(attachment.sourceType),
+      metadata: attachment.metadata ?? {},
+      createdAt: timestamp(attachment.createdAt),
+      updatedAt: timestamp(attachment.updatedAt),
+      deletedAt: null,
+      raw: attachment,
+    });
+    change.events.push({
+      issueId: id,
+      eventType: "attachment",
+      occurredAt: timestamp(attachment.createdAt) ?? issue.updatedAt ?? new Date(0).toISOString(),
+      actorId: null,
+      actorName: null,
+      source: "sync",
+      externalId: `attachment:${attachmentId}`,
+      payload: { attachmentId, title: str(attachment.title), url: str(attachment.url) },
+    });
+  }
+  pushRelations(change, id, record);
+  if (commentsConn.page.hasNextPage && commentsConn.page.endCursor) {
+    extras.push({ issueId: id, kind: "comments", after: commentsConn.page.endCursor });
+  }
+  if (historyConn.page.hasNextPage && historyConn.page.endCursor) {
+    extras.push({ issueId: id, kind: "history", after: historyConn.page.endCursor });
+  }
+  return { change, extras };
+}
+
+function pushRelations(change: ChangeSet, issueId: string, record: Record<string, unknown>): void {
+  for (const node of asArray(asRecord(record.relations)?.nodes) ?? []) {
+    const relation = asRecord(node);
+    const id = str(relation?.id);
+    if (!relation || !id) continue;
+    change.relations.push({
+      id,
+      issueId,
+      relatedIssueId: str(asRecord(relation.relatedIssue)?.id),
+      type: str(relation.type) ?? "related",
+      direction: "outgoing",
+      raw: relation,
+    });
+  }
+  for (const node of asArray(asRecord(record.inverseRelations)?.nodes) ?? []) {
+    const relation = asRecord(node);
+    const id = str(relation?.id);
+    if (!relation || !id) continue;
+    change.relations.push({
+      id: `${id}:inverse`,
+      issueId,
+      relatedIssueId: str(asRecord(relation.issue)?.id),
+      type: str(relation.type) ?? "related",
+      direction: "incoming",
+      raw: relation,
+    });
+  }
+}
+
+function mergeChange(into: ChangeSet, extra: ChangeSet): void {
+  into.teams.push(...extra.teams);
+  into.users.push(...extra.users);
+  into.projects.push(...extra.projects);
+  into.milestones.push(...extra.milestones);
+  into.labels.push(...extra.labels);
+  into.cycles.push(...extra.cycles);
+  into.issues.push(...extra.issues);
+  into.comments.push(...extra.comments);
+  into.attachments.push(...extra.attachments);
+  into.projectUpdates.push(...extra.projectUpdates);
+  into.documents.push(...extra.documents);
+  into.events.push(...extra.events);
+  into.relations.push(...extra.relations);
+  into.githubPending.push(...extra.githubPending);
+}
+
+function labelFromNode(node: unknown): LabelWrite | null {
+  const record = asRecord(node);
+  const id = str(record?.id);
+  if (!record || !id) return null;
+  return {
+    id,
+    name: str(record.name),
+    color: str(record.color),
+    parentId: str(asRecord(record.parent)?.id),
+    isGroup: bool(record.isGroup) === true,
+    teamId: str(asRecord(record.team)?.id),
+    deletedAt: null,
+    raw: record,
+  };
+}
+
+export function parseLinearData(phase: SyncPhase, data: unknown, catalog: readonly LabelRef[]): {
+  change: ChangeSet;
+  page: PageInfo;
+  extras: SyncExtra[];
+} {
+  const root = asRecord(data);
+  const change = emptyChangeSet();
+  const extras: SyncExtra[] = [];
+  if (!root) return { change, page: { hasNextPage: false, endCursor: null }, extras };
+
+  if (phase === "teams") {
+    const conn = pageOf(root.teams);
+    for (const node of conn.nodes) {
+      const record = asRecord(node);
+      const id = str(record?.id);
+      if (!record || !id) continue;
+      change.teams.push({ id, key: str(record.key), name: str(record.name), raw: record });
+    }
+    return { change, page: conn.page, extras };
+  }
+  if (phase === "users") {
+    const conn = pageOf(root.users);
+    for (const node of conn.nodes) {
+      const user = userWrite(asRecord(node));
+      if (user) change.users.push(user);
+    }
+    return { change, page: conn.page, extras };
+  }
+  if (phase === "projects") {
+    const conn = pageOf(root.projects);
+    for (const node of conn.nodes) {
+      const record = asRecord(node);
+      const id = str(record?.id);
+      if (!record || !id) continue;
+      const teamId = str(asRecord(asArray(asRecord(record.teams)?.nodes)?.[0])?.id);
+      change.projects.push({
+        id,
+        name: str(record.name),
+        slug: str(record.slugId),
+        description: typeof record.description === "string" ? record.description : null,
+        state: str(record.state),
+        progress: num(record.progress),
+        startDate: str(record.startDate),
+        targetDate: str(record.targetDate),
+        url: str(record.url),
+        teamId,
+        updatedAt: timestamp(record.updatedAt),
+        archivedAt: timestamp(record.archivedAt),
+        raw: record,
+      });
+      for (const milestoneNode of asArray(asRecord(record.projectMilestones)?.nodes) ?? []) {
+        const milestone = asRecord(milestoneNode);
+        const milestoneId = str(milestone?.id);
+        if (!milestone || !milestoneId) continue;
+        change.milestones.push({
+          id: milestoneId,
+          projectId: id,
+          name: str(milestone.name),
+          description: typeof milestone.description === "string" ? milestone.description : null,
+          targetDate: str(milestone.targetDate),
+          sortOrder: num(milestone.sortOrder),
+          raw: milestone,
+        });
+      }
+    }
+    return { change, page: conn.page, extras };
+  }
+  if (phase === "labels") {
+    const conn = pageOf(root.issueLabels);
+    for (const node of conn.nodes) {
+      const label = labelFromNode(node);
+      if (label) change.labels.push(label);
+    }
+    return { change, page: conn.page, extras };
+  }
+  if (phase === "cycles") {
+    const conn = pageOf(root.cycles);
+    for (const node of conn.nodes) {
+      const record = asRecord(node);
+      const id = str(record?.id);
+      if (!record || !id) continue;
+      change.cycles.push({
+        id,
+        teamId: str(asRecord(record.team)?.id),
+        name: str(record.name),
+        number: num(record.number),
+        startsAt: timestamp(record.startsAt),
+        endsAt: timestamp(record.endsAt),
+        completedAt: timestamp(record.completedAt),
+        raw: record,
+      });
+    }
+    return { change, page: conn.page, extras };
+  }
+  if (phase === "issues") {
+    const conn = pageOf(root.issues);
+    for (const node of conn.nodes) {
+      const parsed = parseIssueNode(node, catalog);
+      mergeChange(change, parsed.change);
+      extras.push(...parsed.extras);
+    }
+    return { change, page: conn.page, extras };
+  }
+  return { change, page: { hasNextPage: false, endCursor: null }, extras };
+}
+
+export function parseIssueExtra(
+  kind: SyncExtra["kind"],
+  data: unknown,
+  issueId: string,
+  catalog: readonly LabelRef[],
+): { change: ChangeSet; page: PageInfo } {
+  const issue = asRecord(asRecord(data)?.issue);
+  const change = emptyChangeSet();
+  if (!issue) return { change, page: { hasNextPage: false, endCursor: null } };
+  if (kind === "comments") {
+    const conn = pageOf(issue.comments);
+    for (const node of conn.nodes) {
+      const comment = commentWrite(node, issueId);
+      if (!comment) continue;
+      change.comments.push(comment);
+      if (comment.createdAt) {
+        change.events.push({
+          issueId,
+          eventType: "comment",
+          occurredAt: comment.createdAt,
+          actorId: comment.userId,
+          actorName: comment.userName,
+          source: "sync",
+          externalId: `comment:${comment.id}`,
+          payload: { commentId: comment.id, body: comment.body },
+        });
+      }
+    }
+    return { change, page: conn.page };
+  }
+  const conn = pageOf(issue.history);
+  for (const node of conn.nodes) change.events.push(...historyNodeToEvents(issueId, node, catalog));
+  return { change, page: conn.page };
+}
+
+function requestFor(cursor: SyncCursor, githubToken: string | null): StepRequest | null {
+  if (cursor.phase === "done") return null;
+  if (cursor.phase === "github") {
+    if (!githubToken) return null;
+    return { kind: "github", url: githubSearchUrl(cursor.githubPage) };
+  }
+  if (cursor.phase === "issue_extras") {
+    const extra = cursor.extras[0];
+    if (!extra) return null;
+    return {
+      kind: "linear",
+      query: extra.kind === "comments" ? ISSUE_COMMENTS_QUERY : ISSUE_HISTORY_QUERY,
+      variables: { id: extra.issueId, after: extra.after },
+    };
+  }
+  const query = {
+    teams: TEAMS_QUERY,
+    users: USERS_QUERY,
+    projects: PROJECTS_QUERY,
+    labels: LABELS_QUERY,
+    cycles: CYCLES_QUERY,
+    issues: ISSUES_QUERY,
+  }[cursor.phase];
+  return { kind: "linear", query, variables: { after: cursor.after } };
+}
+
+function advancePaged(cursor: SyncCursor, page: PageInfo, discovered: SyncExtra[]): SyncCursor {
+  const extras = [...cursor.extras, ...discovered];
+  if (page.hasNextPage && page.endCursor) {
+    return { ...cursor, after: page.endCursor, extras };
+  }
+  const phase = NEXT_PHASE[cursor.phase];
+  return {
+    ...cursor,
+    phase,
+    after: null,
+    extras,
+    githubStartedAt: phase === "github" ? (cursor.githubStartedAt ?? new Date().toISOString()) : cursor.githubStartedAt,
+  };
+}
+
+export async function runSyncSlice(options: {
+  fetchImpl?: typeof fetch;
+  apiKey: string;
+  githubToken?: string | null;
+  cursor: SyncCursor;
+  catalog?: readonly LabelRef[];
+  maxRequests?: number;
+  now?: () => number;
+}): Promise<SyncSliceResult> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const now = options.now ?? Date.now;
+  const maxRequests = options.maxRequests ?? 8;
+  let cursor: SyncCursor = {
+    ...options.cursor,
+    extras: [...options.cursor.extras],
+  };
+  const catalog: LabelRef[] = [...(options.catalog ?? [])];
+  const batches: ChangeSet[] = [];
+  let requests = 0;
+  let limit: RateLimitSnapshot | null = null;
+  let githubStatus: SyncSliceResult["githubStatus"] = "not-run";
+
+  const finish = (partial: Partial<SyncSliceResult> = {}): SyncSliceResult => ({
+    cursor,
+    batches,
+    requests,
+    paused: false,
+    pauseMs: 0,
+    done: cursor.phase === "done",
+    githubStatus,
+    ...partial,
+  });
+
+  while (cursor.phase !== "done" && requests < maxRequests) {
+    if (cursor.phase === "issue_extras" && cursor.extras.length === 0) {
+      cursor = { ...cursor, phase: "github", githubStartedAt: cursor.githubStartedAt ?? new Date(now()).toISOString() };
+      continue;
+    }
+    if (cursor.phase === "github" && !options.githubToken) {
+      githubStatus = "skipped";
+      cursor = { ...cursor, phase: "done" };
+      break;
+    }
+    if (limit) {
+      const waitMs = pauseForLimit(limit, now());
+      if (waitMs != null) return finish({ paused: true, pauseMs: waitMs });
+    }
+
+    const step = requestFor(cursor, options.githubToken ?? null);
+    if (!step) {
+      cursor = { ...cursor, phase: "done" };
+      break;
+    }
+    const cursorBefore = cursor;
+    requests += 1;
+
+    if (step.kind === "github") {
+      const response = await fetchImpl(step.url ?? "", {
+        headers: {
+          accept: "application/vnd.github+json",
+          authorization: `Bearer ${options.githubToken}`,
+          "user-agent": "project-management",
+          "x-github-api-version": "2022-11-28",
+        },
+      });
+      if (response.status === 429 || response.status === 403) {
+        const retry = Number(response.headers.get("Retry-After"));
+        return finish({
+          cursor: cursorBefore,
+          paused: true,
+          pauseMs: Number.isFinite(retry) && retry > 0 ? retry * 1000 : 60_000,
+          requests,
+        });
+      }
+      if (!response.ok) return finish({ cursor: cursorBefore, error: `GitHub HTTP ${response.status}` });
+      const body: unknown = await response.json();
+      const syncedAt = cursor.githubStartedAt ?? new Date(now()).toISOString();
+      const parsed = parseGithubPending(body, syncedAt);
+      const change = emptyChangeSet();
+      change.githubPending = parsed.items;
+      batches.push(change);
+      const seen = cursor.githubPage * 100;
+      if (seen < parsed.total && parsed.items.length > 0) {
+        cursor = { ...cursor, githubPage: cursor.githubPage + 1, githubStartedAt: syncedAt };
+      } else {
+        githubStatus = "ok";
+        cursor = { ...cursor, phase: "done", githubStartedAt: syncedAt };
+      }
+      continue;
+    }
+
+    const response = await fetchImpl(LINEAR_GRAPHQL_URL, {
+      method: "POST",
+      headers: {
+        authorization: options.apiKey,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ query: step.query, variables: step.variables }),
+    });
+    limit = readRateLimit(response.headers);
+    if (response.status === 429) {
+      const retry = Number(response.headers.get("Retry-After"));
+      return finish({
+        cursor: cursorBefore,
+        paused: true,
+        pauseMs: Number.isFinite(retry) && retry > 0 ? retry * 1000 : 60_000,
+      });
+    }
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      return finish({ cursor: cursorBefore, error: `Linear HTTP ${response.status}` });
+    }
+    const record = asRecord(body);
+    const data = record?.data;
+    if (!response.ok || data == null) {
+      const message = str(asRecord(asArray(record?.errors)?.[0])?.message) ?? `Linear HTTP ${response.status}`;
+      return finish({ cursor: cursorBefore, error: message });
+    }
+
+    if (cursor.phase === "issue_extras") {
+      const extra = cursor.extras[0];
+      if (!extra) continue;
+      const parsed = parseIssueExtra(extra.kind, data, extra.issueId, catalog);
+      batches.push(parsed.change);
+      const rest = cursor.extras.slice(1);
+      const extras = parsed.page.hasNextPage && parsed.page.endCursor
+        ? [{ ...extra, after: parsed.page.endCursor }, ...rest]
+        : rest;
+      cursor = {
+        ...cursor,
+        phase: extras.length === 0 ? "github" : "issue_extras",
+        extras,
+        githubStartedAt:
+          extras.length === 0 ? (cursor.githubStartedAt ?? new Date(now()).toISOString()) : cursor.githubStartedAt,
+      };
+      continue;
+    }
+
+    const parsed = parseLinearData(cursor.phase, data, catalog);
+    batches.push(parsed.change);
+    if (cursor.phase === "labels") {
+      for (const label of parsed.change.labels) {
+        catalog.push({
+          id: label.id,
+          name: label.name ?? "",
+          parentId: label.parentId,
+          isGroup: label.isGroup,
+        });
+      }
+    }
+    cursor = advancePaged(cursor, parsed.page, parsed.extras);
+  }
+
+  return finish();
+}

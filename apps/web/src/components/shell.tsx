@@ -1,0 +1,184 @@
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useNavigate } from "react-router";
+import { toast } from "sonner";
+import { Activity } from "@/components/animate-ui/icons/activity";
+import { ChartColumn } from "@/components/animate-ui/icons/chart-column";
+import { Folder } from "@/components/animate-ui/icons/folder";
+import { Kanban } from "@/components/animate-ui/icons/kanban";
+import { LayoutDashboard } from "@/components/animate-ui/icons/layout-dashboard";
+import { Moon } from "@/components/animate-ui/icons/moon";
+import { Search } from "@/components/animate-ui/icons/search";
+import { Sun } from "@/components/animate-ui/icons/sun";
+import { Users } from "@/components/animate-ui/icons/users";
+import { CommandMenu } from "@/components/command-menu";
+import { api } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
+import { useTheme } from "next-themes";
+
+const NAV = [
+  { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
+  { to: "/agents", label: "Agents", icon: Users, end: false },
+  { to: "/projects", label: "Projects", icon: Folder, end: false },
+  { to: "/flow", label: "Flow", icon: ChartColumn, end: false },
+  { to: "/activity", label: "Activity", icon: Activity, end: false },
+  { to: "/issues", label: "Issues", icon: Kanban, end: false },
+] as const;
+
+export function Shell() {
+  const [open, setOpen] = useState(false);
+  const [tokenOpen, setTokenOpen] = useState(false);
+  const [token, setToken] = useState("");
+  const [syncing, setSyncing] = useState(false);
+  const { theme, setTheme } = useTheme();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  async function runSync() {
+    setSyncing(true);
+    try {
+      const stored = sessionStorage.getItem("pm-admin-token");
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (stored) headers.authorization = `Bearer ${stored}`;
+      const result = await api<{ phase: string; done: boolean; error?: string }>("/api/sync", {
+        method: "POST",
+        headers,
+        body: "{}",
+      });
+      toast.success(result.done ? "Sync is up to date" : `Sync paused at ${result.phase}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Sync failed");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  return (
+    <SidebarProvider>
+      <Sidebar collapsible="icon">
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton size="lg" onClick={() => navigate("/")}>
+                <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground">
+                  P
+                </span>
+                <span className="flex flex-col leading-tight">
+                  <span className="font-semibold">Projects</span>
+                  <span className="text-xs text-muted-foreground">humza.website</span>
+                </span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>Workspace</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {NAV.map((item) => (
+                  <SidebarMenuItem key={item.to}>
+                    <SidebarMenuButton asChild tooltip={item.label}>
+                      <NavLink to={item.to} end={item.end}>
+                        <item.icon className="size-4" size={16} animateOnHover />
+                        <span>{item.label}</span>
+                      </NavLink>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter>
+          <Button variant="outline" size="sm" disabled={syncing} onClick={() => void runSync()}>
+            {syncing ? "Syncing…" : "Sync now"}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setTokenOpen(true)}>
+            Admin token
+          </Button>
+        </SidebarFooter>
+      </Sidebar>
+      <SidebarInset>
+        <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur">
+          <SidebarTrigger />
+          <Separator orientation="vertical" className="h-4" />
+          <Button variant="outline" size="sm" className="text-muted-foreground" onClick={() => setOpen(true)}>
+            <Search className="size-3.5" size={14} />
+            Search
+            <kbd className="ml-2 rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium">⌘K</kbd>
+          </Button>
+          <div className="ml-auto">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Toggle color theme"
+              onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            >
+              {theme === "light" ? <Moon size={16} className="size-4" animateOnHover /> : <Sun size={16} className="size-4" animateOnHover />}
+            </Button>
+          </div>
+        </header>
+        <Outlet />
+      </SidebarInset>
+      <CommandMenu open={open} onOpenChange={setOpen} />
+      <Dialog open={tokenOpen} onOpenChange={setTokenOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Admin token</DialogTitle>
+            <DialogDescription>
+              Stored in this tab only. Used for manual sync when Cloudflare Access is not in front of the API.
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            type="password"
+            autoComplete="off"
+            value={token}
+            placeholder="ADMIN_TOKEN"
+            onChange={(event) => setToken(event.target.value)}
+          />
+          <DialogFooter>
+            <Button
+              onClick={() => {
+                if (token) sessionStorage.setItem("pm-admin-token", token);
+                else sessionStorage.removeItem("pm-admin-token");
+                setToken("");
+                setTokenOpen(false);
+                toast.success(token ? "Token stored for this tab" : "Token cleared");
+              }}
+            >
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </SidebarProvider>
+  );
+}

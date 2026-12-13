@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { SAMPLE_CATALOG } from "../src/sample.ts";
+import { parseWebhook, WebhookParseError } from "../src/webhook.ts";
+
+const catalog = SAMPLE_CATALOG;
+
+function envelope(partial: Record<string, unknown>) {
+  return {
+    webhookId: "wh-sample-1",
+    webhookTimestamp: 1_700_000_000_000,
+    organizationId: "org-sample",
+    actor: { id: "user-sample", type: "user", name: "Sample Actor", email: "actor@example.test" },
+    ...partial,
+  };
+}
+
+describe("webhook parsing", () => {
+  it("turns an issue update into a snapshot and a state, label, and agent event", () => {
+    const parsed = parseWebhook(
+      envelope({
+        type: "Issue",
+        action: "update",
+        createdAt: "2026-05-02T12:00:00.000Z",
+        updatedFrom: {
+          title: "Old title",
+          stateId: "state-old",
+          labelIds: ["sample:label:muse"],
+          updatedAt: "2026-05-01T12:00:00.000Z",
+        },
+        data: {
+          id: "issue-sample",
+          identifier: "LAB-9",
+          title: "New title",
+          description: "Synthetic body",
+          priority: 2,
+          url: "https://example.test/LAB-9",
+          createdAt: "2026-05-01T09:00:00.000Z",
+          updatedAt: "2026-05-02T12:00:00.000Z",
+          state: { id: "state-new", name: "In Progress", type: "started" },
+          team: { id: "team-1", key: "LAB", name: "Sample Lab" },
+          labels: [{ id: "sample:label:grok", name: "agent:grok", parent: { id: "sample:label:group" } }],
+          labelIds: ["sample:label:grok"],
+        },
+      }),
+      catalog,
+    );
+
+    expect(parsed.change.issues).toHaveLength(1);
+    const issue = parsed.change.issues[0];
+    expect(issue?.id).toBe("issue-sample");
+    expect(issue?.agentKey).toBe("grok");
+    expect(issue?.deletedAt).toBeNull();
+    expect(issue?.touchDeleted).toBe(false);
+    const types = parsed.change.events.map((event) => event.eventType);
+    expect(types).toContain("state_changed");
+    expect(types).toContain("title_changed");
+    expect(types).toContain("labels_changed");
+    expect(types).toContain("agent_changed");
+    const swap = parsed.change.events.find((event) => event.eventType === "agent_changed");
+    expect(swap?.payload).toMatchObject({ from: "muse", to: "grok" });
+    expect(swap?.externalId).toBe("wh-sample-1:agent");
+  });
+
+  it("flags a removed issue and keeps the row in the changeset", () => {
+    const parsed = parseWebhook(
+      envelope({
+        type: "Issue",
+        action: "remove",
+        webhookId: "wh-remove",
+        data: {
+          id: "issue-gone",
+          identifier: "LAB-3",
+          title: "Gone",
+          updatedAt: "2026-05-03T00:00:00.000Z",
+        },
+      }),
+      catalog,
+    );
+    expect(parsed.change.issues[0]?.deletedAt).toBe("2026-05-03T00:00:00.000Z");
+    expect(parsed.change.issues[0]?.touchDeleted).toBe(true);
+    expect(parsed.change.events.map((event) => event.eventType)).toContain("deleted");
+  });
+
+  it("records a pickup comment and an attachment without dropping unknown types", () => {
+    const comment = parseWebhook(
+      envelope({
+        type: "Comment",
+        action: "create",
+        webhookId: "wh-comment",
+        data: {
+          id: "comment-1",
+          issueId: "issue-sample",
+          body: "Picked up by agent:claude",
+          createdAt: "2026-05-04T08:00:00.000Z",
+          user: { id: "bot-1", name: "Sample Bot" },
+        },
+      }),
+    );
+    expect(comment.change.comments[0]?.body).toContain("Picked up");
+    expect(comment.change.events[0]?.eventType).toBe("comment");
+
+    const attachment = parseWebhook(
+      envelope({
+        type: "Attachment",
+        action: "create",
+        webhookId: "wh-attachment",
+        data: {
+          id: "attachment-1",
+          issueId: "issue-sample",
+          title: "PR",
+          url: "https://github.com/example/widget/pull/4",
+          sourceType: "github",
+        },
+      }),
+    );
+    expect(attachment.change.attachments[0]?.url).toContain("/pull/4");
+    expect(attachment.change.events[0]?.eventType).toBe("attachment");
+
+    const label = parseWebhook(
+      envelope({
+        type: "IssueLabel",
+        action: "create",
+        data: { id: "label-1", name: "agent:opencode", isGroup: false, parentId: "sample:label:group" },
+      }),
+    );
+    expect(label.change.labels[0]?.name).toBe("agent:opencode");
+
+    const unknown = parseWebhook(
+      envelope({ type: "Reaction", action: "create", webhookId: "wh-reaction", data: { id: "reaction-1" } }),
+    );
+    expect(unknown.type).toBe("Reaction");
+    expect(unknown.change.issues).toHaveLength(0);
+  });
+
+  it("rejects a body that is not an object or has no webhook id", () => {
+    expect(() => parseWebhook([])).toThrow(WebhookParseError);
+    expect(() => parseWebhook({ type: "Issue", data: { id: "x" } })).toThrow(/id/i);
+  });
+});

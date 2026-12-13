@@ -1,0 +1,128 @@
+import { Link, useParams } from "react-router";
+import { AgentMark } from "@/components/agent-mark";
+import { IssueMeta, IssueTitle } from "@/components/issue-row";
+import { Page } from "@/components/page";
+import { BucketChart, TrendChart } from "@/components/series-chart";
+import { ErrorState, PageSkeleton } from "@/components/states";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { agentLabel } from "@/lib/agents";
+import { useApi } from "@/lib/api";
+import { formatWhen, percent, shortDay } from "@/lib/format";
+import type { ProjectDetail } from "@/lib/types";
+
+export function ProjectPage() {
+  const { id = "" } = useParams();
+  const { data, error, loading } = useApi<ProjectDetail>(id ? `/api/projects/${encodeURIComponent(id)}` : null);
+  if (loading) return <PageSkeleton />;
+  if (error || !data) return <Page title="Project"><ErrorState message={error ?? "Not found"} /></Page>;
+  const eta = data.eta.projectedDate
+    ? formatWhen(data.eta.projectedDate)
+    : data.eta.remaining === 0
+      ? "Complete"
+      : "No recent velocity";
+  return (
+    <Page
+      title={data.name ?? "Project"}
+      description={data.description ?? undefined}
+      actions={data.url ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in Linear</a> : null}
+    >
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">ETA</CardTitle>
+          </CardHeader>
+          <CardContent className="text-muted-foreground">
+            {data.eta.remaining} remaining · {data.eta.weeklyVelocity.toFixed(1)} / week · {eta}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Target</CardTitle>
+          </CardHeader>
+          <CardContent>{formatWhen(data.targetDate)}</CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">State</CardTitle>
+          </CardHeader>
+          <CardContent>{data.state ?? "—"}</CardContent>
+        </Card>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Milestones</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {data.milestones.length === 0 ? <p className="text-muted-foreground">No milestones.</p> : null}
+          {data.milestones.map((milestone) => (
+            <div key={milestone.id} className="flex flex-col gap-1">
+              <div className="flex justify-between gap-3">
+                <Link to={`/issues?milestone=${milestone.id}`} className="hover:underline">{milestone.name}</Link>
+                <span className="text-muted-foreground tabular-nums">
+                  {milestone.completedCount}/{milestone.issueCount}
+                  {milestone.targetDate ? ` · ${formatWhen(milestone.targetDate)}` : ""}
+                </span>
+              </div>
+              <Progress value={percent(milestone.completedCount, milestone.issueCount)} />
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Burn-up</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <TrendChart
+              data={data.burnup.map((row) => ({ label: shortDay(row.week), scope: row.scope, completed: row.completed }))}
+              config={{
+                scope: { label: "Scope", color: "var(--chart-1)" },
+                completed: { label: "Completed", color: "var(--chart-2)" },
+              }}
+            />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Status</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <BucketChart data={data.status.map((row) => ({ label: row.stateName ?? "Unknown", count: row.count }))} />
+          </CardContent>
+        </Card>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Who worked</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          {data.contributors.map((person) => (
+            <div key={person.agentKey} className="flex items-center justify-between gap-3">
+              <Link to={person.agentKey === "unassigned" ? "/issues" : `/agents/${encodeURIComponent(person.agentKey)}`} className="flex items-center gap-2 hover:underline">
+                <AgentMark agentKey={person.agentKey === "unassigned" ? null : person.agentKey} />
+                {agentLabel(person.agentKey === "unassigned" ? null : person.agentKey)}
+              </Link>
+              <span className="text-muted-foreground tabular-nums">{person.done} done · {person.inProgress} active</span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Blocked</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {data.blocked.length === 0 ? <p className="text-muted-foreground">Nothing blocked.</p> : null}
+          {data.blocked.map((issue) => (
+            <div key={issue.id} className="flex flex-col gap-1">
+              <IssueTitle issue={issue} />
+              <IssueMeta issue={issue} />
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+    </Page>
+  );
+}
