@@ -73,3 +73,35 @@ describe("leaderboard", () => {
     expect(rows.find((row) => row.agentKey === "grok")?.completed).toBe(0);
   });
 });
+
+import { compareAgents, handoffsBetween } from "../src/insights.ts";
+
+describe("compareAgents", () => {
+  it("aligns throughput, buckets, mix and hours", () => {
+    const rows = compareAgents(
+      [
+        issue({ id: "x", agentKey: "muse", stateType: "completed", projectName: "Alpha", estimate: 2, pickedUpAt: "2026-12-11T00:00:00Z", completedAt: "2026-12-11T12:00:00Z" }),
+        issue({ id: "y", agentKey: "grok", stateType: "started" }),
+      ],
+      ["muse", "grok"],
+      new Date("2026-12-13T12:00:00Z"),
+    );
+    expect(rows[0]?.completed).toBe(1);
+    expect(rows[0]?.throughput).toHaveLength(12);
+    expect(rows[0]?.cycleBuckets.find((bucket) => bucket.label === "4–24h")?.count).toBe(1);
+    expect(rows[0]?.projectMix).toEqual([{ projectName: "Alpha", done: 1 }]);
+    expect(rows[0]?.byHour[12]).toBe(1);
+    expect(rows[1]?.wip).toBe(1);
+  });
+
+  it("counts handoffs only between selected agents", () => {
+    const result = handoffsBetween(
+      [
+        { issueId: "x", eventType: "agent_changed", occurredAt: "2026-12-01T00:00:00Z", payload: { from: "grok", to: "muse" } },
+        { issueId: "y", eventType: "agent_changed", occurredAt: "2026-12-01T00:00:00Z", payload: { from: "dot", to: "muse" } },
+      ],
+      ["grok", "muse"],
+    );
+    expect(result).toEqual([{ from: "grok", to: "muse", count: 1, issueIds: ["x"] }]);
+  });
+});
