@@ -717,3 +717,58 @@ export function reworkByAgent(
     }))
     .sort((a, b) => b.reworkIssues - a.reworkIssues || a.agentKey.localeCompare(b.agentKey));
 }
+
+/* ---- Effort / estimate analysis (#31) ---- */
+
+export interface EffortRow {
+  agentKey: string;
+  completed: number;
+  points: number;
+  unestimated: number;
+  medianCyclePerPointMs: number | null;
+  byPriority: { priority: number | null; label: string; count: number }[];
+}
+
+export function effortByAgent(
+  issues: readonly InsightIssue[],
+  filter: { projectId?: string | null; from?: number | null; to?: number | null } = {},
+): EffortRow[] {
+  const done = issues.filter(
+    (issue) =>
+      issue.agentKey &&
+      issue.stateType === "completed" &&
+      !issue.deletedAt &&
+      (!filter.projectId || issue.projectId === filter.projectId) &&
+      inRange(ts(issue.completedAt), filter.from ?? null, filter.to ?? null),
+  );
+  const agents = [...new Set(done.map((issue) => issue.agentKey!))];
+  return agents
+    .map((agentKey) => {
+      const mine = done.filter((issue) => issue.agentKey === agentKey);
+      const perPoint = mine
+        .map((issue) => {
+          const picked = ts(issue.pickedUpAt);
+          const completed = ts(issue.completedAt);
+          if (!issue.estimate || picked == null || completed == null || completed < picked) return null;
+          return (completed - picked) / issue.estimate;
+        })
+        .filter((value): value is number => value != null);
+      const priorities = new Map<number | null, number>();
+      for (const issue of mine) priorities.set(issue.priority, (priorities.get(issue.priority) ?? 0) + 1);
+      return {
+        agentKey,
+        completed: mine.length,
+        points: mine.reduce((sum, issue) => sum + (issue.estimate ?? 0), 0),
+        unestimated: mine.filter((issue) => !issue.estimate).length,
+        medianCyclePerPointMs: medianOf(perPoint),
+        byPriority: [...priorities.entries()]
+          .map(([priority, count]) => ({
+            priority,
+            label: priority == null || priority === 0 ? "None" : `P${priority}`,
+            count,
+          }))
+          .sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99)),
+      };
+    })
+    .sort((a, b) => b.points - a.points || b.completed - a.completed);
+}
