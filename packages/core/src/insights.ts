@@ -1220,3 +1220,58 @@ export function agentWorkload(issues: readonly InsightIssue[], now: Date): Workl
         Number(b.idleWithQueue) - Number(a.idleWithQueue) || b.wip - a.wip || b.queued - a.queued,
     );
 }
+
+/* ---- Label analytics (#100) ---- */
+
+export interface LabelAnalytics {
+  totals: { label: string; count: number }[];
+  byMonth: { month: string; counts: Record<string, number> }[];
+  byProject: { projectName: string; counts: Record<string, number> }[];
+  byAgent: { agentKey: string; counts: Record<string, number> }[];
+}
+
+export function labelAnalytics(issues: readonly InsightIssue[]): LabelAnalytics {
+  const done = issues.filter((issue) => issue.stateType === "completed" && !issue.deletedAt);
+  const totals = new Map<string, number>();
+  const months = new Map<string, Record<string, number>>();
+  const projects = new Map<string, Record<string, number>>();
+  const agents = new Map<string, Record<string, number>>();
+  const bump = (map: Map<string, Record<string, number>>, key: string, label: string) => {
+    const row = map.get(key) ?? {};
+    row[label] = (row[label] ?? 0) + 1;
+    map.set(key, row);
+  };
+  for (const issue of done) {
+    const typeLabels = issue.labels.filter((label) =>
+      TYPE_LABELS.some((type) => type.toLowerCase() === label.toLowerCase()),
+    );
+    const labels =
+      typeLabels.length === 0
+        ? ["Unlabelled"]
+        : typeLabels.map(
+            (label) => TYPE_LABELS.find((type) => type.toLowerCase() === label.toLowerCase()) ?? label,
+          );
+    const at = ts(issue.completedAt);
+    const month = at == null ? "unknown" : londonDayKey(at).slice(0, 7);
+    for (const label of labels) {
+      totals.set(label, (totals.get(label) ?? 0) + 1);
+      bump(months, month, label);
+      bump(projects, issue.projectName ?? "No project", label);
+      if (issue.agentKey) bump(agents, issue.agentKey, label);
+    }
+  }
+  return {
+    totals: [...totals.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count),
+    byMonth: [...months.entries()].map(([month, counts]) => ({ month, counts })).sort((a, b) => a.month.localeCompare(b.month)),
+    byProject: [...projects.entries()]
+      .map(([projectName, counts]) => ({ projectName, counts }))
+      .sort((a, b) => sumCounts(b.counts) - sumCounts(a.counts)),
+    byAgent: [...agents.entries()]
+      .map(([agentKey, counts]) => ({ agentKey, counts }))
+      .sort((a, b) => sumCounts(b.counts) - sumCounts(a.counts)),
+  };
+}
+
+function sumCounts(counts: Record<string, number>): number {
+  return Object.values(counts).reduce((sum, value) => sum + value, 0);
+}

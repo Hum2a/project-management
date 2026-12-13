@@ -369,3 +369,19 @@ describe("agentWorkload", () => {
     expect(rows[1]).toMatchObject({ agentKey: "grok", wip: 1, idleWithQueue: false });
   });
 });
+
+import { labelAnalytics } from "../src/insights.ts";
+
+describe("labelAnalytics", () => {
+  it("breaks completions down by type label, month, project and agent", () => {
+    const result = labelAnalytics([
+      issue({ id: "1", agentKey: "muse", projectName: "Alpha", stateType: "completed", labels: ["Bug"], completedAt: "2026-12-01T00:00:00Z" }),
+      issue({ id: "2", agentKey: "muse", projectName: "Alpha", stateType: "completed", labels: ["polish"], completedAt: "2026-12-02T00:00:00Z" }),
+      issue({ id: "3", agentKey: "grok", projectName: "Beta", stateType: "completed", labels: [], completedAt: "2026-11-02T00:00:00Z" }),
+    ]);
+    expect(result.totals).toContainEqual({ label: "Bug", count: 1 });
+    expect(result.byMonth.map((row) => row.month)).toEqual(["2026-11", "2026-12"]);
+    expect(result.byProject[0]).toMatchObject({ projectName: "Alpha" });
+    expect(result.byAgent[0]?.counts).toMatchObject({ Bug: 1, polish: 1 });
+  });
+});
