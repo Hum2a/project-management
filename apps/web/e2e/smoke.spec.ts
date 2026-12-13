@@ -27,7 +27,7 @@ test("command palette jumps to an issue", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Control+k");
   await page.getByPlaceholder("Commands, issues, agents, comments…").fill("LAB-1");
-  await page.getByText("Sketch the archive schema").click();
+  await page.getByRole("option", { name: /Sketch the archive schema/ }).first().click();
   await expect(page).toHaveURL(/LAB-1/);
   await expect(page.getByText("LAB-1").first()).toBeVisible();
 });
