@@ -144,7 +144,13 @@ export function Shell() {
         </header>
         <Outlet />
       </SidebarInset>
-      <CommandMenu open={open} onOpenChange={setOpen} />
+      <CommandMenu
+        open={open}
+        onOpenChange={setOpen}
+        onSync={runSync}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onOpenAppearance={() => setThemeSettingsOpen(true)}
+      />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <ThemeSettingsSheet open={themeSettingsOpen} onOpenChange={setThemeSettingsOpen} />
       <Dialog open={tokenOpen} onOpenChange={setTokenOpen}>

@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
+import { useTheme } from "next-themes";
+import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { agentLabel } from "@/lib/agents";
+import { pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
 import type { SearchResponse } from "@/lib/types";
 import {
   Command,
@@ -22,70 +26,303 @@ const PAGES = [
   { to: "/issues", label: "Issues" },
 ];
 
-export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+const ISSUE_PRESETS_KEY = "pm-issue-presets";
+
+const EMPTY_RESULTS: SearchResponse = { issues: [], projects: [], agents: [], comments: [] };
+
+function readSavedViews(): { name: string; search: string }[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(ISSUE_PRESETS_KEY) ?? "[]") as { name: string; search: string }[];
+    return Array.isArray(parsed) ? parsed.filter((row) => row?.name && row?.search) : [];
+  } catch {
+    return [];
+  }
+}
+
+function daysAgoIso(days: number): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function CommandMenu({
+  open,
+  onOpenChange,
+  onSync,
+  onOpenShortcuts,
+  onOpenAppearance,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSync: () => Promise<void>;
+  onOpenShortcuts: () => void;
+  onOpenAppearance: () => void;
+}) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { theme, setTheme } = useTheme();
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResponse>({ issues: [], projects: [] });
+  const [results, setResults] = useState<SearchResponse>(EMPTY_RESULTS);
+  const [recent, setRecent] = useState<CommandRecentItem[]>([]);
 
   useEffect(() => {
     if (!open) setQuery("");
+    else setRecent(readCommandRecent());
   }, [open]);
 
   useEffect(() => {
     if (query.trim().length < 2) {
-      setResults({ issues: [], projects: [] });
+      setResults(EMPTY_RESULTS);
       return;
     }
     const handle = window.setTimeout(() => {
       api<SearchResponse>(`/api/search?q=${encodeURIComponent(query.trim())}`)
-        .then(setResults)
-        .catch(() => setResults({ issues: [], projects: [] }));
+        .then((data) =>
+          setResults({
+            issues: data.issues ?? [],
+            projects: data.projects ?? [],
+            agents: data.agents ?? [],
+            comments: data.comments ?? [],
+          }),
+        )
+        .catch(() => setResults(EMPTY_RESULTS));
     }, 160);
     return () => window.clearTimeout(handle);
   }, [query]);
 
-  function go(to: string) {
+  const savedViews = useMemo(() => {
+    if (query.trim()) return [];
+    return readSavedViews();
+  }, [query, open]);
+
+  const quickFilters = useMemo(() => buildQuickFilters(query), [query]);
+
+  function go(path: string, label: string, group: string) {
+    pushCommandRecent({ path, label, group });
     onOpenChange(false);
-    navigate(to);
+    navigate(path);
   }
+
+  async function exportCurrentView() {
+    if (!location.pathname.startsWith("/issues")) {
+      toast.error("Open Issues with filters first");
+      return;
+    }
+    const search = location.search.replace(/^\?/, "");
+    try {
+      type Row = { identifier: string | null; title: string | null; stateName: string | null; agentKey: string | null };
+      const issues: Row[] = [];
+      let page = 1;
+      let pages = 1;
+      do {
+        const data = await api<{ page: number; issues: Row[]; total: number; pageSize: number }>(
+          `/api/issues?${search}${search ? "&" : ""}page=${page}`,
+        );
+        issues.push(...data.issues);
+        pages = Math.ceil(data.total / data.pageSize);
+        page += 1;
+      } while (page <= pages && page <= 25);
+      const rows = [
+        ["identifier", "title", "state", "agent"],
+        ...issues.map((issue) => [
+          issue.identifier ?? "",
+          (issue.title ?? "").replace(/"/g, '""'),
+          issue.stateName ?? "",
+          agentLabel(issue.agentKey),
+        ]),
+      ];
+      const csv = rows.map((row) => row.map((cell) => `"${cell}"`).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "issues-export.csv";
+      anchor.click();
+      URL.revokeObjectURL(url);
+      toast.success(`Exported ${issues.length} issues`);
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Export failed");
+    }
+  }
+
+  function cycleTheme() {
+    const order = ["light", "dark", "system"] as const;
+    const index = order.indexOf((theme as (typeof order)[number]) ?? "dark");
+    const next = order[(index + 1) % order.length] ?? "dark";
+    setTheme(next);
+    toast.success("Theme updated");
+    onOpenChange(false);
+  }
+
+  const trimmed = query.trim().toLowerCase();
+  const showDefault = trimmed.length < 2;
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <Command>
-      <CommandInput placeholder="Jump to a view, issue, or project" value={query} onValueChange={setQuery} />
-      <CommandList>
-        <CommandEmpty>No matches.</CommandEmpty>
-        <CommandGroup heading="Views">
-          {PAGES.map((page) => (
-            <CommandItem key={page.to} onSelect={() => go(page.to)}>
-              {page.label}
-            </CommandItem>
-          ))}
-        </CommandGroup>
-        {results.issues.length > 0 ? (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Issues">
-              {results.issues.map((issue) => (
-                <CommandItem key={issue.id} onSelect={() => go(`/issues/${issue.identifier ?? issue.id}`)}>
-                  <span className="text-muted-foreground">{issue.identifier}</span>
-                  <span className="truncate">{issue.title}</span>
+      <Command shouldFilter={false}>
+        <CommandInput placeholder="Commands, issues, agents, comments…" value={query} onValueChange={setQuery} />
+        <CommandList>
+          <CommandEmpty>No matches.</CommandEmpty>
+
+          {showDefault && recent.length > 0 ? (
+            <CommandGroup heading="Recent">
+              {recent.map((item) => (
+                <CommandItem key={item.id} onSelect={() => go(item.path, item.label, item.group)}>
+                  <span className="text-muted-foreground">{item.group}</span>
+                  <span className="truncate">{item.label}</span>
                 </CommandItem>
               ))}
             </CommandGroup>
-          </>
-        ) : null}
-        {results.projects.length > 0 ? (
-          <CommandGroup heading="Projects">
-            {results.projects.map((project) => (
-              <CommandItem key={project.id} onSelect={() => go(`/projects/${project.id}`)}>
-                {project.name}
+          ) : null}
+
+          {showDefault ? (
+            <CommandGroup heading="Actions">
+              <CommandItem onSelect={() => void onSync().then(() => onOpenChange(false))}>Sync now</CommandItem>
+              <CommandItem onSelect={cycleTheme}>Toggle theme (light / dark / system)</CommandItem>
+              <CommandItem onSelect={() => { onOpenAppearance(); onOpenChange(false); }}>Appearance settings</CommandItem>
+              <CommandItem onSelect={() => { onOpenShortcuts(); onOpenChange(false); }}>Keyboard shortcuts</CommandItem>
+              <CommandItem onSelect={() => void exportCurrentView()}>Export current Issues view (CSV)</CommandItem>
+              <CommandItem onSelect={() => go(`/issues?from=${daysAgoIso(7)}`, "Last 7 days", "Date range")}>
+                Date range: last 7 days
               </CommandItem>
-            ))}
-          </CommandGroup>
-        ) : null}
-      </CommandList>
+              <CommandItem onSelect={() => go(`/issues?from=${daysAgoIso(30)}`, "Last 30 days", "Date range")}>
+                Date range: last 30 days
+              </CommandItem>
+              <CommandItem onSelect={() => go(`/issues?from=${daysAgoIso(90)}`, "Last 90 days", "Date range")}>
+                Date range: last 90 days
+              </CommandItem>
+            </CommandGroup>
+          ) : null}
+
+          {quickFilters.length > 0 ? (
+            <CommandGroup heading="Quick filters">
+              {quickFilters.map((filter) => (
+                <CommandItem key={filter.path} onSelect={() => go(filter.path, filter.label, "Filter")}>
+                  {filter.label}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+
+          {showDefault && savedViews.length > 0 ? (
+            <>
+              <CommandSeparator />
+              <CommandGroup heading="Saved views">
+                {savedViews.map((view) => (
+                  <CommandItem key={view.name} onSelect={() => go(`/issues?${view.search}`, view.name, "Saved view")}>
+                    {view.name}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </>
+          ) : null}
+
+          {showDefault ? (
+            <CommandGroup heading="Views">
+              {PAGES.map((page) => (
+                <CommandItem key={page.to} onSelect={() => go(page.to, page.label, "View")}>
+                  {page.label}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+
+          {results.agents.length > 0 ? (
+            <CommandGroup heading="Agents">
+              {results.agents.map((agent) => {
+                const key = agent.agentKey;
+                if (!key) return null;
+                return (
+                  <CommandItem
+                    key={key}
+                    onSelect={() => go(`/agents/${encodeURIComponent(key.replace(/^agent:/, ""))}`, agentLabel(key), "Agent")}
+                  >
+                    <span>{agentLabel(agent.agentKey)}</span>
+                    <span className="text-muted-foreground tabular-nums">{agent.done} issues</span>
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          ) : null}
+
+          {results.issues.length > 0 ? (
+            <>
+              <CommandSeparator />
+              <CommandGroup heading="Issues">
+                {results.issues.map((issue) => (
+                  <CommandItem
+                    key={issue.id}
+                    onSelect={() => go(`/issues/${issue.identifier ?? issue.id}`, issue.identifier ?? issue.title ?? "Issue", "Issue")}
+                  >
+                    <span className="text-muted-foreground">{issue.identifier}</span>
+                    <span className="truncate">{issue.title}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </>
+          ) : null}
+
+          {results.projects.length > 0 ? (
+            <CommandGroup heading="Projects">
+              {results.projects.map((project) => (
+                <CommandItem key={project.id} onSelect={() => go(`/projects/${project.id}`, project.name ?? "Project", "Project")}>
+                  {project.name}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+
+          {results.comments.length > 0 ? (
+            <CommandGroup heading="Comments">
+              {results.comments.map((comment) => (
+                <CommandItem
+                  key={comment.id}
+                  onSelect={() =>
+                    go(
+                      `/issues/${comment.issueIdentifier ?? comment.issueId}`,
+                      comment.issueIdentifier ?? comment.issueTitle ?? "Issue",
+                      "Comment",
+                    )
+                  }
+                >
+                  <span className="text-muted-foreground">{comment.issueIdentifier}</span>
+                  <span className="truncate">{snippet(comment.body)}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+        </CommandList>
       </Command>
     </CommandDialog>
   );
+}
+
+function snippet(body: string | null): string {
+  if (!body) return "Comment";
+  const plain = body.replace(/\s+/g, " ").trim();
+  return plain.length > 72 ? `${plain.slice(0, 69)}…` : plain;
+}
+
+function buildQuickFilters(query: string): { label: string; path: string }[] {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    return [
+      { label: "Blocked issues", path: "/issues?blocked=1" },
+      { label: "Stale issues", path: "/issues?stale=1" },
+    ];
+  }
+  const filters: { label: string; path: string }[] = [];
+  if (q.includes("blocked")) filters.push({ label: "Blocked issues", path: "/issues?blocked=1" });
+  if (q.includes("stale")) filters.push({ label: "Stale issues", path: "/issues?stale=1" });
+  const agentMatch = q.match(/(?:agent[:\s]+|issues by agent\s+)([\w-]+)/i);
+  if (agentMatch?.[1]) {
+    const key = agentMatch[1].startsWith("agent:") ? agentMatch[1] : `agent:${agentMatch[1]}`;
+    filters.push({ label: `Issues for ${agentLabel(key)}`, path: `/issues?agent=${encodeURIComponent(key)}` });
+  }
+  const projectMatch = q.match(/issues in project\s+(.+)/i);
+  if (projectMatch?.[1]) {
+    filters.push({ label: `Search project “${projectMatch[1].trim()}”`, path: `/issues?q=${encodeURIComponent(projectMatch[1].trim())}` });
+  }
+  return filters;
 }

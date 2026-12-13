@@ -572,6 +572,13 @@ export async function search(sql: Sql, q: string) {
     WHERE identifier ILIKE ${term} ESCAPE '\\' OR title ILIKE ${term} ESCAPE '\\'
     ORDER BY updated_at DESC NULLS LAST LIMIT 8`;
   const projectsFound = await sql`SELECT id, name FROM projects WHERE name ILIKE ${term} ESCAPE '\\' ORDER BY name LIMIT 5`;
+  const agentsFound = await sql`SELECT agent_key, COUNT(*)::int AS done FROM issues
+    WHERE agent_key IS NOT NULL AND agent_key ILIKE ${term} ESCAPE '\\'
+    GROUP BY agent_key ORDER BY done DESC LIMIT 5`;
+  const commentsFound = await sql`SELECT c.id, c.body, i.id AS issue_id, i.identifier, i.title FROM comments c
+    INNER JOIN issues i ON i.id = c.issue_id
+    WHERE c.deleted_at IS NULL AND c.body ILIKE ${term} ESCAPE '\\'
+    ORDER BY c.created_at DESC NULLS LAST LIMIT 8`;
   return {
     issues: issues.map((row) => ({
       id: String(row.id),
@@ -580,5 +587,16 @@ export async function search(sql: Sql, q: string) {
       agentKey: text(row.agent_key),
     })),
     projects: projectsFound.map((row) => ({ id: String(row.id), name: text(row.name) })),
+    agents: agentsFound.map((row) => ({
+      agentKey: text(row.agent_key),
+      done: num(row.done),
+    })),
+    comments: commentsFound.map((row) => ({
+      id: String(row.id),
+      body: text(row.body),
+      issueId: String(row.issue_id),
+      issueIdentifier: text(row.identifier),
+      issueTitle: text(row.title),
+    })),
   };
 }
