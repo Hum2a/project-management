@@ -385,3 +385,20 @@ describe("labelAnalytics", () => {
     expect(result.byAgent[0]?.counts).toMatchObject({ Bug: 1, polish: 1 });
   });
 });
+
+import { cycleAnalytics } from "../src/insights.ts";
+
+describe("cycleAnalytics", () => {
+  it("reports planned vs completed per cycle", () => {
+    const rows = cycleAnalytics(
+      [{ id: "c1", name: "Cycle 1", number: 1, startsAt: "2026-12-01T00:00:00Z", endsAt: "2026-12-14T00:00:00Z", completedAt: null }],
+      [
+        issue({ id: "1", cycleId: "c1", stateType: "completed" }),
+        issue({ id: "2", cycleId: "c1", stateType: "started" }),
+        issue({ id: "3", cycleId: null, stateType: "completed" }),
+      ],
+    );
+    expect(rows[0]).toMatchObject({ planned: 2, completed: 1, completionRate: 0.5 });
+    expect(cycleAnalytics([], [])).toEqual([]);
+  });
+});
