@@ -611,3 +611,109 @@ export function handoffMatrix(
   }
   return { agents: [...agents].sort(), cells: [...map.values()].sort((a, b) => b.count - a.count) };
 }
+
+/* ---- Rework / review bounce (#30) ---- */
+
+export interface ReworkRow {
+  agentKey: string;
+  /** Distinct issues with at least one rework event. */
+  reworkIssues: number;
+  /** Rework issues as a share of issues the agent has completed. */
+  reworkRate: number | null;
+  reviewBounces: number;
+  reopens: number;
+  agentChangesAfterReview: number;
+  issueIds: string[];
+}
+
+function stateName(payload: unknown, side: "from" | "to"): string {
+  const record = (payload ?? {}) as Record<string, { name?: string | null; type?: string | null } | null>;
+  return record[side]?.name ?? "";
+}
+function stateType(payload: unknown, side: "from" | "to"): string {
+  const record = (payload ?? {}) as Record<string, { name?: string | null; type?: string | null } | null>;
+  return record[side]?.type ?? "";
+}
+
+/**
+ * Rework definition (docs/metrics.md): an issue counts once per agent if it
+ * bounced from a review state back to a non-review started state, reopened
+ * from completed to started, or changed agent after having been in review.
+ * Events are attributed to the issue's current agent.
+ */
+export function reworkByAgent(
+  issues: readonly InsightIssue[],
+  events: readonly InsightEvent[],
+): ReworkRow[] {
+  const agentByIssue = new Map(issues.map((issue) => [issue.id, issue.agentKey]));
+  const completedByAgent = new Map<string, number>();
+  for (const issue of issues) {
+    if (issue.agentKey && issue.stateType === "completed" && !issue.deletedAt) {
+      completedByAgent.set(issue.agentKey, (completedByAgent.get(issue.agentKey) ?? 0) + 1);
+    }
+  }
+  const byIssue = new Map<string, InsightEvent[]>();
+  for (const event of events) {
+    if (!event.issueId) continue;
+    const list = byIssue.get(event.issueId) ?? [];
+    list.push(event);
+    byIssue.set(event.issueId, list);
+  }
+  const rows = new Map<string, ReworkRow & { issueSet: Set<string> }>();
+  const rowFor = (agentKey: string) => {
+    const row =
+      rows.get(agentKey) ??
+      ({
+        agentKey,
+        reworkIssues: 0,
+        reworkRate: null,
+        reviewBounces: 0,
+        reopens: 0,
+        agentChangesAfterReview: 0,
+        issueIds: [],
+        issueSet: new Set<string>(),
+      } as ReworkRow & { issueSet: Set<string> });
+    rows.set(agentKey, row);
+    return row;
+  };
+  for (const [issueId, list] of byIssue) {
+    const agentKey = agentByIssue.get(issueId);
+    if (!agentKey) continue;
+    const sorted = [...list].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+    let seenReview = false;
+    for (const event of sorted) {
+      if (event.eventType === "state_changed") {
+        const fromName = stateName(event.payload, "from");
+        const toName = stateName(event.payload, "to");
+        const fromType = stateType(event.payload, "from");
+        const toType = stateType(event.payload, "to");
+        if (/review/i.test(toName)) seenReview = true;
+        if (/review/i.test(fromName) && toType === "started" && !/review/i.test(toName)) {
+          const row = rowFor(agentKey);
+          row.reviewBounces += 1;
+          row.issueSet.add(issueId);
+        }
+        if (fromType === "completed" && toType === "started") {
+          const row = rowFor(agentKey);
+          row.reopens += 1;
+          row.issueSet.add(issueId);
+        }
+      } else if (event.eventType === "agent_changed" && seenReview) {
+        const row = rowFor(agentKey);
+        row.agentChangesAfterReview += 1;
+        row.issueSet.add(issueId);
+      }
+    }
+  }
+  return [...rows.values()]
+    .map(({ issueSet, ...row }) => ({
+      ...row,
+      reworkIssues: issueSet.size,
+      issueIds: [...issueSet],
+      reworkRate:
+        (completedByAgent.get(row.agentKey) ?? 0) > 0
+          ? issueSet.size / (completedByAgent.get(row.agentKey) ?? 1)
+          : null,
+    }))
+    .sort((a, b) => b.reworkIssues - a.reworkIssues || a.agentKey.localeCompare(b.agentKey));
+}

@@ -157,3 +157,25 @@ describe("handoffMatrix", () => {
     expect(recent.cells).toHaveLength(1);
   });
 });
+
+import { reworkByAgent } from "../src/insights.ts";
+
+describe("reworkByAgent", () => {
+  it("counts bounces, reopens and post-review agent changes once per issue", () => {
+    const rows = reworkByAgent(
+      [
+        issue({ id: "1", agentKey: "muse", stateType: "completed" }),
+        issue({ id: "2", agentKey: "muse", stateType: "completed" }),
+      ],
+      [
+        { issueId: "1", eventType: "state_changed", occurredAt: "2026-12-01T00:00:00Z", payload: { from: { name: "In Progress", type: "started" }, to: { name: "In Review", type: "started" } } },
+        { issueId: "1", eventType: "state_changed", occurredAt: "2026-12-02T00:00:00Z", payload: { from: { name: "In Review", type: "started" }, to: { name: "In Progress", type: "started" } } },
+        { issueId: "1", eventType: "agent_changed", occurredAt: "2026-12-03T00:00:00Z", payload: { from: "grok", to: "muse" } },
+        { issueId: "2", eventType: "state_changed", occurredAt: "2026-12-04T00:00:00Z", payload: { from: { name: "Done", type: "completed" }, to: { name: "In Progress", type: "started" } } },
+      ],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ agentKey: "muse", reworkIssues: 2, reviewBounces: 1, reopens: 1, agentChangesAfterReview: 1 });
+    expect(rows[0]?.reworkRate).toBe(1);
+  });
+});
