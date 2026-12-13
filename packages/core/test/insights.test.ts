@@ -258,3 +258,24 @@ describe("scopeChange", () => {
     expect(result.weeks[result.weeks.length - 1]).toMatchObject({ added: 2, completed: 1, net: 1 });
   });
 });
+
+import { milestoneTimeline } from "../src/insights.ts";
+
+describe("milestoneTimeline", () => {
+  it("orders by target date with progress and overdue flags", () => {
+    const rows = milestoneTimeline(
+      [
+        { id: "m2", projectId: "p1", projectName: "Alpha", name: "Later", targetDate: "2027-01-01" },
+        { id: "m1", projectId: "p1", projectName: "Alpha", name: "Soon", targetDate: "2026-12-01" },
+      ],
+      [
+        issue({ id: "1", milestoneId: "m1", agentKey: "muse", stateType: "completed" }),
+        issue({ id: "2", milestoneId: "m1", agentKey: "grok", stateType: "started" }),
+      ],
+      new Date("2026-12-13T12:00:00Z"),
+    );
+    expect(rows.map((row) => row.id)).toEqual(["m1", "m2"]);
+    expect(rows[0]).toMatchObject({ total: 2, completed: 1, overdue: true, agents: ["grok", "muse"] });
+    expect(milestoneTimeline([], [], new Date(), { agentKey: "muse" })).toEqual([]);
+  });
+});

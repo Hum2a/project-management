@@ -6,6 +6,7 @@ import { HealthSection } from "@/views/analytics/health";
 import { HandoffsSection } from "@/views/analytics/handoffs";
 import { ReworkSection } from "@/views/analytics/rework";
 import { EffortSection } from "@/views/analytics/effort";
+import { MilestonesSection } from "@/views/analytics/milestones";
 import { LeaderboardSection } from "@/views/analytics/leaderboard";
 
 export function AnalyticsPage() {
@@ -26,6 +27,7 @@ export function AnalyticsPage() {
       <HandoffsSection data={data} />
       <ReworkSection data={data} />
       <EffortSection data={data} />
+      <MilestonesSection data={data} />
     </Page>
   );
 }

@@ -950,3 +950,45 @@ export function scopeChange(
       .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? "")),
   };
 }
+
+/* ---- Milestone timeline (#38) ---- */
+
+export interface MilestoneRow {
+  id: string;
+  name: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  targetDate: string | null;
+  total: number;
+  completed: number;
+  overdue: boolean;
+  agents: string[];
+}
+
+export function milestoneTimeline(
+  milestones: readonly InsightMilestone[],
+  issues: readonly InsightIssue[],
+  now: Date,
+  filter: { projectId?: string | null; agentKey?: string | null } = {},
+): MilestoneRow[] {
+  return milestones
+    .filter((milestone) => !filter.projectId || milestone.projectId === filter.projectId)
+    .map((milestone) => {
+      const mine = issues.filter((issue) => issue.milestoneId === milestone.id && !issue.deletedAt);
+      const completed = mine.filter((issue) => issue.stateType === "completed").length;
+      const targetMs = milestone.targetDate ? ts(`${milestone.targetDate.slice(0, 10)}T00:00:00Z`) : null;
+      return {
+        id: milestone.id,
+        name: milestone.name,
+        projectId: milestone.projectId,
+        projectName: milestone.projectName,
+        targetDate: milestone.targetDate,
+        total: mine.length,
+        completed,
+        overdue: targetMs != null && targetMs < now.getTime() && completed < mine.length,
+        agents: [...new Set(mine.map((issue) => issue.agentKey).filter((key): key is string => Boolean(key)))].sort(),
+      };
+    })
+    .filter((row) => !filter.agentKey || row.agents.includes(filter.agentKey))
+    .sort((a, b) => (a.targetDate ?? "9999").localeCompare(b.targetDate ?? "9999"));
+}
