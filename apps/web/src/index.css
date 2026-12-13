@@ -270,6 +270,10 @@ html[data-reduced-motion="true"] .page-header-effect {
   body {
     @apply bg-background text-foreground text-sm antialiased;
   }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
   a[data-sidebar="menu-button"][aria-current="page"] {
     background: var(--sidebar-accent);
     color: var(--sidebar-accent-foreground);
