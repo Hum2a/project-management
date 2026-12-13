@@ -1141,3 +1141,43 @@ export function periodSummary(
       .slice(0, 5),
   };
 }
+
+/* ---- Agent specialisation (#33) ---- */
+
+export interface SpecialisationRow {
+  agentKey: string;
+  completed: number;
+  byProject: { name: string; count: number; share: number }[];
+  byLabel: { name: string; count: number; share: number }[];
+}
+
+const TYPE_LABELS = ["Bug", "Feature", "Improvement", "infra", "polish"];
+
+export function agentSpecialisation(issues: readonly InsightIssue[]): SpecialisationRow[] {
+  const done = issues.filter((issue) => issue.agentKey && issue.stateType === "completed" && !issue.deletedAt);
+  const agents = [...new Set(done.map((issue) => issue.agentKey!))];
+  return agents
+    .map((agentKey) => {
+      const mine = done.filter((issue) => issue.agentKey === agentKey);
+      const projects = new Map<string, number>();
+      const labels = new Map<string, number>();
+      for (const issue of mine) {
+        const project = issue.projectName ?? "No project";
+        projects.set(project, (projects.get(project) ?? 0) + 1);
+        const typeLabels = issue.labels.filter((label) =>
+          TYPE_LABELS.some((type) => type.toLowerCase() === label.toLowerCase()),
+        );
+        if (typeLabels.length === 0) labels.set("Unlabelled", (labels.get("Unlabelled") ?? 0) + 1);
+        for (const label of typeLabels) {
+          const canonical = TYPE_LABELS.find((type) => type.toLowerCase() === label.toLowerCase()) ?? label;
+          labels.set(canonical, (labels.get(canonical) ?? 0) + 1);
+        }
+      }
+      const mix = (map: Map<string, number>) =>
+        [...map.entries()]
+          .map(([name, count]) => ({ name, count, share: mine.length ? count / mine.length : 0 }))
+          .sort((a, b) => b.count - a.count);
+      return { agentKey, completed: mine.length, byProject: mix(projects), byLabel: mix(labels) };
+    })
+    .sort((a, b) => b.completed - a.completed);
+}
