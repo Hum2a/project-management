@@ -197,3 +197,25 @@ describe("effortByAgent", () => {
     ]);
   });
 });
+
+import { burndownSeries } from "../src/insights.ts";
+
+describe("burndownSeries", () => {
+  it("tracks remaining, scope growth and the ideal line", () => {
+    const points = burndownSeries(
+      [
+        issue({ id: "1", projectId: "p1", estimate: 3, createdAt: "2026-11-02T00:00:00Z", completedAt: "2026-12-08T00:00:00Z", stateType: "completed" }),
+        issue({ id: "2", projectId: "p1", estimate: 2, createdAt: "2026-12-09T00:00:00Z", stateType: "unstarted" }),
+      ],
+      { id: "p1", name: "Alpha", state: null, startDate: "2026-11-02", targetDate: "2026-12-28", archivedAt: null, updatedAt: null, url: null },
+      new Date("2026-12-13T12:00:00Z"),
+      "points",
+      4,
+    );
+    const last = points[points.length - 1]!;
+    expect(last.scope).toBe(5);
+    expect(last.completed).toBe(3);
+    expect(last.remaining).toBe(2);
+    expect(last.ideal).not.toBeNull();
+  });
+});

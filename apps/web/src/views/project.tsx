@@ -12,6 +12,7 @@ import { useLayoutMode } from "@/hooks/use-layout";
 import { useSourcedApi } from "@/lib/api";
 import { projectHealth } from "@pm/core";
 import { useInsights } from "@/lib/insights";
+import { ProjectBurndown } from "@/components/project-burndown";
 import { healthBadge } from "@/views/analytics/health";
 import { formatWhen, percent, shortDay } from "@/lib/format";
 import type { ProjectDetail } from "@/lib/types";
@@ -119,6 +120,7 @@ export function ProjectPage() {
             )}
           </CardContent>
         </Card>
+        <ProjectBurndown projectId={data.id} />
         <Card>
           <CardHeader>
             <CardTitle>Commits per week</CardTitle>
