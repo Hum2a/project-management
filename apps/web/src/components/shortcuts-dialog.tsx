@@ -16,6 +16,15 @@ const GROUPS = [
     ],
   },
   {
+    title: "Issues list",
+    rows: [
+      { keys: ["j", "↓"], label: "Move selection down" },
+      { keys: ["k", "↑"], label: "Move selection up" },
+      { keys: ["Enter"], label: "Open selected issue" },
+      { keys: ["Space"], label: "Peek selected issue" },
+    ],
+  },
+  {
     title: "Go to",
     rows: [
       { keys: ["g", "o"], label: "Overview" },

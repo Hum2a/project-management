@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { registerFocusIssuesSearch } from "@/lib/shortcut-actions";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { IssuePeekSheet } from "@/components/issue-peek-sheet";
 import { IssueMeta, IssueTitle } from "@/components/issue-row";
+import { isShortcutSuppressed, isTypingTarget } from "@/lib/keyboard";
+import { registerFocusIssuesSearch } from "@/lib/shortcut-actions";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -18,8 +20,13 @@ interface Preset {
 }
 
 export function IssuesPage() {
+  const navigate = useNavigate();
   const searchRef = useRef<HTMLInputElement>(null);
+  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [params, setParams] = useSearchParams();
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [peekOpen, setPeekOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
     registerFocusIssuesSearch(() => {
@@ -33,6 +40,54 @@ export function IssuesPage() {
   const meta = useApi<MetaResponse>("/api/meta");
   const query = params.toString();
   const list = useApi<{ page: number; pageSize: number; total: number; issues: IssueItem[] }>(`/api/issues?${query}`);
+  const issues = list.data?.issues ?? [];
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [query, list.data?.page, issues.length]);
+
+  useEffect(() => {
+    rowRefs.current[selectedIndex]?.scrollIntoView({ block: "nearest" });
+  }, [selectedIndex, issues.length]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isTypingTarget(event.target) || isShortcutSuppressed()) return;
+      if (issues.length === 0) return;
+
+      const key = event.key;
+      if (key === "j" || key === "ArrowDown") {
+        event.preventDefault();
+        setSelectedIndex((index) => {
+          const next = Math.min(issues.length - 1, index + 1);
+          announceIssue(issues[next], setAnnouncement);
+          return next;
+        });
+        return;
+      }
+      if (key === "k" || key === "ArrowUp") {
+        event.preventDefault();
+        setSelectedIndex((index) => {
+          const next = Math.max(0, index - 1);
+          announceIssue(issues[next], setAnnouncement);
+          return next;
+        });
+        return;
+      }
+      if (key === "Enter") {
+        event.preventDefault();
+        const issue = issues[selectedIndex];
+        if (issue) navigate(`/issues/${issue.identifier ?? issue.id}`);
+        return;
+      }
+      if (key === " " || key === "Spacebar") {
+        event.preventDefault();
+        setPeekOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [issues, selectedIndex, navigate]);
 
   const milestones = useMemo(() => {
     const project = params.get("project");
@@ -53,8 +108,13 @@ export function IssuesPage() {
   }
   const page = list.data.page;
   const pages = Math.max(1, Math.ceil(list.data.total / list.data.pageSize));
+  const peekIssue = issues[selectedIndex] ?? null;
+
   return (
     <Page title="Issues" description={`${list.data.total} matching the current filters. This URL is the saved view.`}>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <Input
           ref={searchRef}
@@ -108,15 +168,43 @@ export function IssuesPage() {
       {list.data.issues.length === 0 ? (
         <EmptyState title="No issues match" description="Clear a filter or wait for the next sync." />
       ) : (
-        <div className="flex flex-col gap-3">
-          {list.data.issues.map((issue) => (
-            <div key={issue.id} className="flex flex-col gap-1 border-b pb-3">
-              <IssueTitle issue={issue} />
-              <IssueMeta issue={issue} />
-            </div>
-          ))}
+        <div
+          role="listbox"
+          aria-label="Issues"
+          aria-activedescendant={issues[selectedIndex] ? `issue-option-${selectedIndex}` : undefined}
+          className="flex flex-col gap-1 outline-none"
+        >
+          {issues.map((issue, index) => {
+            const selected = index === selectedIndex;
+            return (
+              <div
+                key={issue.id}
+                id={`issue-option-${index}`}
+                ref={(node) => {
+                  rowRefs.current[index] = node;
+                }}
+                role="option"
+                aria-selected={selected}
+                tabIndex={-1}
+                className={`flex cursor-default flex-col gap-1 rounded-md border-b px-2 py-3 transition-colors ${
+                  selected ? "bg-accent/50 ring-2 ring-ring" : "pb-3"
+                }`}
+                onMouseEnter={() => setSelectedIndex(index)}
+                onClick={() => setSelectedIndex(index)}
+                onDoubleClick={() => navigate(`/issues/${issue.identifier ?? issue.id}`)}
+              >
+                <IssueTitle issue={issue} />
+                <IssueMeta issue={issue} />
+              </div>
+            );
+          })}
         </div>
       )}
+      <IssuePeekSheet
+        issueRef={peekIssue ? { id: peekIssue.id, identifier: peekIssue.identifier } : null}
+        open={peekOpen}
+        onOpenChange={setPeekOpen}
+      />
       <div className="flex items-center gap-2">
         <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setFilterPage(params, setParams, page - 1)}>Previous</Button>
         <span className="text-muted-foreground tabular-nums">{page} / {pages}</span>
@@ -157,6 +245,11 @@ function Filter({
       </SelectContent>
     </Select>
   );
+}
+
+function announceIssue(issue: IssueItem | undefined, setAnnouncement: (value: string) => void) {
+  if (!issue) return;
+  setAnnouncement(`${issue.identifier ?? "Issue"}: ${issue.title ?? "Untitled"}`);
 }
 
 function readPresets(): Preset[] {
