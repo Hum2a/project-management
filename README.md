@@ -39,9 +39,9 @@ npx wrangler secret put RESEND_API_KEY -c apps/worker/wrangler.jsonc
 | `ADMIN_TOKEN` | yes | Bearer token for `POST /api/sync` and the digest routes when Access is not in front |
 | `GITHUB_TOKEN` | no | Count `linear-pending` issues and is unused when absent |
 | `RESEND_API_KEY` | digest | Resend API key. Secret, not a wrangler var |
-| `DIGEST_ENABLED` | digest | Wrangler var. The digest sends only when this is the string `true` |
-| `DIGEST_TO` | digest | Wrangler var. Recipient addresses, comma-separated |
-| `DIGEST_FROM` | digest | Wrangler var. From address on a domain verified in Resend |
+| `DIGEST_ENABLED` | digest | Worker secret. The digest sends only when this is the string `true` |
+| `DIGEST_TO` | digest | Worker secret. Recipient addresses, comma-separated |
+| `DIGEST_FROM` | digest | Worker secret. From address on a domain verified in Resend |
 
 Apply the schema:
 
@@ -89,10 +89,13 @@ The nightly cron (`0 3 * * *`) starts or restarts a sync. `*/15 * * * *` continu
 
 One email per Europe/London calendar day, around 22:00 London time. `0 21 * * *` is 22:00 during British Summer Time, and `0 22 * * *` is 22:00 during GMT. The worker sends only when the London hour is 22, so the other of those two ticks does nothing. `*/15 * * * *` can retry a failed send until 23:00 London. The sync crons are unchanged.
 
-The digest is off unless `DIGEST_ENABLED` is `true` and `DIGEST_TO`, `DIGEST_FROM`, and `RESEND_API_KEY` are all set. Otherwise the cron logs and skips. Those three vars ship as empty placeholders in `wrangler.jsonc`. A deploy applies that file, so set the real values on the Worker for the deploy that should start sending. Do not commit addresses. `RESEND_API_KEY` stays a secret:
+The digest is off unless `DIGEST_ENABLED` is `true` and `DIGEST_TO`, `DIGEST_FROM`, and `RESEND_API_KEY` are all set. Otherwise the cron logs and skips. All four are Worker secrets, not wrangler vars, so a deploy never overwrites them and no address is committed to this public repo. Set them with:
 
 ```bash
 npx wrangler secret put RESEND_API_KEY -c apps/worker/wrangler.jsonc
+npx wrangler secret put DIGEST_ENABLED -c apps/worker/wrangler.jsonc
+npx wrangler secret put DIGEST_TO -c apps/worker/wrangler.jsonc
+npx wrangler secret put DIGEST_FROM -c apps/worker/wrangler.jsonc
 ```
 
 Migration `0003_digest_sends.sql` adds `digest_sends` (`date` primary key, `sent_at`, `resend_email_id`, `status`). The cron inserts that row before calling Resend. A `sent` row blocks another send that day. A non-2xx response is stored as `failed`, and a later run the same night can claim it again. A fresh `sending` row blocks an overlapping cron. A `sending` row older than 10 minutes can be claimed again, so a crashed attempt does not silence the rest of the night. The mail is for the London day up to the moment it is sent.

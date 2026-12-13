@@ -201,10 +201,12 @@ CREATE TABLE documents (
   synced_at timestamptz NOT NULL DEFAULT now()
 );
 
--- Idempotency key for Linear-Delivery / webhookId. applied stays false until the
+-- Idempotency key is the Linear-Delivery id (or a body hash). webhook_id is the
+-- webhook itself and repeats across deliveries. applied stays false until the
 -- changeset commits, so a retry after a crash can continue.
 CREATE TABLE webhook_receipts (
   id text PRIMARY KEY,
+  webhook_id text,
   type text,
   action text,
   applied boolean NOT NULL DEFAULT false,

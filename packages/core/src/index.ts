@@ -41,8 +41,14 @@ export {
 } from "./signature.ts";
 export { dedupeByKey, pruneGithubPending, statementsFor } from "./sql.ts";
 export type { Statement } from "./sql.ts";
-export { WebhookParseError, parseWebhook } from "./webhook.ts";
-export type { ParsedWebhook } from "./webhook.ts";
+export {
+  WebhookParseError,
+  claimWebhookReceipt,
+  markWebhookReceiptApplied,
+  parseWebhook,
+  webhookReceiptId,
+} from "./webhook.ts";
+export type { ParsedWebhook, WebhookReceipt } from "./webhook.ts";
 export {
   DIGEST_AGENTS,
   DIGEST_CLAIM_STALE_MS,

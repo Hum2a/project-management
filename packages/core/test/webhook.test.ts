@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE_CATALOG } from "../src/sample.ts";
-import { parseWebhook, WebhookParseError } from "../src/webhook.ts";
+import {
+  claimWebhookReceipt,
+  markWebhookReceiptApplied,
+  parseWebhook,
+  webhookReceiptId,
+  WebhookParseError,
+  type WebhookReceipt,
+} from "../src/webhook.ts";
 
 const catalog = SAMPLE_CATALOG;
 
@@ -135,5 +142,50 @@ describe("webhook parsing", () => {
   it("rejects a body that is not an object or has no webhook id", () => {
     expect(() => parseWebhook([])).toThrow(WebhookParseError);
     expect(() => parseWebhook({ type: "Issue", data: { id: "x" } })).toThrow(/id/i);
+  });
+
+  it("applies two deliveries of the same webhook and skips a replay", async () => {
+    const first = JSON.stringify(envelope({ type: "Issue", action: "create", data: { id: "issue-a", title: "A" } }));
+    const second = JSON.stringify(envelope({ type: "Issue", action: "update", data: { id: "issue-a", title: "B" } }));
+    const firstId = await webhookReceiptId("delivery-1", first);
+    const secondId = await webhookReceiptId("delivery-2", second);
+    const replayId = await webhookReceiptId("delivery-1", first);
+
+    expect(firstId).toBe("delivery-1");
+    expect(secondId).toBe("delivery-2");
+    expect(replayId).toBe(firstId);
+    expect(parseWebhook(JSON.parse(first)).webhookId).toBe("wh-sample-1");
+    expect(parseWebhook(JSON.parse(second)).webhookId).toBe("wh-sample-1");
+
+    const receipts = new Map<string, WebhookReceipt>();
+    const applied: string[] = [];
+    for (const id of [firstId, secondId, replayId]) {
+      const claim = claimWebhookReceipt(receipts, id, "wh-sample-1");
+      if (!claim.apply) continue;
+      applied.push(id);
+      markWebhookReceiptApplied(receipts, id);
+    }
+
+    expect(applied).toEqual(["delivery-1", "delivery-2"]);
+    expect(claimWebhookReceipt(receipts, replayId, "wh-sample-1")).toEqual({ apply: false, duplicate: true });
+    expect(receipts.get("delivery-1")?.webhookId).toBe("wh-sample-1");
+  });
+
+  it("hashes the raw body when Linear-Delivery is missing", async () => {
+    const raw = JSON.stringify(envelope({ type: "Issue", action: "create", data: { id: "issue-a" } }));
+    const changed = JSON.stringify(envelope({ type: "Issue", action: "update", data: { id: "issue-a", title: "next" } }));
+    const hashed = await webhookReceiptId(null, raw);
+    const blank = await webhookReceiptId("  ", raw);
+    const other = await webhookReceiptId(undefined, changed);
+
+    expect(hashed).toMatch(/^[0-9a-f]{64}$/);
+    expect(blank).toBe(hashed);
+    expect(other).not.toBe(hashed);
+
+    const receipts = new Map<string, WebhookReceipt>();
+    expect(claimWebhookReceipt(receipts, hashed, "wh-sample-1").apply).toBe(true);
+    markWebhookReceiptApplied(receipts, hashed);
+    expect(claimWebhookReceipt(receipts, await webhookReceiptId(null, raw), "wh-sample-1").duplicate).toBe(true);
+    expect(claimWebhookReceipt(receipts, other, "wh-sample-1").apply).toBe(true);
   });
 });

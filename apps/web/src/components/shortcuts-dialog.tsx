@@ -1,0 +1,73 @@
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+
+const GROUPS = [
+  {
+    title: "Global",
+    rows: [
+      { keys: ["⌘", "K"], label: "Open command palette" },
+      { keys: ["?"], label: "Keyboard shortcuts" },
+      { keys: ["/"], label: "Focus issue search (Issues page)" },
+    ],
+  },
+  {
+    title: "Go to",
+    rows: [
+      { keys: ["g", "o"], label: "Overview" },
+      { keys: ["g", "a"], label: "Agents" },
+      { keys: ["g", "p"], label: "Projects" },
+      { keys: ["g", "f"], label: "Flow" },
+      { keys: ["g", "t"], label: "Activity" },
+      { keys: ["g", "i"], label: "Issues" },
+    ],
+  },
+];
+
+function KeyCap({ children }: { children: string }) {
+  return (
+    <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
+      {children}
+    </kbd>
+  );
+}
+
+export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Keyboard shortcuts</DialogTitle>
+          <DialogDescription>
+            Shortcuts are disabled while typing in a field. On Windows and Linux, use Ctrl instead of ⌘.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-5">
+          {GROUPS.map((group) => (
+            <section key={group.title} aria-labelledby={`shortcut-group-${group.title}`}>
+              <h2 id={`shortcut-group-${group.title}`} className="mb-2 text-sm font-medium text-muted-foreground">
+                {group.title}
+              </h2>
+              <ul className="flex flex-col gap-2">
+                {group.rows.map((row) => (
+                  <li key={row.label} className="flex items-center justify-between gap-4 text-sm">
+                    <span>{row.label}</span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      {row.keys.map((key, index) => (
+                        <KeyCap key={`${row.label}-${index}`}>{key}</KeyCap>
+                      ))}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

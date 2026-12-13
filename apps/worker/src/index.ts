@@ -9,6 +9,7 @@ import {
   resolveDigestDate,
   verifyAccessJwt,
   verifyLinearSignature,
+  webhookReceiptId,
   type LabelRef,
 } from "@pm/core";
 import { applyChangeSet, getSql, text } from "./db.ts";
@@ -142,16 +143,17 @@ app.post("/api/linear/webhook", async (c) => {
       isGroup: row.is_group === true,
     }));
     const parsed = parseWebhook(body, catalog);
-    const inserted = await sql`INSERT INTO webhook_receipts (id, type, action, payload, applied)
-      VALUES (${parsed.webhookId}, ${parsed.type}, ${parsed.action}, ${JSON.stringify(body)}::jsonb, false)
+    const receiptId = await webhookReceiptId(c.req.header("linear-delivery"), raw);
+    const inserted = await sql`INSERT INTO webhook_receipts (id, webhook_id, type, action, payload, applied)
+      VALUES (${receiptId}, ${parsed.webhookId}, ${parsed.type}, ${parsed.action}, ${JSON.stringify(body)}::jsonb, false)
       ON CONFLICT (id) DO NOTHING
       RETURNING id`;
     if (inserted.length === 0) {
-      const existing = await sql`SELECT applied FROM webhook_receipts WHERE id = ${parsed.webhookId}`;
+      const existing = await sql`SELECT applied FROM webhook_receipts WHERE id = ${receiptId}`;
       if (existing[0]?.applied === true) return c.json({ ok: true, duplicate: true });
     }
     await applyChangeSet(sql, parsed.change);
-    await sql`UPDATE webhook_receipts SET applied = true WHERE id = ${parsed.webhookId}`;
+    await sql`UPDATE webhook_receipts SET applied = true WHERE id = ${receiptId}`;
     return c.json({ ok: true, type: parsed.type, action: parsed.action });
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
