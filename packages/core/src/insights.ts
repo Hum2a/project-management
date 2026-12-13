@@ -913,3 +913,40 @@ export function monteCarloForecast(
     note: null,
   };
 }
+
+export interface ScopeChange {
+  weeks: { weekStart: number; added: number; completed: number; net: number }[];
+  netSinceStart: number;
+  addedInPeriod: InsightIssue[];
+}
+
+export function scopeChange(
+  issues: readonly InsightIssue[],
+  projectId: string,
+  now: Date,
+  periodDays = 28,
+  weeks = 12,
+): ScopeChange {
+  const mine = issues.filter((issue) => issue.projectId === projectId && !issue.deletedAt);
+  const { y, m, d, dow } = londonParts(now);
+  const monday = addLondonDays(y, m, d, -(dow - 1));
+  const thisWeek = londonMidnight(monday.y, monday.m, monday.d);
+  const series = Array.from({ length: weeks }, (_, index) => {
+    const weekStart = thisWeek - (weeks - 1 - index) * 7 * DAY_MS;
+    const inWeek = (value: string | null) => {
+      const at = ts(value);
+      return at != null && at >= weekStart && at < weekStart + 7 * DAY_MS;
+    };
+    const added = mine.filter((issue) => inWeek(issue.createdAt)).length;
+    const completed = mine.filter((issue) => inWeek(issue.completedAt)).length;
+    return { weekStart, added, completed, net: added - completed };
+  });
+  const from = now.getTime() - periodDays * DAY_MS;
+  return {
+    weeks: series,
+    netSinceStart: mine.length - mine.filter((issue) => issue.stateType === "completed").length,
+    addedInPeriod: mine
+      .filter((issue) => (ts(issue.createdAt) ?? 0) >= from)
+      .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? "")),
+  };
+}

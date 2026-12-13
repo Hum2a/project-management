@@ -1,6 +1,7 @@
 import { Link, useParams } from "react-router";
 import { ProjectBurndown } from "@/components/project-burndown";
 import { ProjectForecast } from "@/components/project-forecast";
+import { ProjectScope } from "@/components/project-scope";
 import { AgentMark } from "@/components/agent-mark";
 import { IssueMeta, IssueTitle } from "@/components/issue-row";
 import { Page } from "@/components/page";
@@ -123,6 +124,7 @@ export function ProjectPage() {
         </Card>
         <ProjectBurndown projectId={data.id} />
         <ProjectForecast projectId={data.id} remaining={data.eta.remaining} />
+        <ProjectScope projectId={data.id} />
         <Card>
           <CardHeader>
             <CardTitle>Commits per week</CardTitle>
