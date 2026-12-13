@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router";
+import { Markdown } from "@/components/markdown";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { useApi } from "@/lib/api";
@@ -30,7 +31,7 @@ export function DocumentPage() {
         </span>
       }
     >
-      <article className="max-w-3xl whitespace-pre-wrap">{data.content || "This document has no body."}</article>
+      <article className="max-w-3xl">{data.content ? <Markdown value={data.content} /> : "This document has no body."}</article>
     </Page>
   );
 }
