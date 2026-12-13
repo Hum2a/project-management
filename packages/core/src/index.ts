@@ -20,7 +20,7 @@ export {
 export type { StateChangePoint } from "./agents.ts";
 export { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
 export { describeEvent } from "./timeline.ts";
-export { agentSpecialisation, agentWorkload, agentStreaks, agingWip, allProjectHealth, burndownSeries, compareAgents, cycleAnalytics, completionHeatmap, effortByAgent, handoffMatrix, handoffsBetween, labelAnalytics, leaderboard, milestoneTimeline, monteCarloForecast, londonHourOf, londonMidnight, medianOf, percentileOf, periodSummary, projectHealth, reworkByAgent, scopeChange, periodRange, ts, weeklyThroughput } from "./insights.ts";
+export { agentSpecialisation, agentWorkload, agentStreaks, agingWip, allProjectHealth, burndownSeries, compareAgents, cycleAnalytics, completionHeatmap, effortByAgent, handoffMatrix, handoffsBetween, labelAnalytics, leaderboard, milestoneTimeline, monteCarloForecast, londonHourOf, londonMidnight, medianOf, percentileOf, periodSummary, projectHealth, reworkByAgent, scopeChange, periodRange, ts, weeklyThroughput, workspaceAt } from "./insights.ts";
 export type {
   InsightCycle,
   InsightEvent,
@@ -46,6 +46,7 @@ export type {
   SpecialisationRow,
   StreakRow,
   WorkloadRow,
+  WorkspaceSnapshot,
   PeriodRange,
   PeriodSummary,
 } from "./insights.ts";

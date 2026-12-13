@@ -1310,3 +1310,85 @@ export function cycleAnalytics(
     })
     .sort((a, b) => (b.startsAt ?? "").localeCompare(a.startsAt ?? ""));
 }
+
+/* ---- Time travel (#55) ---- */
+
+export interface WorkspaceSnapshot {
+  at: string;
+  total: number;
+  byStateType: Record<string, number>;
+  completedByAgent: { agentKey: string; completed: number }[];
+  blockedNow: number;
+  /** True when the moment predates recorded history, so states are inferred. */
+  beforeHistory: boolean;
+  earliestEventAt: string | null;
+}
+
+export function workspaceAt(
+  issues: readonly InsightIssue[],
+  events: readonly InsightEvent[],
+  atMs: number,
+): WorkspaceSnapshot {
+  const eventsByIssue = new Map<string, InsightEvent[]>();
+  let earliest: number | null = null;
+  for (const event of events) {
+    const at = ts(event.occurredAt);
+    if (at != null && (earliest == null || at < earliest)) earliest = at;
+    if (!event.issueId) continue;
+    const list = eventsByIssue.get(event.issueId) ?? [];
+    list.push(event);
+    eventsByIssue.set(event.issueId, list);
+  }
+  const byStateType: Record<string, number> = {};
+  const completedByAgent = new Map<string, number>();
+  let total = 0;
+  for (const issue of issues) {
+    const created = ts(issue.createdAt);
+    if (created == null || created > atMs) continue;
+    const history = (eventsByIssue.get(issue.id) ?? [])
+      .filter((event) => (ts(event.occurredAt) ?? Number.POSITIVE_INFINITY) <= atMs)
+      .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+    if (history.some((event) => event.eventType === "deleted")) continue;
+    total += 1;
+    let stateType: string | null = null;
+    let agentKey: string | null = null;
+    for (const event of history) {
+      if (event.eventType === "state_changed") {
+        const payload = (event.payload ?? {}) as { to?: { type?: string | null } | null };
+        if (payload.to?.type) stateType = payload.to.type;
+      } else if (event.eventType === "agent_changed") {
+        const payload = (event.payload ?? {}) as { to?: string | null };
+        agentKey = payload.to ?? agentKey;
+      }
+    }
+    if (!stateType) {
+      const completed = ts(issue.completedAt);
+      const canceled = ts(issue.canceledAt);
+      const started = ts(issue.startedAt);
+      stateType =
+        completed != null && completed <= atMs
+          ? "completed"
+          : canceled != null && canceled <= atMs
+            ? "canceled"
+            : started != null && started <= atMs
+              ? "started"
+              : "unstarted";
+    }
+    byStateType[stateType] = (byStateType[stateType] ?? 0) + 1;
+    if (stateType === "completed") {
+      const key = agentKey ?? issue.agentKey ?? "unassigned";
+      completedByAgent.set(key, (completedByAgent.get(key) ?? 0) + 1);
+    }
+  }
+  return {
+    at: new Date(atMs).toISOString(),
+    total,
+    byStateType,
+    completedByAgent: [...completedByAgent.entries()]
+      .map(([agentKey, completed]) => ({ agentKey, completed }))
+      .sort((a, b) => b.completed - a.completed),
+    blockedNow: issues.filter((issue) => issue.blocked && (ts(issue.createdAt) ?? 0) <= atMs).length,
+    beforeHistory: earliest == null || atMs < earliest,
+    earliestEventAt: earliest == null ? null : new Date(earliest).toISOString(),
+  };
+}

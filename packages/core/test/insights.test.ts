@@ -402,3 +402,27 @@ describe("cycleAnalytics", () => {
     expect(cycleAnalytics([], [])).toEqual([]);
   });
 });
+
+import { workspaceAt } from "../src/insights.ts";
+
+describe("workspaceAt", () => {
+  it("reconstructs states at a moment from events", () => {
+    const snapshot = workspaceAt(
+      [
+        issue({ id: "1", agentKey: "muse", createdAt: "2026-12-01T00:00:00Z", stateType: "completed", completedAt: "2026-12-10T00:00:00Z" }),
+        issue({ id: "2", agentKey: "grok", createdAt: "2026-12-05T00:00:00Z", stateType: "started", startedAt: "2026-12-06T00:00:00Z" }),
+        issue({ id: "3", agentKey: "grok", createdAt: "2026-12-20T00:00:00Z", stateType: "unstarted" }),
+      ],
+      [
+        { issueId: "1", eventType: "state_changed", occurredAt: "2026-12-03T00:00:00Z", payload: { to: { name: "In Progress", type: "started" } } },
+        { issueId: "1", eventType: "agent_changed", occurredAt: "2026-12-03T00:00:00Z", payload: { from: null, to: "muse" } },
+      ],
+      Date.parse("2026-12-07T00:00:00Z"),
+    );
+    expect(snapshot.total).toBe(2);
+    expect(snapshot.byStateType).toEqual({ started: 2 });
+    expect(snapshot.beforeHistory).toBe(false);
+    const early = workspaceAt([], [], Date.parse("2020-01-01T00:00:00Z"));
+    expect(early.beforeHistory).toBe(true);
+  });
+});
