@@ -4,6 +4,7 @@ import {
   claimWebhookReceipt,
   markWebhookReceiptApplied,
   parseWebhook,
+  receiptReplayAction,
   webhookReceiptId,
   WebhookParseError,
   type WebhookReceipt,
@@ -187,5 +188,10 @@ describe("webhook parsing", () => {
     markWebhookReceiptApplied(receipts, hashed);
     expect(claimWebhookReceipt(receipts, await webhookReceiptId(null, raw), "wh-sample-1").duplicate).toBe(true);
     expect(claimWebhookReceipt(receipts, other, "wh-sample-1").apply).toBe(true);
+  });
+
+  it("replays an unapplied receipt once and ignores a second replay", () => {
+    expect(receiptReplayAction(false)).toBe("apply");
+    expect(receiptReplayAction(true)).toBe("noop");
   });
 });

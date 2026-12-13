@@ -23,6 +23,8 @@ export function formatWhenTime(value: string | null | undefined): string {
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    timeZone: "Europe/London",
+    timeZoneName: "short",
   }).format(date);
 }
 

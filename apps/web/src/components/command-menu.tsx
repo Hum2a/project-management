@@ -24,6 +24,7 @@ const PAGES = [
   { to: "/flow", label: "Flow" },
   { to: "/activity", label: "Activity" },
   { to: "/issues", label: "Issues" },
+  { to: "/sync", label: "Sync" },
 ];
 
 const ISSUE_PRESETS_KEY = "pm-issue-presets";

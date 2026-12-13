@@ -6,9 +6,24 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useApi } from "@/lib/api";
 import { delta, shortDay } from "@/lib/format";
 import type { OverviewResponse } from "@/lib/types";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+
+const HINTS = {
+  cycle: "Median time from pickup comment to done. Issues with no pickup are left out.",
+  lead: "Median time from creation to done, excluding deleted issues.",
+  stale: "In progress, not in review, with no update for 7 days.",
+  streak: "Consecutive Europe/London days with a completion, through today or yesterday.",
+  review: "Started issues whose state name contains review.",
+} as const;
 
 export function OverviewPage() {
   const { data, error, loading } = useApi<OverviewResponse>("/api/overview");
+  const quality = useApi<{
+    completedUnattributed: number;
+    completedNoPickup: number;
+    unknownAgent: number;
+    noProject: number;
+  }>("/api/quality");
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Overview"><ErrorState message={error ?? "No data"} /></Page>;
   const weeks = data.weeks.map((week) => ({ label: shortDay(week.week), created: week.created, completed: week.completed }));
@@ -24,12 +39,12 @@ export function OverviewPage() {
         <Stat label="Issues" value={data.totals.created} hint={`${data.totals.archived} archived · ${data.totals.deleted} deleted`} />
         <Stat label="Done" value={data.totals.completed} hint={`${delta(data.compare.thisCompleted, data.compare.lastCompleted)} vs last week`} />
         <Stat label="In flight" value={data.totals.inFlight} hint={`${data.totals.inProgress} in progress · ${data.totals.inReview} in review`} />
-        <Stat label="Completion streak" value={`${data.streak.currentDays}d`} hint={`Longest ${data.streak.longestDays}d`} />
+        <Stat label="Completion streak" value={`${data.streak.currentDays}d`} hint={`Longest ${data.streak.longestDays}d`} tip={HINTS.streak} />
       </div>
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Mini label="Created this week" value={data.compare.thisCreated} hint={delta(data.compare.thisCreated, data.compare.lastCreated)} />
         <Mini label="Blocked" value={data.totals.blocked} href="/issues?blocked=1" />
-        <Mini label="Stale" value={data.totals.stale} href="/issues?stale=1" />
+        <Mini label="Stale" value={data.totals.stale} href="/issues?stale=1" tip={HINTS.stale} />
         <Mini label="Canceled" value={data.totals.canceled} />
         <Mini label="GitHub pending" value={data.github.pending} hint={data.github.status} />
         <Mini label="Linked PRs" value={data.github.linkedPullRequests} />
@@ -54,15 +69,29 @@ export function OverviewPage() {
           {data.sync.lastError ? <p className="mt-3 text-destructive">Last sync error: {data.sync.lastError}</p> : null}
         </CardContent>
       </Card>
+      {quality.data ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Data quality</CardTitle>
+            <CardDescription>Counts link to the matching issue list. Known agents are grok, muse, dot, claude, antigravity, masterb8er, bgr8m8, lifesmart-junior, adens-bot, slopbot, opencode, and humza. Legacy mudkip and turtwig labels count as grok and muse.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-sm">
+            <Link className="underline" to="/issues?noagent=1">Completed with no agent: {quality.data.completedUnattributed}</Link>
+            <Link className="underline" to="/issues?nopickup=1">Completed with no pickup: {quality.data.completedNoPickup}</Link>
+            <Link className="underline" to="/issues?unknownagent=1">Unknown agent: {quality.data.unknownAgent}</Link>
+            <Link className="underline" to="/issues?noproject=1">No project: {quality.data.noProject}</Link>
+          </CardContent>
+        </Card>
+      ) : null}
     </Page>
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
+function Stat({ label, value, hint, tip }: { label: string; value: string | number; hint?: string; tip?: string }) {
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardDescription>{label}</CardDescription>
+        <CardDescription>{tip ? <Tip label={label} tip={tip} /> : label}</CardDescription>
         <CardTitle className="text-3xl font-semibold tracking-tight tabular-nums">{value}</CardTitle>
       </CardHeader>
       {hint ? <CardContent className="text-muted-foreground">{hint}</CardContent> : null}
@@ -70,11 +99,22 @@ function Stat({ label, value, hint }: { label: string; value: string | number; h
   );
 }
 
-function Mini({ label, value, hint, href }: { label: string; value: number; hint?: string; href?: string }) {
+function Tip({ label, tip }: { label: string; tip: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="cursor-help underline decoration-dotted">{label}</span>
+      </TooltipTrigger>
+      <TooltipContent>{tip}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function Mini({ label, value, hint, href, tip }: { label: string; value: number; hint?: string; href?: string; tip?: string }) {
   const body = (
     <Card className="h-full">
       <CardHeader className="pb-1">
-        <CardDescription>{label}</CardDescription>
+        <CardDescription>{tip ? <Tip label={label} tip={tip} /> : label}</CardDescription>
         <CardTitle className="text-xl tabular-nums">{value}</CardTitle>
       </CardHeader>
       {hint ? <CardContent className="text-xs text-muted-foreground">{hint}</CardContent> : null}

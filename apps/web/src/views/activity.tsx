@@ -21,7 +21,7 @@ export function ActivityPage() {
   const events = [...initial.data.events, ...extra];
   const last = events.at(-1)?.occurredAt;
   return (
-    <Page title="Activity" description="Times are grouped in UTC.">
+    <Page title="Activity" description="Times are shown in Europe/London.">
       <div className="grid gap-3 lg:grid-cols-2">
         <Card>
           <CardHeader>

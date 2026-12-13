@@ -1,5 +1,51 @@
-import { bucketDurations, completionStreak, isPullRequestUrl, median, projectEta, STALE_AFTER_MS } from "@pm/core";
+import {
+  agentKeysMatching,
+  bucketDurations,
+  calendarDay,
+  canonicalAgentKey,
+  canonicalAgentSql,
+  completionStreak,
+  DEFAULT_TIME_ZONE,
+  isPullRequestUrl,
+  KNOWN_AGENTS,
+  median,
+  projectEta,
+  resolveTimeZone,
+  STALE_AFTER_MS,
+} from "@pm/core";
 import { day, nullableNum, num, text, type Sql } from "./db.ts";
+
+function zoneName(zone?: string): string {
+  return resolveTimeZone(zone ?? DEFAULT_TIME_ZONE);
+}
+
+function weekStartSql(zone?: string): string {
+  const name = zoneName(zone);
+  return `(date_trunc('week', now() AT TIME ZONE '${name}') AT TIME ZONE '${name}')`;
+}
+
+function localTs(column: string, zone?: string): string {
+  return `(${column} AT TIME ZONE '${zoneName(zone)}')`;
+}
+
+const REVIEW_AT_WEEK = `(
+  CASE
+    WHEN EXISTS (
+      SELECT 1 FROM issue_events e
+      WHERE e.issue_id = issues.id AND e.event_type = 'state_changed' AND e.occurred_at <= week_end
+    ) THEN coalesce((
+      SELECT e.payload->'to'->>'name'
+      FROM issue_events e
+      WHERE e.issue_id = issues.id AND e.event_type = 'state_changed' AND e.occurred_at <= week_end
+      ORDER BY e.occurred_at DESC, e.id DESC
+      LIMIT 1
+    ), '') ILIKE '%review%'
+    WHEN NOT EXISTS (
+      SELECT 1 FROM issue_events e WHERE e.issue_id = issues.id AND e.event_type = 'state_changed'
+    ) THEN coalesce(issues.state_name, '') ILIKE '%review%'
+    ELSE false
+  END
+)`;
 
 const ISSUE_COLUMNS = `i.id, i.identifier, i.title, i.state_name, i.state_type, i.priority, i.agent_key,
   i.project_id, p.name AS project_name, m.name AS milestone_name, u.name AS assignee_name,
@@ -13,7 +59,7 @@ function issueItem(row: Record<string, unknown>) {
     stateName: text(row.state_name),
     stateType: text(row.state_type),
     priority: nullableNum(row.priority),
-    agentKey: text(row.agent_key),
+    agentKey: canonicalAgentKey(text(row.agent_key)),
     projectId: text(row.project_id),
     projectName: text(row.project_name),
     milestoneName: text(row.milestone_name),
@@ -34,7 +80,11 @@ const ISSUE_FROM = `FROM issues i
   LEFT JOIN milestones m ON m.id = i.milestone_id
   LEFT JOIN users u ON u.id = i.assignee_id`;
 
-export async function overview(sql: Sql) {
+export async function overview(sql: Sql, zone?: string) {
+  const week = weekStartSql(zone);
+  const completedDay = `to_char(${localTs("completed_at", zone)}, 'YYYY-MM-DD')`;
+  const createdWeek = `to_char(date_trunc('week', ${localTs("created_at", zone)}), 'YYYY-MM-DD')`;
+  const doneWeek = `to_char(date_trunc('week', ${localTs("completed_at", zone)}), 'YYYY-MM-DD')`;
   const totalsRows = await sql`SELECT
       count(*)::int AS created,
       count(*) FILTER (WHERE state_type = 'completed' AND deleted_at IS NULL)::int AS completed,
@@ -49,26 +99,26 @@ export async function overview(sql: Sql) {
     FROM issues`;
   const totals = totalsRows[0] ?? {};
   const compareRows = await sql`SELECT
-      count(*) FILTER (WHERE created_at >= date_trunc('week', now()))::int AS this_created,
-      count(*) FILTER (WHERE created_at >= date_trunc('week', now()) - interval '7 days' AND created_at < date_trunc('week', now()))::int AS last_created,
-      count(*) FILTER (WHERE completed_at >= date_trunc('week', now()) AND deleted_at IS NULL)::int AS this_completed,
-      count(*) FILTER (WHERE completed_at >= date_trunc('week', now()) - interval '7 days' AND completed_at < date_trunc('week', now()) AND deleted_at IS NULL)::int AS last_completed
+      count(*) FILTER (WHERE created_at >= ${sql.unsafe(week)})::int AS this_created,
+      count(*) FILTER (WHERE created_at >= ${sql.unsafe(week)} - interval '7 days' AND created_at < ${sql.unsafe(week)})::int AS last_created,
+      count(*) FILTER (WHERE completed_at >= ${sql.unsafe(week)} AND deleted_at IS NULL)::int AS this_completed,
+      count(*) FILTER (WHERE completed_at >= ${sql.unsafe(week)} - interval '7 days' AND completed_at < ${sql.unsafe(week)} AND deleted_at IS NULL)::int AS last_completed
     FROM issues`;
   const compare = compareRows[0] ?? {};
   const weekRows = await sql`SELECT week,
       coalesce(sum(created), 0)::int AS created,
       coalesce(sum(completed), 0)::int AS completed
     FROM (
-      SELECT to_char(date_trunc('week', created_at), 'YYYY-MM-DD') AS week, count(*)::int AS created, 0 AS completed
+      SELECT ${sql.unsafe(createdWeek)} AS week, count(*)::int AS created, 0 AS completed
       FROM issues WHERE created_at IS NOT NULL GROUP BY 1
       UNION ALL
-      SELECT to_char(date_trunc('week', completed_at), 'YYYY-MM-DD') AS week, 0, count(*)::int
+      SELECT ${sql.unsafe(doneWeek)} AS week, 0, count(*)::int
       FROM issues WHERE completed_at IS NOT NULL AND deleted_at IS NULL GROUP BY 1
     ) points
     GROUP BY week ORDER BY week`;
-  const dayRows = await sql`SELECT DISTINCT to_char(completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+  const dayRows = await sql`SELECT DISTINCT ${sql.unsafe(completedDay)} AS day
     FROM issues WHERE completed_at IS NOT NULL AND deleted_at IS NULL`;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = calendarDay(new Date(), zoneName(zone));
   const githubRows = await sql`SELECT
       (SELECT count(*)::int FROM github_pending_issues WHERE state = 'open') AS pending,
       (SELECT count(*)::int FROM attachments WHERE deleted_at IS NULL AND url ~* 'github\\.com/.+/pull/[0-9]+') AS linked`;
@@ -107,28 +157,31 @@ export async function overview(sql: Sql) {
       lastError: text(sync?.last_error),
     },
     staleAfterMs: STALE_AFTER_MS,
+    timeZone: zoneName(zone),
   };
 }
 
-export async function agents(sql: Sql) {
-  const rows = await sql`SELECT agent_key,
+export async function agents(sql: Sql, zone?: string) {
+  const week = weekStartSql(zone);
+  const key = canonicalAgentSql("agent_key");
+  const rows = await sql`SELECT ${sql.unsafe(key)} AS agent_key,
       count(*) FILTER (WHERE state_type = 'completed' AND deleted_at IS NULL)::int AS done,
       count(*) FILTER (WHERE state_type = 'started' AND coalesce(state_name, '') NOT ILIKE '%review%' AND deleted_at IS NULL)::int AS in_progress,
       count(*) FILTER (WHERE state_type = 'started' AND coalesce(state_name, '') ILIKE '%review%' AND deleted_at IS NULL)::int AS in_review,
       count(*) FILTER (WHERE state_type = 'canceled' AND deleted_at IS NULL)::int AS canceled,
-      count(*) FILTER (WHERE completed_at >= date_trunc('week', now()) AND deleted_at IS NULL)::int AS this_week,
-      count(*) FILTER (WHERE completed_at >= date_trunc('week', now()) - interval '7 days' AND completed_at < date_trunc('week', now()) AND deleted_at IS NULL)::int AS last_week,
+      count(*) FILTER (WHERE completed_at >= ${sql.unsafe(week)} AND deleted_at IS NULL)::int AS this_week,
+      count(*) FILTER (WHERE completed_at >= ${sql.unsafe(week)} - interval '7 days' AND completed_at < ${sql.unsafe(week)} AND deleted_at IS NULL)::int AS last_week,
       percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (completed_at - picked_up_at)) * 1000)
         FILTER (WHERE state_type = 'completed' AND deleted_at IS NULL AND picked_up_at IS NOT NULL AND completed_at IS NOT NULL) AS median_cycle_ms,
       percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (completed_at - created_at)) * 1000)
         FILTER (WHERE state_type = 'completed' AND deleted_at IS NULL AND created_at IS NOT NULL AND completed_at IS NOT NULL) AS median_lead_ms
     FROM issues
     WHERE agent_key IS NOT NULL AND agent_key <> ''
-    GROUP BY agent_key
+    GROUP BY 1
     ORDER BY done DESC, agent_key`;
   return {
     agents: rows.map((row) => ({
-      agentKey: String(row.agent_key),
+      agentKey: canonicalAgentKey(String(row.agent_key)) ?? String(row.agent_key),
       done: num(row.done),
       inProgress: num(row.in_progress),
       inReview: num(row.in_review),
@@ -142,28 +195,33 @@ export async function agents(sql: Sql) {
   };
 }
 
-export async function agentProfile(sql: Sql, agentKey: string) {
+export async function agentProfile(sql: Sql, agentKey: string, zone?: string) {
+  const canonical = canonicalAgentKey(agentKey) ?? agentKey;
+  const keySql = canonicalAgentSql("agent_key");
+  const keySqlI = canonicalAgentSql("i.agent_key");
+  const heatDay = `to_char(date_trunc('day', ${localTs("e.occurred_at", zone)}), 'YYYY-MM-DD')`;
+  const doneWeek = `to_char(date_trunc('week', ${localTs("completed_at", zone)}), 'YYYY-MM-DD')`;
   const summaryRows = await sql`SELECT
       count(*) FILTER (WHERE state_type = 'completed' AND deleted_at IS NULL)::int AS done,
       count(*) FILTER (WHERE state_type = 'started' AND coalesce(state_name, '') NOT ILIKE '%review%' AND deleted_at IS NULL)::int AS in_progress,
       count(*) FILTER (WHERE state_type = 'started' AND coalesce(state_name, '') ILIKE '%review%' AND deleted_at IS NULL)::int AS in_review,
       count(*) FILTER (WHERE state_type = 'canceled' AND deleted_at IS NULL)::int AS canceled
-    FROM issues WHERE agent_key = ${agentKey}`;
+    FROM issues WHERE ${sql.unsafe(keySql)} = ${canonical}`;
   const summary = summaryRows[0] ?? {};
-  const heatRows = await sql`SELECT to_char(date_trunc('day', e.occurred_at), 'YYYY-MM-DD') AS day, count(*)::int AS count
+  const heatRows = await sql`SELECT ${sql.unsafe(heatDay)} AS day, count(*)::int AS count
     FROM issue_events e
     JOIN issues i ON i.id = e.issue_id
-    WHERE i.agent_key = ${agentKey} AND e.occurred_at >= now() - interval '371 days'
+    WHERE ${sql.unsafe(keySqlI)} = ${canonical} AND e.occurred_at >= now() - interval '371 days'
     GROUP BY 1 ORDER BY 1`;
-  const weekRows = await sql`SELECT to_char(date_trunc('week', completed_at), 'YYYY-MM-DD') AS week, count(*)::int AS done
+  const weekRows = await sql`SELECT ${sql.unsafe(doneWeek)} AS week, count(*)::int AS done
     FROM issues
-    WHERE agent_key = ${agentKey} AND completed_at IS NOT NULL AND deleted_at IS NULL
+    WHERE ${sql.unsafe(keySql)} = ${canonical} AND completed_at IS NOT NULL AND deleted_at IS NULL
     GROUP BY 1 ORDER BY 1`;
   const durationRows = await sql`SELECT
       extract(epoch FROM (completed_at - picked_up_at)) * 1000 AS cycle_ms,
       extract(epoch FROM (completed_at - created_at)) * 1000 AS lead_ms
     FROM issues
-    WHERE agent_key = ${agentKey} AND state_type = 'completed' AND deleted_at IS NULL AND completed_at IS NOT NULL`;
+    WHERE ${sql.unsafe(keySql)} = ${canonical} AND state_type = 'completed' AND deleted_at IS NULL AND completed_at IS NOT NULL`;
   const cycles = durationRows.map((row) => nullableNum(row.cycle_ms)).filter((value): value is number => value != null && value >= 0);
   const leads = durationRows.map((row) => nullableNum(row.lead_ms)).filter((value): value is number => value != null && value >= 0);
   const projectRows = await sql`SELECT i.project_id, coalesce(p.name, 'No project') AS project_name,
@@ -171,26 +229,29 @@ export async function agentProfile(sql: Sql, agentKey: string) {
       count(*) FILTER (WHERE i.state_type = 'started' AND coalesce(i.state_name, '') NOT ILIKE '%review%' AND i.deleted_at IS NULL)::int AS in_progress,
       count(*) FILTER (WHERE i.state_type = 'started' AND coalesce(i.state_name, '') ILIKE '%review%' AND i.deleted_at IS NULL)::int AS in_review
     FROM issues i LEFT JOIN projects p ON p.id = i.project_id
-    WHERE i.agent_key = ${agentKey}
+    WHERE ${sql.unsafe(keySqlI)} = ${canonical}
     GROUP BY i.project_id, p.name
     ORDER BY done DESC`;
   const wip = await sql`SELECT ${sql.unsafe(ISSUE_COLUMNS)} ${sql.unsafe(ISSUE_FROM)}
-    WHERE i.agent_key = ${agentKey} AND i.state_type = 'started' AND i.deleted_at IS NULL
+    WHERE ${sql.unsafe(keySqlI)} = ${canonical} AND i.state_type = 'started' AND i.deleted_at IS NULL
     ORDER BY i.updated_at DESC NULLS LAST LIMIT 20`;
   const recent = await sql`SELECT ${sql.unsafe(ISSUE_COLUMNS)} ${sql.unsafe(ISSUE_FROM)}
-    WHERE i.agent_key = ${agentKey} AND i.state_type = 'completed' AND i.deleted_at IS NULL
+    WHERE ${sql.unsafe(keySqlI)} = ${canonical} AND i.state_type = 'completed' AND i.deleted_at IS NULL
     ORDER BY i.completed_at DESC NULLS LAST LIMIT 8`;
+  const aliasMatch = agentKeysMatching(canonical)
+    .map((key) => `e.payload->>'from' = '${key}' OR e.payload->>'to' = '${key}'`)
+    .join(" OR ");
   const handoffRows = await sql`SELECT e.occurred_at, e.issue_id, i.identifier, i.title, e.payload
     FROM issue_events e JOIN issues i ON i.id = e.issue_id
     WHERE e.event_type = 'agent_changed'
-      AND (e.payload->>'from' = ${agentKey} OR e.payload->>'to' = ${agentKey})
+      AND (${sql.unsafe(aliasMatch || "false")})
     ORDER BY e.occurred_at DESC LIMIT 40`;
   const prRows = await sql`SELECT a.title, a.url, i.identifier, i.id AS issue_id
     FROM attachments a JOIN issues i ON i.id = a.issue_id
-    WHERE i.agent_key = ${agentKey} AND a.deleted_at IS NULL AND a.url ~* 'github\\.com/.+/pull/[0-9]+'
+    WHERE ${sql.unsafe(keySqlI)} = ${canonical} AND a.deleted_at IS NULL AND a.url ~* 'github\\.com/.+/pull/[0-9]+'
     ORDER BY a.created_at DESC NULLS LAST LIMIT 20`;
   return {
-    agentKey,
+    agentKey: canonical,
     done: num(summary.done),
     inProgress: num(summary.in_progress),
     inReview: num(summary.in_review),
@@ -287,7 +348,7 @@ export async function projectDetail(sql: Sql, id: string) {
     WHERE project_id = ${projectId}
     GROUP BY week, week_start
     ORDER BY week_start`;
-  const people = await sql`SELECT coalesce(agent_key, 'unassigned') AS agent_key,
+  const people = await sql`SELECT coalesce(${sql.unsafe(canonicalAgentSql("agent_key"))}, 'unassigned') AS agent_key,
       count(*) FILTER (WHERE state_type = 'completed' AND deleted_at IS NULL)::int AS done,
       count(*) FILTER (WHERE state_type = 'started' AND deleted_at IS NULL)::int AS in_progress
     FROM issues WHERE project_id = ${projectId}
@@ -319,7 +380,7 @@ export async function projectDetail(sql: Sql, id: string) {
     status: states.map((row) => ({ stateName: text(row.state_name), stateType: text(row.state_type), count: num(row.count) })),
     burnup: burn.map((row) => ({ week: day(row.week) ?? "", scope: num(row.scope), completed: num(row.completed) })),
     contributors: people.map((row) => ({
-      agentKey: String(row.agent_key),
+      agentKey: canonicalAgentKey(String(row.agent_key)) ?? String(row.agent_key),
       done: num(row.done),
       inProgress: num(row.in_progress),
     })),
@@ -328,27 +389,31 @@ export async function projectDetail(sql: Sql, id: string) {
   };
 }
 
-export async function flow(sql: Sql) {
+export async function flow(sql: Sql, zone?: string) {
+  const name = zoneName(zone);
+  const openStarted = `started_at IS NOT NULL AND started_at <= week_end AND (completed_at IS NULL OR completed_at > week_end) AND (canceled_at IS NULL OR canceled_at > week_end) AND deleted_at IS NULL`;
+  const createdWeek = `to_char(date_trunc('week', ${localTs("created_at", zone)}), 'YYYY-MM-DD')`;
+  const doneWeek = `to_char(date_trunc('week', ${localTs("completed_at", zone)}), 'YYYY-MM-DD')`;
   const cfd = await sql`SELECT week,
       count(*) FILTER (WHERE created_at <= week_end AND (started_at IS NULL OR started_at > week_end) AND (completed_at IS NULL OR completed_at > week_end) AND (canceled_at IS NULL OR canceled_at > week_end) AND deleted_at IS NULL)::int AS backlog,
-      count(*) FILTER (WHERE started_at IS NOT NULL AND started_at <= week_end AND (completed_at IS NULL OR completed_at > week_end) AND (canceled_at IS NULL OR canceled_at > week_end) AND deleted_at IS NULL AND coalesce(state_name, '') NOT ILIKE '%review%')::int AS started,
-      count(*) FILTER (WHERE started_at IS NOT NULL AND started_at <= week_end AND (completed_at IS NULL OR completed_at > week_end) AND (canceled_at IS NULL OR canceled_at > week_end) AND deleted_at IS NULL AND coalesce(state_name, '') ILIKE '%review%')::int AS review,
+      count(*) FILTER (WHERE ${sql.unsafe(openStarted)} AND NOT ${sql.unsafe(REVIEW_AT_WEEK)})::int AS started,
+      count(*) FILTER (WHERE ${sql.unsafe(openStarted)} AND ${sql.unsafe(REVIEW_AT_WEEK)})::int AS review,
       count(*) FILTER (WHERE completed_at IS NOT NULL AND completed_at <= week_end AND deleted_at IS NULL)::int AS completed,
       count(*) FILTER (WHERE canceled_at IS NOT NULL AND canceled_at <= week_end AND (completed_at IS NULL OR completed_at > week_end) AND deleted_at IS NULL)::int AS canceled
     FROM issues
     CROSS JOIN (
-      SELECT date_trunc('week', gs) + interval '7 days' AS week_end,
-             to_char(date_trunc('week', gs), 'YYYY-MM-DD') AS week
+      SELECT (date_trunc('week', gs AT TIME ZONE ${name}) + interval '7 days') AT TIME ZONE ${name} AS week_end,
+             to_char(date_trunc('week', gs AT TIME ZONE ${name}), 'YYYY-MM-DD') AS week
       FROM generate_series(now() - interval '16 weeks', now(), interval '1 week') AS gs
     ) weeks
     GROUP BY week, week_end
     ORDER BY week_end`;
   const throughput = await sql`SELECT week, coalesce(sum(created), 0)::int AS created, coalesce(sum(completed), 0)::int AS completed
     FROM (
-      SELECT to_char(date_trunc('week', created_at), 'YYYY-MM-DD') AS week, count(*)::int AS created, 0 AS completed
+      SELECT ${sql.unsafe(createdWeek)} AS week, count(*)::int AS created, 0 AS completed
       FROM issues WHERE created_at >= now() - interval '16 weeks' GROUP BY 1
       UNION ALL
-      SELECT to_char(date_trunc('week', completed_at), 'YYYY-MM-DD'), 0, count(*)::int
+      SELECT ${sql.unsafe(doneWeek)}, 0, count(*)::int
       FROM issues WHERE completed_at >= now() - interval '16 weeks' AND deleted_at IS NULL GROUP BY 1
     ) points GROUP BY week ORDER BY week`;
   const ages = await sql`SELECT
@@ -386,7 +451,7 @@ export async function flow(sql: Sql) {
     ],
     stale: stale.map((row) => issueItem(row)),
     blocked: blocked.map((row) => issueItem(row)),
-    note: "The cumulative flow is reconstructed from created, started, completed, and canceled timestamps. Review is the issue's current state name.",
+    note: "Cumulative flow uses created, started, completed, and canceled timestamps. Review bands follow state-change history in Europe/London weeks, and fall back to the current state name only when an issue has no state events.",
   };
 }
 
@@ -410,15 +475,17 @@ export async function activity(sql: Sql, before: string | null, limit: number) {
       issueId: text(row.issue_id),
       identifier: text(row.identifier),
       title: text(row.title),
-      agentKey: text(row.agent_key),
+      agentKey: canonicalAgentKey(text(row.agent_key)),
     })),
+    timeZone: DEFAULT_TIME_ZONE,
   };
 }
 
-export async function patterns(sql: Sql) {
-  const hours = await sql`SELECT extract(hour FROM occurred_at AT TIME ZONE 'UTC')::int AS hour, count(*)::int AS count
+export async function patterns(sql: Sql, zone?: string) {
+  const name = zoneName(zone);
+  const hours = await sql`SELECT extract(hour FROM occurred_at AT TIME ZONE ${name})::int AS hour, count(*)::int AS count
     FROM issue_events GROUP BY 1 ORDER BY 1`;
-  const days = await sql`SELECT extract(dow FROM occurred_at AT TIME ZONE 'UTC')::int AS dow, count(*)::int AS count
+  const days = await sql`SELECT extract(dow FROM occurred_at AT TIME ZONE ${name})::int AS dow, count(*)::int AS count
     FROM issue_events GROUP BY 1 ORDER BY 1`;
   const byHour = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
   for (const row of hours) {
@@ -431,7 +498,7 @@ export async function patterns(sql: Sql) {
     const slot = byDow[num(row.dow)];
     if (slot) slot.count = num(row.count);
   }
-  return { byHour, byDow };
+  return { byHour, byDow, timeZone: name };
 }
 
 export interface IssueQuery {
@@ -448,6 +515,10 @@ export interface IssueQuery {
   blocked?: string;
   stale?: string;
   page?: string;
+  noagent?: string;
+  nopickup?: string;
+  unknownagent?: string;
+  noproject?: string;
 }
 
 export async function issueList(sql: Sql, query: IssueQuery) {
@@ -462,7 +533,11 @@ export async function issueList(sql: Sql, query: IssueQuery) {
     const slot = bind(term);
     where.push(`(i.identifier ILIKE ${slot} ESCAPE '\\' OR i.title ILIKE ${slot} ESCAPE '\\' OR coalesce(i.agent_key, '') ILIKE ${slot} ESCAPE '\\')`);
   }
-  if (query.agent) where.push(`i.agent_key = ${bind(query.agent)}`);
+  if (query.agent) {
+    const keys = agentKeysMatching(query.agent);
+    if (keys.length === 0) where.push("false");
+    else where.push(`lower(i.agent_key) IN (${keys.map((key) => bind(key)).join(", ")})`);
+  }
   if (query.project) where.push(`i.project_id = ${bind(query.project)}`);
   if (query.milestone) where.push(`i.milestone_id = ${bind(query.milestone)}`);
   if (query.state) where.push(`(i.state_type = ${bind(query.state)} OR i.state_name = ${bind(query.state)})`);
@@ -477,6 +552,13 @@ export async function issueList(sql: Sql, query: IssueQuery) {
   if (query.from) where.push(`i.created_at >= ${bind(query.from)}::timestamptz`);
   if (query.to) where.push(`i.created_at < ${bind(query.to)}::timestamptz`);
   if (query.blocked === "1") where.push("i.blocked");
+  if (query.noagent === "1") where.push("i.state_type = 'completed' AND (i.agent_key IS NULL OR i.agent_key = '')");
+  if (query.nopickup === "1") where.push("i.state_type = 'completed' AND i.agent_key IS NOT NULL AND i.agent_key <> '' AND i.picked_up_at IS NULL");
+  if (query.unknownagent === "1") {
+    const known = KNOWN_AGENTS.map((key) => bind(key)).join(", ");
+    where.push(`i.agent_key IS NOT NULL AND i.agent_key <> '' AND ${canonicalAgentSql("i.agent_key")} NOT IN (${known})`);
+  }
+  if (query.noproject === "1") where.push("i.project_id IS NULL");
   if (query.stale === "1") {
     where.push(
       "i.state_type = 'started' AND coalesce(i.state_name, '') NOT ILIKE '%review%' AND coalesce(i.updated_at, i.started_at) < now() - interval '7 days'",
@@ -551,14 +633,14 @@ export async function issueDetail(sql: Sql, id: string) {
 
 export async function meta(sql: Sql) {
   const [agentRows, projectRows, milestoneRows, stateRows, labelRows] = await Promise.all([
-    sql`SELECT DISTINCT agent_key FROM issues WHERE agent_key IS NOT NULL AND agent_key <> '' ORDER BY 1`,
+    sql`SELECT DISTINCT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key FROM issues WHERE agent_key IS NOT NULL AND agent_key <> '' ORDER BY 1`,
     sql`SELECT id, name FROM projects ORDER BY name`,
     sql`SELECT id, name, project_id FROM milestones ORDER BY name`,
     sql`SELECT DISTINCT state_name, state_type FROM issues WHERE state_name IS NOT NULL ORDER BY 1`,
     sql`SELECT id, name FROM labels WHERE is_group = false AND deleted_at IS NULL ORDER BY name`,
   ]);
   return {
-    agents: agentRows.map((row) => String(row.agent_key)),
+    agents: [...new Set(agentRows.map((row) => canonicalAgentKey(String(row.agent_key)) ?? String(row.agent_key)))].sort(),
     projects: projectRows.map((row) => ({ id: String(row.id), name: text(row.name) })),
     milestones: milestoneRows.map((row) => ({ id: String(row.id), name: text(row.name), projectId: text(row.project_id) })),
     states: stateRows.map((row) => ({ name: text(row.state_name), type: text(row.state_type) })),
@@ -584,7 +666,7 @@ export async function search(sql: Sql, q: string) {
       id: String(row.id),
       identifier: text(row.identifier),
       title: text(row.title),
-      agentKey: text(row.agent_key),
+      agentKey: canonicalAgentKey(text(row.agent_key)),
     })),
     projects: projectsFound.map((row) => ({ id: String(row.id), name: text(row.name) })),
     agents: agentsFound.map((row) => ({
@@ -598,5 +680,97 @@ export async function search(sql: Sql, q: string) {
       issueIdentifier: text(row.identifier),
       issueTitle: text(row.title),
     })),
+  };
+}
+
+export async function dataQuality(sql: Sql) {
+  const known = KNOWN_AGENTS.map((key) => `'${key}'`).join(", ");
+  const canonical = canonicalAgentSql("agent_key");
+  const rows = await sql`SELECT
+      count(*) FILTER (WHERE state_type = 'completed' AND deleted_at IS NULL AND (agent_key IS NULL OR agent_key = ''))::int AS completed_unattributed,
+      count(*) FILTER (WHERE state_type = 'completed' AND deleted_at IS NULL AND agent_key IS NOT NULL AND agent_key <> '' AND picked_up_at IS NULL)::int AS completed_no_pickup,
+      count(*) FILTER (WHERE deleted_at IS NULL AND agent_key IS NOT NULL AND agent_key <> '' AND ${sql.unsafe(canonical)} NOT IN (${sql.unsafe(known)}))::int AS unknown_agent,
+      count(*) FILTER (WHERE deleted_at IS NULL AND project_id IS NULL)::int AS no_project,
+      count(*) FILTER (WHERE deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM issue_events e WHERE e.issue_id = issues.id))::int AS no_events,
+      count(*) FILTER (WHERE deleted_at IS NULL AND created_at IS NOT NULL AND EXISTS (
+        SELECT 1 FROM issue_events e WHERE e.issue_id = issues.id
+      ) AND created_at < (
+        SELECT min(e.occurred_at) FROM issue_events e WHERE e.issue_id = issues.id
+      ) - interval '1 minute')::int AS history_starts_late
+    FROM issues`;
+  const row = rows[0] ?? {};
+  return {
+    knownAgents: [...KNOWN_AGENTS],
+    completedUnattributed: num(row.completed_unattributed),
+    completedNoPickup: num(row.completed_no_pickup),
+    unknownAgent: num(row.unknown_agent),
+    noProject: num(row.no_project),
+    noEvents: num(row.no_events),
+    historyStartsLate: num(row.history_starts_late),
+  };
+}
+
+export async function syncHealth(sql: Sql) {
+  const rows = await sql`SELECT cursor, github_status, last_error, updated_at FROM sync_state WHERE id = 1`;
+  const row = rows[0];
+  const cursor = row?.cursor && typeof row.cursor === "object" ? (row.cursor as { phase?: string }) : {};
+  const webhooks = await sql`SELECT
+      max(received_at) AS last_received,
+      count(*) FILTER (WHERE received_at >= now() - interval '24 hours')::int AS last_day,
+      count(*) FILTER (WHERE applied = false)::int AS unapplied
+    FROM webhook_receipts`;
+  const hook = webhooks[0] ?? {};
+  let runs: { id: string; startedAt: string | null; finishedAt: string | null; trigger: string | null; startPhase: string | null; endPhase: string | null; requests: number; error: string | null }[] = [];
+  let reconciliation: { checkedAt: string | null; linearCount: number | null; archiveCount: number | null; missingIds: unknown; staleIds: unknown } | null = null;
+  try {
+    const runRows = await sql`SELECT id, started_at, finished_at, trigger, start_phase, end_phase, requests, error
+      FROM sync_runs ORDER BY started_at DESC LIMIT 50`;
+    runs = runRows.map((item) => ({
+      id: String(item.id),
+      startedAt: text(item.started_at),
+      finishedAt: text(item.finished_at),
+      trigger: text(item.trigger),
+      startPhase: text(item.start_phase),
+      endPhase: text(item.end_phase),
+      requests: num(item.requests),
+      error: text(item.error),
+    }));
+  } catch {
+    runs = [];
+  }
+  try {
+    const recon = await sql`SELECT checked_at, linear_count, archive_count, missing_ids, stale_ids
+      FROM reconciliations ORDER BY checked_at DESC LIMIT 1`;
+    const latest = recon[0];
+    if (latest) {
+      reconciliation = {
+        checkedAt: text(latest.checked_at),
+        linearCount: latest.linear_count == null ? null : num(latest.linear_count),
+        archiveCount: latest.archive_count == null ? null : num(latest.archive_count),
+        missingIds: latest.missing_ids ?? [],
+        staleIds: latest.stale_ids ?? [],
+      };
+    }
+  } catch {
+    reconciliation = null;
+  }
+  const lastWebhook = text(hook.last_received);
+  const updatedAt = text(row?.updated_at);
+  const lastError = text(row?.last_error);
+  const freshest = [lastWebhook, updatedAt].filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
+  const ageMs = freshest ? Date.now() - Date.parse(freshest) : null;
+  const level = lastError ? "red" : ageMs == null ? "red" : ageMs <= 24 * 3_600_000 ? "green" : ageMs <= 72 * 3_600_000 ? "amber" : "red";
+  return {
+    phase: cursor.phase ?? "teams",
+    done: cursor.phase === "done",
+    githubStatus: text(row?.github_status) ?? "unknown",
+    lastError,
+    updatedAt,
+    lastWebhookAt: lastWebhook,
+    webhooksLast24h: num(hook.last_day),
+    unappliedReceipts: num(hook.unapplied),
+    freshness: level,
+    runs,
+    reconciliation,
   };
 }

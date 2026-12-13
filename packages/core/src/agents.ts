@@ -2,6 +2,57 @@ import type { AgentAttribution, LabelRef } from "./types.ts";
 
 const AGENT_NAME = /^agent:[a-z0-9][a-z0-9_-]*$/i;
 
+/**
+ * Loose Linear labels that predate the Agent group.
+ * Checked against the live archive on 2026-12-13: 15 issues stored as
+ * `mudkip` and 2 as `turtwig`, alongside grok and muse.
+ */
+export const AGENT_ALIASES: Readonly<Record<string, string>> = {
+  mudkip: "grok",
+  turtwig: "muse",
+};
+
+export const KNOWN_AGENTS = [
+  "grok",
+  "muse",
+  "dot",
+  "claude",
+  "antigravity",
+  "masterb8er",
+  "bgr8m8",
+  "lifesmart-junior",
+  "adens-bot",
+  "slopbot",
+  "opencode",
+  "humza",
+] as const;
+
+export function canonicalAgentKey(name: string | null | undefined): string | null {
+  if (!name) return null;
+  const key = agentKeyFromName(name);
+  if (!key) return null;
+  return AGENT_ALIASES[key] ?? key;
+}
+
+/** Stored keys that should match a filter for this agent, including aliases. */
+export function agentKeysMatching(name: string): string[] {
+  const canonical = canonicalAgentKey(name);
+  if (!canonical) return [];
+  const extras = Object.entries(AGENT_ALIASES)
+    .filter(([, target]) => target === canonical)
+    .map(([alias]) => alias);
+  return [...new Set([canonical, ...extras])];
+}
+
+/** SQL expression. `column` must be a fixed identifier such as `i.agent_key`. */
+export function canonicalAgentSql(column: string): string {
+  if (!/^[a-z_]+\.[a-z_]+$|^[a-z_]+$/.test(column)) throw new Error("invalid agent column");
+  const branches = Object.entries(AGENT_ALIASES)
+    .map(([alias, target]) => `WHEN '${alias}' THEN '${target}'`)
+    .join(" ");
+  return `CASE lower(${column}) ${branches} ELSE ${column} END`;
+}
+
 export interface IssueLabelInput {
   id: string;
   name: string;
@@ -66,7 +117,7 @@ export function attributeAgent(
     const chosen = inGroup[inGroup.length - 1];
     if (chosen) {
       return {
-        agentKey: agentKeyFromName(chosen.name),
+        agentKey: canonicalAgentKey(chosen.name),
         agentLabelId: chosen.id,
         source: "group",
       };
@@ -80,7 +131,7 @@ export function attributeAgent(
     const chosen = legacy[legacy.length - 1];
     if (chosen) {
       return {
-        agentKey: agentKeyFromName(chosen.name),
+        agentKey: canonicalAgentKey(chosen.name),
         agentLabelId: chosen.id,
         source: "legacy",
       };
@@ -102,7 +153,9 @@ export function pickupsFromComment(body: string, createdAt: string): PickupHit[]
   for (const match of body.matchAll(pattern)) {
     const raw = match[1];
     if (!raw) continue;
-    hits.push({ agentKey: agentKeyFromName(raw), pickedUpAt: createdAt });
+    const agentKey = canonicalAgentKey(raw);
+    if (!agentKey) continue;
+    hits.push({ agentKey, pickedUpAt: createdAt });
   }
   return hits;
 }
@@ -163,4 +216,36 @@ export function cycleTimeMs(pickedUpAt: string | null, completedAt: string | nul
 export function isReviewState(stateName: string | null, stateType: string | null): boolean {
   if (stateType === "completed" || stateType === "canceled") return false;
   return (stateName ?? "").toLowerCase().includes("review");
+}
+
+export interface StateChangePoint {
+  occurredAt: string;
+  toName: string | null;
+  toType?: string | null;
+}
+
+/**
+ * Whether an issue was in a review state at `at`, from ordered state changes.
+ * When no change has happened yet, `fallbackName` is the current state name.
+ */
+export function inReviewAt(
+  events: readonly StateChangePoint[],
+  at: string,
+  fallbackName: string | null,
+): boolean {
+  const atMs = Date.parse(at);
+  const ordered = events
+    .filter((event) => Number.isFinite(Date.parse(event.occurredAt)))
+    .slice()
+    .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt));
+  let name: string | null = null;
+  let seen = false;
+  for (const event of ordered) {
+    if (Date.parse(event.occurredAt) > atMs) break;
+    seen = true;
+    name = event.toName;
+    if (event.toType === "completed" || event.toType === "canceled") return false;
+  }
+  if (!seen) return ordered.length === 0 && isReviewState(fallbackName, null);
+  return isReviewState(name, null);
 }

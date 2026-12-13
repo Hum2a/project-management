@@ -92,6 +92,8 @@ export async function executeSync(env: Env, options: { nightly?: boolean; restar
   const state = await loadSync(sql);
   let cursor = state.cursor;
   if (options.restart || (options.nightly && cursor.phase === "done")) cursor = { ...INITIAL_CURSOR, extras: [] };
+  const trigger = options.nightly ? "cron" : options.restart ? "manual" : "continue";
+  const runId = await startSyncRun(sql, trigger, cursor.phase);
   const catalog = await loadCatalog(sql);
   let result;
   try {
@@ -105,6 +107,7 @@ export async function executeSync(env: Env, options: { nightly?: boolean; restar
   } catch (error) {
     const message = publicError(error);
     await saveSync(sql, cursor, null, message);
+    await finishSyncRun(sql, runId, cursor.phase, 0, message);
     return { phase: cursor.phase, done: false, paused: false, requests: 0, githubStatus: state.github_status, error: message };
   }
   for (const batch of result.batches) {
@@ -115,6 +118,8 @@ export async function executeSync(env: Env, options: { nightly?: boolean; restar
   }
   const githubStatus = result.githubStatus === "not-run" ? null : result.githubStatus;
   await saveSync(sql, result.cursor, githubStatus, result.error ?? null);
+  await finishSyncRun(sql, runId, result.cursor.phase, result.requests, result.error ? publicError(result.error) : null);
+  if (options.nightly && result.done) await recordArchiveCount(sql);
   return {
     phase: result.cursor.phase,
     done: result.done,
@@ -137,4 +142,39 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
   const nightly = controller.cron === NIGHTLY;
   if (!nightly && state.cursor.phase === "done") return;
   await executeSync(env, { nightly });
+}
+
+async function startSyncRun(sql: Sql, trigger: string, phase: string): Promise<string | null> {
+  try {
+    const rows = await sql`INSERT INTO sync_runs (trigger, start_phase, requests) VALUES (${trigger}, ${phase}, 0) RETURNING id`;
+    return rows[0] ? String(rows[0].id) : null;
+  } catch (error) {
+    if (!missingRelation(error)) throw error;
+    return null;
+  }
+}
+
+async function finishSyncRun(sql: Sql, id: string | null, phase: string, requests: number, error: string | null): Promise<void> {
+  if (!id) return;
+  try {
+    await sql`UPDATE sync_runs SET finished_at = now(), end_phase = ${phase}, requests = ${requests}, error = ${error} WHERE id = ${id}::bigint`;
+  } catch (caught) {
+    if (!missingRelation(caught)) throw caught;
+  }
+}
+
+async function recordArchiveCount(sql: Sql): Promise<void> {
+  try {
+    const rows = await sql`SELECT count(*)::int AS archive_count FROM issues WHERE deleted_at IS NULL`;
+    const archiveCount = rows[0]?.archive_count ?? 0;
+    await sql`INSERT INTO reconciliations (linear_count, archive_count, missing_ids, stale_ids, note)
+      VALUES (NULL, ${archiveCount}, '[]'::jsonb, '[]'::jsonb, 'archive count only; linear comparison is a later slice')`;
+  } catch (error) {
+    if (!missingRelation(error)) throw error;
+  }
+}
+
+function missingRelation(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("42P01") || /does not exist/i.test(message);
 }
