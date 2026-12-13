@@ -43,6 +43,41 @@ export { dedupeByKey, pruneGithubPending, statementsFor } from "./sql.ts";
 export type { Statement } from "./sql.ts";
 export { WebhookParseError, parseWebhook } from "./webhook.ts";
 export type { ParsedWebhook } from "./webhook.ts";
+export {
+  DIGEST_AGENTS,
+  DIGEST_CLAIM_STALE_MS,
+  DIGEST_CRONS,
+  DIGEST_FAILED,
+  DIGEST_SENDING,
+  DIGEST_SENT,
+  DASHBOARD_URL,
+  agentDashboardUrl,
+  assembleDigest,
+  canClaimDigestSend,
+  digestForceFlag,
+  digestRecipients,
+  digestSkipReason,
+  formatDigestDate,
+  isLondonDateKey,
+  londonCalendarDate,
+  londonDayBounds,
+  londonHour,
+  renderDigestHtml,
+  renderDigestText,
+  resolveDigestDate,
+  shouldSendDigestCron,
+} from "./digest.ts";
+export type {
+  DigestAgentSection,
+  DigestAssembleInput,
+  DigestCommentInput,
+  DigestConfig,
+  DigestEventInput,
+  DigestIssueRef,
+  DigestModel,
+  DigestSendRow,
+  DigestStartedCandidate,
+} from "./digest.ts";
 export { emptyChangeSet } from "./types.ts";
 export type {
   AgentAttribution,

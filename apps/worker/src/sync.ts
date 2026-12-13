@@ -7,6 +7,7 @@ import {
   type SyncCursor,
 } from "@pm/core";
 import { applyChangeSet, getSql, runStatements, text, type Sql } from "./db.ts";
+import { runDigestCron } from "./digest.ts";
 import type { Env } from "./env.ts";
 import { publicError } from "./env.ts";
 
@@ -125,6 +126,11 @@ export async function executeSync(env: Env, options: { nightly?: boolean; restar
 }
 
 export async function runScheduled(controller: ScheduledController, env: Env): Promise<void> {
+  try {
+    await runDigestCron(controller.cron, env);
+  } catch (error) {
+    console.error("digest cron failed", publicError(error));
+  }
   if (!env.DATABASE_URL || !env.LINEAR_API_KEY) return;
   const sql = getSql(env.DATABASE_URL);
   const state = await loadSync(sql);

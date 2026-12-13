@@ -26,17 +26,22 @@ npx wrangler secret put LINEAR_API_KEY -c apps/worker/wrangler.jsonc
 npx wrangler secret put LINEAR_WEBHOOK_SECRET -c apps/worker/wrangler.jsonc
 npx wrangler secret put ADMIN_TOKEN -c apps/worker/wrangler.jsonc
 npx wrangler secret put GITHUB_TOKEN -c apps/worker/wrangler.jsonc
+npx wrangler secret put RESEND_API_KEY -c apps/worker/wrangler.jsonc
 ```
 
-`GITHUB_TOKEN` is optional. Without it, the GitHub pending-issue count is skipped.
+`GITHUB_TOKEN` is optional. Without it, the GitHub pending-issue count is skipped. `RESEND_API_KEY` is optional until the nightly digest is turned on.
 
 | Variable | Required | Used for |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Neon connection string |
 | `LINEAR_API_KEY` | yes | GraphQL backfill. Send the key as the `Authorization` header value |
 | `LINEAR_WEBHOOK_SECRET` | yes | HMAC-SHA256 of the raw webhook body (`Linear-Signature`) |
-| `ADMIN_TOKEN` | yes | Bearer token for `POST /api/sync` when Access is not in front |
+| `ADMIN_TOKEN` | yes | Bearer token for `POST /api/sync` and the digest routes when Access is not in front |
 | `GITHUB_TOKEN` | no | Count `linear-pending` issues and is unused when absent |
+| `RESEND_API_KEY` | digest | Resend API key. Secret, not a wrangler var |
+| `DIGEST_ENABLED` | digest | Wrangler var. The digest sends only when this is the string `true` |
+| `DIGEST_TO` | digest | Wrangler var. Recipient addresses, comma-separated |
+| `DIGEST_FROM` | digest | Wrangler var. From address on a domain verified in Resend |
 
 Apply the schema:
 
@@ -79,6 +84,40 @@ Create a Cloudflare Access bypass for that path so Linear can reach it. The rout
 `POST /api/sync` is the manual backfill. It accepts a Cloudflare Access JWT (`Cf-Access-Jwt-Assertion`, RS256, issuer `https://<team>.cloudflareaccess.com`) or `Authorization: Bearer $ADMIN_TOKEN`. The dashboard Sync button uses the Access cookie when the site is behind Access, or a token stored in the tab.
 
 The nightly cron (`0 3 * * *`) starts or restarts a sync. `*/15 * * * *` continues a sync that has not finished. Each invocation does a small slice so it stays inside the free-plan subrequest budget.
+
+## Nightly digest
+
+One email per Europe/London calendar day, around 22:00 London time. `0 21 * * *` is 22:00 during British Summer Time, and `0 22 * * *` is 22:00 during GMT. The worker sends only when the London hour is 22, so the other of those two ticks does nothing. `*/15 * * * *` can retry a failed send until 23:00 London. The sync crons are unchanged.
+
+The digest is off unless `DIGEST_ENABLED` is `true` and `DIGEST_TO`, `DIGEST_FROM`, and `RESEND_API_KEY` are all set. Otherwise the cron logs and skips. Those three vars ship as empty placeholders in `wrangler.jsonc`. A deploy applies that file, so set the real values on the Worker for the deploy that should start sending. Do not commit addresses. `RESEND_API_KEY` stays a secret:
+
+```bash
+npx wrangler secret put RESEND_API_KEY -c apps/worker/wrangler.jsonc
+```
+
+Migration `0003_digest_sends.sql` adds `digest_sends` (`date` primary key, `sent_at`, `resend_email_id`, `status`). The cron inserts that row before calling Resend. A `sent` row blocks another send that day. A non-2xx response is stored as `failed`, and a later run the same night can claim it again. A fresh `sending` row blocks an overlapping cron. A `sending` row older than 10 minutes can be claimed again, so a crashed attempt does not silence the rest of the night. The mail is for the London day up to the moment it is sent.
+
+The mail covers that London day: issues completed, created, and moved to in progress, comments, and other notable events, grouped by `agent:*` label. It includes totals, a per-project breakdown, agents with no activity, and the open in-progress count. A day with no activity still sends a short quiet-day note. HTML and plain text both go out.
+
+Preview a date without sending. This needs `ADMIN_TOKEN` (or a Cloudflare Access JWT) and `DATABASE_URL`, and it does not require the digest to be enabled:
+
+```bash
+curl -X POST https://projects.humza.website/api/digest/preview \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"date":"2026-12-13"}'
+```
+
+Send for a date. `force` defaults to false and will not send again after a success. Pass `"force": true` only when a second copy is deliberate:
+
+```bash
+curl -X POST https://projects.humza.website/api/digest/send \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"date":"2026-12-13","force":false}'
+```
+
+Omit `date` to use the current London day. Apply migrations before the first send (`npm run db:migrate`).
 
 ## Agents
 

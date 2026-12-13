@@ -19,10 +19,19 @@
     "run_worker_first": ["/api", "/api/*"]
   },
   "routes": [{ "pattern": "projects.humza.website", "custom_domain": true }],
-  // Nightly refresh at 03:00 UTC. The quarter-hour trigger only continues a
-  // sync that has not finished, so a backfill can complete inside Workers'
-  // per-invocation subrequest cap without waiting a full day between pages.
+  // Placeholders only. A deploy uses these values, so the digest stays off
+  // until DIGEST_ENABLED, DIGEST_TO, and DIGEST_FROM are set for real.
+  // RESEND_API_KEY is a secret and is not stored here.
+  "vars": {
+    "DIGEST_ENABLED": "false",
+    "DIGEST_TO": "",
+    "DIGEST_FROM": ""
+  },
+  // 03:00 UTC restarts a finished sync. The quarter-hour trigger continues an
+  // unfinished sync, and during the 22:00 Europe/London hour it can retry a
+  // failed digest. 21:00 UTC is 22:00 London in BST; 22:00 UTC is 22:00 London
+  // in GMT. The worker sends only when the London hour is 22.
   "triggers": {
-    "crons": ["0 3 * * *", "*/15 * * * *"]
+    "crons": ["0 3 * * *", "*/15 * * * *", "0 21 * * *", "0 22 * * *"]
   }
 }
