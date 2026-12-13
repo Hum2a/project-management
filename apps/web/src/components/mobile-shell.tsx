@@ -7,7 +7,8 @@ import { Users } from "@/components/animate-ui/icons/users";
 import { CommandMenu } from "@/components/command-menu";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
-import { api } from "@/lib/api";
+import { api, useApi } from "@/lib/api";
+import type { SavedView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -22,6 +23,32 @@ const ChromeContext = createContext<{ openSearch: () => void }>({ openSearch: ()
 
 export function useChrome() {
   return useContext(ChromeContext);
+}
+
+function PinnedViews() {
+  const [tick, setTick] = useState(0);
+  const saved = useApi<{ views: SavedView[] }>(tick ? `/api/saved-views?t=${tick}` : "/api/saved-views");
+  const pinned = (saved.data?.views ?? []).filter((view) => view.pinned);
+  useEffect(() => {
+    const refresh = () => setTick((value) => value + 1);
+    window.addEventListener("pm-saved-views", refresh);
+    return () => window.removeEventListener("pm-saved-views", refresh);
+  }, []);
+  if (pinned.length === 0) return null;
+  return (
+    <div className="flex gap-2 overflow-x-auto border-t px-3 py-2" role="region" aria-label="Pinned views">
+      {pinned.map((view) => (
+        <NavLink
+          key={view.id}
+          to={view.query ? `/issues?${view.query}` : "/issues"}
+          className="shrink-0 rounded-full border px-3 py-1 text-xs"
+        >
+          {view.icon ? <span aria-hidden="true">{view.icon} </span> : null}
+          {view.name}
+        </NavLink>
+      ))}
+    </div>
+  );
 }
 
 function isDetail(pathname: string) {
@@ -66,6 +93,7 @@ export function MobileShell() {
     <ChromeContext.Provider value={{ openSearch: () => setSearchOpen(true) }}>
       <div data-testid="shell" data-layout="mobile" className="flex h-dvh flex-col overflow-hidden bg-background">
         <Outlet />
+        {detail ? null : <PinnedViews />}
         {detail ? null : (
           <nav
             role="tablist"

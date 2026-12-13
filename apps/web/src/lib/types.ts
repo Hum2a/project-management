@@ -1,3 +1,13 @@
+export interface SavedView {
+  id: string;
+  name: string;
+  query: string;
+  icon: string | null;
+  pinned: boolean;
+  sort: number;
+  updatedAt: string | null;
+}
+
 export interface IssueItem {
   id: string;
   identifier: string | null;

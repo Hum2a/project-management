@@ -11,6 +11,7 @@ import {
   DEFAULT_TIME_ZONE,
   isPullRequestUrl,
   issueFilterSql,
+  pageLimit,
   KNOWN_AGENTS,
   median,
   projectEta,
@@ -654,6 +655,7 @@ export interface IssueQuery {
   sort?: string;
   dir?: string;
   page?: string;
+  limit?: string;
   source?: string;
   scope?: string;
   kind?: string;
@@ -665,7 +667,7 @@ export interface IssueQuery {
 
 export async function issueList(sql: Sql, query: IssueQuery) {
   const filter = issueFilterSql(query);
-  const limit = 40;
+  const limit = pageLimit(query.limit);
   const offset = (filter.page - 1) * limit;
   const listSql = `SELECT ${ISSUE_COLUMNS} ${ISSUE_FROM} ${filter.whereSql} ${filter.orderSql} LIMIT ${limit} OFFSET ${offset}`;
   const countSql = `SELECT count(*)::int AS total FROM issues i ${filter.whereSql}`;

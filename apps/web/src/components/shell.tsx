@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { MobileShell } from "@/components/mobile-shell";
 import { useLayoutMode } from "@/hooks/use-layout";
 import { RefreshProvider } from "@/lib/refresh";
@@ -18,6 +18,7 @@ import { SourceFilter } from "@/components/source-filter";
 import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { api, useApi } from "@/lib/api";
+import type { SavedView } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -81,9 +82,19 @@ function DesktopShell() {
   const [token, setToken] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [themeSettingsOpen, setThemeSettingsOpen] = useState(false);
+  const [viewTick, setViewTick] = useState(0);
   const reducedMotion = useReducedMotion();
   const health = useApi<{ freshness?: string; lastError?: string | null }>("/api/sync");
+  const saved = useApi<{ views: SavedView[] }>(viewTick ? `/api/saved-views?t=${viewTick}` : "/api/saved-views");
   const navigate = useNavigate();
+  const location = useLocation();
+  const pinned = (saved.data?.views ?? []).filter((view) => view.pinned);
+
+  useEffect(() => {
+    const refresh = () => setViewTick((value) => value + 1);
+    window.addEventListener("pm-saved-views", refresh);
+    return () => window.removeEventListener("pm-saved-views", refresh);
+  }, []);
 
   useAppShortcuts({
     onOpenCommandPalette: () => setOpen(true),
@@ -146,6 +157,29 @@ function DesktopShell() {
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+          {pinned.length > 0 ? (
+            <SidebarGroup>
+              <SidebarGroupLabel>Views</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {pinned.map((view) => {
+                    const href = view.query ? `/issues?${view.query}` : "/issues";
+                    const active = location.pathname === "/issues" && location.search === (view.query ? `?${view.query}` : "");
+                    return (
+                      <SidebarMenuItem key={view.id}>
+                        <SidebarMenuButton asChild tooltip={view.name} isActive={active}>
+                          <NavLink to={href}>
+                            {view.icon ? <span aria-hidden="true">{view.icon}</span> : <Kanban className="size-4" size={16} />}
+                            <span>{view.name}</span>
+                          </NavLink>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ) : null}
           <SidebarGroup>
             <SidebarGroupLabel>Delight</SidebarGroupLabel>
             <SidebarGroupContent>
