@@ -16,7 +16,7 @@ export function FlowPage() {
       <Card>
         <CardHeader>
           <CardTitle>Cumulative flow</CardTitle>
-          <CardDescription>Review uses the issue’s current state name, because older review periods are not stored as their own timestamp.</CardDescription>
+          <CardDescription>Review time comes from state-change history. Weeks are Europe/London.</CardDescription>
         </CardHeader>
         <CardContent>
           <TrendChart

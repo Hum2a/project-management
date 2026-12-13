@@ -12,6 +12,7 @@ const FlowPage = lazy(() => import("@/views/flow").then((module) => ({ default: 
 const ActivityPage = lazy(() => import("@/views/activity").then((module) => ({ default: module.ActivityPage })));
 const IssuesPage = lazy(() => import("@/views/issues").then((module) => ({ default: module.IssuesPage })));
 const IssuePage = lazy(() => import("@/views/issue").then((module) => ({ default: module.IssuePage })));
+const SyncPage = lazy(() => import("@/views/sync").then((module) => ({ default: module.SyncPage })));
 
 function PageRoute({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
@@ -31,6 +32,7 @@ export function App() {
           <Route path="activity" element={<PageRoute><ActivityPage /></PageRoute>} />
           <Route path="issues" element={<PageRoute><IssuesPage /></PageRoute>} />
           <Route path="issues/:id" element={<PageRoute><IssuePage /></PageRoute>} />
+          <Route path="sync" element={<PageRoute><SyncPage /></PageRoute>} />
         </Route>
       </Routes>
     </BrowserRouter>

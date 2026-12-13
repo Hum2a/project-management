@@ -17,5 +17,7 @@ export function publicError(error: unknown): string {
     .replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted]")
     .replace(/lin_api_\w+/gi, "[redacted]")
     .replace(/\bre_[A-Za-z0-9]+/g, "[redacted]")
+    .replace(/\b(ghp|github_pat|gho|ghu|ghs)_[A-Za-z0-9_]+/g, "[redacted]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
     .slice(0, 400);
 }

@@ -1,16 +1,23 @@
 export { adminTokenMatches, bearerToken, timingSafeEqualString, verifyAccessJwt } from "./access.ts";
 export {
+  AGENT_ALIASES,
+  KNOWN_AGENTS,
   agentKeyFromName,
+  agentKeysMatching,
   attributeAgent,
+  canonicalAgentKey,
+  canonicalAgentSql,
   cycleTimeMs,
   earliestPickup,
   findAgentGroup,
+  inReviewAt,
   isAgentLabelName,
   isReviewState,
   median,
   pickupsFromComment,
   resolveIssueAgent,
 } from "./agents.ts";
+export type { StateChangePoint } from "./agents.ts";
 export { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
 export { GITHUB_PENDING_QUERY, githubSearchUrl, isPullRequestUrl, parseGithubPending } from "./github.ts";
 export {
@@ -31,7 +38,19 @@ export {
   readRateLimit,
   runSyncSlice,
 } from "./linear.ts";
-export { DURATION_BUCKETS, STALE_AFTER_MS, bucketDurations, completionStreak, projectEta } from "./metrics.ts";
+export {
+  DEFAULT_TIME_ZONE,
+  DURATION_BUCKETS,
+  METRIC_DEFINITIONS,
+  STALE_AFTER_MS,
+  allowRequest,
+  bucketDurations,
+  calendarDay,
+  completionStreak,
+  projectEta,
+  resolveTimeZone,
+} from "./metrics.ts";
+export type { RateBucket } from "./metrics.ts";
 export { SAMPLE_CATALOG, SAMPLE_NOTE, buildSampleChangeSet } from "./sample.ts";
 export {
   assertFreshTimestamp,
@@ -43,6 +62,7 @@ export { dedupeByKey, pruneGithubPending, statementsFor } from "./sql.ts";
 export type { Statement } from "./sql.ts";
 export {
   WebhookParseError,
+  receiptReplayAction,
   claimWebhookReceipt,
   markWebhookReceiptApplied,
   parseWebhook,

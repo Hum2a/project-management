@@ -1,24 +1,39 @@
 import { useMemo } from "react";
 
-function dayKey(date: Date): string {
+function londonToday(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/London",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const year = parts.find((part) => part.type === "year")?.value ?? "1970";
+  const month = parts.find((part) => part.type === "month")?.value ?? "01";
+  const day = parts.find((part) => part.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
+
+function shiftDay(iso: string, days: number): string {
+  const date = new Date(`${iso}T12:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
+}
+
+function weekday(iso: string): number {
+  return new Date(`${iso}T12:00:00.000Z`).getUTCDay();
 }
 
 export function Heatmap({ cells }: { cells: { date: string; count: number }[] }) {
   const { weeks, max } = useMemo(() => {
     const counts = new Map(cells.map((cell) => [cell.date, cell.count]));
-    const end = new Date();
-    end.setUTCHours(0, 0, 0, 0);
-    const start = new Date(end);
-    start.setUTCDate(start.getUTCDate() - end.getUTCDay() - 52 * 7);
+    const end = londonToday();
+    let cursor = shiftDay(end, -weekday(end) - 52 * 7);
     const columns: { date: string; count: number }[][] = [];
-    const cursor = new Date(start);
     while (cursor <= end) {
       const week: { date: string; count: number }[] = [];
       for (let day = 0; day < 7; day += 1) {
-        const key = dayKey(cursor);
-        week.push({ date: key, count: counts.get(key) ?? 0 });
-        cursor.setUTCDate(cursor.getUTCDate() + 1);
+        week.push({ date: cursor, count: counts.get(cursor) ?? 0 });
+        cursor = shiftDay(cursor, 1);
       }
       columns.push(week);
     }

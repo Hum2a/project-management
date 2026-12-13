@@ -13,7 +13,7 @@ import { CommandMenu } from "@/components/command-menu";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
-import { api } from "@/lib/api";
+import { api, useApi } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -42,7 +42,14 @@ const NAV = [
   { to: "/flow", label: "Flow", icon: ChartColumn, end: false },
   { to: "/activity", label: "Activity", icon: Activity, end: false },
   { to: "/issues", label: "Issues", icon: Kanban, end: false },
+  { to: "/sync", label: "Sync", icon: Activity, end: false },
 ] as const;
+
+function freshnessClass(level: string | undefined): string {
+  if (level === "green") return "bg-emerald-500";
+  if (level === "amber") return "bg-amber-500";
+  return "bg-red-500";
+}
 
 export function Shell() {
   const [open, setOpen] = useState(false);
@@ -52,6 +59,7 @@ export function Shell() {
   const [syncing, setSyncing] = useState(false);
   const [themeSettingsOpen, setThemeSettingsOpen] = useState(false);
   const reducedMotion = useReducedMotion();
+  const health = useApi<{ freshness?: string; lastError?: string | null }>("/api/sync");
   const navigate = useNavigate();
 
   useAppShortcuts({
@@ -116,6 +124,10 @@ export function Shell() {
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>
+          <NavLink to="/sync" className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
+            <span className={`size-2 rounded-full ${freshnessClass(health.data?.freshness)}`} />
+            <span>{health.data?.lastError ? "Sync error" : `Archive ${health.data?.freshness ?? "…"}`}</span>
+          </NavLink>
           <Button variant="outline" size="sm" disabled={syncing} onClick={() => void runSync()}>
             {syncing ? "Syncing…" : "Sync now"}
           </Button>
@@ -160,7 +172,7 @@ export function Shell() {
           <DialogHeader>
             <DialogTitle>Admin token</DialogTitle>
             <DialogDescription>
-              Stored in this tab only. Used for manual sync when Cloudflare Access is not in front of the API.
+              Stored in this tab only. The site is public on purpose. This token protects manual sync and receipt replay.
             </DialogDescription>
           </DialogHeader>
           <Input

@@ -3,6 +3,7 @@ import { AgentMark } from "@/components/agent-mark";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { agentLabel } from "@/lib/agents";
 import { useApi } from "@/lib/api";
 import { delta, formatDuration } from "@/lib/format";
@@ -25,8 +26,8 @@ export function AgentsPage() {
                 <TableHead className="text-right">Done</TableHead>
                 <TableHead className="text-right">WIP</TableHead>
                 <TableHead className="text-right">This week</TableHead>
-                <TableHead className="text-right">Cycle</TableHead>
-                <TableHead className="text-right">Lead</TableHead>
+                <TableHead className="text-right"><Hint label="Cycle" tip="Median time from the earliest pickup comment to done. Missing pickup is excluded." /></TableHead>
+                <TableHead className="text-right"><Hint label="Lead" tip="Median time from creation to done. Deleted issues are excluded." /></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -53,5 +54,16 @@ export function AgentsPage() {
         </div>
       )}
     </Page>
+  );
+}
+
+function Hint({ label, tip }: { label: string; tip: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="cursor-help underline decoration-dotted">{label}</span>
+      </TooltipTrigger>
+      <TooltipContent>{tip}</TooltipContent>
+    </Tooltip>
   );
 }

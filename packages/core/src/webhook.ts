@@ -49,6 +49,11 @@ async function sha256Hex(message: string): Promise<string> {
  * When it is missing, hash the raw body so two different payloads still apply
  * and an exact replay still collides.
  */
+/** Replaying a receipt that already applied is a no-op. */
+export function receiptReplayAction(applied: boolean): "noop" | "apply" {
+  return applied ? "noop" : "apply";
+}
+
 export async function webhookReceiptId(
   deliveryHeader: string | null | undefined,
   rawBody: string,

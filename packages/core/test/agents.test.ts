@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   attributeAgent,
+  canonicalAgentKey,
   cycleTimeMs,
   findAgentGroup,
+  inReviewAt,
   median,
   resolveIssueAgent,
 } from "../src/agents.ts";
@@ -71,6 +73,43 @@ describe("agent attribution", () => {
     });
     expect(resolved.agentKey).toBe("dot");
     expect(resolved.pickedUpAt).toBe("2026-05-02T10:00:00.000Z");
+  });
+
+  it("maps agent:mudkip to grok and agent:turtwig to muse", () => {
+    expect(canonicalAgentKey("agent:mudkip")).toBe("grok");
+    expect(canonicalAgentKey("turtwig")).toBe("muse");
+    const legacy = attributeAgent(
+      [{ id: "label-mudkip", name: "agent:mudkip" }],
+      SAMPLE_CATALOG,
+    );
+    expect(legacy).toMatchObject({ agentKey: "grok", source: "legacy" });
+    const grouped = attributeAgent(
+      [{ id: "label-turtwig", name: "agent:turtwig", parentId: "sample:label:group" }],
+      SAMPLE_CATALOG,
+    );
+    expect(grouped).toMatchObject({ agentKey: "muse", source: "group" });
+    const pickup = resolveIssueAgent({
+      labels: [],
+      catalog: SAMPLE_CATALOG,
+      comments: [{ body: "Picked up by agent:mudkip", createdAt: "2026-05-02T10:00:00.000Z" }],
+    });
+    expect(pickup.agentKey).toBe("grok");
+  });
+
+  it("reconstructs review periods that start and stop more than once", () => {
+    const events = [
+      { occurredAt: "2026-05-01T10:00:00.000Z", toName: "In Progress", toType: "started" },
+      { occurredAt: "2026-05-02T10:00:00.000Z", toName: "In Review", toType: "started" },
+      { occurredAt: "2026-05-03T10:00:00.000Z", toName: "In Progress", toType: "started" },
+      { occurredAt: "2026-05-04T10:00:00.000Z", toName: "In Review", toType: "started" },
+      { occurredAt: "2026-05-05T10:00:00.000Z", toName: "Done", toType: "completed" },
+    ];
+    expect(inReviewAt(events, "2026-05-02T12:00:00.000Z", "Done")).toBe(true);
+    expect(inReviewAt(events, "2026-05-03T12:00:00.000Z", "Done")).toBe(false);
+    expect(inReviewAt(events, "2026-05-04T12:00:00.000Z", "Done")).toBe(true);
+    expect(inReviewAt(events, "2026-05-05T12:00:00.000Z", "Done")).toBe(false);
+    expect(inReviewAt([], "2026-05-01T00:00:00.000Z", "In Review")).toBe(true);
+    expect(inReviewAt(events, "2026-04-01T00:00:00.000Z", "In Review")).toBe(false);
   });
 
   it("computes median cycle time from pickup to done", () => {
