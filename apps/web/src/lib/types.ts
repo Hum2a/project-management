@@ -185,6 +185,14 @@ export interface IssueDetail extends IssueItem {
   teamName: string | null;
   labels: { id?: string; name?: string }[];
   events: { id: string; eventType: string; occurredAt: string; actorName: string | null; source: string; payload: unknown }[];
+  relations?: {
+    id: string;
+    type: string;
+    role: string;
+    otherId: string | null;
+    otherIdentifier: string | null;
+    otherTitle: string | null;
+  }[];
   comments: { id: string; body: string | null; userName: string | null; createdAt: string | null; deletedAt: string | null }[];
   attachments: {
     id: string;

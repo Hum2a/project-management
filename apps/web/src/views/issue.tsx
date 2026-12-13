@@ -61,9 +61,15 @@ export function IssuePage() {
           <CardHeader>
             <CardTitle>Description</CardTitle>
           </CardHeader>
-          <CardContent><Markdown value={data.description} /></CardContent>
+          <CardContent>
+            <Markdown value={data.description} />
+            {descriptionHistoryNote(data.events) ? (
+              <p className="mt-3 text-sm text-muted-foreground">{descriptionHistoryNote(data.events)}</p>
+            ) : null}
+          </CardContent>
         </Card>
       ) : null}
+      <Relations relations={data.relations ?? []} />
       <Card data-testid="issue-timeline">
         <CardHeader>
           <CardTitle>{data.kind === "pull_request" ? "Tickets this pull request touches" : "Linked pull requests and issues"}</CardTitle>
@@ -152,6 +158,64 @@ export function IssuePage() {
         <pre className="mt-3 max-h-96 overflow-auto text-xs">{JSON.stringify(data.raw ?? {}, null, 2)}</pre>
       </details>
     </Page>
+  );
+}
+
+function descriptionHistoryNote(events: IssueDetail["events"]): string | null {
+  const bare = events.some((event) => {
+    if (event.eventType !== "description_changed") return false;
+    const payload = event.payload;
+    if (!payload || typeof payload !== "object") return true;
+    const record = payload as { from?: unknown; to?: unknown };
+    return typeof record.from !== "string" && typeof record.to !== "string";
+  });
+  return bare ? "Linear history records that the description changed, but not the old or new text." : null;
+}
+
+function Relations({ relations }: { relations: NonNullable<IssueDetail["relations"]> }) {
+  if (relations.length === 0) return null;
+  const blocks = relations.filter((row) => row.role === "blocks");
+  const blockedBy = relations.filter((row) => row.role === "blocked-by");
+  const rest = relations.filter((row) => row.role !== "blocks" && row.role !== "blocked-by");
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Relations</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {blocks.length > 0 || blockedBy.length > 0 ? (
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-start" role="region" aria-label="Dependency graph">
+            <RelationList title="Blocked by" rows={blockedBy} />
+            <span className="hidden text-center text-xs text-muted-foreground sm:block">read only</span>
+            <RelationList title="Blocks" rows={blocks} />
+          </div>
+        ) : null}
+        {rest.length > 0 ? <RelationList title="Other" rows={rest} /> : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function RelationList({ title, rows }: { title: string; rows: NonNullable<IssueDetail["relations"]> }) {
+  if (rows.length === 0) return <p className="text-sm text-muted-foreground">{title}: none</p>;
+  return (
+    <div>
+      <h3 className="mb-1 text-sm font-medium">{title}</h3>
+      <ul className="flex flex-col gap-1 text-sm">
+        {rows.map((row) => (
+          <li key={row.id}>
+            {row.otherId ? (
+              <Link to={`/issues/${encodeURIComponent(row.otherIdentifier ?? row.otherId)}`} className="hover:underline">
+                {row.otherIdentifier ?? row.otherId}
+              </Link>
+            ) : (
+              <span>{row.type}</span>
+            )}
+            {row.otherTitle ? <span className="text-muted-foreground"> {row.otherTitle}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

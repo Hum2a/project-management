@@ -190,6 +190,13 @@ export function historyNodeToEvents(
       );
     }
   }
+  if (record.updatedDescription === true) {
+    events.push(
+      event(issueId, "description_changed", occurredAt, actor, "history", `history:${id}:description`, {
+        updatedDescription: true,
+      }),
+    );
+  }
   const archived = bool(record.archived);
   if (archived != null) {
     events.push(

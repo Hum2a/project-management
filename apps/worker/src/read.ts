@@ -14,6 +14,7 @@ import {
   issuesToCsv,
   pageLimit,
   priorityLabel,
+  relationFromSide,
   KNOWN_AGENTS,
   median,
   projectEta,
@@ -700,6 +701,12 @@ export async function issueDetail(sql: Sql, id: string) {
     FROM issue_events WHERE issue_id = ${issueId} ORDER BY occurred_at ASC, id ASC`;
   const comments = await sql`SELECT id, body, user_name, created_at, deleted_at FROM comments WHERE issue_id = ${issueId} ORDER BY created_at ASC`;
   const attachments = await sql`SELECT id, title, url, source_type, created_at, deleted_at FROM attachments WHERE issue_id = ${issueId} ORDER BY created_at ASC`;
+  const relationRows = await sql`SELECT r.id, r.issue_id, r.related_issue_id, r.type, r.direction,
+      o.identifier, o.display_id, o.title
+    FROM issue_relations r
+    LEFT JOIN issues o ON o.id = CASE WHEN r.issue_id = ${issueId} THEN r.related_issue_id ELSE r.issue_id END
+    WHERE r.issue_id = ${issueId} OR r.related_issue_id = ${issueId}
+    ORDER BY r.type, r.id`;
   const linkRows = await sql`SELECT l.link_type, l.detected_by, l.confidence, l.from_ticket, l.to_ticket,
       o.id, o.display_id, o.identifier, o.title, o.kind, o.state_name, o.state_type, o.merged_at, o.url, o.source_kind, o.draft, o.ci_status
     FROM ticket_links l
@@ -767,6 +774,22 @@ export async function issueDetail(sql: Sql, id: string) {
       deletedAt: text(attachment.deleted_at),
       pullRequest: isPullRequestUrl(text(attachment.url)),
     })),
+    relations: relationRows.map((row) => {
+      const viewed = relationFromSide(issueId, {
+        issueId: String(row.issue_id),
+        relatedIssueId: text(row.related_issue_id),
+        type: text(row.type) ?? "related",
+        direction: text(row.direction) ?? "outgoing",
+      });
+      return {
+        id: String(row.id),
+        type: text(row.type) ?? "related",
+        role: viewed.role,
+        otherId: viewed.otherId,
+        otherIdentifier: text(row.display_id) ?? text(row.identifier),
+        otherTitle: text(row.title),
+      };
+    }),
   };
 }
 
@@ -800,19 +823,7 @@ export async function issueExport(sql: Sql, id: string) {
   const detail = await issueDetail(sql, id);
   if (!detail) return null;
   const { raw: _raw, ...rest } = detail;
-  const relations = await sql`SELECT id, issue_id, related_issue_id, type, direction
-    FROM issue_relations WHERE issue_id = ${detail.id} OR related_issue_id = ${detail.id}
-    ORDER BY type, id`;
-  return {
-    ...rest,
-    relations: relations.map((row) => ({
-      id: String(row.id),
-      issueId: text(row.issue_id),
-      relatedIssueId: text(row.related_issue_id),
-      type: text(row.type),
-      direction: text(row.direction),
-    })),
-  };
+  return rest;
 }
 
 export async function meta(sql: Sql, _filter: ReadFilter = ALL) {
