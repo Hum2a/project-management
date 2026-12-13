@@ -14,7 +14,7 @@
     "dev": "npm run dev -w @pm/web",
     "build": "npm run build -w @pm/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test -w @pm/core",
+    "test": "npm run test --workspaces --if-present",
     "db:migrate": "node scripts/db-migrate.mjs",
     "db:seed": "node scripts/db-seed.mjs",
     "dev:worker": "npm run dev -w @pm/worker"

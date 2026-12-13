@@ -2,7 +2,9 @@
 
 Archive of the Linear workspace behind [projects.humza.website](https://projects.humza.website). Issues are never deleted here: a Linear remove sets `deleted_at`, and archived issues stay with `archived_at`. The dashboard shows how much work each agent has done.
 
-The UI is shadcn/ui (Tailwind and Radix): dense sidebar, command palette (`⌘K`), dark mode first, and Recharts via the shadcn chart components. Navigation icons come from [animate-ui](https://animate-ui.com). Page frames expose `data-slot="page"` and `data-slot="page-effects"` for later effects.
+The UI is shadcn/ui (Tailwind and Radix): a dense sidebar on desktop, a separate phone shell (bottom tabs, large titles, cards, and sheets), command palette (`⌘K`, full-screen on a phone), dark mode first, and Recharts via the shadcn chart components. Navigation icons come from [animate-ui](https://animate-ui.com). Page frames expose `data-slot="page"` and `data-slot="page-effects"` for later effects.
+
+Every screen reads the Worker API (`/api/overview`, `/api/issues`, `/api/agents`, and the rest). The web bundle does not ship a sample archive. `npm run db:seed` is a local database fixture only, and it refuses to run when `NODE_ENV` or `PM_ENV` is `production`. A manifest and icons let the site be added to a home screen as “Project Management”. There is no service worker.
 
 ## Stack
 

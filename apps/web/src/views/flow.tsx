@@ -3,11 +3,13 @@ import { Page } from "@/components/page";
 import { BucketChart, TrendChart } from "@/components/series-chart";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useLayoutMode } from "@/hooks/use-layout";
 import { useSourcedApi } from "@/lib/api";
 import { shortDay } from "@/lib/format";
 import type { FlowResponse, IssueItem } from "@/lib/types";
 
 export function FlowPage() {
+  const mobile = useLayoutMode() === "mobile";
   const { data, error, loading } = useSourcedApi<FlowResponse>("/api/flow");
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Flow"><ErrorState message={error ?? "No data"} /></Page>;
@@ -19,21 +21,33 @@ export function FlowPage() {
           <CardDescription>Review time comes from state-change history. Weeks are Europe/London.</CardDescription>
         </CardHeader>
         <CardContent>
-          <TrendChart
-            data={data.cfd.map((row) => ({
-              label: shortDay(row.week),
-              backlog: row.backlog,
-              started: row.started,
-              review: row.review,
-              completed: row.completed,
-            }))}
-            config={{
-              backlog: { label: "Backlog", color: "var(--chart-3)" },
-              started: { label: "Started", color: "var(--chart-1)" },
-              review: { label: "Review", color: "var(--chart-4)" },
-              completed: { label: "Completed", color: "var(--chart-2)" },
-            }}
-          />
+          {mobile ? (
+            <TrendChart
+              tooltip="click"
+              markers
+              data={data.cfd.map((row) => ({ label: shortDay(row.week), started: row.started, completed: row.completed }))}
+              config={{
+                started: { label: "Started", color: "var(--chart-1)" },
+                completed: { label: "Completed", color: "var(--chart-2)" },
+              }}
+            />
+          ) : (
+            <TrendChart
+              data={data.cfd.map((row) => ({
+                label: shortDay(row.week),
+                backlog: row.backlog,
+                started: row.started,
+                review: row.review,
+                completed: row.completed,
+              }))}
+              config={{
+                backlog: { label: "Backlog", color: "var(--chart-3)" },
+                started: { label: "Started", color: "var(--chart-1)" },
+                review: { label: "Review", color: "var(--chart-4)" },
+                completed: { label: "Completed", color: "var(--chart-2)" },
+              }}
+            />
+          )}
         </CardContent>
       </Card>
       <div className="grid gap-3 lg:grid-cols-2">
@@ -42,13 +56,22 @@ export function FlowPage() {
             <CardTitle>Created vs completed</CardTitle>
           </CardHeader>
           <CardContent>
-            <TrendChart
-              data={data.throughput.map((row) => ({ label: shortDay(row.week), created: row.created, completed: row.completed }))}
-              config={{
-                created: { label: "Created", color: "var(--chart-1)" },
-                completed: { label: "Completed", color: "var(--chart-2)" },
-              }}
-            />
+            {mobile ? (
+              <TrendChart
+                tooltip="click"
+                markers
+                data={data.throughput.map((row) => ({ label: shortDay(row.week), completed: row.completed }))}
+                config={{ completed: { label: "Completed", color: "var(--chart-2)" } }}
+              />
+            ) : (
+              <TrendChart
+                data={data.throughput.map((row) => ({ label: shortDay(row.week), created: row.created, completed: row.completed }))}
+                config={{
+                  created: { label: "Created", color: "var(--chart-1)" },
+                  completed: { label: "Completed", color: "var(--chart-2)" },
+                }}
+              />
+            )}
           </CardContent>
         </Card>
         <Card>
@@ -56,7 +79,9 @@ export function FlowPage() {
             <CardTitle>Backlog age</CardTitle>
           </CardHeader>
           <CardContent>
-            <BucketChart data={data.backlogAge} color="var(--chart-3)" />
+            <div className={mobile ? "overflow-x-auto" : undefined}>
+              <BucketChart data={data.backlogAge} color="var(--chart-3)" tooltip={mobile ? "click" : "hover"} />
+            </div>
           </CardContent>
         </Card>
       </div>

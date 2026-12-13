@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router";
+import { MobileShell } from "@/components/mobile-shell";
+import { useLayoutMode } from "@/hooks/use-layout";
+import { RefreshProvider } from "@/lib/refresh";
 import { toast } from "sonner";
 import { Activity } from "@/components/animate-ui/icons/activity";
 import { ChartColumn } from "@/components/animate-ui/icons/chart-column";
@@ -63,6 +66,15 @@ function freshnessClass(level: string | undefined): string {
 }
 
 export function Shell() {
+  const mode = useLayoutMode();
+  return (
+    <RefreshProvider>
+      {mode === "mobile" ? <MobileShell /> : <DesktopShell />}
+    </RefreshProvider>
+  );
+}
+
+function DesktopShell() {
   const [open, setOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tokenOpen, setTokenOpen] = useState(false);
@@ -98,6 +110,7 @@ export function Shell() {
   }
 
   return (
+    <div data-testid="shell" data-layout="desktop" className="contents">
     <SidebarProvider>
       <Sidebar collapsible="icon">
         <SidebarHeader>
@@ -224,5 +237,6 @@ export function Shell() {
         </DialogContent>
       </Dialog>
     </SidebarProvider>
+    </div>
   );
 }

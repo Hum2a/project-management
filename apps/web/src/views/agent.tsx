@@ -1,5 +1,7 @@
 import { Link, useParams } from "react-router";
+import { MobileAgent } from "@/components/mobile/agent";
 import { AgentMark } from "@/components/agent-mark";
+import { useLayoutMode } from "@/hooks/use-layout";
 import { Heatmap } from "@/components/heatmap";
 import { IssueMeta, IssueTitle } from "@/components/issue-row";
 import { Page } from "@/components/page";
@@ -12,10 +14,12 @@ import { formatDuration, formatWhenTime, shortDay } from "@/lib/format";
 import type { AgentProfile } from "@/lib/types";
 
 export function AgentPage() {
+  const mode = useLayoutMode();
   const { key = "" } = useParams();
   const { data, error, loading } = useSourcedApi<AgentProfile>(key ? `/api/agents/${encodeURIComponent(key)}` : null);
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Agent"><ErrorState message={error ?? "No data"} /></Page>;
+  if (mode === "mobile") return <MobileAgent data={data} />;
   return (
     <Page
       title={agentLabel(data.agentKey)}

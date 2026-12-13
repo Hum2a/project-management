@@ -7,11 +7,13 @@ import { ErrorState, PageSkeleton } from "@/components/states";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { agentLabel } from "@/lib/agents";
+import { useLayoutMode } from "@/hooks/use-layout";
 import { useSourcedApi } from "@/lib/api";
 import { formatWhen, percent, shortDay } from "@/lib/format";
 import type { ProjectDetail } from "@/lib/types";
 
 export function ProjectPage() {
+  const mobile = useLayoutMode() === "mobile";
   const { id = "" } = useParams();
   const { data, error, loading } = useSourcedApi<ProjectDetail>(id ? `/api/projects/${encodeURIComponent(id)}` : null);
   if (loading) return <PageSkeleton />;
@@ -75,13 +77,22 @@ export function ProjectPage() {
             <CardTitle>Burn-up</CardTitle>
           </CardHeader>
           <CardContent>
-            <TrendChart
-              data={data.burnup.map((row) => ({ label: shortDay(row.week), scope: row.scope, completed: row.completed }))}
-              config={{
-                scope: { label: "Scope", color: "var(--chart-1)" },
-                completed: { label: "Completed", color: "var(--chart-2)" },
-              }}
-            />
+            {mobile ? (
+              <TrendChart
+                tooltip="click"
+                markers
+                data={data.burnup.map((row) => ({ label: shortDay(row.week), completed: row.completed }))}
+                config={{ completed: { label: "Completed", color: "var(--chart-2)" } }}
+              />
+            ) : (
+              <TrendChart
+                data={data.burnup.map((row) => ({ label: shortDay(row.week), scope: row.scope, completed: row.completed }))}
+                config={{
+                  scope: { label: "Scope", color: "var(--chart-1)" },
+                  completed: { label: "Completed", color: "var(--chart-2)" },
+                }}
+              />
+            )}
           </CardContent>
         </Card>
         <Card>
@@ -102,7 +113,12 @@ export function ProjectPage() {
             <CardTitle>Status</CardTitle>
           </CardHeader>
           <CardContent>
-            <BucketChart data={data.status.map((row) => ({ label: row.stateName ?? "Unknown", count: row.count }))} />
+            <div className={mobile ? "overflow-x-auto" : undefined}>
+              <BucketChart
+                tooltip={mobile ? "click" : "hover"}
+                data={data.status.map((row) => ({ label: row.stateName ?? "Unknown", count: row.count }))}
+              />
+            </div>
           </CardContent>
         </Card>
       </div>

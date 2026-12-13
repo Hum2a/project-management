@@ -1,5 +1,7 @@
 import { Link } from "react-router";
+import { MobileAgents } from "@/components/mobile/agents";
 import { AgentMark } from "@/components/agent-mark";
+import { useLayoutMode } from "@/hooks/use-layout";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -10,9 +12,11 @@ import { delta, formatDuration } from "@/lib/format";
 import type { AgentRow } from "@/lib/types";
 
 export function AgentsPage() {
+  const mode = useLayoutMode();
   const { data, error, loading } = useSourcedApi<{ agents: AgentRow[]; bySource?: { sourceKind: string; done: number; active: number }[] }>("/api/agents");
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Agents"><ErrorState message={error ?? "No data"} /></Page>;
+  if (mode === "mobile") return <MobileAgents agents={data.agents} />;
   return (
     <Page title="Agents" description="Work attributed from the agent label group, with the older agent:* labels as a fallback. Mirror duplicates are left out of the counts.">
       {data.bySource && data.bySource.length > 0 ? (

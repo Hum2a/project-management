@@ -5,13 +5,15 @@ import { BucketChart } from "@/components/series-chart";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { api, useSourcedApi, withSource } from "@/lib/api";
 import { useSearchParams } from "react-router";
+import { useLayoutMode } from "@/hooks/use-layout";
+import { api, useSourcedApi, withSource } from "@/lib/api";
 import { formatWhenTime } from "@/lib/format";
 import type { ActivityEvent, Patterns } from "@/lib/types";
 
 export function ActivityPage() {
   const [params] = useSearchParams();
+  const mobile = useLayoutMode() === "mobile";
   const patterns = useSourcedApi<Patterns>("/api/patterns");
   const initial = useSourcedApi<{ events: ActivityEvent[] }>("/api/activity");
   const [extra, setExtra] = useState<ActivityEvent[]>([]);
@@ -30,7 +32,14 @@ export function ActivityPage() {
             <CardTitle>Hour of day</CardTitle>
           </CardHeader>
           <CardContent>
-            <BucketChart data={patterns.data.byHour.map((row) => ({ label: String(row.hour), count: row.count }))} />
+            <div className={mobile ? "overflow-x-auto" : undefined}>
+              <div className={mobile ? "min-w-[36rem]" : undefined}>
+                <BucketChart
+                  tooltip={mobile ? "click" : "hover"}
+                  data={patterns.data.byHour.map((row) => ({ label: String(row.hour), count: row.count }))}
+                />
+              </div>
+            </div>
           </CardContent>
         </Card>
         <Card>
@@ -38,7 +47,11 @@ export function ActivityPage() {
             <CardTitle>Day of week</CardTitle>
           </CardHeader>
           <CardContent>
-            <BucketChart data={patterns.data.byDow.map((row) => ({ label: row.label, count: row.count }))} color="var(--chart-4)" />
+            <BucketChart
+              tooltip={mobile ? "click" : "hover"}
+              data={patterns.data.byDow.map((row) => ({ label: row.label, count: row.count }))}
+              color="var(--chart-4)"
+            />
           </CardContent>
         </Card>
       </div>
@@ -59,6 +72,7 @@ export function ActivityPage() {
           {last ? (
             <Button
               variant="outline"
+              className="min-h-11"
               disabled={loadingMore}
               onClick={() => {
                 setLoadingMore(true);

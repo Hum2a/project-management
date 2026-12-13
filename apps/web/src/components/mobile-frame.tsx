@@ -1,0 +1,107 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router";
+import { Search } from "@/components/animate-ui/icons/search";
+import { Button } from "@/components/ui/button";
+import { useChrome } from "@/components/mobile-shell";
+import { pullOffset, shouldRefresh } from "@/lib/pull";
+import { useRefresh } from "@/lib/refresh";
+import { cn } from "@/lib/utils";
+
+export function MobileFrame({
+  title,
+  description,
+  back,
+  children,
+}: {
+  title: string;
+  description?: string;
+  back?: boolean;
+  children: ReactNode;
+}) {
+  const navigate = useNavigate();
+  const { openSearch } = useChrome();
+  const { refresh, refreshing } = useRefresh();
+  const scroller = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  const [pull, setPull] = useState(0);
+  const pullRef = useRef(0);
+  const startY = useRef<number | null>(null);
+
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+    node.scrollTop = 0;
+    setCompact(false);
+  }, [title]);
+
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+
+    function onStart(event: TouchEvent) {
+      startY.current = event.touches[0]?.clientY ?? null;
+    }
+    function onMove(event: TouchEvent) {
+      if (startY.current == null) return;
+      const current = event.touches[0]?.clientY ?? startY.current;
+      const offset = pullOffset(current - startY.current, node?.scrollTop ?? 0);
+      if (offset > 0) event.preventDefault();
+      pullRef.current = offset;
+      setPull(offset);
+    }
+    function onEnd() {
+      const offset = pullRef.current;
+      startY.current = null;
+      pullRef.current = 0;
+      setPull(0);
+      if (shouldRefresh(offset)) refresh();
+    }
+
+    node.addEventListener("touchstart", onStart, { passive: true });
+    node.addEventListener("touchmove", onMove, { passive: false });
+    node.addEventListener("touchend", onEnd);
+    return () => {
+      node.removeEventListener("touchstart", onStart);
+      node.removeEventListener("touchmove", onMove);
+      node.removeEventListener("touchend", onEnd);
+    };
+  }, [refresh]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex items-end gap-2 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
+        {back ? (
+          <Button variant="ghost" className="size-11 shrink-0" aria-label="Back" onClick={() => navigate(-1)}>
+            <span aria-hidden className="text-lg">←</span>
+          </Button>
+        ) : null}
+        <div className="min-w-0 flex-1">
+          <h1 className={cn("font-semibold tracking-tight", compact ? "truncate text-base" : "line-clamp-2 text-3xl")}>{title}</h1>
+          {!compact && description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
+        </div>
+        <Button variant="ghost" className="size-11 shrink-0" data-testid="search-button" aria-label="Search" onClick={openSearch}>
+          <Search className="size-5" size={20} />
+        </Button>
+        <Button
+          variant="ghost"
+          className="size-11 shrink-0"
+          aria-label="Refresh"
+          disabled={refreshing}
+          onClick={() => refresh()}
+        >
+          <span className={cn("text-lg", refreshing && "motion-safe:animate-spin")}>↻</span>
+        </Button>
+      </header>
+      <div
+        ref={scroller}
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pb-4"
+        onScroll={(event) => setCompact(event.currentTarget.scrollTop > 28)}
+      >
+        <div style={{ height: pull }} className="overflow-hidden text-center text-xs text-muted-foreground">
+          {pull > 0 ? (shouldRefresh(pull) ? "Release to refresh" : "Pull to refresh") : null}
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
