@@ -5,6 +5,7 @@ import { TimeTravelBar } from "@/components/time-travel-bar";
 import { AnimatedNumber } from "@/components/animated-number";
 import { CaptureCard } from "@/components/export-png";
 import { LiveActivityTicker } from "@/components/live-activity-ticker";
+import { WorkspaceHeatmap } from "@/components/workspace-heatmap";
 import { MobileOverview } from "@/components/mobile/overview";
 import { OverviewLayoutDialog } from "@/components/overview-layout-dialog";
 import { Page } from "@/components/page";
@@ -160,6 +161,7 @@ export function OverviewPage() {
       <TimeTravelBar />
       <OverviewLayoutDialog open={layoutOpen} onOpenChange={setLayoutOpen} onSave={setLayout} />
       <div className="flex flex-col" style={{ gap: "var(--layout-gap)" }}>
+        <WorkspaceHeatmap />
         {layout.order.map((id) => {
           if (!layout.visible[id]) return null;
           const section = sections[id];

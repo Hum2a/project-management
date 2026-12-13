@@ -992,3 +992,86 @@ export function milestoneTimeline(
     .filter((row) => !filter.agentKey || row.agents.includes(filter.agentKey))
     .sort((a, b) => (a.targetDate ?? "9999").localeCompare(b.targetDate ?? "9999"));
 }
+
+/* ---- Heatmap and streaks (#39) ---- */
+
+export function londonDayKey(epochMs: number): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: LONDON,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(epochMs));
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+export function completionHeatmap(
+  issues: readonly InsightIssue[],
+  agentKey?: string | null,
+): { date: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const issue of issues) {
+    if (issue.stateType !== "completed" || issue.deletedAt) continue;
+    if (agentKey && issue.agentKey !== agentKey) continue;
+    const at = ts(issue.completedAt);
+    if (at == null) continue;
+    const day = londonDayKey(at);
+    counts.set(day, (counts.get(day) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([date, count]) => ({ date, count })).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export interface StreakRow {
+  agentKey: string | null;
+  currentDays: number;
+  longestDays: number;
+  completed: number;
+}
+
+function streaksFor(days: ReadonlySet<string>, todayKey: string): { currentDays: number; longestDays: number } {
+  const sorted = [...days].sort();
+  let longest = 0;
+  let run = 0;
+  let previous: number | null = null;
+  for (const day of sorted) {
+    const at = Date.parse(`${day}T00:00:00Z`);
+    run = previous != null && at - previous === DAY_MS ? run + 1 : 1;
+    longest = Math.max(longest, run);
+    previous = at;
+  }
+  let current = 0;
+  let cursor = Date.parse(`${todayKey}T00:00:00Z`);
+  if (!days.has(todayKey)) cursor -= DAY_MS;
+  while (days.has(new Date(cursor).toISOString().slice(0, 10))) {
+    current += 1;
+    cursor -= DAY_MS;
+  }
+  return { currentDays: current, longestDays: longest };
+}
+
+export function agentStreaks(issues: readonly InsightIssue[], now: Date, top = 5): StreakRow[] {
+  const todayKey = londonDayKey(now.getTime());
+  const byAgent = new Map<string, { days: Set<string>; completed: number }>();
+  const allDays = new Set<string>();
+  let allCompleted = 0;
+  for (const issue of issues) {
+    if (issue.stateType !== "completed" || issue.deletedAt) continue;
+    const at = ts(issue.completedAt);
+    if (at == null) continue;
+    const day = londonDayKey(at);
+    allDays.add(day);
+    allCompleted += 1;
+    if (issue.agentKey) {
+      const row = byAgent.get(issue.agentKey) ?? { days: new Set<string>(), completed: 0 };
+      row.days.add(day);
+      row.completed += 1;
+      byAgent.set(issue.agentKey, row);
+    }
+  }
+  const agents = [...byAgent.entries()]
+    .map(([agentKey, row]) => ({ agentKey, completed: row.completed, ...streaksFor(row.days, todayKey) }))
+    .sort((a, b) => b.completed - a.completed)
+    .slice(0, top);
+  return [{ agentKey: null, completed: allCompleted, ...streaksFor(allDays, todayKey) }, ...agents];
+}

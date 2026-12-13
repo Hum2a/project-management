@@ -279,3 +279,26 @@ describe("milestoneTimeline", () => {
     expect(milestoneTimeline([], [], new Date(), { agentKey: "muse" })).toEqual([]);
   });
 });
+
+import { agentStreaks, completionHeatmap } from "../src/insights.ts";
+
+describe("heatmap and streaks", () => {
+  const issues = [
+    issue({ id: "1", agentKey: "muse", stateType: "completed", completedAt: "2026-12-11T12:00:00Z" }),
+    issue({ id: "2", agentKey: "muse", stateType: "completed", completedAt: "2026-12-12T12:00:00Z" }),
+    issue({ id: "3", agentKey: "grok", stateType: "completed", completedAt: "2026-12-12T13:00:00Z" }),
+    issue({ id: "4", agentKey: "grok", stateType: "completed", completedAt: "2026-12-13T09:00:00Z" }),
+  ];
+  it("counts completions per London day", () => {
+    expect(completionHeatmap(issues)).toEqual([
+      { date: "2026-12-11", count: 1 },
+      { date: "2026-12-12", count: 2 },
+      { date: "2026-12-13", count: 1 },
+    ]);
+  });
+  it("reports workspace and per-agent streaks", () => {
+    const rows = agentStreaks(issues, new Date("2026-12-13T12:00:00Z"));
+    expect(rows[0]).toMatchObject({ agentKey: null, currentDays: 3, longestDays: 3 });
+    expect(rows.find((row) => row.agentKey === "muse")).toMatchObject({ currentDays: 2, longestDays: 2 });
+  });
+});

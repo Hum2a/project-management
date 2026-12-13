@@ -26,9 +26,11 @@ function weekday(iso: string): number {
 export function Heatmap({
   cells,
   windowWeeks,
+  onDayClick,
 }: {
   cells: { date: string; count: number }[];
   windowWeeks?: number;
+  onDayClick?: (date: string) => void;
 }) {
   const { weeks, max } = useMemo(() => {
     const counts = new Map(cells.map((cell) => [cell.date, cell.count]));
@@ -85,7 +87,7 @@ export function Heatmap({
           {weeks.map((week, weekIndex) => (
             <div key={week[0]?.date ?? weekIndex} className="flex flex-col gap-0.5">
               {week.map((cell) =>
-                windowWeeks ? (
+                windowWeeks || onDayClick ? (
                   <button
                     key={cell.date}
                     type="button"
@@ -93,7 +95,7 @@ export function Heatmap({
                     aria-label={`${cell.date}: ${cell.count}`}
                     className="rounded-[2px]"
                     style={{ width: cellPx ?? 10, height: cellPx ?? 10, background: heatColor(cell.count, max) }}
-                    onClick={() => setPicked(`${cell.date}: ${cell.count}`)}
+                    onClick={() => (onDayClick ? onDayClick(cell.date) : setPicked(`${cell.date}: ${cell.count}`))}
                   />
                 ) : (
                   <span
