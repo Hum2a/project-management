@@ -45,3 +45,29 @@ stale when it is not in review and the age is at least 7 days.
 Effort is estimates, time to close, and pull requests. This archive does not
 store subscription prices, usage rates, or cost per issue. Cost tracking was
 declined: there is no settings table and no currency on agent pages.
+
+## Work types and specialisation
+
+Bug, Feature, Improvement, infra, and polish match label names
+case-insensitively. Any other label, including `agent:*`, counts as other.
+Each completed issue has one type. Analytics shows that mix per London week,
+per project, and per agent, and each agent's project mix beside it.
+
+## Period comparison
+
+Two inclusive Europe/London date ranges. Created counts issues whose
+`created_at` falls in the range. Completed counts completions. Median cycle
+time is completion minus pickup, and issues missing either timestamp are
+excluded. The delta is period A minus period B.
+
+## Cycles
+
+A cycle view appears only when the archive has cycles. Planned is every
+non-deleted issue with that `cycle_id`. Completion rate is completed divided
+by planned.
+
+## Workload balance
+
+Per agent: current started issues, queued issues in unstarted, backlog, or
+triage, and whole days since the latest completion. An agent with no work in
+progress and at least one queued issue is idle with queued work.

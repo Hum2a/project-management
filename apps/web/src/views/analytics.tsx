@@ -8,6 +8,7 @@ import { ReworkSection } from "@/views/analytics/rework";
 import { EffortSection } from "@/views/analytics/effort";
 import { MilestonesSection } from "@/views/analytics/milestones";
 import { LeaderboardSection } from "@/views/analytics/leaderboard";
+import { ComparePeriodsSection, CyclesSection, SpecialisationSection, WorkTypesSection, WorkloadSection } from "@/views/analytics/workspace";
 
 export function AnalyticsPage() {
   const { data, error, loading } = useInsights();
@@ -28,6 +29,11 @@ export function AnalyticsPage() {
       <ReworkSection data={data} />
       <EffortSection data={data} />
       <MilestonesSection data={data} />
+      <SpecialisationSection data={data} />
+      <ComparePeriodsSection data={data} />
+      <WorkTypesSection data={data} />
+      <CyclesSection data={data} />
+      <WorkloadSection data={data} />
     </Page>
   );
 }

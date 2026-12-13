@@ -302,3 +302,66 @@ describe("heatmap and streaks", () => {
     expect(rows.find((row) => row.agentKey === "muse")).toMatchObject({ currentDays: 2, longestDays: 2 });
   });
 });
+
+import { agentSpecialisation, cycleAnalytics, labelAnalytics, periodSummary, workloadBalance } from "../src/insights.ts";
+
+describe("periodSummary", () => {
+  it("summarises a window", () => {
+    const summary = periodSummary(
+      [
+        issue({ id: "1", agentKey: "muse", projectName: "Alpha", stateType: "completed", createdAt: "2026-12-01T00:00:00Z", pickedUpAt: "2026-12-02T00:00:00Z", completedAt: "2026-12-04T00:00:00Z" }),
+        issue({ id: "2", agentKey: "grok", projectName: "Alpha", stateType: "completed", createdAt: "2026-11-01T00:00:00Z", completedAt: "2026-12-05T00:00:00Z" }),
+      ],
+      Date.parse("2026-12-01T00:00:00Z"),
+      Date.parse("2026-12-31T00:00:00Z"),
+    );
+    expect(summary).toMatchObject({ created: 1, completed: 2, activeAgents: 2, medianCycleMs: 2 * 86_400_000 });
+    expect(summary.topProjects).toEqual([{ projectName: "Alpha", completed: 2 }]);
+  });
+});
+
+describe("work types", () => {
+  const issues = [
+    issue({ id: "1", agentKey: "muse", stateType: "completed", projectName: "Alpha", labels: ["Bug", "agent:muse"], completedAt: "2026-12-02T12:00:00Z" }),
+    issue({ id: "2", agentKey: "muse", stateType: "completed", projectName: "Alpha", labels: ["Feature"], completedAt: "2026-12-02T18:00:00Z" }),
+    issue({ id: "3", agentKey: "muse", stateType: "completed", projectName: "Beta", labels: [], completedAt: "2026-12-09T12:00:00Z" }),
+  ];
+  it("mixes completed work by project and one type label", () => {
+    const rows = agentSpecialisation(issues);
+    expect(rows[0]?.byProject[0]).toMatchObject({ name: "Alpha", count: 2 });
+    expect(rows[0]?.byLabel.map((row) => row.name).sort()).toEqual(["Bug", "Feature", "other"]);
+  });
+  it("groups completed issues by London week, project, and agent", () => {
+    const report = labelAnalytics(issues);
+    expect(report.weeks.map((week) => week.week)).toEqual(["2026-12-07", "2026-11-30"]);
+    expect(report.byProject.find((row) => row.name === "Alpha")?.counts.map((row) => row.type).sort()).toEqual(["Bug", "Feature"]);
+    expect(report.byAgent[0]?.agentKey).toBe("muse");
+  });
+});
+
+describe("cycles and workload", () => {
+  it("hides cycle stats when there are no cycles and rates the rest", () => {
+    expect(cycleAnalytics([], [])).toEqual([]);
+    const rows = cycleAnalytics(
+      [{ id: "c1", name: "Cycle 1", number: 1, startsAt: null, endsAt: null }],
+      [
+        issue({ id: "1", cycleId: "c1", stateType: "completed" }),
+        issue({ id: "2", cycleId: "c1", stateType: "unstarted" }),
+        issue({ id: "3", cycleId: "c1", stateType: "started", deletedAt: "2026-01-01T00:00:00Z" }),
+      ],
+    );
+    expect(rows[0]).toMatchObject({ planned: 2, completed: 1, rate: 0.5 });
+  });
+  it("flags idle agents that still have queued work", () => {
+    const rows = workloadBalance(
+      [
+        issue({ id: "1", agentKey: "dot", stateType: "unstarted", stateName: "Todo" }),
+        issue({ id: "2", agentKey: "muse", stateType: "started", stateName: "In Progress" }),
+        issue({ id: "3", agentKey: "muse", stateType: "completed", completedAt: "2026-12-11T00:00:00Z" }),
+      ],
+      new Date("2026-12-13T00:00:00Z"),
+    );
+    expect(rows.find((row) => row.agentKey === "dot")).toMatchObject({ wip: 0, queued: 1, idleWithQueue: true, daysSinceCompletion: null });
+    expect(rows.find((row) => row.agentKey === "muse")).toMatchObject({ wip: 1, queued: 0, idleWithQueue: false, daysSinceCompletion: 2 });
+  });
+});

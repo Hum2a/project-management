@@ -1075,3 +1075,225 @@ export function agentStreaks(issues: readonly InsightIssue[], now: Date, top = 5
     .slice(0, top);
   return [{ agentKey: null, completed: allCompleted, ...streaksFor(allDays, todayKey) }, ...agents];
 }
+
+/* ---- Compare two periods (#41) ---- */
+
+export interface PeriodSummary {
+  created: number;
+  completed: number;
+  medianCycleMs: number | null;
+  activeAgents: number;
+  topProjects: { projectName: string; completed: number }[];
+}
+
+/** Inclusive London calendar days. `toDay` is the last day that counts. */
+export function londonDayRange(fromDay: string, toDay: string): { from: number; to: number } {
+  const [fy, fm, fd] = fromDay.split("-").map(Number);
+  const [ty, tm, td] = toDay.split("-").map(Number);
+  const next = addLondonDays(ty!, tm!, td!, 1);
+  return { from: londonMidnight(fy!, fm!, fd!), to: londonMidnight(next.y, next.m, next.d) };
+}
+
+export function periodSummary(issues: readonly InsightIssue[], fromMs: number, toMs: number): PeriodSummary {
+  const live = issues.filter((issue) => !issue.deletedAt);
+  const created = live.filter((issue) => inRange(ts(issue.createdAt), fromMs, toMs));
+  const completed = live.filter(
+    (issue) => issue.stateType === "completed" && inRange(ts(issue.completedAt), fromMs, toMs),
+  );
+  const cycles = completed
+    .map((issue) => {
+      const picked = ts(issue.pickedUpAt);
+      const done = ts(issue.completedAt);
+      return picked != null && done != null && done >= picked ? done - picked : null;
+    })
+    .filter((value): value is number => value != null);
+  const projects = new Map<string, number>();
+  for (const issue of completed) {
+    const name = issue.projectName ?? "No project";
+    projects.set(name, (projects.get(name) ?? 0) + 1);
+  }
+  return {
+    created: created.length,
+    completed: completed.length,
+    medianCycleMs: medianOf(cycles),
+    activeAgents: new Set(completed.map((issue) => issue.agentKey).filter(Boolean)).size,
+    topProjects: [...projects.entries()]
+      .map(([projectName, count]) => ({ projectName, completed: count }))
+      .sort((a, b) => b.completed - a.completed)
+      .slice(0, 5),
+  };
+}
+
+/* ---- Work-type labels (#33, #100) ---- */
+
+export const WORK_TYPE_LABELS = ["Bug", "Feature", "Improvement", "infra", "polish"] as const;
+
+export function workTypeOf(labels: readonly string[]): (typeof WORK_TYPE_LABELS)[number] | "other" {
+  for (const type of WORK_TYPE_LABELS) {
+    if (labels.some((label) => label.toLowerCase() === type.toLowerCase())) return type;
+  }
+  return "other";
+}
+
+export interface SpecialisationRow {
+  agentKey: string;
+  completed: number;
+  byProject: { name: string; count: number; share: number }[];
+  byLabel: { name: string; count: number; share: number }[];
+}
+
+export function agentSpecialisation(issues: readonly InsightIssue[]): SpecialisationRow[] {
+  const done = issues.filter((issue) => issue.agentKey && issue.stateType === "completed" && !issue.deletedAt);
+  const agents = [...new Set(done.map((issue) => issue.agentKey!))];
+  return agents
+    .map((agentKey) => {
+      const mine = done.filter((issue) => issue.agentKey === agentKey);
+      const projects = new Map<string, number>();
+      const labels = new Map<string, number>();
+      for (const issue of mine) {
+        const project = issue.projectName ?? "No project";
+        projects.set(project, (projects.get(project) ?? 0) + 1);
+        const type = workTypeOf(issue.labels);
+        const name = type === "other" ? "other" : type;
+        labels.set(name, (labels.get(name) ?? 0) + 1);
+      }
+      const mix = (map: Map<string, number>) =>
+        [...map.entries()]
+          .map(([name, count]) => ({ name, count, share: mine.length ? count / mine.length : 0 }))
+          .sort((a, b) => b.count - a.count);
+      return { agentKey, completed: mine.length, byProject: mix(projects), byLabel: mix(labels) };
+    })
+    .sort((a, b) => b.completed - a.completed);
+}
+
+export interface LabelCount {
+  type: string;
+  count: number;
+}
+
+export interface LabelAnalytics {
+  weeks: { week: string; counts: LabelCount[] }[];
+  byProject: { name: string; counts: LabelCount[] }[];
+  byAgent: { agentKey: string; counts: LabelCount[] }[];
+}
+
+function londonMonday(epochMs: number): string {
+  const key = londonDayKey(epochMs);
+  const [y, m, d] = key.split("-").map(Number);
+  const noon = londonMidnight(y!, m!, d!) + 12 * 60 * 60 * 1000;
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: LONDON, weekday: "short" }).format(new Date(noon));
+  const index = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(weekday);
+  const monday = addLondonDays(y!, m!, d!, -(index < 0 ? 0 : index));
+  return `${monday.y}-${String(monday.m).padStart(2, "0")}-${String(monday.d).padStart(2, "0")}`;
+}
+
+function countTypes(issues: readonly InsightIssue[]): LabelCount[] {
+  const counts = new Map<string, number>();
+  for (const issue of issues) {
+    const type = workTypeOf(issue.labels);
+    counts.set(type, (counts.get(type) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([type, count]) => ({ type, count }))
+    .sort((a, b) => b.count - a.count);
+}
+
+export function labelAnalytics(issues: readonly InsightIssue[]): LabelAnalytics {
+  const done = issues.filter((issue) => issue.stateType === "completed" && !issue.deletedAt && ts(issue.completedAt) != null);
+  const weeks = new Map<string, InsightIssue[]>();
+  const projects = new Map<string, InsightIssue[]>();
+  const agents = new Map<string, InsightIssue[]>();
+  for (const issue of done) {
+    const week = londonMonday(ts(issue.completedAt)!);
+    const bucket = weeks.get(week) ?? [];
+    bucket.push(issue);
+    weeks.set(week, bucket);
+    const project = issue.projectName ?? "No project";
+    const projectBucket = projects.get(project) ?? [];
+    projectBucket.push(issue);
+    projects.set(project, projectBucket);
+    if (issue.agentKey) {
+      const agentBucket = agents.get(issue.agentKey) ?? [];
+      agentBucket.push(issue);
+      agents.set(issue.agentKey, agentBucket);
+    }
+  }
+  return {
+    weeks: [...weeks.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .slice(0, 26)
+      .map(([week, rows]) => ({ week, counts: countTypes(rows) })),
+    byProject: [...projects.entries()]
+      .map(([name, rows]) => ({ name, counts: countTypes(rows) }))
+      .sort((a, b) => b.counts.reduce((sum, row) => sum + row.count, 0) - a.counts.reduce((sum, row) => sum + row.count, 0)),
+    byAgent: [...agents.entries()]
+      .map(([agentKey, rows]) => ({ agentKey, counts: countTypes(rows) }))
+      .sort((a, b) => b.counts.reduce((sum, row) => sum + row.count, 0) - a.counts.reduce((sum, row) => sum + row.count, 0)),
+  };
+}
+
+/* ---- Cycles (#101) ---- */
+
+export interface CycleStat {
+  id: string;
+  name: string | null;
+  number: number | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  planned: number;
+  completed: number;
+  rate: number | null;
+}
+
+export function cycleAnalytics(
+  cycles: readonly { id: string; name: string | null; number: number | null; startsAt: string | null; endsAt: string | null }[],
+  issues: readonly InsightIssue[],
+): CycleStat[] {
+  if (cycles.length === 0) return [];
+  return cycles.map((cycle) => {
+    const planned = issues.filter((issue) => issue.cycleId === cycle.id && !issue.deletedAt);
+    const completed = planned.filter((issue) => issue.stateType === "completed").length;
+    return {
+      ...cycle,
+      planned: planned.length,
+      completed,
+      rate: planned.length === 0 ? null : completed / planned.length,
+    };
+  });
+}
+
+/* ---- Idle and balance (#99) ---- */
+
+export interface WorkloadRow {
+  agentKey: string;
+  wip: number;
+  queued: number;
+  daysSinceCompletion: number | null;
+  idleWithQueue: boolean;
+}
+
+const QUEUED_STATES = new Set(["unstarted", "backlog", "triage"]);
+
+export function workloadBalance(issues: readonly InsightIssue[], now: Date): WorkloadRow[] {
+  const live = issues.filter((issue) => issue.agentKey && !issue.deletedAt);
+  const agents = [...new Set(live.map((issue) => issue.agentKey!))];
+  return agents
+    .map((agentKey) => {
+      const mine = live.filter((issue) => issue.agentKey === agentKey);
+      const wip = mine.filter((issue) => issue.stateType === "started").length;
+      const queued = mine.filter((issue) => issue.stateType != null && QUEUED_STATES.has(issue.stateType)).length;
+      const last = mine
+        .filter((issue) => issue.stateType === "completed")
+        .map((issue) => ts(issue.completedAt))
+        .filter((value): value is number => value != null)
+        .sort((a, b) => b - a)[0];
+      return {
+        agentKey,
+        wip,
+        queued,
+        daysSinceCompletion: last == null ? null : Math.max(0, Math.floor((now.getTime() - last) / DAY_MS)),
+        idleWithQueue: wip === 0 && queued > 0,
+      };
+    })
+    .sort((a, b) => Number(b.idleWithQueue) - Number(a.idleWithQueue) || b.queued - a.queued || b.wip - a.wip);
+}

@@ -11,7 +11,18 @@ const routes = [
   ["/issues", "Issues"],
   ["/issues/LAB-1", "LAB-1"],
   ["/sync", "Sync"],
+  ["/analytics", "Analytics"],
 ];
+
+test("analytics shows work mix and hides cycles when none exist", async ({ page }) => {
+  await page.goto("/analytics");
+  await expect(page.getByText("Agent specialisation")).toBeVisible();
+  await expect(page.getByText("Compare two periods")).toBeVisible();
+  await expect(page.getByText("Work types")).toBeVisible();
+  await expect(page.getByText("Workload balance")).toBeVisible();
+  await expect(page.getByText("Idle with queued work")).toBeVisible();
+  await expect(page.getByText("Cycle completion")).toHaveCount(0);
+});
 
 test("dashboard routes render seeded data", async ({ page }) => {
   const errors: string[] = [];
