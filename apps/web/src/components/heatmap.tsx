@@ -41,10 +41,29 @@ export function Heatmap({ cells }: { cells: { date: string; count: number }[] })
     return { weeks: columns, max: peak };
   }, [cells]);
 
+  const flat = weeks.flat();
+
   return (
     <div className="flex flex-col gap-2">
+      <table className="sr-only">
+        <caption>Activity counts by day for the last year</caption>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Completions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {flat.filter((cell) => cell.count > 0).map((cell) => (
+            <tr key={cell.date}>
+              <td>{cell.date}</td>
+              <td>{cell.count}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
       <div className="overflow-x-auto">
-        <div className="flex gap-0.5" role="img" aria-label="Activity over the last year">
+        <div className="flex gap-0.5" role="img" aria-hidden>
           {weeks.map((week, weekIndex) => (
             <div key={week[0]?.date ?? weekIndex} className="flex flex-col gap-0.5">
               {week.map((cell) => (
