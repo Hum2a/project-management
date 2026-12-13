@@ -597,3 +597,4 @@ export function digestParagraphFacts(model: DigestModel): Record<string, unknown
       openInProgress: agent.openInProgress,
     })),
   };
+}
