@@ -1,0 +1,62 @@
+import { Suspense, useMemo } from "react";
+import { Canvas } from "@react-three/fiber";
+import { OrbitControls, Sphere } from "@react-three/drei";
+import { useNavigate } from "react-router";
+import type { AgentRow, ProjectRow } from "@/lib/types";
+import { agentColor, agentLabel } from "@/lib/agents";
+
+export function GalaxyScene({ agents, projects }: { agents: AgentRow[]; projects: ProjectRow[] }) {
+  const navigate = useNavigate();
+  const nodes = useMemo(() => {
+    const agentNodes = agents.map((agent, index) => ({
+      id: agent.agentKey,
+      kind: "agent" as const,
+      position: [(index % 4) * 2.2 - 3, Math.floor(index / 4) * 1.5, 0] as [number, number, number],
+      size: 0.25 + Math.min(0.75, agent.done / 120),
+      color: agentColor(agent.agentKey),
+      path: `/agents/${encodeURIComponent(agent.agentKey.replace(/^agent:/, ""))}`,
+      label: agentLabel(agent.agentKey),
+    }));
+    const projectNodes = projects.slice(0, 10).map((project, index) => ({
+      id: project.id,
+      kind: "project" as const,
+      position: [3 + (index % 3) * 1.4, -2 + Math.floor(index / 3) * 1.2, -1] as [number, number, number],
+      size: 0.22 + Math.min(0.6, project.completedCount / 150),
+      color: "#5bb89a",
+      path: `/projects/${project.id}`,
+      label: project.name ?? "Project",
+    }));
+    return [...agentNodes, ...projectNodes];
+  }, [agents, projects]);
+
+  return (
+    <div className="h-[min(70vh,520px)] w-full overflow-hidden rounded-xl border">
+      <Canvas camera={{ position: [0, 0, 8], fov: 50 }}>
+        <color attach="background" args={["#0c0c0f"]} />
+        <ambientLight intensity={0.65} />
+        <pointLight position={[6, 6, 6]} intensity={1.2} />
+        <Suspense fallback={null}>
+          {nodes.map((node) => (
+            <Sphere
+              key={`${node.kind}-${node.id}`}
+              args={[node.size, 24, 24]}
+              position={node.position}
+              onClick={() => navigate(node.path)}
+              onPointerOver={(event) => {
+                event.stopPropagation();
+                document.body.style.cursor = "pointer";
+              }}
+              onPointerOut={() => {
+                document.body.style.cursor = "default";
+              }}
+            >
+              <meshStandardMaterial color={node.color} />
+            </Sphere>
+          ))}
+        </Suspense>
+        <OrbitControls enablePan={false} />
+      </Canvas>
+      <p className="sr-only">3D graph of agents and projects. Click a sphere to open it.</p>
+    </div>
+  );
+}

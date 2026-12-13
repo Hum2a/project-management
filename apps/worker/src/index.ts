@@ -34,6 +34,7 @@ import {
   projects,
   search,
   syncHealth,
+  yearRecap,
 } from "./read.ts";
 import { previewDigest, sendDigest } from "./digest.ts";
 import { executeSync, runScheduled } from "./sync.ts";
@@ -112,6 +113,10 @@ app.get("/api/issues/:id", async (c) => {
 });
 app.get("/api/meta", (c) => withDb(c, (sql) => meta(sql)));
 app.get("/api/search", (c) => withDb(c, (sql) => search(sql, c.req.query("q") ?? "")));
+app.get("/api/recap/:year", (c) => {
+  const year = Number.parseInt(c.req.param("year"), 10);
+  return withDb(c, (sql) => yearRecap(sql, year, resolveTimeZone(c.req.query("tz"))));
+});
 
 app.get("/api/sync", (c) => withDb(c, (sql) => syncHealth(sql)));
 

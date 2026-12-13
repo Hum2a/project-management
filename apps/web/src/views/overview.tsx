@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { AnimatedNumber } from "@/components/animated-number";
+import { LiveActivityTicker } from "@/components/live-activity-ticker";
 import { OverviewLayoutDialog } from "@/components/overview-layout-dialog";
 import { Page } from "@/components/page";
 import { TrendChart } from "@/components/series-chart";
@@ -42,6 +44,7 @@ export function OverviewPage() {
           description="Run a sync after the database migration. Sample rows stay out of production."
         />
       ) : null,
+    "live-activity": <LiveActivityTicker />,
     "stats-primary": (
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Issues" value={data.totals.created} hint={`${data.totals.archived} archived · ${data.totals.deleted} deleted`} />
@@ -133,7 +136,9 @@ function Stat({ label, value, hint, tip }: { label: string; value: string | numb
     <Card>
       <CardHeader className="pb-2">
         <CardDescription>{tip ? <Tip label={label} tip={tip} /> : label}</CardDescription>
-        <CardTitle className="text-3xl font-semibold tracking-tight tabular-nums">{value}</CardTitle>
+        <CardTitle className="text-3xl font-semibold tracking-tight tabular-nums">
+          {typeof value === "number" ? <AnimatedNumber value={value} /> : value}
+        </CardTitle>
       </CardHeader>
       {hint ? <CardContent className="text-muted-foreground">{hint}</CardContent> : null}
     </Card>
@@ -156,7 +161,9 @@ function Mini({ label, value, hint, href, tip }: { label: string; value: number;
     <Card className="h-full">
       <CardHeader className="pb-1">
         <CardDescription>{tip ? <Tip label={label} tip={tip} /> : label}</CardDescription>
-        <CardTitle className="text-xl tabular-nums">{value}</CardTitle>
+        <CardTitle className="text-xl tabular-nums">
+          <AnimatedNumber value={value} />
+        </CardTitle>
       </CardHeader>
       {hint ? <CardContent className="text-xs text-muted-foreground">{hint}</CardContent> : null}
     </Card>
