@@ -162,4 +162,12 @@ export interface IssueDetail extends IssueItem {
 export interface SearchResponse {
   issues: { id: string; identifier: string | null; title: string | null; agentKey: string | null }[];
   projects: { id: string; name: string | null }[];
+  agents: { agentKey: string | null; done: number }[];
+  comments: {
+    id: string;
+    body: string | null;
+    issueId: string;
+    issueIdentifier: string | null;
+    issueTitle: string | null;
+  }[];
 }
