@@ -135,13 +135,14 @@ export interface ProjectDetail extends ProjectRow {
   blocked: IssueItem[];
   commits?: { week: string; commits: number }[];
   activity?: {
-    kind: "update" | "document";
+    kind: "update" | "document" | "milestone" | "issue";
     id: string;
     at: string | null;
     health: string | null;
     body: string | null;
     title: string | null;
     url: string | null;
+    identifier?: string | null;
   }[];
 }
 
