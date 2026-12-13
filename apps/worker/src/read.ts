@@ -4,6 +4,9 @@ import {
   calendarDay,
   canonicalAgentKey,
   canonicalAgentSql,
+  classifySearch,
+  headlineOptions,
+  likePattern,
   completionStreak,
   DEFAULT_TIME_ZONE,
   isPullRequestUrl,
@@ -641,28 +644,64 @@ export async function meta(sql: Sql) {
 }
 
 export async function search(sql: Sql, q: string) {
-  const term = `%${q.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
-  const issues = await sql`SELECT id, identifier, title, agent_key FROM issues
-    WHERE identifier ILIKE ${term} ESCAPE '\\' OR title ILIKE ${term} ESCAPE '\\'
-    ORDER BY updated_at DESC NULLS LAST LIMIT 8`;
+  const classified = classifySearch(q);
+  if (classified.mode === "empty") {
+    return { mode: classified.mode, issues: [], projects: [], agents: [], comments: [], documents: [] };
+  }
+  const ready = await sql`SELECT count(*)::int AS ready FROM information_schema.columns
+    WHERE table_schema = 'public' AND column_name = 'search_vector'
+      AND table_name IN ('issues', 'comments', 'documents')`;
+  const mode = classified.mode === "fulltext" && num(ready[0]?.ready) === 3 ? "fulltext" : "prefix";
+  const term = likePattern(classified.text);
   const projectsFound = await sql`SELECT id, name FROM projects WHERE name ILIKE ${term} ESCAPE '\\' ORDER BY name LIMIT 5`;
-  const agentsFound = await sql`SELECT agent_key, COUNT(*)::int AS done FROM issues
+  const agentsFound = await sql`SELECT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key, count(*)::int AS done FROM issues
     WHERE agent_key IS NOT NULL AND agent_key ILIKE ${term} ESCAPE '\\'
-    GROUP BY agent_key ORDER BY done DESC LIMIT 5`;
-  const commentsFound = await sql`SELECT c.id, c.body, i.id AS issue_id, i.identifier, i.title FROM comments c
-    INNER JOIN issues i ON i.id = c.issue_id
-    WHERE c.deleted_at IS NULL AND c.body ILIKE ${term} ESCAPE '\\'
-    ORDER BY c.created_at DESC NULLS LAST LIMIT 8`;
+    GROUP BY 1 ORDER BY done DESC LIMIT 5`;
+  const issues = mode === "fulltext"
+    ? await sql`SELECT id, identifier, title, agent_key,
+        ts_headline('english', coalesce(title, '') || ' ' || coalesce(description, ''), websearch_to_tsquery('english', ${classified.text}), ${headlineOptions()}) AS snippet
+      FROM issues
+      WHERE search_vector @@ websearch_to_tsquery('english', ${classified.text})
+        OR identifier ILIKE ${term} ESCAPE '\\'
+        OR title ILIKE ${term} ESCAPE '\\'
+      ORDER BY ts_rank(search_vector, websearch_to_tsquery('english', ${classified.text})) DESC NULLS LAST, updated_at DESC NULLS LAST
+      LIMIT 12`
+    : await sql`SELECT id, identifier, title, agent_key, left(coalesce(title, identifier, ''), 160) AS snippet FROM issues
+      WHERE identifier ILIKE ${term} ESCAPE '\\' OR title ILIKE ${term} ESCAPE '\\' OR coalesce(description, '') ILIKE ${term} ESCAPE '\\'
+      ORDER BY updated_at DESC NULLS LAST LIMIT 12`;
+  const commentsFound = mode === "fulltext"
+    ? await sql`SELECT c.id, c.body, i.id AS issue_id, i.identifier, i.title,
+        ts_headline('english', coalesce(c.body, ''), websearch_to_tsquery('english', ${classified.text}), ${headlineOptions()}) AS snippet
+      FROM comments c INNER JOIN issues i ON i.id = c.issue_id
+      WHERE c.deleted_at IS NULL AND c.search_vector @@ websearch_to_tsquery('english', ${classified.text})
+      ORDER BY ts_rank(c.search_vector, websearch_to_tsquery('english', ${classified.text})) DESC NULLS LAST
+      LIMIT 8`
+    : await sql`SELECT c.id, c.body, i.id AS issue_id, i.identifier, i.title, left(coalesce(c.body, ''), 160) AS snippet
+      FROM comments c INNER JOIN issues i ON i.id = c.issue_id
+      WHERE c.deleted_at IS NULL AND coalesce(c.body, '') ILIKE ${term} ESCAPE '\\'
+      ORDER BY c.created_at DESC NULLS LAST LIMIT 8`;
+  const documentsFound = mode === "fulltext"
+    ? await sql`SELECT id, title, project_id,
+        ts_headline('english', coalesce(title, '') || ' ' || coalesce(content, ''), websearch_to_tsquery('english', ${classified.text}), ${headlineOptions()}) AS snippet
+      FROM documents
+      WHERE deleted_at IS NULL AND search_vector @@ websearch_to_tsquery('english', ${classified.text})
+      ORDER BY ts_rank(search_vector, websearch_to_tsquery('english', ${classified.text})) DESC NULLS LAST
+      LIMIT 8`
+    : await sql`SELECT id, title, project_id, left(coalesce(title, ''), 160) AS snippet FROM documents
+      WHERE deleted_at IS NULL AND (coalesce(title, '') ILIKE ${term} ESCAPE '\\' OR coalesce(content, '') ILIKE ${term} ESCAPE '\\')
+      ORDER BY updated_at DESC NULLS LAST LIMIT 8`;
   return {
+    mode,
     issues: issues.map((row) => ({
       id: String(row.id),
       identifier: text(row.identifier),
       title: text(row.title),
       agentKey: canonicalAgentKey(text(row.agent_key)),
+      snippet: text(row.snippet),
     })),
     projects: projectsFound.map((row) => ({ id: String(row.id), name: text(row.name) })),
     agents: agentsFound.map((row) => ({
-      agentKey: text(row.agent_key),
+      agentKey: canonicalAgentKey(text(row.agent_key)),
       done: num(row.done),
     })),
     comments: commentsFound.map((row) => ({
@@ -671,7 +710,31 @@ export async function search(sql: Sql, q: string) {
       issueId: String(row.issue_id),
       issueIdentifier: text(row.identifier),
       issueTitle: text(row.title),
+      snippet: text(row.snippet),
     })),
+    documents: documentsFound.map((row) => ({
+      id: String(row.id),
+      title: text(row.title),
+      projectId: text(row.project_id),
+      snippet: text(row.snippet),
+    })),
+  };
+}
+
+export async function documentDetail(sql: Sql, id: string) {
+  const rows = await sql`SELECT d.id, d.title, d.content, d.project_id, d.url, d.updated_at, p.name AS project_name
+    FROM documents d LEFT JOIN projects p ON p.id = d.project_id
+    WHERE d.id = ${id} AND d.deleted_at IS NULL LIMIT 1`;
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    title: text(row.title),
+    content: text(row.content),
+    projectId: text(row.project_id),
+    projectName: text(row.project_name),
+    url: text(row.url),
+    updatedAt: text(row.updated_at),
   };
 }
 

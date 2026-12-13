@@ -166,7 +166,8 @@ export interface IssueDetail extends IssueItem {
 }
 
 export interface SearchResponse {
-  issues: { id: string; identifier: string | null; title: string | null; agentKey: string | null }[];
+  mode?: "empty" | "prefix" | "fulltext";
+  issues: { id: string; identifier: string | null; title: string | null; agentKey: string | null; snippet?: string | null }[];
   projects: { id: string; name: string | null }[];
   agents: { agentKey: string | null; done: number }[];
   comments: {
@@ -175,5 +176,12 @@ export interface SearchResponse {
     issueId: string;
     issueIdentifier: string | null;
     issueTitle: string | null;
+    snippet?: string | null;
+  }[];
+  documents?: {
+    id: string;
+    title: string | null;
+    projectId: string | null;
+    snippet: string | null;
   }[];
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
+import { SearchSnippet } from "@/components/search-snippet";
 import { api } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
 import { pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
@@ -32,7 +33,7 @@ const PAGES = [
 
 const ISSUE_PRESETS_KEY = "pm-issue-presets";
 
-const EMPTY_RESULTS: SearchResponse = { issues: [], projects: [], agents: [], comments: [] };
+const EMPTY_RESULTS: SearchResponse = { issues: [], projects: [], agents: [], comments: [], documents: [] };
 
 function readSavedViews(): { name: string; search: string }[] {
   try {
@@ -87,6 +88,8 @@ export function CommandMenu({
             projects: data.projects ?? [],
             agents: data.agents ?? [],
             comments: data.comments ?? [],
+            documents: data.documents ?? [],
+            mode: data.mode,
           }),
         )
         .catch(() => setResults(EMPTY_RESULTS));
@@ -250,6 +253,15 @@ export function CommandMenu({
             </CommandGroup>
           ) : null}
 
+          {!showDefault ? (
+            <CommandGroup heading="Search">
+              <CommandItem onSelect={() => go(`/search?q=${encodeURIComponent(query.trim())}`, query.trim(), "Search")}>
+                All results for “{query.trim()}”
+                {results.mode === "prefix" ? <span className="text-muted-foreground">direct match</span> : null}
+              </CommandItem>
+            </CommandGroup>
+          ) : null}
+
           {results.issues.length > 0 ? (
             <>
               <CommandSeparator />
@@ -260,7 +272,7 @@ export function CommandMenu({
                     onSelect={() => go(`/issues/${issue.identifier ?? issue.id}`, issue.identifier ?? issue.title ?? "Issue", "Issue")}
                   >
                     <span className="text-muted-foreground">{issue.identifier}</span>
-                    <span className="truncate">{issue.title}</span>
+                    <span className="truncate">{issue.snippet ? <SearchSnippet value={issue.snippet} /> : issue.title}</span>
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -272,6 +284,20 @@ export function CommandMenu({
               {results.projects.map((project) => (
                 <CommandItem key={project.id} onSelect={() => go(`/projects/${project.id}`, project.name ?? "Project", "Project")}>
                   {project.name}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+
+          {(results.documents ?? []).length > 0 ? (
+            <CommandGroup heading="Documents">
+              {(results.documents ?? []).map((document) => (
+                <CommandItem
+                  key={document.id}
+                  onSelect={() => go(`/documents/${document.id}`, document.title ?? "Document", "Document")}
+                >
+                  <span className="truncate">{document.title ?? "Document"}</span>
+                  <span className="truncate text-muted-foreground"><SearchSnippet value={document.snippet} /></span>
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -291,7 +317,7 @@ export function CommandMenu({
                   }
                 >
                   <span className="text-muted-foreground">{comment.issueIdentifier}</span>
-                  <span className="truncate">{snippet(comment.body)}</span>
+                  <span className="truncate">{comment.snippet ? <SearchSnippet value={comment.snippet} /> : snippet(comment.body)}</span>
                 </CommandItem>
               ))}
             </CommandGroup>

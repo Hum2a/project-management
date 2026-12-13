@@ -16,6 +16,8 @@ const SyncPage = lazy(() => import("@/views/sync").then((module) => ({ default: 
 const AchievementsPage = lazy(() => import("@/views/achievements").then((module) => ({ default: module.AchievementsPage })));
 const RecapPage = lazy(() => import("@/views/recap").then((module) => ({ default: module.RecapPage })));
 const GalaxyPage = lazy(() => import("@/views/galaxy").then((module) => ({ default: module.GalaxyPage })));
+const SearchPage = lazy(() => import("@/views/search").then((module) => ({ default: module.SearchPage })));
+const DocumentPage = lazy(() => import("@/views/document").then((module) => ({ default: module.DocumentPage })));
 
 function PageRoute({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
@@ -39,6 +41,8 @@ export function App() {
           <Route path="achievements" element={<PageRoute><AchievementsPage /></PageRoute>} />
           <Route path="recap/:year" element={<PageRoute><RecapPage /></PageRoute>} />
           <Route path="galaxy" element={<PageRoute><GalaxyPage /></PageRoute>} />
+          <Route path="search" element={<PageRoute><SearchPage /></PageRoute>} />
+          <Route path="documents/:id" element={<PageRoute><DocumentPage /></PageRoute>} />
         </Route>
       </Routes>
     </BrowserRouter>
