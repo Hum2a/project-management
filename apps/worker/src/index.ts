@@ -24,6 +24,7 @@ import {
   agentProfile,
   agents,
   dataQuality,
+  documentDetail,
   flow,
   issueDetail,
   issueList,
@@ -116,6 +117,12 @@ app.get("/api/search", (c) => withDb(c, (sql) => search(sql, c.req.query("q") ??
 app.get("/api/recap/:year", (c) => {
   const year = Number.parseInt(c.req.param("year"), 10);
   return withDb(c, (sql) => yearRecap(sql, year, resolveTimeZone(c.req.query("tz"))));
+});
+app.get("/api/documents/:id", async (c) => {
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  const detail = await documentDetail(getSql(c.env.DATABASE_URL), c.req.param("id"));
+  if (!detail) return c.json({ error: "not found" }, 404);
+  return c.json(detail);
 });
 
 app.get("/api/sync", (c) => withDb(c, (sql) => syncHealth(sql)));

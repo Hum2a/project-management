@@ -38,6 +38,8 @@ export {
   readRateLimit,
   runSyncSlice,
 } from "./linear.ts";
+export { classifySearch, headlineOptions, likePattern, splitMarks } from "./search-text.ts";
+export type { MarkPart, SearchMode } from "./search-text.ts";
 export {
   SEARCH_HINTS,
   applySearchToParams,
