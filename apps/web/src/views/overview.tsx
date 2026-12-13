@@ -1,10 +1,14 @@
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { OverviewLayoutDialog } from "@/components/overview-layout-dialog";
 import { Page } from "@/components/page";
 import { TrendChart } from "@/components/series-chart";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useApi } from "@/lib/api";
 import { delta, shortDay } from "@/lib/format";
+import { readOverviewLayout, type OverviewCardId } from "@/lib/overview-layout";
 import type { OverviewResponse } from "@/lib/types";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -17,6 +21,8 @@ const HINTS = {
 } as const;
 
 export function OverviewPage() {
+  const [layout, setLayout] = useState(readOverviewLayout);
+  const [layoutOpen, setLayoutOpen] = useState(false);
   const { data, error, loading } = useApi<OverviewResponse>("/api/overview");
   const quality = useApi<{
     completedUnattributed: number;
@@ -27,20 +33,24 @@ export function OverviewPage() {
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Overview"><ErrorState message={error ?? "No data"} /></Page>;
   const weeks = data.weeks.map((week) => ({ label: shortDay(week.week), created: week.created, completed: week.completed }));
-  return (
-    <Page title="Overview" description="Everything Linear has sent, including archived and deleted issues.">
-      {data.totals.created === 0 ? (
+
+  const sections: Record<OverviewCardId, ReactNode> = {
+    "empty-hint":
+      data.totals.created === 0 ? (
         <EmptyState
           title="No issues archived yet"
           description="Run a sync after the database migration. Sample rows stay out of production."
         />
-      ) : null}
+      ) : null,
+    "stats-primary": (
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Issues" value={data.totals.created} hint={`${data.totals.archived} archived · ${data.totals.deleted} deleted`} />
         <Stat label="Done" value={data.totals.completed} hint={`${delta(data.compare.thisCompleted, data.compare.lastCompleted)} vs last week`} />
         <Stat label="In flight" value={data.totals.inFlight} hint={`${data.totals.inProgress} in progress · ${data.totals.inReview} in review`} />
         <Stat label="Completion streak" value={`${data.streak.currentDays}d`} hint={`Longest ${data.streak.longestDays}d`} tip={HINTS.streak} />
       </div>
+    ),
+    "stats-mini": (
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Mini label="Created this week" value={data.compare.thisCreated} hint={delta(data.compare.thisCreated, data.compare.lastCreated)} />
         <Mini label="Blocked" value={data.totals.blocked} href="/issues?blocked=1" />
@@ -49,6 +59,8 @@ export function OverviewPage() {
         <Mini label="GitHub pending" value={data.github.pending} hint={data.github.status} />
         <Mini label="Linked PRs" value={data.github.linkedPullRequests} />
       </div>
+    ),
+    "weekly-chart": (
       <Card>
         <CardHeader>
           <CardTitle>Created and completed</CardTitle>
@@ -69,20 +81,49 @@ export function OverviewPage() {
           {data.sync.lastError ? <p className="mt-3 text-destructive">Last sync error: {data.sync.lastError}</p> : null}
         </CardContent>
       </Card>
-      {quality.data ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Data quality</CardTitle>
-            <CardDescription>Counts link to the matching issue list. Known agents are grok, muse, dot, claude, antigravity, masterb8er, bgr8m8, lifesmart-junior, adens-bot, slopbot, opencode, and humza. Legacy mudkip and turtwig labels count as grok and muse.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-sm">
-            <Link className="underline" to="/issues?noagent=1">Completed with no agent: {quality.data.completedUnattributed}</Link>
-            <Link className="underline" to="/issues?nopickup=1">Completed with no pickup: {quality.data.completedNoPickup}</Link>
-            <Link className="underline" to="/issues?unknownagent=1">Unknown agent: {quality.data.unknownAgent}</Link>
-            <Link className="underline" to="/issues?noproject=1">No project: {quality.data.noProject}</Link>
-          </CardContent>
-        </Card>
-      ) : null}
+    ),
+    "data-quality": quality.data ? (
+      <Card>
+        <CardHeader>
+          <CardTitle>Data quality</CardTitle>
+          <CardDescription>Counts link to the matching issue list. Known agents are grok, muse, dot, claude, antigravity, masterb8er, bgr8m8, lifesmart-junior, adens-bot, slopbot, opencode, and humza. Legacy mudkip and turtwig labels count as grok and muse.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <Link className="underline" to="/issues?noagent=1">
+            Completed with no agent: {quality.data.completedUnattributed}
+          </Link>
+          <Link className="underline" to="/issues?nopickup=1">
+            Completed with no pickup: {quality.data.completedNoPickup}
+          </Link>
+          <Link className="underline" to="/issues?unknownagent=1">
+            Unknown agent: {quality.data.unknownAgent}
+          </Link>
+          <Link className="underline" to="/issues?noproject=1">
+            No project: {quality.data.noProject}
+          </Link>
+        </CardContent>
+      </Card>
+    ) : null,
+  };
+
+  return (
+    <Page
+      title="Overview"
+      description="Everything Linear has sent, including archived and deleted issues."
+      actions={
+        <Button size="sm" variant="outline" onClick={() => setLayoutOpen(true)}>
+          Customize layout
+        </Button>
+      }
+    >
+      <OverviewLayoutDialog open={layoutOpen} onOpenChange={setLayoutOpen} onSave={setLayout} />
+      <div className="flex flex-col" style={{ gap: "var(--layout-gap)" }}>
+        {layout.order.map((id) => {
+          if (!layout.visible[id]) return null;
+          const section = sections[id];
+          return section ? <section key={id}>{section}</section> : null;
+        })}
+      </div>
     </Page>
   );
 }
