@@ -572,6 +572,20 @@ function esc(value: string): string {
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
 const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
 
+/** Items drawn under one agent. Counts above the list stay complete. */
+export const DIGEST_ITEMS_PER_AGENT = 10;
+
+/** Project rows before the rest collapse into a dashboard link. */
+export const DIGEST_PROJECTS_SHOWN = 12;
+
+/**
+ * Gmail clips HTML at 102KB. Rendered mail stays under this, with room to spare.
+ */
+export const DIGEST_HTML_MAX_BYTES = 80 * 1024;
+
+const TITLE_MAX = 80;
+const PROJECT_NAME_MAX = 48;
+
 function statsLine(model: DigestModel): string {
   const parts = [
     `${model.totals.completed} completed`,
@@ -583,42 +597,89 @@ function statsLine(model: DigestModel): string {
   return parts.join(" · ");
 }
 
+function clip(value: string, max: number): string {
+  const flat = value.replace(/\s+/g, " ").trim();
+  if (flat.length <= max) return flat;
+  return `${flat.slice(0, max - 1)}…`;
+}
+
 function issueLabel(issue: DigestIssueRef): string {
   const ident = issue.identifier ?? "Issue";
-  const title = issue.title ?? "Untitled";
+  const title = clip(issue.title ?? "Untitled", TITLE_MAX);
   return `${ident} ${title}`;
 }
 
 function renderIssueHtml(issue: DigestIssueRef, detail: string | null): string {
   const href = issueHref(issue);
   const ident = esc(issue.identifier ?? "Issue");
-  const title = esc(issue.title ?? "Untitled");
-  const project = esc(issue.projectName ?? "No project");
-  const identHtml = `<span style="font-family:${MONO};font-size:12px;color:#5e6ad2;">${ident}</span>`;
-  const titleHtml = `<span style="color:#202124;font-weight:600;"> ${title}</span>`;
-  const linked = href
-    ? `<a href="${esc(href)}" style="color:#5e6ad2;text-decoration:none;">${identHtml}</a><a href="${esc(href)}" style="color:#202124;text-decoration:none;">${titleHtml}</a>`
-    : `${identHtml}${titleHtml}`;
-  const extra = detail ? `<div style="margin-top:2px;color:#6b6f76;font-size:13px;line-height:1.4;">${esc(detail)}</div>` : "";
-  return `<tr><td style="padding:10px 0;border-top:1px solid #ececef;font-family:${FONT};">
-    <div style="font-size:14px;line-height:1.4;">${linked}</div>
-    <div style="margin-top:2px;color:#6b6f76;font-size:12px;line-height:1.4;">${project}</div>
-    ${extra}
-  </td></tr>`;
+  const title = esc(clip(issue.title ?? "Untitled", TITLE_MAX));
+  const project = esc(clip(issue.projectName ?? "No project", PROJECT_NAME_MAX));
+  const label = `<span style="font-family:${MONO};color:#5e6ad2;">${ident}</span> <span style="font-weight:600;">${title}</span>`;
+  const linked = href ? `<a href="${esc(href)}" style="color:#202124;text-decoration:none;">${label}</a>` : label;
+  const extra = detail ? ` <span style="color:#6b6f76;">${esc(clip(detail, 120))}</span>` : "";
+  return `<div style="padding:6px 0;border-top:1px solid #ececef;font-size:14px;line-height:1.4;">${linked} <span style="color:#6b6f76;font-size:12px;">${project}</span>${extra}</div>`;
+}
+
+interface ListedItem {
+  section: string;
+  html: string;
+  text: string;
+}
+
+function agentListedItems(agent: DigestAgentSection): ListedItem[] {
+  const items: ListedItem[] = [];
+  for (const issue of agent.completed) {
+    items.push({ section: "Completed", html: renderIssueHtml(issue, null), text: textIssue(issue, null) });
+  }
+  for (const issue of agent.created) {
+    items.push({ section: "Created", html: renderIssueHtml(issue, null), text: textIssue(issue, null) });
+  }
+  for (const issue of agent.started) {
+    items.push({ section: "Moved to in progress", html: renderIssueHtml(issue, null), text: textIssue(issue, null) });
+  }
+  for (const comment of agent.comments) {
+    const detail = comment.snippet ? `${comment.userName ?? "Someone"}: ${comment.snippet}` : comment.userName;
+    items.push({ section: "Comments", html: renderIssueHtml(comment.issue, detail), text: textIssue(comment.issue, detail) });
+  }
+  for (const item of agent.notable) {
+    items.push({ section: "Other", html: renderIssueHtml(item.issue, item.summary), text: textIssue(item.issue, item.summary) });
+  }
+  return items;
+}
+
+function agentCountLine(agent: DigestAgentSection): string {
+  const parts = [`${agent.completed.length} done`];
+  if (agent.created.length > 0) parts.push(`${agent.created.length} created`);
+  if (agent.started.length > 0) parts.push(`${agent.started.length} started`);
+  if (agent.comments.length > 0) parts.push(`${agent.comments.length} comments`);
+  if (agent.notable.length > 0) parts.push(`${agent.notable.length} other`);
+  parts.push(`${agent.openInProgress} open in progress`);
+  return parts.join(" · ");
+}
+
+function moreHtml(hidden: number, href: string): string {
+  if (hidden <= 0) return "";
+  return `<div style="margin-top:10px;font-size:13px;line-height:1.4;"><a href="${esc(href)}" style="color:#5e6ad2;text-decoration:none;font-weight:600;">and ${hidden} more</a></div>`;
+}
+
+function moreText(hidden: number, href: string): string[] {
+  if (hidden <= 0) return [];
+  return [`  and ${hidden} more`, `  ${href}`];
 }
 
 function sectionTable(title: string, rows: string): string {
   if (!rows) return "";
-  return `<div style="margin:18px 0 0;font-family:${FONT};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#6b6f76;">${esc(title)}</div>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">${rows}</table>`;
+  return `<div style="margin:14px 0 0;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#6b6f76;">${esc(title)}</div>${rows}`;
 }
 
-function renderActiveHtml(model: DigestModel): string {
-  const projectRows = model.projects
+function renderActiveHtml(model: DigestModel, itemLimit: number): string {
+  const shownProjects = model.projects.slice(0, DIGEST_PROJECTS_SHOWN);
+  const hiddenProjects = model.projects.length - shownProjects.length;
+  const projectRows = shownProjects
     .map((project) => {
       const bits = [`${project.completed} done`, `${project.created} created`, `${project.started} started`];
-      return `<tr><td style="padding:10px 0;border-top:1px solid #ececef;font-family:${FONT};">
-        <div style="font-size:14px;font-weight:600;color:#202124;">${esc(project.name)}</div>
+      return `<tr><td style="padding:8px 0;border-top:1px solid #ececef;">
+        <div style="font-size:14px;font-weight:600;color:#202124;">${esc(clip(project.name, PROJECT_NAME_MAX))}</div>
         <div style="margin-top:2px;font-size:12px;color:#6b6f76;">${esc(bits.join(" · "))}</div>
       </td></tr>`;
     })
@@ -629,24 +690,19 @@ function renderActiveHtml(model: DigestModel): string {
       const name = agent.href
         ? `<a href="${esc(agent.href)}" style="color:#202124;text-decoration:none;font-weight:600;">${esc(agent.name)}</a>`
         : `<span style="font-weight:600;color:#202124;">${esc(agent.name)}</span>`;
-      const completed = agent.completed.map((issue) => renderIssueHtml(issue, null)).join("");
-      const created = agent.created.map((issue) => renderIssueHtml(issue, null)).join("");
-      const started = agent.started.map((issue) => renderIssueHtml(issue, null)).join("");
-      const comments = agent.comments
-        .map((comment) => renderIssueHtml(comment.issue, comment.snippet ? `${comment.userName ?? "Someone"}: ${comment.snippet}` : comment.userName))
+      const items = agentListedItems(agent);
+      const shown = items.slice(0, itemLimit);
+      const hidden = items.length - shown.length;
+      const moreHref = agent.href ?? model.dashboardUrl;
+      const sections = ["Completed", "Created", "Moved to in progress", "Comments", "Other"]
+        .map((title) => sectionTable(title, shown.filter((item) => item.section === title).map((item) => item.html).join("")))
         .join("");
-      const notable = agent.notable.map((item) => renderIssueHtml(item.issue, item.summary)).join("");
-      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:16px;background:#ffffff;border:1px solid #e6e6e6;border-radius:12px;">
-        <tr><td style="padding:16px 18px 18px;font-family:${FONT};">
+      return `<div style="margin-top:16px;background:#ffffff;border:1px solid #e6e6e6;border-radius:12px;padding:16px 18px;">
           <div style="font-size:18px;line-height:1.3;">${name}</div>
-          <div style="margin-top:4px;font-size:13px;color:#6b6f76;">${agent.completed.length} done · ${agent.openInProgress} open in progress</div>
-          ${sectionTable("Completed", completed)}
-          ${sectionTable("Created", created)}
-          ${sectionTable("Moved to in progress", started)}
-          ${sectionTable("Comments", comments)}
-          ${sectionTable("Other", notable)}
-        </td></tr>
-      </table>`;
+          <div style="margin-top:4px;font-size:13px;color:#6b6f76;">${esc(agentCountLine(agent))}</div>
+          ${sections}
+          ${moreHtml(hidden, moreHref)}
+        </div>`;
     })
     .join("");
 
@@ -672,7 +728,8 @@ function renderActiveHtml(model: DigestModel): string {
   return emailDocument(model, statsLine(model), `
     ${card(`<div style="font-family:${FONT};font-size:13px;line-height:1.5;color:#6b6f76;">${esc(statsLine(model))}</div>
       ${projectRows ? `<div style="margin:16px 0 0;font-family:${FONT};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#6b6f76;">Projects</div>
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">${projectRows}</table>` : ""}`)}
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">${projectRows}</table>
+      ${moreHtml(hiddenProjects, model.dashboardUrl)}` : ""}`)}
     ${agentBlocks}
     ${card(`<div style="font-family:${FONT};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#6b6f76;">No activity</div>
       <div style="margin-top:6px;font-family:${FONT};font-size:14px;line-height:1.5;color:#202124;">${quiet || "Every tracked agent had something today."}</div>`)}
@@ -737,14 +794,26 @@ function emailDocument(model: DigestModel, preheader: string, body: string): str
 </html>`;
 }
 
+function utf8Size(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
 export function renderDigestHtml(model: DigestModel): string {
-  return model.hasActivity ? renderActiveHtml(model) : renderQuietHtml(model);
+  if (!model.hasActivity) return renderQuietHtml(model);
+  let limit = DIGEST_ITEMS_PER_AGENT;
+  let html = renderActiveHtml(model, limit);
+  while (utf8Size(html) > DIGEST_HTML_MAX_BYTES && limit > 0) {
+    limit -= 1;
+    html = renderActiveHtml(model, limit);
+  }
+  return html;
 }
 
 function textIssue(issue: DigestIssueRef, detail: string | null): string {
   const href = issueHref(issue);
-  const lines = [`  ${issueLabel(issue)} · ${issue.projectName ?? "No project"}`];
-  if (detail) lines.push(`    ${detail}`);
+  const project = clip(issue.projectName ?? "No project", PROJECT_NAME_MAX);
+  const lines = [`  ${issueLabel(issue)} · ${project}`];
+  if (detail) lines.push(`    ${clip(detail, 160)}`);
   if (href) lines.push(`    ${href}`);
   return lines.join("\n");
 }
@@ -769,26 +838,30 @@ export function renderDigestText(model: DigestModel): string {
   const lines: string[] = [model.subject, "", statsLine(model), "", `Dashboard: ${model.dashboardUrl}`, ""];
   if (model.projects.length > 0) {
     lines.push("Projects");
-    for (const project of model.projects) {
-      lines.push(`  ${project.name} — ${project.completed} done, ${project.created} created, ${project.started} started`);
+    for (const project of model.projects.slice(0, DIGEST_PROJECTS_SHOWN)) {
+      lines.push(`  ${clip(project.name, PROJECT_NAME_MAX)} — ${project.completed} done, ${project.created} created, ${project.started} started`);
+    }
+    if (model.projects.length > DIGEST_PROJECTS_SHOWN) {
+      lines.push(`  and ${model.projects.length - DIGEST_PROJECTS_SHOWN} more`);
+      lines.push(`  ${model.dashboardUrl}`);
     }
     lines.push("");
   }
   for (const agent of model.agents) {
-    lines.push(`${agent.name} — ${agent.completed.length} done, ${agent.openInProgress} open in progress`);
+    lines.push(`${agent.name} — ${agentCountLine(agent)}`);
+    const moreHref = agent.href ?? model.dashboardUrl;
     if (agent.href) lines.push(agent.href);
-    const blocks: Array<[string, string[]]> = [
-      ["Completed", agent.completed.map((issue) => textIssue(issue, null))],
-      ["Created", agent.created.map((issue) => textIssue(issue, null))],
-      ["Moved to in progress", agent.started.map((issue) => textIssue(issue, null))],
-      ["Comments", agent.comments.map((comment) => textIssue(comment.issue, comment.snippet ? `${comment.userName ?? "Someone"}: ${comment.snippet}` : comment.userName))],
-      ["Other", agent.notable.map((item) => textIssue(item.issue, item.summary))],
-    ];
-    for (const [title, rows] of blocks) {
-      if (rows.length === 0) continue;
-      lines.push(`  ${title}`);
-      lines.push(...rows);
+    const items = agentListedItems(agent);
+    const shown = items.slice(0, DIGEST_ITEMS_PER_AGENT);
+    let section = "";
+    for (const item of shown) {
+      if (item.section !== section) {
+        section = item.section;
+        lines.push(`  ${section}`);
+      }
+      lines.push(item.text);
     }
+    lines.push(...moreText(items.length - shown.length, moreHref));
     lines.push("");
   }
   const quiet = model.quietAgents

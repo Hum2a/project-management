@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   DIGEST_AGENTS,
+  DIGEST_HTML_MAX_BYTES,
+  DIGEST_ITEMS_PER_AGENT,
   assembleDigest,
   canClaimDigestSend,
   digestForceFlag,
@@ -333,6 +335,61 @@ describe("digest grouping", () => {
     expect(text).toContain("Quiet day");
     expect(text).toContain("grok 2");
     expect(text).not.toContain("Completed");
+  });
+
+  it("caps each agent at ten items and stays under Gmail's clip size", () => {
+    const longTitle = "Ship the archive ".repeat(40);
+    const completed = Array.from({ length: 200 }, (_, index) =>
+      issue("grok", `HUM-${index + 1}`, longTitle, "Atlas".repeat(20), `grok-${index}`),
+    );
+    const created = Array.from({ length: 40 }, (_, index) =>
+      issue("muse", `HUM-C${index + 1}`, longTitle, "Beacon", `muse-${index}`),
+    );
+    const full = assembleDigest({
+      date: "2026-12-13",
+      completed,
+      created,
+      events: [],
+      startedCandidates: [],
+      comments: [],
+      openInProgress: [{ agentKey: "grok", count: 9 }],
+    });
+    expect(full.agents[0]?.completed).toHaveLength(200);
+    const html = renderDigestHtml(full);
+    const text = renderDigestText(full);
+    expect(Buffer.byteLength(html, "utf8")).toBeLessThan(DIGEST_HTML_MAX_BYTES);
+    expect(DIGEST_HTML_MAX_BYTES).toBeLessThan(102 * 1024);
+    expect(html).toContain("200 done");
+    expect(html).toContain("and 190 more");
+    expect(html).toContain("https://projects.humza.website/agents/grok");
+    expect(html).toContain("HUM-1");
+    expect(html).not.toContain("HUM-11");
+    expect(html).toContain("and 30 more");
+    expect(text).toContain("and 190 more");
+    expect(text).toContain("https://projects.humza.website/agents/grok");
+    expect(text).not.toContain("HUM-11");
+    const grokLinks = html.match(/https:\/\/linear\.app\/issue\/HUM-\d+/g) ?? [];
+    expect(grokLinks).toHaveLength(DIGEST_ITEMS_PER_AGENT);
+
+    const manyAgents = [...DIGEST_AGENTS];
+    const piled = manyAgents.flatMap((agent) =>
+      Array.from({ length: 80 }, (_, index) =>
+        issue(agent, `${agent.toUpperCase()}-${index + 1}`, longTitle, `Project ${index}`, `${agent}-${index}`),
+      ),
+    );
+    const crowded = assembleDigest({
+      date: "2026-12-13",
+      completed: piled,
+      created: piled,
+      events: [],
+      startedCandidates: [],
+      comments: [],
+      openInProgress: manyAgents.map((agentKey) => ({ agentKey, count: 4 })),
+    });
+    const crowdedHtml = renderDigestHtml(crowded);
+    expect(Buffer.byteLength(crowdedHtml, "utf8")).toBeLessThan(DIGEST_HTML_MAX_BYTES);
+    expect(crowdedHtml).toContain("and ");
+    expect(crowdedHtml).toContain("https://projects.humza.website");
   });
 
   it("builds the sample subject for a full day of completions", () => {
