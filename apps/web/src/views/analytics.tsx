@@ -5,6 +5,7 @@ import { useInsights } from "@/lib/insights";
 import { HealthSection } from "@/views/analytics/health";
 import { HandoffsSection } from "@/views/analytics/handoffs";
 import { ReworkSection } from "@/views/analytics/rework";
+import { EffortSection } from "@/views/analytics/effort";
 import { LeaderboardSection } from "@/views/analytics/leaderboard";
 
 export function AnalyticsPage() {
@@ -24,6 +25,7 @@ export function AnalyticsPage() {
       <HealthSection data={data} />
       <HandoffsSection data={data} />
       <ReworkSection data={data} />
+      <EffortSection data={data} />
     </Page>
   );
 }

@@ -179,3 +179,21 @@ describe("reworkByAgent", () => {
     expect(rows[0]?.reworkRate).toBe(1);
   });
 });
+
+import { effortByAgent } from "../src/insights.ts";
+
+describe("effortByAgent", () => {
+  it("totals points, cycle per point, priorities and gaps", () => {
+    const rows = effortByAgent([
+      issue({ id: "1", agentKey: "muse", stateType: "completed", estimate: 2, priority: 1, projectId: "p1", pickedUpAt: "2026-12-10T00:00:00Z", completedAt: "2026-12-12T00:00:00Z" }),
+      issue({ id: "2", agentKey: "muse", stateType: "completed", estimate: null, priority: null, projectId: "p1", completedAt: "2026-12-12T00:00:00Z" }),
+      issue({ id: "3", agentKey: "grok", stateType: "completed", estimate: 5, projectId: "p2", completedAt: "2026-12-12T00:00:00Z" }),
+    ], { projectId: "p1" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ completed: 2, points: 2, unestimated: 1, medianCyclePerPointMs: 86_400_000 });
+    expect(rows[0]?.byPriority).toEqual([
+      { priority: 1, label: "P1", count: 1 },
+      { priority: null, label: "None", count: 1 },
+    ]);
+  });
+});
