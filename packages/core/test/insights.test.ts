@@ -302,3 +302,22 @@ describe("heatmap and streaks", () => {
     expect(rows.find((row) => row.agentKey === "muse")).toMatchObject({ currentDays: 2, longestDays: 2 });
   });
 });
+
+import { agingWip } from "../src/insights.ts";
+
+describe("agingWip", () => {
+  it("ages started issues and flags stale ones", () => {
+    const rows = agingWip(
+      [
+        issue({ id: "1", agentKey: "muse", stateType: "started", stateName: "In Progress", pickedUpAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z" }),
+        issue({ id: "2", agentKey: "grok", stateType: "started", stateName: "In Review", startedAt: "2026-12-12T00:00:00Z", updatedAt: "2026-12-12T00:00:00Z" }),
+        issue({ id: "3", agentKey: "grok", stateType: "completed", completedAt: "2026-12-12T00:00:00Z" }),
+      ],
+      new Date("2026-12-13T00:00:00Z"),
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.issue.id).toBe("1");
+    expect(rows[0]?.stale).toBe(true);
+    expect(rows[1]?.stale).toBe(false);
+  });
+});

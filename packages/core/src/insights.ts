@@ -1075,3 +1075,25 @@ export function agentStreaks(issues: readonly InsightIssue[], now: Date, top = 5
     .slice(0, top);
   return [{ agentKey: null, completed: allCompleted, ...streaksFor(allDays, todayKey) }, ...agents];
 }
+
+/* ---- Aging WIP (#40) ---- */
+
+export interface AgingWipItem {
+  issue: InsightIssue;
+  ageMs: number;
+  stale: boolean;
+}
+
+export function agingWip(issues: readonly InsightIssue[], now: Date, staleAfterMs = 7 * DAY_MS): AgingWipItem[] {
+  return issues
+    .filter((issue) => issue.stateType === "started" && !issue.deletedAt)
+    .map((issue) => {
+      const since = ts(issue.pickedUpAt) ?? ts(issue.startedAt) ?? ts(issue.createdAt) ?? now.getTime();
+      const ageMs = Math.max(0, now.getTime() - since);
+      const touched = Math.max(ts(issue.updatedAt) ?? 0, ts(issue.startedAt) ?? 0);
+      const stale =
+        !/review/i.test(issue.stateName ?? "") && touched > 0 && now.getTime() - touched > staleAfterMs;
+      return { issue, ageMs, stale };
+    })
+    .sort((a, b) => b.ageMs - a.ageMs);
+}
