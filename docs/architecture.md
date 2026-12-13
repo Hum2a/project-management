@@ -1,0 +1,34 @@
+# Architecture
+
+```mermaid
+flowchart LR
+  Linear[Linear GraphQL and webhooks] --> Worker[Cloudflare Worker]
+  GitHub[GitHub search] --> Worker
+  Worker --> Neon[(Neon Postgres)]
+  Worker --> SPA[Vite React dashboard]
+  SPA --> Worker
+```
+
+The site at `projects.humza.website` is public. Read routes do not require a login. `ADMIN_TOKEN` protects manual sync and webhook replay. Details are in `docs/security.md`.
+
+## Worker
+
+`apps/worker` is one Cloudflare Worker. It serves the built SPA from Workers static assets and handles `/api` itself (`run_worker_first`).
+
+Read routes live in `apps/worker/src/read.ts`. They aggregate issues, events, and projects. Day and week buckets default to `Europe/London`. `agent:mudkip` and `agent:turtwig` are read as grok and muse.
+
+## Sync
+
+`runSyncSlice` in `packages/core` walks phases: teams, users, projects, labels, cycles, issues, issue extras (comments and history), GitHub pending issues, then done. Each invocation stops after a small request budget. A cron every 15 minutes continues an unfinished cursor. The 03:00 UTC cron starts a fresh pass when the cursor is already done.
+
+Before issue extras run, the worker adds up to 20 issues whose history is missing or starts later than `created_at`. History writes use `(source, external_id)`, so a retry does not duplicate events.
+
+Webhooks hit `POST /api/linear/webhook`. The signature and timestamp are checked before any write. Receipts are stored first with `applied = false`, then the changeset is applied.
+
+## Reconciliation
+
+After a sync reaches `done`, and on later crons while the cursor stays done, the worker pages Linear issue ids and `updatedAt` (at most three pages per invocation). It records missing and stale ids. It does not delete or update archive rows. The latest report is on `/sync`.
+
+## Attribution
+
+`packages/core/src/agents.ts` prefers the label group that actually contains `agent:*` children. A loose `agent:*` label is the fallback. A "Picked up by" comment fills `picked_up_at` and is used only when no label matched.

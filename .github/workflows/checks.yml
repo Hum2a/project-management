@@ -9,6 +9,22 @@ jobs:
   check:
     # ubuntu-latest is 26.04, which Playwright 1.57 cannot install browsers on.
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pm
+          POSTGRES_PASSWORD: pm
+          POSTGRES_DB: pm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pm -d pm"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://pm:pm@localhost:5432/pm
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,8 +34,11 @@ jobs:
       - name: Use npm 11
         run: npm install -g npm@11.6.2
       - run: npm ci
+      - run: npm run db:migrate
+      - run: npm run db:seed
       - run: npm run typecheck
       - run: npm run test
       - run: npm run build
+      - run: npm run check:bundle
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e -w @pm/web
+      - run: npm run test:e2e

@@ -103,6 +103,8 @@ export {
   resolveTimeZone,
 } from "./metrics.ts";
 export type { RateBucket } from "./metrics.ts";
+export { diffArchive } from "./reconcile.ts";
+export type { ArchiveDiff, Stamp } from "./reconcile.ts";
 export { SAMPLE_CATALOG, SAMPLE_NOTE, buildSampleChangeSet } from "./sample.ts";
 export {
   assertFreshTimestamp,
@@ -177,6 +179,7 @@ export type {
   ProjectProgress,
   StreakSummary,
   SyncCursor,
+  SyncExtra,
   SyncPhase,
   WeekCompare,
   WeekPoint,

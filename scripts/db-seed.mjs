@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless";
+import pg from "pg";
 import { buildSampleChangeSet } from "../packages/core/src/sample.ts";
 import { statementsFor } from "../packages/core/src/sql.ts";
 
@@ -13,7 +14,32 @@ if (!databaseUrl) {
   process.exit(1);
 }
 
-const sql = neon(databaseUrl);
+const local = /^postgres(ql)?:\/\//i.test(databaseUrl) && !databaseUrl.includes("neon.tech");
+const pool = local ? new pg.Pool({ connectionString: databaseUrl }) : null;
+const sql = local
+  ? Object.assign(
+      async (strings, ...values) => {
+        const text = strings.reduce((query, part, index) => query + part + (index < values.length ? `$${index + 1}` : ""), "");
+        const result = await pool.query(text, values);
+        return result.rows;
+      },
+      {
+        query: (text, params) => {
+          let pending = null;
+          const start = () => {
+            pending ??= pool.query(text, params).then((result) => result.rows);
+            return pending;
+          };
+          return { then: (ok, err) => start().then(ok, err) };
+        },
+        transaction: async (queries) => {
+          const results = [];
+          for (const query of queries) results.push(await query);
+          return results;
+        },
+      },
+    )
+  : neon(databaseUrl);
 const cleanup = [
   "DELETE FROM issue_events WHERE issue_id LIKE 'sample:%' OR external_id LIKE 'sample:%'",
   "DELETE FROM comments WHERE id LIKE 'sample:%'",

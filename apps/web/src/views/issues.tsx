@@ -354,6 +354,25 @@ export function IssuesPage() {
         >
           Save preset
         </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            const header = "identifier,title,state,agent";
+            const lines = (list.data?.issues ?? []).map((issue) => [issue.identifier, issue.title, issue.stateName, issue.agentKey]
+              .map((value) => `"${String(value ?? "").replaceAll("\"", "\"\"")}"`)
+              .join(","));
+            const blob = new Blob([[header, ...lines].join("\n")], { type: "text/csv" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "issues.csv";
+            link.click();
+            URL.revokeObjectURL(url);
+          }}
+        >
+          Export CSV
+        </Button>
         {presets.map((preset) => (
           <Button key={preset.name} size="sm" variant="ghost" asChild>
             <Link to={`/issues?${preset.search}`}>{preset.name}</Link>
