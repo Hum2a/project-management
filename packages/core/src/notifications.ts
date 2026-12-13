@@ -47,7 +47,7 @@ export interface NotificationDraft {
   fingerprint: string;
 }
 
-export interface InsightIssue {
+export interface NoticeIssue {
   id: string;
   identifier: string | null;
   title: string | null;
@@ -58,8 +58,8 @@ export interface InsightSnapshot {
   syncError: boolean;
   syncUpdatedAt: string | null;
   githubStatus: string | null;
-  stale: readonly InsightIssue[];
-  blocked: readonly InsightIssue[];
+  stale: readonly NoticeIssue[];
+  blocked: readonly NoticeIssue[];
   idleAgents: readonly { agentKey: string; openCount: number }[];
   overdueMilestones: readonly { id: string; name: string | null; projectId: string | null; targetDate: string | null }[];
 }
@@ -134,7 +134,7 @@ function archiveDrifted(snapshot: InsightSnapshot): boolean {
   return now - updated >= DRIFT_AFTER_MS;
 }
 
-function issueDraft(ruleId: NotificationRuleId, prefix: string, issue: InsightIssue, href: string): NotificationDraft {
+function issueDraft(ruleId: NotificationRuleId, prefix: string, issue: NoticeIssue, href: string): NotificationDraft {
   const name = issue.identifier ?? issue.id;
   return {
     ruleId,
