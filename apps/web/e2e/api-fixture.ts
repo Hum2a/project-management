@@ -138,6 +138,10 @@ export const apiBodies = {
       { name: "Done", type: "completed" },
     ],
     labels: [{ id: "label-1", name: "agent:quill" }],
+    teams: [{ id: "team-product", key: "product", name: "Product" }],
+    assignees: [],
+    cycles: [],
+    estimates: [1, 2, 3, 5],
   },
   search: {
     issues: [{ id: issue.id, identifier: issue.identifier, title: issue.title, agentKey: issue.agentKey }],
@@ -149,6 +153,9 @@ export async function fulfillApi(route: Route) {
   const url = new URL(route.request().url());
   const path = url.pathname;
   if (path === "/api/overview") return json(route, apiBodies.overview);
+  if (path === "/api/quality") {
+    return json(route, { completedUnattributed: 0, completedNoPickup: 1, unknownAgent: 0, noProject: 0 });
+  }
   if (path === "/api/agents") return json(route, apiBodies.agents);
   if (path.startsWith("/api/agents/")) return json(route, apiBodies.agent);
   if (path === "/api/projects") return json(route, apiBodies.projects);
