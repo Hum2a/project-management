@@ -39,6 +39,15 @@ export {
   runSyncSlice,
 } from "./linear.ts";
 export {
+  SEARCH_HINTS,
+  applySearchToParams,
+  issueFilterSql,
+  priorityLabel,
+  priorityNumber,
+  splitSearch,
+} from "./issue-query.ts";
+export type { IssueFilterSql, IssueListQuery, SearchToken } from "./issue-query.ts";
+export {
   DEFAULT_TIME_ZONE,
   DURATION_BUCKETS,
   METRIC_DEFINITIONS,
