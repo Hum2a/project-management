@@ -44,6 +44,7 @@ const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/agents", label: "Agents", icon: Users, end: false },
   { to: "/projects", label: "Projects", icon: Folder, end: false },
+  { to: "/analytics", label: "Analytics", icon: ChartColumn, end: false },
   { to: "/flow", label: "Flow", icon: ChartColumn, end: false },
   { to: "/activity", label: "Activity", icon: Activity, end: false },
   { to: "/issues", label: "Issues", icon: Kanban, end: false },

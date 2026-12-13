@@ -48,6 +48,7 @@ import {
 } from "./read.ts";
 import { previewDigest, sendDigest } from "./digest.ts";
 import { readFilter } from "./filter.ts";
+import { insights } from "./insights.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, updateSavedView } from "./saved-views.ts";
 import { executeSync, resetSource, runScheduled } from "./sync.ts";
 
@@ -113,6 +114,7 @@ app.get("/api/projects/:id", async (c) => {
   if (!detail) return c.json({ error: "not found" }, 404);
   return c.json(detail);
 });
+app.get("/api/insights", (c) => withDb(c, (sql) => insights(sql, filterOf(c))));
 app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, resolveTimeZone(c.req.query("tz")), filterOf(c))));
 app.get("/api/activity", (c) =>
   withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40), filterOf(c))),

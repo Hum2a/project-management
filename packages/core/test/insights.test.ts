@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { leaderboard, londonMidnight, periodRange, type InsightIssue } from "../src/insights.ts";
+
+function issue(partial: Partial<InsightIssue>): InsightIssue {
+  return {
+    id: Math.random().toString(36),
+    identifier: null,
+    displayId: null,
+    title: null,
+    stateName: null,
+    stateType: null,
+    priority: null,
+    estimate: null,
+    agentKey: null,
+    projectId: null,
+    projectName: null,
+    milestoneId: null,
+    milestoneName: null,
+    cycleId: null,
+    labels: [],
+    blocked: false,
+    createdAt: null,
+    startedAt: null,
+    pickedUpAt: null,
+    completedAt: null,
+    canceledAt: null,
+    archivedAt: null,
+    deletedAt: null,
+    updatedAt: null,
+    url: null,
+    parentId: null,
+    ...partial,
+  };
+}
+
+describe("periodRange", () => {
+  it("uses Europe/London Mondays", () => {
+    // Sunday 2026-12-13 22:00 UTC is still Sunday in London; week started Mon 7th.
+    const range = periodRange("this-week", new Date("2026-12-13T22:00:00Z"));
+    expect(range.from).toBe(londonMidnight(2026, 12, 7));
+    expect(range.prevFrom).toBe(londonMidnight(2026, 11, 30));
+  });
+});
+
+describe("leaderboard", () => {
+  const now = new Date("2026-12-13T12:00:00Z");
+  const issues = [
+    issue({ id: "a", agentKey: "muse", stateType: "completed", estimate: 3, pickedUpAt: "2026-12-10T00:00:00Z", completedAt: "2026-12-11T00:00:00Z" }),
+    issue({ id: "b", agentKey: "muse", stateType: "completed", estimate: 2, pickedUpAt: "2026-12-11T00:00:00Z", completedAt: "2026-12-12T00:00:00Z" }),
+    issue({ id: "c", agentKey: "muse", stateType: "canceled", canceledAt: "2026-12-12T00:00:00Z" }),
+    issue({ id: "d", agentKey: "grok", stateType: "completed", completedAt: "2026-11-01T00:00:00Z" }),
+    issue({ id: "e", agentKey: "humza", stateType: "completed", completedAt: "2026-12-12T00:00:00Z" }),
+  ];
+  const events = [
+    { issueId: "a", eventType: "state_changed", occurredAt: "2026-12-10T12:00:00Z", payload: { to: { name: "In Review" } } },
+    { issueId: "a", eventType: "state_changed", occurredAt: "2026-12-11T00:00:00Z", payload: { to: { name: "Done" } } },
+  ];
+
+  it("ranks by completions with points, cycle, turnaround and rate", () => {
+    const rows = leaderboard(issues, events, "last-30-days", now);
+    expect(rows[0]?.agentKey).toBe("muse");
+    expect(rows[0]?.completed).toBe(2);
+    expect(rows[0]?.points).toBe(5);
+    expect(rows[0]?.medianCycleMs).toBe(86_400_000);
+    expect(rows[0]?.reviewTurnaroundMs).toBe(12 * 3_600_000);
+    expect(rows[0]?.completionRate).toBeCloseTo(2 / 3);
+    expect(rows[0]?.sparkline).toHaveLength(8);
+    expect(rows.find((row) => row.agentKey === "humza")?.rank).toBe(2);
+  });
+
+  it("excludes out-of-period completions", () => {
+    const rows = leaderboard(issues, events, "this-week", now);
+    expect(rows.find((row) => row.agentKey === "grok")?.completed).toBe(0);
+  });
+});

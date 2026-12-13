@@ -20,6 +20,17 @@ export {
 export type { StateChangePoint } from "./agents.ts";
 export { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
 export { describeEvent } from "./timeline.ts";
+export { leaderboard, londonMidnight, medianOf, percentileOf, periodRange, ts } from "./insights.ts";
+export type {
+  InsightCycle,
+  InsightEvent,
+  InsightIssue,
+  InsightMilestone,
+  InsightProject,
+  LeaderboardPeriod,
+  LeaderboardRow,
+  PeriodRange,
+} from "./insights.ts";
 export type { EventDescription } from "./timeline.ts";
 export { GITHUB_PENDING_QUERY, githubSearchUrl, isPullRequestUrl, parseGithubPending } from "./github.ts";
 export {
