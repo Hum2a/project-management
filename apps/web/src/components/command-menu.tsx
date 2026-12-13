@@ -116,47 +116,18 @@ export function CommandMenu({
     navigate(path);
   }
 
-  async function exportCurrentView() {
+  function exportCurrentView() {
     if (!location.pathname.startsWith("/issues")) {
       toast.error("Open Issues with filters first");
       return;
     }
-    const search = location.search.replace(/^\?/, "");
-    try {
-      type Row = { identifier: string | null; title: string | null; stateName: string | null; agentKey: string | null };
-      const issues: Row[] = [];
-      let page = 1;
-      let pages = 1;
-      do {
-        const data = await api<{ page: number; issues: Row[]; total: number; pageSize: number }>(
-          `/api/issues?${search}${search ? "&" : ""}page=${page}`,
-        );
-        issues.push(...data.issues);
-        pages = Math.ceil(data.total / data.pageSize);
-        page += 1;
-      } while (page <= pages && page <= 25);
-      const rows = [
-        ["identifier", "title", "state", "agent"],
-        ...issues.map((issue) => [
-          issue.identifier ?? "",
-          (issue.title ?? "").replace(/"/g, '""'),
-          issue.stateName ?? "",
-          agentLabel(issue.agentKey),
-        ]),
-      ];
-      const csv = rows.map((row) => row.map((cell) => `"${cell}"`).join(",")).join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = "issues-export.csv";
-      anchor.click();
-      URL.revokeObjectURL(url);
-      toast.success(`Exported ${issues.length} issues`);
-      onOpenChange(false);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Export failed");
-    }
+    const params = new URLSearchParams(location.search);
+    for (const key of ["page", "limit", "view", "group"]) params.delete(key);
+    const anchor = document.createElement("a");
+    anchor.href = params.size ? `/api/issues.csv?${params.toString()}` : "/api/issues.csv";
+    anchor.download = "issues.csv";
+    anchor.click();
+    onOpenChange(false);
   }
 
   function cycleTheme() {

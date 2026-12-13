@@ -7,6 +7,8 @@ import { stateVariant } from "@/components/issue-row";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { issueHref, SourceBadge } from "@/components/source-badge";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { issueJsonHref } from "@/lib/export-href";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { agentLabel } from "@/lib/agents";
 import { api, useApi } from "@/lib/api";
@@ -22,7 +24,14 @@ export function IssuePage() {
   return (
     <Page
       title={`${data.identifier ?? ""} ${data.title ?? ""}`.trim()}
-      actions={data.url ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in {data.sourceKind === "github" ? "GitHub" : "Linear"}</a> : null}
+      actions={
+        <div className="flex items-center gap-3">
+          <Button size="sm" variant="outline" asChild>
+            <a href={issueJsonHref(data.displayId ?? data.identifier ?? data.id)}>Export JSON</a>
+          </Button>
+          {data.url ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in {data.sourceKind === "github" ? "GitHub" : "Linear"}</a> : null}
+        </div>
+      }
     >
       <div className="flex flex-wrap gap-1.5">
         <SourceBadge kind={data.sourceKind} />

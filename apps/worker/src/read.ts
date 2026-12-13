@@ -11,7 +11,9 @@ import {
   DEFAULT_TIME_ZONE,
   isPullRequestUrl,
   issueFilterSql,
+  issuesToCsv,
   pageLimit,
+  priorityLabel,
   KNOWN_AGENTS,
   median,
   projectEta,
@@ -764,6 +766,51 @@ export async function issueDetail(sql: Sql, id: string) {
       createdAt: text(attachment.created_at),
       deletedAt: text(attachment.deleted_at),
       pullRequest: isPullRequestUrl(text(attachment.url)),
+    })),
+  };
+}
+
+export async function issueCsv(sql: Sql, query: IssueQuery): Promise<string> {
+  const filter = issueFilterSql(query);
+  const rows = await sql.query(
+    `SELECT i.identifier, i.display_id, i.title, i.state_name, i.agent_key, p.name AS project_name,
+            m.name AS milestone_name, i.priority, i.estimate, i.created_at, i.picked_up_at,
+            i.completed_at, i.archived_at, i.url
+     ${ISSUE_FROM} ${filter.whereSql} ${filter.orderSql}`,
+    filter.params,
+  );
+  return issuesToCsv(rows.map((row) => ({
+    identifier: text(row.display_id) ?? text(row.identifier) ?? "",
+    title: text(row.title) ?? "",
+    state: text(row.state_name) ?? "",
+    agent: canonicalAgentKey(text(row.agent_key)) ?? text(row.agent_key) ?? "",
+    project: text(row.project_name) ?? "",
+    milestone: text(row.milestone_name) ?? "",
+    priority: priorityLabel(nullableNum(row.priority)),
+    estimate: row.estimate == null || row.estimate === "" ? "" : String(row.estimate),
+    created: text(row.created_at) ?? "",
+    pickedUp: text(row.picked_up_at) ?? "",
+    completed: text(row.completed_at) ?? "",
+    archived: text(row.archived_at) ?? "",
+    url: text(row.url) ?? "",
+  })));
+}
+
+export async function issueExport(sql: Sql, id: string) {
+  const detail = await issueDetail(sql, id);
+  if (!detail) return null;
+  const { raw: _raw, ...rest } = detail;
+  const relations = await sql`SELECT id, issue_id, related_issue_id, type, direction
+    FROM issue_relations WHERE issue_id = ${detail.id} OR related_issue_id = ${detail.id}
+    ORDER BY type, id`;
+  return {
+    ...rest,
+    relations: relations.map((row) => ({
+      id: String(row.id),
+      issueId: text(row.issue_id),
+      relatedIssueId: text(row.related_issue_id),
+      type: text(row.type),
+      direction: text(row.direction),
     })),
   };
 }

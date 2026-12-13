@@ -29,7 +29,9 @@ import {
   dataQuality,
   documentDetail,
   flow,
+  issueCsv,
   issueDetail,
+  issueExport,
   issueList,
   meta,
   overview,
@@ -118,6 +120,21 @@ app.get("/api/activity", (c) =>
 app.get("/api/patterns", (c) => withDb(c, (sql) => patterns(sql, resolveTimeZone(c.req.query("tz")), filterOf(c))));
 app.get("/api/quality", (c) => withDb(c, (sql) => dataQuality(sql)));
 app.get("/api/issues", (c) => withDb(c, (sql) => issueList(sql, c.req.query())));
+app.get("/api/issues.csv", async (c) => {
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  try {
+    const csv = await issueCsv(getSql(c.env.DATABASE_URL), c.req.query());
+    return new Response(csv, {
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": 'attachment; filename="issues.csv"',
+        "cache-control": "private, no-cache",
+      },
+    });
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
+  }
+});
 app.get("/api/pulls", (c) => withDb(c, (sql) => pullDashboard(sql, c.req.query())));
 app.get("/api/ci", (c) => withDb(c, (sql) => ciReport(sql, c.req.query())));
 app.get("/api/pending", (c) => withDb(c, (sql) => pendingIssues(sql, c.req.query())));
@@ -130,6 +147,19 @@ app.post("/api/repo-maps", async (c) => {
   if (!repo) return c.json({ error: "repo is required" }, 400);
   await saveRepoMap(getSql(c.env.DATABASE_URL), repo, body?.projectId?.trim() || null);
   return c.json({ ok: true });
+});
+app.get("/api/issues/:id/export", async (c) => {
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  const detail = await issueExport(getSql(c.env.DATABASE_URL), c.req.param("id"));
+  if (!detail) return c.json({ error: "not found" }, 404);
+  const name = (detail.displayId ?? detail.identifier ?? detail.id).replace(/[^A-Za-z0-9._-]/g, "_");
+  return new Response(JSON.stringify(detail), {
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "content-disposition": `attachment; filename="${name}.json"`,
+      "cache-control": "private, no-cache",
+    },
+  });
 });
 app.get("/api/issues/:id", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
