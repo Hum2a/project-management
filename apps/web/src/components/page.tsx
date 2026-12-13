@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PageHeaderEffects } from "@/components/page-header-effects";
 
 export function Page({
   title,
@@ -13,7 +14,9 @@ export function Page({
 }) {
   return (
     <div data-slot="page" className="relative flex min-h-0 flex-1 flex-col">
-      <div data-slot="page-effects" className="pointer-events-none absolute inset-0" />
+      <div data-slot="page-effects" className="pointer-events-none absolute inset-0">
+        <PageHeaderEffects />
+      </div>
       <div
         className="relative flex flex-col p-4 md:p-[var(--page-padding)]"
         style={{ gap: "var(--layout-gap)" }}

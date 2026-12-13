@@ -12,6 +12,7 @@ import { Users } from "@/components/animate-ui/icons/users";
 import { CommandMenu } from "@/components/command-menu";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -50,6 +51,7 @@ export function Shell() {
   const [token, setToken] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [themeSettingsOpen, setThemeSettingsOpen] = useState(false);
+  const reducedMotion = useReducedMotion();
   const navigate = useNavigate();
 
   useAppShortcuts({
@@ -103,7 +105,7 @@ export function Shell() {
                   <SidebarMenuItem key={item.to}>
                     <SidebarMenuButton asChild tooltip={item.label}>
                       <NavLink to={item.to} end={item.end}>
-                        <item.icon className="size-4" size={16} animateOnHover />
+                        <item.icon className="size-4" size={16} animateOnHover={!reducedMotion} />
                         <span>{item.label}</span>
                       </NavLink>
                     </SidebarMenuButton>
@@ -138,7 +140,7 @@ export function Shell() {
               aria-label="Appearance settings"
               onClick={() => setThemeSettingsOpen(true)}
             >
-              <Sun size={16} className="size-4" animateOnHover />
+              <Sun size={16} className="size-4" animateOnHover={!reducedMotion} />
             </Button>
           </div>
         </header>

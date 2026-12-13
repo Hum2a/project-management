@@ -17,6 +17,9 @@
         document.documentElement.dataset.density = localStorage.getItem("pm-density") === "compact" ? "compact" : "comfortable";
         document.documentElement.dataset.accent = localStorage.getItem("pm-accent") || "violet";
         document.documentElement.dataset.pageEffects = localStorage.getItem("pm-page-effects") === "0" ? "off" : "on";
+        document.documentElement.dataset.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "true"
+          : "false";
       } catch {}
     </script>
   </head>
