@@ -637,6 +637,15 @@ export async function flow(sql: Sql, scope: ResolvedScope = resolveScope({}), fi
       AND ${sql.unsafe(statsSql(filter, "i"))}
       AND ${sql.unsafe(agentSql("i.agent_key", scope.agent))}
     ORDER BY i.updated_at DESC NULLS LAST LIMIT 25`;
+  const wip = await sql`SELECT ${sql.unsafe(ISSUE_COLUMNS)},
+      extract(epoch FROM (now() - coalesce(i.started_at, i.picked_up_at))) * 1000 AS age_ms,
+      (coalesce(i.state_name, '') ILIKE '%review%') AS in_review
+    ${sql.unsafe(ISSUE_FROM)}
+    WHERE i.deleted_at IS NULL AND i.state_type = 'started'
+      AND coalesce(i.started_at, i.picked_up_at) IS NOT NULL
+      AND ${sql.unsafe(statsSql(filter, "i"))}
+      AND ${sql.unsafe(agentSql("i.agent_key", scope.agent))}
+    ORDER BY age_ms DESC LIMIT 80`;
   return {
     cfd: cfd.map((row) => ({
       week: day(row.week) ?? "",
@@ -655,6 +664,11 @@ export async function flow(sql: Sql, scope: ResolvedScope = resolveScope({}), fi
     ],
     stale: stale.map((row) => issueItem(row)),
     blocked: blocked.map((row) => issueItem(row)),
+    wip: wip.map((row) => ({
+      ...issueItem(row),
+      ageMs: num(row.age_ms),
+      stale: row.in_review !== true && num(row.age_ms) >= STALE_AFTER_MS,
+    })),
     note: "Cumulative flow uses created, started, completed, and canceled timestamps. Review bands follow state-change history in the selected timezone, and fall back to the current state name only when an issue has no state events.",
     timeZone: name,
   };
