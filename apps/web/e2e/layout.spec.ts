@@ -113,9 +113,6 @@ for (const viewport of MOBILE) {
 
 test("mobile more opens saved views, the digest, and sync", async ({ page }) => {
   await installApi(page);
-  await page.addInitScript(() => {
-    localStorage.setItem("pm-issue-presets", JSON.stringify([{ name: "Quill review", search: "agent=agent%3Aquill" }]));
-  });
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/");
   await page.getByRole("tab", { name: "More" }).click();
