@@ -40,6 +40,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
+import { NotificationBell } from "@/components/notification-bell";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
 
 const NAV = [
@@ -56,6 +57,8 @@ const NAV = [
   { to: "/pending", label: "Pending", icon: Search, end: false },
   { to: "/sources", label: "Sources", icon: Folder, end: false },
   { to: "/sync", label: "Sync", icon: Activity, end: false },
+  { to: "/digests", label: "Weekly reports", icon: Activity, end: false },
+  { to: "/ask", label: "Ask", icon: Search, end: false },
 ] as const;
 
 const DELIGHT = [
@@ -260,7 +263,8 @@ function DesktopShell() {
               ))}
             </SelectContent>
           </Select>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center">
+            <NotificationBell />
             <Button
               variant="ghost"
               size="icon"

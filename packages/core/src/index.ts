@@ -203,6 +203,49 @@ export type {
   DigestSendRow,
   DigestStartedCandidate,
 } from "./digest.ts";
+export {
+  AI_CACHE_TTL_MS,
+  AI_DAILY_CALL_CAP,
+  AI_GENERATED_LABEL,
+  WORKERS_AI_MODEL,
+  aiDigestParagraphEnabled,
+  insertAiParagraph,
+  narrativeIsGrounded,
+  numbersInText,
+  readAiText,
+  sha256Hex,
+  stableJson,
+  summaryPrompt,
+} from "./ai.ts";
+export {
+  ASK_QUERIES,
+  askExamples,
+  describeCounts,
+  describeTopCloser,
+  likeContains,
+  parseModelRoute,
+  routeQuestion,
+} from "./ask.ts";
+export type { AskContext, AskEvidence, AskPlan, AskQueryId } from "./ask.ts";
+export { NOTIFICATION_RULES, isNotificationRule, notificationDrafts } from "./notifications.ts";
+export type { NoticeIssue, InsightSnapshot, NotificationDraft, NotificationRuleId } from "./notifications.ts";
+export {
+  addDays,
+  assembleStandup,
+  assembleWeekly,
+  cite,
+  isIsoDate,
+  isMonday,
+  mondayOf,
+  projectSummaryFacts,
+  standupFacts,
+  structuredProjectSummary,
+  structuredStandup,
+  structuredWeeklyNarrative,
+  weekBounds,
+  weeklyFacts,
+} from "./weekly.ts";
+export type { AgentStandup, ProjectSummaryFacts, ProjectUpdateFact, WeekCount, WeekIssue, WeeklyDigest } from "./weekly.ts";
 export { emptyChangeSet } from "./types.ts";
 export type {
   AgentAttribution,

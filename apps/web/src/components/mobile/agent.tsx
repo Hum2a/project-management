@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { AgentMark } from "@/components/agent-mark";
 import { Heatmap } from "@/components/heatmap";
@@ -9,7 +10,7 @@ import { agentLabel } from "@/lib/agents";
 import { formatDuration, shortDay } from "@/lib/format";
 import type { AgentProfile } from "@/lib/types";
 
-export function MobileAgent({ data }: { data: AgentProfile }) {
+export function MobileAgent({ data, summary }: { data: AgentProfile; summary?: ReactNode }) {
   return (
     <MobileFrame
       title={agentLabel(data.agentKey)}
@@ -20,6 +21,7 @@ export function MobileAgent({ data }: { data: AgentProfile }) {
         <AgentMark agentKey={data.agentKey} className="size-14 text-base" />
         <p className="text-sm text-muted-foreground">{data.wip} in flight · lead {formatDuration(data.medianLeadMs)}</p>
       </div>
+      {summary}
       <Card>
         <CardHeader>
           <CardTitle>Activity</CardTitle>

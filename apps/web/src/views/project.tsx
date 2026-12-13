@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router";
+import { NarrativeCard } from "@/components/narrative-card";
 import { ProjectBurndown } from "@/components/project-burndown";
 import { ProjectForecast } from "@/components/project-forecast";
 import { ProjectScope } from "@/components/project-scope";
@@ -12,7 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { agentLabel } from "@/lib/agents";
 import { useLayoutMode } from "@/hooks/use-layout";
-import { useSourcedApi } from "@/lib/api";
+import { useApi, useSourcedApi } from "@/lib/api";
 import { projectHealth } from "@pm/core";
 import { useInsights } from "@/lib/insights";
 
@@ -25,6 +26,12 @@ export function ProjectPage() {
   const { id = "" } = useParams();
   const { data, error, loading } = useSourcedApi<ProjectDetail>(id ? `/api/projects/${encodeURIComponent(id)}` : null);
   const insights = useInsights();
+  const summary = useApi<{
+    aiConfigured: boolean;
+    structured: string;
+    narrative: string | null;
+    citations: { id: string; identifier: string | null; title: string | null }[];
+  }>(id ? `/api/projects/${encodeURIComponent(id)}/summary` : null);
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Project"><ErrorState message={error ?? "Not found"} /></Page>;
   const eta = data.eta.projectedDate
@@ -79,6 +86,15 @@ export function ProjectPage() {
           <CardContent>{data.state ?? "—"}</CardContent>
         </Card>
       </div>
+      {summary.data?.structured ? (
+        <NarrativeCard
+          title="Project summary"
+          structured={summary.data.structured}
+          narrative={summary.data.narrative}
+          aiConfigured={summary.data.aiConfigured}
+          citations={summary.data.citations}
+        />
+      ) : null}
       <Card>
         <CardHeader>
           <CardTitle>Milestones</CardTitle>

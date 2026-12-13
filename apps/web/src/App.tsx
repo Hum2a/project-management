@@ -27,6 +27,9 @@ const ComparePage = lazy(() => import("@/views/compare").then((module) => ({ def
 const AnalyticsPage = lazy(() => import("@/views/analytics").then((module) => ({ default: module.AnalyticsPage })));
 const PendingPage = lazy(() => import("@/views/pending").then((module) => ({ default: module.PendingPage })));
 const ReplayPage = lazy(() => import("@/views/replay").then((module) => ({ default: module.ReplayPage })));
+const DigestsPage = lazy(() => import("@/views/digests").then((module) => ({ default: module.DigestsPage })));
+const DigestWeekPage = lazy(() => import("@/views/digests").then((module) => ({ default: module.DigestWeekPage })));
+const AskPage = lazy(() => import("@/views/ask").then((module) => ({ default: module.AskPage })));
 
 function PageRoute({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
@@ -52,6 +55,9 @@ export function App() {
           <Route path="sync" element={<PageRoute><SyncPage /></PageRoute>} />
           <Route path="views" element={<PageRoute><SavedViewsPage /></PageRoute>} />
           <Route path="digest" element={<PageRoute><DigestPage /></PageRoute>} />
+          <Route path="digests" element={<PageRoute><DigestsPage /></PageRoute>} />
+          <Route path="digests/:week" element={<PageRoute><DigestWeekPage /></PageRoute>} />
+          <Route path="ask" element={<PageRoute><AskPage /></PageRoute>} />
           <Route path="achievements" element={<PageRoute><AchievementsPage /></PageRoute>} />
           <Route path="recap/:year" element={<PageRoute><RecapPage /></PageRoute>} />
           <Route path="galaxy" element={<PageRoute><GalaxyPage /></PageRoute>} />

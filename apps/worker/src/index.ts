@@ -50,6 +50,18 @@ import {
 } from "./read.ts";
 import { previewDigest, sendDigest } from "./digest.ts";
 import { historyCompletions, historyMeta, historyView } from "./history.ts";
+import {
+  agentStandup,
+  answerQuestion,
+  listDigests,
+  listNotifications,
+  markNotificationRead,
+  projectSummary,
+  readDigest,
+  setNotificationRule,
+  storeWeek,
+} from "./narratives.ts";
+import { isMonday, mondayOf } from "@pm/core";
 import { readFilter } from "./filter.ts";
 import { insights } from "./insights.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, updateSavedView } from "./saved-views.ts";
@@ -491,6 +503,64 @@ app.post("/api/linear/webhook", async (c) => {
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
   }
+});
+
+app.get("/api/digests", (c) => withDb(c, (sql) => listDigests(sql)));
+
+app.get("/api/digests/:week", async (c) => {
+  const week = c.req.param("week");
+  if (!isMonday(week)) return c.json({ error: "week must start on Monday" }, 400);
+  return withDb(c, (sql) => readDigest(sql, c.env, week));
+});
+
+app.post("/api/digests/:week", async (c) => {
+  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  const week = c.req.param("week");
+  if (!isMonday(week)) return c.json({ error: "week must start on Monday" }, 400);
+  return withDb(c, (sql) => storeWeek(sql, c.env, week, new Date()));
+});
+
+app.get("/api/projects/:id/summary", (c) =>
+  withDb(c, async (sql) => {
+    const summary = await projectSummary(sql, c.env, c.req.param("id"), c.req.query("refresh") === "1");
+    return summary ?? { error: "not found" };
+  }),
+);
+
+app.get("/api/agents/:key/standup", (c) => {
+  const week = c.req.query("week") ?? mondayOf(new Date());
+  return withDb(c, (sql) => agentStandup(sql, c.env, c.req.param("key"), week, c.req.query("refresh") === "1"));
+});
+
+app.post("/api/ask", async (c) => {
+  const body = await readJsonObject(c.req.raw);
+  if (!body.ok) return c.json({ error: body.error }, 400);
+  const question = typeof body.value.question === "string" ? body.value.question : "";
+  if (!question.trim()) return c.json({ error: "question is required" }, 400);
+  return withDb(c, (sql) => answerQuestion(sql, c.env, question));
+});
+
+app.get("/api/notifications", (c) => withDb(c, (sql) => listNotifications(sql)));
+
+app.post("/api/notifications/read", async (c) => {
+  const body = await readJsonObject(c.req.raw);
+  if (!body.ok) return c.json({ error: body.error }, 400);
+  const id = typeof body.value.id === "string" ? body.value.id : null;
+  return withDb(c, async (sql) => {
+    await markNotificationRead(sql, id);
+    return { ok: true };
+  });
+});
+
+app.post("/api/notification-rules/:id", async (c) => {
+  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  const body = await readJsonObject(c.req.raw);
+  if (!body.ok) return c.json({ error: body.error }, 400);
+  if (typeof body.value.enabled !== "boolean") return c.json({ error: "enabled must be boolean" }, 400);
+  return withDb(c, async (sql) => {
+    const updated = await setNotificationRule(sql, c.req.param("id"), body.value.enabled === true);
+    return updated ? { ok: true } : { error: "unknown rule" };
+  });
 });
 
 app.all("/api/*", (c) => c.json({ error: "not found" }, 404));

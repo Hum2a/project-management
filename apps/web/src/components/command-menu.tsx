@@ -33,6 +33,8 @@ const PAGES = [
   { to: "/sync", label: "Sync" },
   { to: "/views", label: "Saved views" },
   { to: "/digest", label: "Digest" },
+  { to: "/digests", label: "Weekly reports" },
+  { to: "/ask", label: "Ask the archive" },
   { to: "/achievements", label: "Achievements" },
   { to: `/recap/${new Date().getFullYear()}`, label: "Year recap" },
   { to: "/galaxy", label: "Project galaxy" },
