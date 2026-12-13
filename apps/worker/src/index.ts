@@ -49,6 +49,7 @@ import {
   yearRecap,
 } from "./read.ts";
 import { previewDigest, sendDigest } from "./digest.ts";
+import { historyCompletions, historyMeta, historyView } from "./history.ts";
 import { readFilter } from "./filter.ts";
 import { insights } from "./insights.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, updateSavedView } from "./saved-views.ts";
@@ -107,6 +108,18 @@ const filterOf = (c: { req: { query: (name: string) => string | undefined } }) =
   readFilter({ source: c.req.query("source"), scope: c.req.query("scope") });
 
 app.get("/api/overview", (c) => withDb(c, (sql) => overview(sql, readScope(c), filterOf(c))));
+app.get("/api/history/meta", (c) => withDb(c, (sql) => historyMeta(sql)));
+app.get("/api/history/completions", (c) => withDb(c, (sql) => historyCompletions(sql, filterOf(c))));
+app.get("/api/history", async (c) => {
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  try {
+    const view = await historyView(getSql(c.env.DATABASE_URL), c.req.query("at"), filterOf(c));
+    if (!view) return c.json({ error: "invalid time" }, 400);
+    return c.json(view);
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
+  }
+});
 app.get("/api/agents", (c) => withDb(c, (sql) => agents(sql, readScope(c), filterOf(c))));
 app.get("/api/agents/:key", (c) => withDb(c, (sql) => agentProfile(sql, c.req.param("key"), readScope(c), filterOf(c))));
 app.get("/api/velocity", (c) => withDb(c, (sql) => velocity(sql, readScope(c), c.req.query("unit") === "points" ? "points" : "issues")));

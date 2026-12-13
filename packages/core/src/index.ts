@@ -93,6 +93,16 @@ export {
 } from "./linear.ts";
 export { classifySearch, headlineOptions, likePattern, splitMarks } from "./search-text.ts";
 export { relationFromSide, relationRole } from "./relations.ts";
+export {
+  agentsAt,
+  completionsOverTime,
+  historyNote,
+  historyStartsAt,
+  parseTravelAt,
+  reconstructAt,
+  totalsAt,
+} from "./time-travel.ts";
+export type { AgentAtTime, CompletionEvent, HistoryTotals, IssueAtTime, TravelEvent, TravelIssue, WorkspaceAtTime } from "./time-travel.ts";
 export type { RelationRole } from "./relations.ts";
 export { csvCell, issuesToCsv, ISSUE_CSV_HEADER } from "./csv.ts";
 export type { IssueCsvRow } from "./csv.ts";

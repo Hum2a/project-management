@@ -21,6 +21,7 @@ const TABS = [
 ] as const;
 
 const MORE = [
+  { to: "/replay", label: "Replay" },
   { to: "/views", label: "Saved views" },
   { to: "/digest", label: "Digest" },
   { to: "/sync", label: "Sync" },

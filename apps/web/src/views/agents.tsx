@@ -1,4 +1,6 @@
 import { Link, useSearchParams } from "react-router";
+import { HistoricalAgents } from "@/components/historical";
+import { TimeTravelBar } from "@/components/time-travel-bar";
 import { MobileAgents } from "@/components/mobile/agents";
 import { AgentMark } from "@/components/agent-mark";
 import { useLayoutMode } from "@/hooks/use-layout";
@@ -13,14 +15,24 @@ import { delta, formatDuration } from "@/lib/format";
 import type { AgentRow } from "@/lib/types";
 
 export function AgentsPage() {
-  const mode = useLayoutMode();
   const [params] = useSearchParams();
-  const { data, error, loading } = useSourcedApi<{ agents: AgentRow[]; bySource?: { sourceKind: string; done: number; active: number }[] }>("/api/agents");
+  const at = params.get("at");
+  const mode = useLayoutMode();
+  const { data, error, loading } = useSourcedApi<{ agents: AgentRow[]; bySource?: { sourceKind: string; done: number; active: number }[] }>(at ? null : "/api/agents");
+  if (at) return <HistoricalAgents />;
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Agents"><ErrorState message={error ?? "No data"} /></Page>;
-  if (mode === "mobile") return <MobileAgents agents={data.agents} />;
+  if (mode === "mobile") {
+    return (
+      <div>
+        <div className="px-4 pt-3"><TimeTravelBar /></div>
+        <MobileAgents agents={data.agents} />
+      </div>
+    );
+  }
   return (
     <Page title="Agents" description="Work attributed from the agent label group, with the older agent:* labels as a fallback. Mirror duplicates are left out of the counts.">
+      <TimeTravelBar />
       {data.bySource && data.bySource.length > 0 ? (
         <p className="text-sm text-muted-foreground">
           {data.bySource.map((row) => `${row.sourceKind}: ${row.done} done`).join(" · ")}
