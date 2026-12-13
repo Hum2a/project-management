@@ -26,6 +26,7 @@ const CiPage = lazy(() => import("@/views/ci").then((module) => ({ default: modu
 const ComparePage = lazy(() => import("@/views/compare").then((module) => ({ default: module.ComparePage })));
 const AnalyticsPage = lazy(() => import("@/views/analytics").then((module) => ({ default: module.AnalyticsPage })));
 const PendingPage = lazy(() => import("@/views/pending").then((module) => ({ default: module.PendingPage })));
+const ReplayPage = lazy(() => import("@/views/replay").then((module) => ({ default: module.ReplayPage })));
 
 function PageRoute({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
@@ -45,6 +46,7 @@ export function App() {
           <Route path="analytics" element={<PageRoute><AnalyticsPage /></PageRoute>} />
           <Route path="flow" element={<PageRoute><FlowPage /></PageRoute>} />
           <Route path="activity" element={<PageRoute><ActivityPage /></PageRoute>} />
+          <Route path="replay" element={<PageRoute><ReplayPage /></PageRoute>} />
           <Route path="issues" element={<PageRoute><IssuesPage /></PageRoute>} />
           <Route path="issues/:id" element={<PageRoute><IssuePage /></PageRoute>} />
           <Route path="sync" element={<PageRoute><SyncPage /></PageRoute>} />

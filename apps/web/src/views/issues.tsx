@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { applySearchToParams, groupIssues, isIssueGroup, priorityLabel, SEARCH_HINTS, type IssueGroupBy } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
+import { HistoricalIssues } from "@/components/historical";
 import { IssueBoard, IssueGroups } from "@/components/issue-layouts";
+import { TimeTravelBar } from "@/components/time-travel-bar";
 import { SavedViewsBar } from "@/components/saved-views-bar";
 import { issuesCsvHref } from "@/lib/export-href";
 import { IssuePeekSheet } from "@/components/issue-peek-sheet";
@@ -164,6 +166,7 @@ export function IssuesPage() {
     setHintsOpen(false);
   }
 
+  if (params.get("at")) return <HistoricalIssues />;
   if (meta.loading || list.loading) return <PageSkeleton />;
   if (meta.error || list.error || !meta.data || !list.data) {
     return <Page title="Issues"><ErrorState message={meta.error ?? list.error ?? "No data"} /></Page>;
@@ -177,6 +180,7 @@ export function IssuesPage() {
   if (mode === "mobile" && (board || groupBy)) {
     return (
       <MobileFrame title={board ? "Board" : "Issues"} description={`${list.data.total} matching the current filters.`}>
+        <TimeTravelBar />
         <SavedViewsBar query={query} />
         {board ? (
           <IssueBoard
@@ -198,6 +202,8 @@ export function IssuesPage() {
   }
   if (mode === "mobile") {
     return (
+      <div>
+      <div className="px-4 pt-3"><TimeTravelBar /></div>
       <MobileIssues
         params={params}
         setParams={setParams}
@@ -207,10 +213,12 @@ export function IssuesPage() {
         page={page}
         pages={pages}
       />
+      </div>
     );
   }
   return (
     <Page title="Issues" description={`${list.data.total} matching the current filters. This URL is the saved view.`}>
+      <TimeTravelBar />
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>

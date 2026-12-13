@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
+import { HistoricalOverview } from "@/components/historical";
+import { TimeTravelBar } from "@/components/time-travel-bar";
 import { AnimatedNumber } from "@/components/animated-number";
 import { CaptureCard } from "@/components/export-png";
 import { LiveActivityTicker } from "@/components/live-activity-ticker";
@@ -28,21 +30,30 @@ const HINTS = {
 } as const;
 
 export function OverviewPage() {
+  const [params] = useSearchParams();
+  const at = params.get("at");
   const [layout, setLayout] = useState(readOverviewLayout);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const mode = useLayoutMode();
-  const [params] = useSearchParams();
   const query = scopeQuery(params);
-  const { data, error, loading } = useSourcedApi<OverviewResponse>("/api/overview");
+  const { data, error, loading } = useSourcedApi<OverviewResponse>(at ? null : "/api/overview");
   const quality = useApi<{
     completedUnattributed: number;
     completedNoPickup: number;
     unknownAgent: number;
     noProject: number;
-  }>(`/api/quality${query}`);
+  }>(at ? null : `/api/quality${query}`);
+  if (at) return <HistoricalOverview />;
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Overview"><ErrorState message={error ?? "No data"} /></Page>;
-  if (mode === "mobile") return <MobileOverview data={data} />;
+  if (mode === "mobile") {
+    return (
+      <div>
+        <div className="px-4 pt-3"><TimeTravelBar /></div>
+        <MobileOverview data={data} />
+      </div>
+    );
+  }
   const weeks = data.weeks.map((week) => ({ label: shortDay(week.week), created: week.created, completed: week.completed }));
 
   const sections: Record<OverviewCardId, ReactNode> = {
@@ -146,6 +157,7 @@ export function OverviewPage() {
         </Button>
       }
     >
+      <TimeTravelBar />
       <OverviewLayoutDialog open={layoutOpen} onOpenChange={setLayoutOpen} onSave={setLayout} />
       <div className="flex flex-col" style={{ gap: "var(--layout-gap)" }}>
         {layout.order.map((id) => {
