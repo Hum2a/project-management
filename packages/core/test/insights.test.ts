@@ -237,3 +237,24 @@ describe("monteCarloForecast", () => {
     expect(forecast.note).toMatch(/Too little/);
   });
 });
+
+import { scopeChange } from "../src/insights.ts";
+
+describe("scopeChange", () => {
+  it("reports weekly added vs completed and period additions", () => {
+    const result = scopeChange(
+      [
+        issue({ id: "1", projectId: "p1", createdAt: "2026-12-10T00:00:00Z", completedAt: "2026-12-11T00:00:00Z", stateType: "completed" }),
+        issue({ id: "2", projectId: "p1", createdAt: "2026-12-12T00:00:00Z", stateType: "unstarted" }),
+        issue({ id: "3", projectId: "p1", createdAt: "2026-01-01T00:00:00Z", stateType: "unstarted" }),
+      ],
+      "p1",
+      new Date("2026-12-13T12:00:00Z"),
+      28,
+      2,
+    );
+    expect(result.addedInPeriod.map((row) => row.id)).toEqual(["2", "1"]);
+    expect(result.netSinceStart).toBe(2);
+    expect(result.weeks[result.weeks.length - 1]).toMatchObject({ added: 2, completed: 1, net: 1 });
+  });
+});
