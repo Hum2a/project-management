@@ -79,9 +79,12 @@ export function FlowPage() {
             <CardTitle>Backlog age</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className={mobile ? "overflow-x-auto" : undefined}>
-              <BucketChart data={data.backlogAge} color="var(--chart-3)" tooltip={mobile ? "click" : "hover"} />
-            </div>
+            <BucketChart
+              data={data.backlogAge}
+              color="var(--chart-3)"
+              tooltip={mobile ? "click" : "hover"}
+              ticks={mobile ? "sparse" : "all"}
+            />
           </CardContent>
         </Card>
       </div>

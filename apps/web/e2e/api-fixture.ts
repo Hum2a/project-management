@@ -159,7 +159,29 @@ export async function fulfillApi(route: Route) {
   if (path === "/api/agents") return json(route, apiBodies.agents);
   if (path.startsWith("/api/agents/")) return json(route, apiBodies.agent);
   if (path === "/api/projects") return json(route, apiBodies.projects);
-  if (path.startsWith("/api/projects/")) return json(route, { ...apiBodies.projects.projects[0], description: null, url: null, milestones: [], status: [], burnup: [], contributors: [], eta: { remaining: 0, weeklyVelocity: 0, weeks: null, projectedDate: null }, blocked: [] });
+  if (path.startsWith("/api/projects/")) {
+    return json(route, {
+      ...apiBodies.projects.projects[0],
+      description: null,
+      url: null,
+      milestones: [],
+      status: [
+        { stateName: "In Review", stateType: "started", count: 6 },
+        { stateName: "Done", stateType: "completed", count: 8 },
+      ],
+      burnup: [
+        { week: "2026-11-02", scope: 12, completed: 4 },
+        { week: "2026-11-09", scope: 16, completed: 8 },
+      ],
+      commits: [
+        { week: "2026-11-02", commits: 3 },
+        { week: "2026-11-09", commits: 5 },
+      ],
+      contributors: [],
+      eta: { remaining: 4, weeklyVelocity: 2, weeks: 2, projectedDate: "2026-12-27" },
+      blocked: [],
+    });
+  }
   if (path === "/api/issues") return json(route, apiBodies.issues);
   if (path.startsWith("/api/issues/")) return json(route, apiBodies.issue);
   if (path === "/api/meta") return json(route, apiBodies.meta);
@@ -203,10 +225,70 @@ export async function fulfillApi(route: Route) {
     });
   }
   if (path === "/api/flow") {
-    return json(route, { cfd: [], throughput: [], backlogAge: [], stale: [], blocked: [], note: "Fixture" });
+    return json(route, {
+      cfd: [{ week: "2026-11-02", backlog: 4, started: 2, review: 1, completed: 3, canceled: 0 }],
+      throughput: [{ week: "2026-11-02", created: 4, completed: 2 }],
+      backlogAge: [
+        { label: "0-7d", count: 3 },
+        { label: "8-14d", count: 1 },
+      ],
+      stale: [],
+      blocked: [],
+      note: "Fixture",
+    });
   }
   if (path === "/api/activity") return json(route, { events: [] });
-  if (path === "/api/patterns") return json(route, { byHour: [], byDow: [] });
+  if (path === "/api/patterns") {
+    return json(route, {
+      byHour: Array.from({ length: 24 }, (_, hour) => ({ hour, count: hour % 5 })),
+      byDow: [
+        { dow: 1, label: "Mon", count: 3 },
+        { dow: 2, label: "Tue", count: 4 },
+      ],
+    });
+  }
+  if (path === "/api/ci") {
+    return json(route, {
+      repos: [
+        {
+          repo: "Hum2a/project-management",
+          ref: "main",
+          sha: "abc123",
+          conclusion: "success",
+          recordedAt: "2026-12-13T18:00:00.000Z",
+        },
+      ],
+      weeks: [{ week: "2026-11-02", repo: "Hum2a/project-management", passed: 4, failed: 1 }],
+    });
+  }
+  if (path === "/api/pulls") {
+    return json(route, {
+      pulls: [
+        {
+          id: "pull-1",
+          displayId: "PR-1",
+          title: "Mobile charts",
+          stateName: "merged",
+          draft: false,
+          agentKey: "agent:quill",
+          projectName: "Ledger",
+          createdAt: "2026-12-01T12:00:00.000Z",
+          mergedAt: "2026-12-02T12:00:00.000Z",
+          repo: "Hum2a/project-management",
+          url: null,
+          ciStatus: "success",
+          headBranch: "cursor/mobile-chart-layouts",
+          mergeMs: 86_400_000,
+        },
+      ],
+      weeks: [{ week: "2026-11-02", opened: 2, merged: 1 }],
+      medianMergeMs: 86_400_000,
+      sizes: [
+        { label: "S", count: 2 },
+        { label: "M", count: 1 },
+      ],
+    });
+  }
   return json(route, { error: `unmocked ${path}` }, 404);
 }
 
