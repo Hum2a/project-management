@@ -321,3 +321,20 @@ describe("agingWip", () => {
     expect(rows[1]?.stale).toBe(false);
   });
 });
+
+import { periodSummary } from "../src/insights.ts";
+
+describe("periodSummary", () => {
+  it("summarises a window", () => {
+    const summary = periodSummary(
+      [
+        issue({ id: "1", agentKey: "muse", projectName: "Alpha", stateType: "completed", createdAt: "2026-12-01T00:00:00Z", pickedUpAt: "2026-12-02T00:00:00Z", completedAt: "2026-12-04T00:00:00Z" }),
+        issue({ id: "2", agentKey: "grok", projectName: "Alpha", stateType: "completed", createdAt: "2026-11-01T00:00:00Z", completedAt: "2026-12-05T00:00:00Z" }),
+      ],
+      Date.parse("2026-12-01T00:00:00Z"),
+      Date.parse("2026-12-31T00:00:00Z"),
+    );
+    expect(summary).toMatchObject({ created: 1, completed: 2, activeAgents: 2, medianCycleMs: 2 * 86_400_000 });
+    expect(summary.topProjects).toEqual([{ projectName: "Alpha", completed: 2 }]);
+  });
+});
