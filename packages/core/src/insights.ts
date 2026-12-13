@@ -1181,3 +1181,42 @@ export function agentSpecialisation(issues: readonly InsightIssue[]): Specialisa
     })
     .sort((a, b) => b.completed - a.completed);
 }
+
+/* ---- Idle / workload balance (#99) ---- */
+
+export interface WorkloadRow {
+  agentKey: string;
+  wip: number;
+  queued: number;
+  daysSinceLastCompletion: number | null;
+  idleWithQueue: boolean;
+}
+
+export function agentWorkload(issues: readonly InsightIssue[], now: Date): WorkloadRow[] {
+  const live = issues.filter((issue) => issue.agentKey && !issue.deletedAt);
+  const agents = [...new Set(live.map((issue) => issue.agentKey!))];
+  return agents
+    .map((agentKey) => {
+      const mine = live.filter((issue) => issue.agentKey === agentKey);
+      const wip = mine.filter((issue) => issue.stateType === "started").length;
+      const queued = mine.filter(
+        (issue) => issue.stateType === "unstarted" || issue.stateType === "backlog" || issue.stateType === "triage",
+      ).length;
+      const lastCompletion = mine
+        .map((issue) => ts(issue.completedAt))
+        .filter((value): value is number => value != null)
+        .sort((a, b) => b - a)[0];
+      return {
+        agentKey,
+        wip,
+        queued,
+        daysSinceLastCompletion:
+          lastCompletion == null ? null : Math.floor((now.getTime() - lastCompletion) / DAY_MS),
+        idleWithQueue: wip === 0 && queued > 0,
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.idleWithQueue) - Number(a.idleWithQueue) || b.wip - a.wip || b.queued - a.queued,
+    );
+}
