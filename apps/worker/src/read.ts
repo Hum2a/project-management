@@ -1087,12 +1087,13 @@ export async function ciReport(sql: Sql, query: { repo?: string }) {
   };
 }
 
-export async function pendingIssues(sql: Sql, query: { repo?: string; state?: string; agent?: string }) {
+export async function pendingIssues(sql: Sql, query: { repo?: string; state?: string; agent?: string; label?: string }) {
   const where = ["TRUE"];
   const params: unknown[] = [];
   if (query.repo) bindWhere(where, params, "repo = ?", query.repo);
   if (query.state) bindWhere(where, params, "state = ?", query.state);
   if (query.agent) bindWhere(where, params, "agent_key = ?", query.agent);
+  if (query.label) bindWhere(where, params, "labels @> ?::jsonb", JSON.stringify([query.label]));
   const rows = await sql.query(
     `SELECT repo, number, title, url, state, updated_at, synced_at, body, labels, agent_key
      FROM github_pending_issues WHERE ${where.join(" AND ")}

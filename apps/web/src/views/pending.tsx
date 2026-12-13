@@ -23,10 +23,12 @@ export function PendingPage() {
   const repo = params.get("repo") ?? "";
   const state = params.get("state") ?? "";
   const agent = params.get("agent") ?? "";
+  const label = params.get("label") ?? "";
   const query = new URLSearchParams();
   if (repo) query.set("repo", repo);
   if (state) query.set("state", state);
   if (agent) query.set("agent", agent);
+  if (label) query.set("label", label);
   const suffix = query.toString();
   const { data, error, loading } = useApi<{ refreshedAt: string | null; total: number; issues: PendingIssue[] }>(`/api/pending${suffix ? `?${suffix}` : ""}`);
   const groups = useMemo(() => {
@@ -52,6 +54,7 @@ export function PendingPage() {
         <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="owner/repo" value={repo} onChange={(event) => set("repo", event.target.value)} />
         <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="state" value={state} onChange={(event) => set("state", event.target.value)} />
         <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="agent" value={agent} onChange={(event) => set("agent", event.target.value)} />
+        <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="label" value={label} onChange={(event) => set("label", event.target.value)} />
       </div>
       {groups.length === 0 ? <EmptyState title="No pending issues" description="They show up after a GitHub sync finds the linear-pending label." /> : null}
       {groups.map(([name, issues]) => (
