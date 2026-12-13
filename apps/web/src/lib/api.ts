@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useRefresh } from "@/lib/refresh";
+import { SCOPE_KEYS } from "@/lib/scope";
 
 export class ApiError extends Error {
   status: number;
@@ -66,6 +67,10 @@ export function withSource(path: string, params: URLSearchParams): string {
   const scope = params.get("scope");
   if (source && source !== "all") url.searchParams.set("source", source);
   if (scope && scope !== "all") url.searchParams.set("scope", scope);
+  for (const key of SCOPE_KEYS) {
+    const value = params.get(key);
+    if (value && !url.searchParams.has(key)) url.searchParams.set(key, value);
+  }
   return `${url.pathname}${url.search}`;
 }
 

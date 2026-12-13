@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { AnimatedNumber } from "@/components/animated-number";
 import { CaptureCard } from "@/components/export-png";
 import { LiveActivityTicker } from "@/components/live-activity-ticker";
@@ -12,6 +12,7 @@ import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useApi, useSourcedApi } from "@/lib/api";
+import { scopeQuery } from "@/lib/scope";
 import { delta, shortDay } from "@/lib/format";
 import { readOverviewLayout, type OverviewCardId } from "@/lib/overview-layout";
 import type { OverviewResponse } from "@/lib/types";
@@ -30,13 +31,15 @@ export function OverviewPage() {
   const [layout, setLayout] = useState(readOverviewLayout);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const mode = useLayoutMode();
+  const [params] = useSearchParams();
+  const query = scopeQuery(params);
   const { data, error, loading } = useSourcedApi<OverviewResponse>("/api/overview");
   const quality = useApi<{
     completedUnattributed: number;
     completedNoPickup: number;
     unknownAgent: number;
     noProject: number;
-  }>("/api/quality");
+  }>(`/api/quality${query}`);
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Overview"><ErrorState message={error ?? "No data"} /></Page>;
   if (mode === "mobile") return <MobileOverview data={data} />;

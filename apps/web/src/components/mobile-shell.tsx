@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router";
+import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router";
 import { Folder } from "@/components/animate-ui/icons/folder";
 import { Kanban } from "@/components/animate-ui/icons/kanban";
 import { LayoutDashboard } from "@/components/animate-ui/icons/layout-dashboard";
@@ -8,6 +8,7 @@ import { CommandMenu } from "@/components/command-menu";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
 import { api, useApi } from "@/lib/api";
+import { withScope } from "@/lib/scope";
 import type { SavedView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -67,6 +68,7 @@ export function MobileShell() {
   const [themeOpen, setThemeOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const { pathname } = useLocation();
+  const [params] = useSearchParams();
   const detail = isDetail(pathname);
 
   async function runSync() {
@@ -110,7 +112,7 @@ export function MobileShell() {
             {TABS.map((tab) => (
               <NavLink
                 key={tab.to}
-                to={tab.to}
+                to={withScope(tab.to, params)}
                 end={tab.end}
                 role="tab"
                 className={({ isActive }) =>

@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { MobileAgents } from "@/components/mobile/agents";
 import { AgentMark } from "@/components/agent-mark";
 import { useLayoutMode } from "@/hooks/use-layout";
@@ -8,11 +8,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { agentLabel } from "@/lib/agents";
 import { useSourcedApi } from "@/lib/api";
+import { withScope } from "@/lib/scope";
 import { delta, formatDuration } from "@/lib/format";
 import type { AgentRow } from "@/lib/types";
 
 export function AgentsPage() {
   const mode = useLayoutMode();
+  const [params] = useSearchParams();
   const { data, error, loading } = useSourcedApi<{ agents: AgentRow[]; bySource?: { sourceKind: string; done: number; active: number }[] }>("/api/agents");
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Agents"><ErrorState message={error ?? "No data"} /></Page>;
@@ -44,7 +46,7 @@ export function AgentsPage() {
               {data.agents.map((agent) => (
                 <TableRow key={agent.agentKey}>
                   <TableCell>
-                    <Link to={`/agents/${encodeURIComponent(agent.agentKey)}`} className="flex items-center gap-2 font-medium hover:underline">
+                    <Link to={withScope(`/agents/${encodeURIComponent(agent.agentKey)}`, params)} className="flex items-center gap-2 font-medium hover:underline">
                       <AgentMark agentKey={agent.agentKey} />
                       {agentLabel(agent.agentKey)}
                     </Link>

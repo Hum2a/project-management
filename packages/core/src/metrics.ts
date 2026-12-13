@@ -128,3 +128,26 @@ export function projectEta(remaining: number, completedLast4Weeks: number, now: 
   const projected = new Date(now.getTime() + weeks * 7 * 86_400_000);
   return { remaining, weeklyVelocity, weeks, projectedDate: projected.toISOString() };
 }
+
+/** Linear interpolation, matching Postgres `percentile_cont`. */
+export function percentileCont(values: readonly number[], percentile: number): number | null {
+  const sorted = values.filter((value) => Number.isFinite(value)).slice().sort((left, right) => left - right);
+  if (sorted.length === 0 || percentile < 0 || percentile > 1) return null;
+  if (sorted.length === 1) return sorted[0] ?? null;
+  const rank = percentile * (sorted.length - 1);
+  const low = Math.floor(rank);
+  const high = Math.ceil(rank);
+  const left = sorted[low];
+  const right = sorted[high];
+  if (left == null || right == null) return null;
+  return left + (right - left) * (rank - low);
+}
+
+/** Trailing mean. The first `window - 1` points stay null. */
+export function rollingAverage(values: readonly number[], window = 4): (number | null)[] {
+  return values.map((_, index) => {
+    if (index + 1 < window) return null;
+    const slice = values.slice(index + 1 - window, index + 1);
+    return slice.reduce((sum, value) => sum + value, 0) / window;
+  });
+}

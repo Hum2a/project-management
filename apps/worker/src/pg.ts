@@ -27,8 +27,18 @@ function compile(strings: TemplateStringsArray, values: unknown[]): { text: stri
   return { text, params };
 }
 
+const clients = new Map<string, ReturnType<typeof createLocalSql>>();
+
 /** Tagged-template client for a normal Postgres URL. Neon hosts stay on the serverless driver. */
 export function localSql(databaseUrl: string) {
+  const existing = clients.get(databaseUrl);
+  if (existing) return existing;
+  const created = createLocalSql(databaseUrl);
+  clients.set(databaseUrl, created);
+  return created;
+}
+
+function createLocalSql(databaseUrl: string) {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 4 });
   const run = (text: string, params: unknown[] = []) => {
     let pending: Promise<Record<string, unknown>[]> | null = null;

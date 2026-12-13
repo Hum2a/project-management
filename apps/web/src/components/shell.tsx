@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
 import { MobileShell } from "@/components/mobile-shell";
 import { useLayoutMode } from "@/hooks/use-layout";
 import { RefreshProvider } from "@/lib/refresh";
@@ -18,10 +18,12 @@ import { SourceFilter } from "@/components/source-filter";
 import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { api, useApi } from "@/lib/api";
-import type { SavedView } from "@/lib/types";
+import { withScope, writeAgent, writeRange } from "@/lib/scope";
+import type { MetaResponse, SavedView } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import {
   Sidebar,
@@ -87,8 +89,11 @@ function DesktopShell() {
   const reducedMotion = useReducedMotion();
   const health = useApi<{ freshness?: string; lastError?: string | null; alerts?: { message: string }[] }>("/api/sync");
   const saved = useApi<{ views: SavedView[] }>(viewTick ? `/api/saved-views?t=${viewTick}` : "/api/saved-views");
+  const meta = useApi<MetaResponse>("/api/meta");
   const navigate = useNavigate();
   const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const range = params.get("range") ?? "all";
   const pinned = (saved.data?.views ?? []).filter((view) => view.pinned);
 
   useEffect(() => {
@@ -128,7 +133,7 @@ function DesktopShell() {
         <SidebarHeader>
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton size="lg" onClick={() => navigate("/")}>
+              <SidebarMenuButton size="lg" onClick={() => navigate(withScope("/", params))}>
                 <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground">
                   P
                 </span>
@@ -148,7 +153,7 @@ function DesktopShell() {
                 {NAV.map((item) => (
                   <SidebarMenuItem key={item.to}>
                     <SidebarMenuButton asChild tooltip={item.label}>
-                      <NavLink to={item.to} end={item.end}>
+                      <NavLink to={withScope(item.to, params)} end={item.end}>
                         <item.icon className="size-4" size={16} animateOnHover={!reducedMotion} />
                         <span>{item.label}</span>
                       </NavLink>
@@ -215,7 +220,7 @@ function DesktopShell() {
             {health.data.alerts[0]?.message} Open Sync.
           </NavLink>
         ) : null}
-        <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur">
+        <header className="sticky top-0 z-20 flex min-h-12 flex-wrap items-center gap-2 border-b bg-background/90 px-3 py-2 backdrop-blur">
           <SidebarTrigger />
           <Separator orientation="vertical" className="h-4" />
           <SourceFilter />
@@ -224,6 +229,36 @@ function DesktopShell() {
             Search
             <kbd className="ml-2 rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium">⌘K</kbd>
           </Button>
+          <Select value={range} onValueChange={(value) => setParams(writeRange(params, value))}>
+            <SelectTrigger size="sm" className="w-[8.5rem]" aria-label="Date range">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="7d">7 days</SelectItem>
+              <SelectItem value="30d">30 days</SelectItem>
+              <SelectItem value="90d">90 days</SelectItem>
+              <SelectItem value="year">This year</SelectItem>
+              <SelectItem value="all">All time</SelectItem>
+              <SelectItem value="custom">Custom</SelectItem>
+            </SelectContent>
+          </Select>
+          {range === "custom" ? (
+            <>
+              <Input className="h-8 w-36" type="date" aria-label="From" value={params.get("from") ?? ""} onChange={(event) => setParams(writeRange(params, "custom", event.target.value, params.get("to") ?? ""))} />
+              <Input className="h-8 w-36" type="date" aria-label="To" value={params.get("to") ?? ""} onChange={(event) => setParams(writeRange(params, "custom", params.get("from") ?? "", event.target.value))} />
+            </>
+          ) : null}
+          <Select value={params.get("agent") ?? "all"} onValueChange={(value) => setParams(writeAgent(params, value))}>
+            <SelectTrigger size="sm" className="w-[9rem]" aria-label="Agent">
+              <SelectValue placeholder="All agents" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All agents</SelectItem>
+              {(meta.data?.agents ?? []).map((agent) => (
+                <SelectItem key={agent} value={agent}>{agent}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <div className="ml-auto">
             <Button
               variant="ghost"
