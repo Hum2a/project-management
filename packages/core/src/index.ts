@@ -104,17 +104,23 @@ export {
   runSyncSlice,
 } from "./linear.ts";
 export { classifySearch, headlineOptions, likePattern, splitMarks } from "./search-text.ts";
-export { buildBlockersReport, isOpenDashboardTicket, parseBlockerFilters } from "./blockers.ts";
+export { buildBlockerPaths, buildBlockersReport, isOpenDashboardTicket, parseBlockerFilters } from "./blockers.ts";
 export type {
   AgentBlockerGroup,
   BlockedTicket,
+  BlockerChainPath,
   BlockerEdgeInput,
   BlockerIssueInput,
   BlockerParty,
+  BlockerPaths,
   BlockerStatus,
+  BlockerTreeNode,
   BlockersReport,
   BlockingTicket,
+  ChainNode,
   ProjectBlockerCount,
+  RootBlocker,
+  WaitingTicket,
 } from "./blockers.ts";
 export { relationFromSide, relationRole } from "./relations.ts";
 export {

@@ -9,6 +9,7 @@ const routes = [
   ["/flow", "Flow"],
   ["/activity", "Activity"],
   ["/issues", "Issues"],
+  ["/blockers", "Blockers"],
   ["/issues/LAB-1", "LAB-1"],
   ["/sync", "Sync"],
 ];
@@ -46,4 +47,18 @@ test("issue filters stay in the URL", async ({ page }) => {
   await page.getByRole("button", { name: "Export CSV" }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe("issues.csv");
+});
+
+test("blockers page keeps the agent filter in the URL", async ({ page }) => {
+  await page.goto("/blockers");
+  await expect(page.getByRole("heading", { name: "Blockers" })).toBeVisible();
+  const ticket = page.getByRole("link", { name: /linear:LAB-4/ }).first();
+  await expect(ticket).toBeVisible();
+  await expect(ticket).toHaveAttribute("href", /example\.test/);
+  await page.getByRole("navigation", { name: "Agent" }).getByRole("link", { name: "dot", exact: true }).click();
+  await expect(page).toHaveURL(/\/blockers\?.*agent=dot/);
+  const dot = page.getByRole("region", { name: "dot" });
+  await expect(dot.getByRole("heading", { name: "Your next moves" })).toBeVisible();
+  await expect(dot.getByText("linear:LAB-4")).toBeVisible();
+  await expect(page.getByRole("region", { name: "muse" })).toHaveCount(0);
 });

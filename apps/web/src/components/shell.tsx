@@ -52,6 +52,7 @@ const NAV = [
   { to: "/activity", label: "Activity", icon: Activity, end: false },
   { to: "/replay", label: "Replay", icon: Activity, end: false },
   { to: "/issues", label: "Issues", icon: Kanban, end: false },
+  { to: "/blockers", label: "Blockers", icon: Kanban, end: false },
   { to: "/pulls", label: "Pull requests", icon: ChartColumn, end: false },
   { to: "/ci", label: "CI", icon: Activity, end: false },
   { to: "/pending", label: "Pending", icon: Search, end: false },

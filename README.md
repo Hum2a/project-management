@@ -149,7 +149,7 @@ The agent is the label from whichever label group has the most `agent:*` childre
 
 ## Blockers
 
-`GET /api/blockers` is a public read, same as the rest of the dashboard. It groups open blocked tickets by agent so an orchestrator can message each owner in one call. Nothing in the payload is private: titles, urls, statuses, and agent labels are already on the public issue list.
+`GET /api/blockers` is a public read, same as the rest of the dashboard. It groups open blocked tickets by agent so an orchestrator can message each owner in one call. The Blockers page (`/blockers`) uses the same payload. `paths.roots` are the open tickets nothing else blocks, with how many open tickets each one unblocks. `paths.waiting` is every open blocked ticket and the chain of blockers out to that root. A cycle is flagged and not followed again. Nothing in the payload is private: titles, urls, statuses, and agent labels are already on the public issue list.
 
 A ticket counts as blocked when `issues.blocked` is true. That flag is set at sync from a `blocked` label or an incoming `blocks` relation, which is the same rule the dashboard uses. Open matches project health: not deleted, not completed, not canceled, and the row counts in dashboard stats (an issue, not a pull request). The overview “Blocked” tile also includes completed and canceled rows that are still flagged. This route does not.
 

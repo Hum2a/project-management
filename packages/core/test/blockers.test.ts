@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBlockersReport, isOpenDashboardTicket, parseBlockerFilters, type BlockerIssueInput } from "../src/blockers.ts";
+import { buildBlockerPaths, buildBlockersReport, isOpenDashboardTicket, parseBlockerFilters, type BlockerIssueInput } from "../src/blockers.ts";
 
 function issue(partial: Partial<BlockerIssueInput> & Pick<BlockerIssueInput, "id" | "identifier">): BlockerIssueInput {
   return {
@@ -139,6 +139,83 @@ describe("buildBlockersReport", () => {
     expect(body.agents).toEqual([]);
     expect(body.unassigned.blockedTickets.map((ticket) => ticket.identifier)).toEqual(["linear:MUD-13"]);
     expect(body.totals.blocked).toBe(1);
+  });
+});
+
+describe("buildBlockerPaths", () => {
+  function row(partial: Partial<BlockerIssueInput> & Pick<BlockerIssueInput, "id" | "identifier">): BlockerIssueInput {
+    return issue({ blocked: true, ...partial });
+  }
+
+  it("follows blocked-by links to the root and counts transitive unblocks", () => {
+    const issues = [
+      row({ id: "r", identifier: "linear:R", agent: "grok", blocked: false, title: "Root" }),
+      row({ id: "a", identifier: "linear:A", agent: "muse", title: "Middle" }),
+      row({ id: "b", identifier: "linear:B", agent: "dot", title: "Leaf" }),
+      row({ id: "c", identifier: "linear:C", agent: "claude", title: "Other leaf" }),
+    ];
+    const edges = [
+      { blockerId: "r", blockedId: "a" },
+      { blockerId: "a", blockedId: "b" },
+      { blockerId: "r", blockedId: "c" },
+    ];
+    const paths = buildBlockerPaths(issues, edges);
+    expect(paths.roots.map((root) => [root.ticket.identifier, root.unblocks])).toEqual([["linear:R", 3]]);
+    expect(paths.roots[0]?.tree.map((node) => node.ticket.identifier)).toEqual(["linear:A", "linear:C"]);
+    expect(paths.roots[0]?.tree[0]?.children.map((node) => node.ticket.identifier)).toEqual(["linear:B"]);
+    const leaf = paths.waiting.find((row) => row.ticket.identifier === "linear:B");
+    expect(leaf?.paths).toEqual([
+      {
+        cycle: false,
+        root: "linear:R",
+        steps: [
+          expect.objectContaining({ identifier: "linear:A", agent: "muse" }),
+          expect.objectContaining({ identifier: "linear:R", agent: "grok", url: "https://example.test/linear:R" }),
+        ],
+      },
+    ]);
+  });
+
+  it("flags a cycle and does not invent a root", () => {
+    const issues = [
+      row({ id: "a", identifier: "linear:A", agent: "grok" }),
+      row({ id: "b", identifier: "linear:B", agent: "muse" }),
+    ];
+    const edges = [
+      { blockerId: "b", blockedId: "a" },
+      { blockerId: "a", blockedId: "b" },
+    ];
+    const paths = buildBlockerPaths(issues, edges);
+    expect(paths.roots).toEqual([]);
+    expect(paths.waiting).toHaveLength(2);
+    expect(paths.waiting[0]?.paths[0]).toMatchObject({ cycle: true, root: null });
+    const loop = paths.waiting[0]?.paths[0]?.steps.map((step) => step.identifier) ?? [];
+    expect(loop[0]).not.toBe(loop[loop.length - 1]);
+    expect(new Set(loop).size).toBe(loop.length);
+  });
+
+  it("ignores a completed blocker when choosing the root to work on", () => {
+    const issues = [
+      row({ id: "done", identifier: "linear:DONE", agent: "humza", blocked: false, stateType: "completed", stateName: "Done" }),
+      row({ id: "open", identifier: "linear:OPEN", agent: "dot" }),
+    ];
+    const paths = buildBlockerPaths(issues, [{ blockerId: "done", blockedId: "open" }]);
+    expect(paths.roots).toEqual([]);
+    expect(paths.waiting[0]?.paths).toEqual([]);
+  });
+
+  it("keeps the other agent's root on a filtered report", () => {
+    const body = report(
+      [
+        issue({ id: "r", identifier: "linear:R", agent: "muse", blocked: false }),
+        issue({ id: "b", identifier: "linear:B", agent: "grok", blocked: true }),
+      ],
+      [{ blockerId: "r", blockedId: "b" }],
+      { agent: "grok" },
+    );
+    expect(body.paths.roots).toEqual([]);
+    expect(body.paths.waiting[0]?.paths[0]?.root).toBe("linear:R");
+    expect(body.paths.waiting[0]?.paths[0]?.steps[0]?.agent).toBe("muse");
   });
 });
 
