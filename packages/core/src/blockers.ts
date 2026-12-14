@@ -53,6 +53,45 @@ export interface ProjectBlockerCount {
   blocking: number;
 }
 
+export interface ChainNode {
+  identifier: string;
+  title: string | null;
+  url: string | null;
+  status: BlockerStatus;
+  agent: string | null;
+  project: { id: string | null; name: string | null };
+}
+
+/** Blockers from the nearest hop out to the root. The last step is the root when `cycle` is false. */
+export interface BlockerChainPath {
+  steps: ChainNode[];
+  root: string | null;
+  cycle: boolean;
+}
+
+export interface WaitingTicket {
+  ticket: ChainNode;
+  paths: BlockerChainPath[];
+}
+
+export interface BlockerTreeNode {
+  ticket: ChainNode;
+  cycle: boolean;
+  children: BlockerTreeNode[];
+}
+
+export interface RootBlocker {
+  ticket: ChainNode;
+  /** Distinct open blocked tickets this root transitively unblocks. */
+  unblocks: number;
+  tree: BlockerTreeNode[];
+}
+
+export interface BlockerPaths {
+  roots: RootBlocker[];
+  waiting: WaitingTicket[];
+}
+
 export interface BlockersReport {
   generatedAt: string;
   lastSyncAt: string | null;
@@ -61,6 +100,7 @@ export interface BlockersReport {
   agents: AgentBlockerGroup[];
   unassigned: AgentBlockerGroup;
   projects: ProjectBlockerCount[];
+  paths: BlockerPaths;
 }
 
 export interface BlockerIssueInput {
@@ -129,6 +169,142 @@ function partyOf(issue: BlockerIssueInput): BlockerParty {
 
 function emptyGroup(agent: string | null): AgentBlockerGroup {
   return { agent, blocked: 0, blocking: 0, blockedTickets: [], blockingTickets: [] };
+}
+
+const PATH_CAP = 16;
+
+function chainNode(issue: BlockerIssueInput): ChainNode {
+  return {
+    identifier: issue.identifier,
+    title: issue.title,
+    url: issue.url,
+    status: { name: issue.stateName, type: issue.stateType },
+    agent: issue.agent,
+    project: { id: issue.projectId, name: issue.projectName },
+  };
+}
+
+function pushId(map: Map<string, string[]>, key: string, value: string) {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+/**
+ * Walk open `blocked by` edges to the tickets nothing else blocks.
+ * `scopeIds` limits which blocked tickets count. Null counts every open blocked ticket.
+ * Cycles are recorded and not followed again.
+ */
+export function buildBlockerPaths(
+  rawIssues: readonly BlockerIssueInput[],
+  edges: readonly BlockerEdgeInput[],
+  scopeIds: ReadonlySet<string> | null = null,
+): BlockerPaths {
+  const issues = rawIssues.map((issue) => ({ ...issue, agent: canonicalAgentKey(issue.agent) }));
+  const byId = new Map(issues.map((issue) => [issue.id, issue]));
+  const openBlocked = new Set(
+    issues.filter((issue) => issue.blocked && isOpenDashboardTicket(issue)).map((issue) => issue.id),
+  );
+  const inScope = (id: string) => (scopeIds == null ? true : scopeIds.has(id));
+  const compareId = (a: string, b: string) => (byId.get(a)?.identifier ?? a).localeCompare(byId.get(b)?.identifier ?? b);
+
+  const blockersOf = new Map<string, string[]>();
+  const blocksOf = new Map<string, string[]>();
+  const seenEdge = new Set<string>();
+  for (const edge of edges) {
+    if (!edge.blockerId || !edge.blockedId || edge.blockerId === edge.blockedId) continue;
+    if (!openBlocked.has(edge.blockedId)) continue;
+    const blocker = byId.get(edge.blockerId);
+    if (!blocker || blocker.deleted || !isOpenDashboardTicket(blocker)) continue;
+    const key = `${edge.blockerId}\0${edge.blockedId}`;
+    if (seenEdge.has(key)) continue;
+    seenEdge.add(key);
+    pushId(blockersOf, edge.blockedId, edge.blockerId);
+    pushId(blocksOf, edge.blockerId, edge.blockedId);
+  }
+  for (const list of blockersOf.values()) list.sort(compareId);
+  for (const list of blocksOf.values()) list.sort(compareId);
+
+  const pathsFor = (ticketId: string): BlockerChainPath[] => {
+    const out: BlockerChainPath[] = [];
+    const dfs = (id: string, stack: string[], steps: ChainNode[]) => {
+      if (out.length >= PATH_CAP) return;
+      const nexts = blockersOf.get(id) ?? [];
+      if (nexts.length === 0) {
+        const root = steps[steps.length - 1];
+        if (root) out.push({ steps: steps.slice(), root: root.identifier, cycle: false });
+        return;
+      }
+      for (const next of nexts) {
+        if (out.length >= PATH_CAP) return;
+        const blocker = byId.get(next);
+        if (!blocker) continue;
+        if (stack.includes(next)) {
+          out.push({ steps: [...steps, chainNode(blocker)], root: null, cycle: true });
+          continue;
+        }
+        steps.push(chainNode(blocker));
+        stack.push(next);
+        dfs(next, stack, steps);
+        stack.pop();
+        steps.pop();
+      }
+    };
+    dfs(ticketId, [ticketId], []);
+    return out;
+  };
+
+  const waiting: WaitingTicket[] = [...openBlocked]
+    .filter((id) => inScope(id))
+    .sort(compareId)
+    .map((id) => ({ ticket: chainNode(byId.get(id)!), paths: pathsFor(id) }));
+
+  const countUnblocks = (rootId: string): number => {
+    const seen = new Set<string>();
+    const stack = [rootId];
+    while (stack.length > 0) {
+      const id = stack.pop();
+      if (!id) continue;
+      for (const child of blocksOf.get(id) ?? []) {
+        if (seen.has(child) || !openBlocked.has(child) || !inScope(child)) continue;
+        seen.add(child);
+        stack.push(child);
+      }
+    }
+    return seen.size;
+  };
+
+  const treeFrom = (rootId: string): BlockerTreeNode[] => {
+    const walk = (id: string, stack: Set<string>): BlockerTreeNode[] => {
+      const children: BlockerTreeNode[] = [];
+      for (const child of blocksOf.get(id) ?? []) {
+        if (!openBlocked.has(child) || !inScope(child)) continue;
+        const issue = byId.get(child);
+        if (!issue) continue;
+        if (stack.has(child)) {
+          children.push({ ticket: chainNode(issue), cycle: true, children: [] });
+          continue;
+        }
+        stack.add(child);
+        children.push({ ticket: chainNode(issue), cycle: false, children: walk(child, stack) });
+        stack.delete(child);
+      }
+      return children;
+    };
+    return walk(rootId, new Set([rootId]));
+  };
+
+  const roots: RootBlocker[] = [];
+  for (const blockerId of blocksOf.keys()) {
+    const blocker = byId.get(blockerId);
+    if (!blocker || !isOpenDashboardTicket(blocker)) continue;
+    if ((blockersOf.get(blockerId) ?? []).length > 0) continue;
+    const unblocks = countUnblocks(blockerId);
+    if (unblocks === 0) continue;
+    roots.push({ ticket: chainNode(blocker), unblocks, tree: treeFrom(blockerId) });
+  }
+  roots.sort((a, b) => b.unblocks - a.unblocks || a.ticket.identifier.localeCompare(b.ticket.identifier));
+  return { roots, waiting };
 }
 
 export function buildBlockersReport(input: {
@@ -254,6 +430,22 @@ export function buildBlockersReport(input: {
     for (const ticket of group.blockingTickets) bump(ticket, "blocking");
   }
 
+  const scopeIds = input.projectIds == null
+    ? null
+    : new Set(openBlocked.filter((issue) => projectOk(issue)).map((issue) => issue.id));
+  const discovered = buildBlockerPaths(issues, [...pairs.values()], scopeIds);
+  const issueByIdentifier = new Map(issues.map((issue) => [issue.identifier, issue]));
+  const paths: BlockerPaths = {
+    roots: discovered.roots.filter((root) => {
+      const issue = issueByIdentifier.get(root.ticket.identifier);
+      return issue ? agentOk(issue) : input.agent == null;
+    }),
+    waiting: discovered.waiting.filter((row) => {
+      const issue = issueByIdentifier.get(row.ticket.identifier);
+      return issue ? agentOk(issue) : false;
+    }),
+  };
+
   return {
     generatedAt: input.generatedAt,
     lastSyncAt: input.lastSyncAt,
@@ -267,5 +459,6 @@ export function buildBlockersReport(input: {
     projects: [...projects.values()].sort(
       (a, b) => b.blocked - a.blocked || b.blocking - a.blocking || (a.name ?? "\uffff").localeCompare(b.name ?? "\uffff"),
     ),
+    paths,
   };
 }

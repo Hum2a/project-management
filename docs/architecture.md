@@ -15,7 +15,7 @@ The site at `projects.humza.website` is public. Read routes do not require a log
 
 `apps/worker` is one Cloudflare Worker. It serves the built SPA from Workers static assets and handles `/api` itself (`run_worker_first`).
 
-Read routes live in `apps/worker/src/read.ts`. They aggregate issues, events, and projects. Day and week buckets default to `Europe/London`. `agent:mudkip` and `agent:turtwig` are read as grok and muse. `GET /api/blockers` groups open blocked tickets by agent for an orchestrator. It uses the stored `issues.blocked` flag and the same open-ticket rule as project health.
+Read routes live in `apps/worker/src/read.ts`. They aggregate issues, events, and projects. Day and week buckets default to `Europe/London`. `agent:mudkip` and `agent:turtwig` are read as grok and muse. `GET /api/blockers` groups open blocked tickets by agent for an orchestrator. It uses the stored `issues.blocked` flag and the same open-ticket rule as project health. `paths` walks those links to the root ticket nothing else blocks, and flags cycles. The public `/blockers` page reads that payload.
 
 ## Sync
 

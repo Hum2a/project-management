@@ -167,7 +167,7 @@ export function IssuesPage() {
   }
 
   if (params.get("at")) return <HistoricalIssues />;
-  if (meta.loading || list.loading) return <PageSkeleton />;
+  if ((meta.loading && !meta.data) || (list.loading && !list.data)) return <PageSkeleton />;
   if (meta.error || list.error || !meta.data || !list.data) {
     return <Page title="Issues"><ErrorState message={meta.error ?? list.error ?? "No data"} /></Page>;
   }
