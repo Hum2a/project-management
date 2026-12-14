@@ -83,6 +83,8 @@ The Vite app proxies `/api` to the worker on port 8787.
 
 How to add another tracker (HiveMind is the worked example) is in [docs/providers.md](docs/providers.md).
 
+UI work follows the design standard in [docs/design.md](docs/design.md) (layout, type scale, components, states).
+
 `POST /api/github/webhook` checks `X-Hub-Signature-256` and stores `X-GitHub-Delivery` so a replay does not apply twice. It accepts `pull_request`, `issues`, `check_run`, `check_suite`, and `workflow_run`. The route stays off until `GITHUB_WEBHOOK_SECRET` is set. Cloudflare Access should bypass only `/api/github/webhook` and `/api/linear/webhook`; Humza creates the GitHub webhook and the secret. Neither value is written into the repo.
 
 `POST /api/linear/webhook`

@@ -17,13 +17,13 @@ export function ProjectsPage() {
       {data.projects.length === 0 ? (
         <EmptyState title="No projects" description="Projects appear after the first Linear sync." />
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {data.projects.map((project) => {
             const ratio = project.issueCount === 0 ? 0 : percent(project.completedCount, project.issueCount);
             const linear = project.progress == null ? ratio : project.progress <= 1 ? Math.round(project.progress * 100) : Math.round(project.progress);
             return (
               <Link key={project.id} to={`/projects/${project.id}`} className="min-w-0">
-                <Card className="h-full transition-colors hover:bg-muted/40">
+                <Card className="h-full transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring">
                   <CardHeader>
                     <div className="flex items-center justify-between gap-2">
                       <CardTitle className="min-w-0 flex-1 truncate">{project.name}</CardTitle>
@@ -34,8 +34,9 @@ export function ProjectsPage() {
                       {project.targetDate ? ` · target ${formatWhen(project.targetDate)}` : ""}
                     </CardDescription>
                   </CardHeader>
-                  <CardContent>
-                    <Progress value={linear} />
+                  <CardContent className="mt-auto flex items-center gap-3">
+                    <Progress value={linear} className="flex-1" aria-label={`${linear}% complete`} />
+                    <span className="text-xs text-muted-foreground tabular-nums">{linear}%</span>
                   </CardContent>
                 </Card>
               </Link>

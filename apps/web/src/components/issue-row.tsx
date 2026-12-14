@@ -36,8 +36,8 @@ export function IssueMeta({ issue }: { issue: IssueItem }) {
           {agentLabel(issue.agentKey)}
         </span>
       ) : null}
-      {issue.projectName ? <span className="text-muted-foreground">{issue.projectName}</span> : null}
-      <span className="text-muted-foreground">{formatWhen(issue.updatedAt ?? issue.createdAt)}</span>
+      {issue.projectName ? <span className="max-w-40 truncate text-muted-foreground">{issue.projectName}</span> : null}
+      <span className="text-muted-foreground tabular-nums">{formatWhen(issue.updatedAt ?? issue.createdAt)}</span>
     </div>
   );
 }

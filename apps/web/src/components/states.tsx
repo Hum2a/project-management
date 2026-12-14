@@ -3,9 +3,17 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 
 export function PageSkeleton() {
   return (
-    <div className="flex flex-col gap-4 p-4 md:p-6">
-      <Skeleton className="h-7 w-40" />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div
+      className="mx-auto flex w-full max-w-[var(--page-max-width)] flex-col p-4 md:p-[var(--page-padding)]"
+      style={{ gap: "var(--layout-gap)" }}
+      aria-busy="true"
+      aria-label="Loading"
+    >
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-7 w-40" />
+        <Skeleton className="h-4 w-72 max-w-full" />
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }, (_, index) => (
           <Skeleton key={index} className="h-24" />
         ))}
@@ -17,7 +25,7 @@ export function PageSkeleton() {
 
 export function ErrorState({ message }: { message: string }) {
   return (
-    <Empty className="border">
+    <Empty className="min-h-48 border">
       <EmptyHeader>
         <EmptyTitle>Could not load this view</EmptyTitle>
         <EmptyDescription>{message}</EmptyDescription>
@@ -28,7 +36,7 @@ export function ErrorState({ message }: { message: string }) {
 
 export function EmptyState({ title, description }: { title: string; description: string }) {
   return (
-    <Empty className="border">
+    <Empty className="min-h-48 border">
       <EmptyHeader>
         <EmptyTitle>{title}</EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>

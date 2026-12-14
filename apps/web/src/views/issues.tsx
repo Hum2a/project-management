@@ -221,6 +221,7 @@ export function IssuesPage() {
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
+      <div className="flex flex-col gap-2.5 rounded-xl border bg-card p-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-72">
           <Input
@@ -391,6 +392,7 @@ export function IssuesPage() {
           </Button>
         ))}
       </div>
+      </div>
       {(board || groupBy) && list.data.total > issues.length ? (
         <p className="text-xs text-muted-foreground">Showing the first {issues.length} of {list.data.total}.</p>
       ) : null}
@@ -439,7 +441,7 @@ export function IssuesPage() {
           role="listbox"
           aria-label="Issues"
           aria-activedescendant={issues[selectedIndex] ? `issue-option-${selectedIndex}` : undefined}
-          className="flex flex-col gap-1 outline-none"
+          className="flex flex-col outline-none"
         >
           {issues.map((issue, index) => {
             const selected = index === selectedIndex;
@@ -453,15 +455,19 @@ export function IssuesPage() {
                 role="option"
                 aria-selected={selected}
                 tabIndex={-1}
-                className={`flex cursor-default flex-col gap-1 rounded-md border-b px-2 py-3 transition-colors ${
-                  selected ? "bg-accent/50 ring-2 ring-ring" : "pb-3"
+                className={`flex cursor-default flex-col gap-1.5 rounded-lg border-b px-3 py-3 transition-colors last:border-b-0 lg:flex-row lg:items-center lg:justify-between lg:gap-4 ${
+                  selected ? "bg-accent/60 ring-1 ring-ring/60 ring-inset" : ""
                 }`}
                 onMouseEnter={() => setSelectedIndex(index)}
                 onClick={() => setSelectedIndex(index)}
                 onDoubleClick={() => navigate(issueHref(issue))}
               >
-                <IssueTitle issue={issue} />
-                <IssueMeta issue={issue} />
+                <div className="min-w-0 flex-1">
+                  <IssueTitle issue={issue} />
+                </div>
+                <div className="shrink-0">
+                  <IssueMeta issue={issue} />
+                </div>
               </div>
             );
           })}
@@ -472,7 +478,7 @@ export function IssuesPage() {
         open={peekOpen}
         onOpenChange={setPeekOpen}
       />
-      <div className="flex items-center gap-2">
+      <div className="flex items-center justify-end gap-2">
         <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setFilterPage(params, setParams, page - 1)}>Previous</Button>
         <span className="text-muted-foreground tabular-nums">{page} / {pages}</span>
         <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => setFilterPage(params, setParams, page + 1)}>Next</Button>

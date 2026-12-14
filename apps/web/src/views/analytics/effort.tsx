@@ -38,7 +38,7 @@ export function EffortSection({ data }: { data: InsightsResponse }) {
         <div className="flex flex-wrap gap-2">
           <select
             aria-label="Project"
-            className="h-8 rounded-md border bg-transparent px-2 text-sm"
+            
             value={projectId}
             onChange={(event) => setProjectId(event.target.value)}
           >
@@ -51,7 +51,7 @@ export function EffortSection({ data }: { data: InsightsResponse }) {
           </select>
           <select
             aria-label="Range"
-            className="h-8 rounded-md border bg-transparent px-2 text-sm"
+            
             value={rangeKey}
             onChange={(event) => setRangeKey(event.target.value)}
           >

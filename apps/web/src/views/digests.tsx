@@ -1,7 +1,7 @@
 import { Link, useParams } from "react-router";
 import { NarrativeCard } from "@/components/narrative-card";
 import { Page } from "@/components/page";
-import { ErrorState, PageSkeleton } from "@/components/states";
+import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { useApi } from "@/lib/api";
 
 interface WeekRow {
@@ -24,17 +24,23 @@ export function DigestsPage() {
   if (error || !data) return <Page title="Digests"><ErrorState message={error ?? "No digests"} /></Page>;
   return (
     <Page title="Digests" description="Weekly summaries stored in the archive. Generating one sends nothing.">
-      {data.weeks.length === 0 ? <p className="text-sm text-muted-foreground">No weeks stored yet. The Monday job writes the previous week.</p> : null}
-      <ul className="flex flex-col gap-2">
-        {data.weeks.map((week) => (
-          <li key={week.weekStart}>
-            <Link className="text-sm hover:underline" to={`/digests/${week.weekStart}`}>
-              Week of {week.weekStart}
-              {week.hasNarrative ? " · AI-generated" : ""}
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {data.weeks.length === 0 ? (
+        <EmptyState title="No weeks stored yet" description="The Monday job writes the previous week." />
+      ) : (
+        <ul className="flex max-w-2xl flex-col gap-2">
+          {data.weeks.map((week) => (
+            <li key={week.weekStart}>
+              <Link
+                className="flex items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-sm transition-colors hover:bg-muted/40"
+                to={`/digests/${week.weekStart}`}
+              >
+                <span className="font-medium">Week of {week.weekStart}</span>
+                {week.hasNarrative ? <span className="text-xs text-muted-foreground">AI-generated</span> : null}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </Page>
   );
 }

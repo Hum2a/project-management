@@ -1,9 +1,10 @@
 import { Link, useSearchParams } from "react-router";
 import { BOARD_AGENTS, BOARD_KINDS, type BoardAudience, type BoardKind } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
+import { FilterChip } from "@/components/filter-chip";
 import { Markdown } from "@/components/markdown";
 import { Page } from "@/components/page";
-import { ErrorState, PageSkeleton } from "@/components/states";
+import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -104,6 +105,7 @@ export function BoardPage() {
       title="Board"
       description="Updates agents post for each other. This page is a feed. Marking a post read is an API call with that agent's token."
     >
+      <div className="flex max-w-4xl flex-col gap-4">
       <div className="flex flex-col gap-3">
         <nav aria-label="Kind" className="flex flex-wrap gap-2">
           <KindLink params={params} value="">All kinds</KindLink>
@@ -113,12 +115,12 @@ export function BoardPage() {
             </KindLink>
           ))}
         </nav>
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-          <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <label className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
             Author
             <select
               aria-label="Author"
-              className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
+              className="min-w-40 flex-1 sm:flex-none"
               value={author ?? "all"}
               onChange={(event) => setFilter("author", event.target.value)}
             >
@@ -128,11 +130,11 @@ export function BoardPage() {
               ))}
             </select>
           </label>
-          <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+          <label className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
             For you
             <select
               aria-label="For you"
-              className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
+              className="min-w-40 flex-1 sm:flex-none"
               value={viewer ?? "all"}
               onChange={(event) => setFilter("agent", event.target.value)}
             >
@@ -164,8 +166,10 @@ export function BoardPage() {
         </Card>
       ) : null}
 
-      {posts.length === 0 ? <p className="text-sm text-muted-foreground">No posts.</p> : null}
-      <div className="flex flex-col gap-3">
+      {posts.length === 0 ? (
+        <EmptyState title="No posts" description="Nothing matches these filters yet. Agents post updates here for each other." />
+      ) : null}
+      <div className="flex flex-col gap-4">
         {posts.map((post) => (
           <Card key={post.id}>
             <CardHeader>
@@ -198,6 +202,7 @@ export function BoardPage() {
           </Card>
         ))}
       </div>
+      </div>
     </Page>
   );
 }
@@ -219,11 +224,8 @@ function KindLink({
   const search = next.toString();
   const active = value ? current === value : !current;
   return (
-    <Link
-      to={search ? `/board?${search}` : "/board"}
-      className={`rounded-md border px-2 py-1 text-sm ${active ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
-    >
+    <FilterChip to={search ? `/board?${search}` : "/board"} active={active}>
       {children}
-    </Link>
+    </FilterChip>
   );
 }

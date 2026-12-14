@@ -111,7 +111,7 @@ function RepoMap() {
       {maps.data.maps.map((row) => (
         <div key={row.repo} className="flex flex-wrap items-center gap-2">
           <span className="min-w-48">{row.repo}</span>
-          <select className="h-8 rounded-md border bg-transparent px-2 text-sm" value={row.projectId ?? ""} onChange={(event) => void assign(row.repo, event.target.value)}>
+          <select  value={row.projectId ?? ""} onChange={(event) => void assign(row.repo, event.target.value)}>
             <option value="">Unmapped</option>
             {(meta.data?.projects ?? []).map((project) => (
               <option key={project.id} value={project.id}>{project.name}</option>

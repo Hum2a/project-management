@@ -23,7 +23,7 @@ export function MobileOverview({ data, top }: { data: OverviewResponse; top?: Re
           <Card key={stat.label} className="min-w-0">
             <CardHeader className="pb-2">
               <CardDescription>{stat.label}</CardDescription>
-              <CardTitle className="text-3xl tabular-nums">{stat.value}</CardTitle>
+              <CardTitle className="text-3xl leading-9 font-semibold tracking-tight tabular-nums">{typeof stat.value === "number" ? stat.value.toLocaleString("en-GB") : stat.value}</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">{stat.hint}</CardContent>
           </Card>
