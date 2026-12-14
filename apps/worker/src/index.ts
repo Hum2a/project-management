@@ -6,6 +6,12 @@ import {
   bearerToken,
   digestForceFlag,
   parseBlockerFilters,
+  parseBoardInboxQuery,
+  parseBoardListQuery,
+  parseBoardPost,
+  parseMarkRead,
+  hashBoardToken,
+  boardAgentKey,
   parseWebhook,
   receiptReplayAction,
   readWebhookTimestamp,
@@ -69,6 +75,7 @@ import { readFilter } from "./filter.ts";
 import { insights } from "./insights.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, updateSavedView } from "./saved-views.ts";
 import { exportArchive } from "./archive.ts";
+import { boardInbox, createBoardPost, findBoardTokenAgent, listBoardPosts, markBoardRead } from "./board.ts";
 import { executeSync, resetSource, runScheduled } from "./sync.ts";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -153,6 +160,34 @@ app.get("/api/blockers", (c) => {
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   return withDb(c, (sql) => blockersReport(sql, parsed));
 });
+app.get("/api/board/inbox", (c) => {
+  const parsed = parseBoardInboxQuery({ for: c.req.query("for") });
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  return withDb(c, (sql) => boardInbox(sql, parsed.value));
+});
+app.get("/api/board", (c) => {
+  const parsed = parseBoardListQuery({
+    agent: c.req.query("agent"),
+    for: c.req.query("for"),
+    unread: c.req.query("unread"),
+    since: c.req.query("since"),
+    kind: c.req.query("kind"),
+    limit: c.req.query("limit"),
+  });
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  return withDb(c, (sql) => listBoardPosts(sql, parsed.value));
+});
+app.post("/api/board/read", (c) => boardWrite(c, "board-read", 40, async (sql, agent, body) => {
+  const parsed = parseMarkRead(body, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  return { status: 200, body: await markBoardRead(sql, parsed.value) };
+}));
+app.post("/api/board", (c) => boardWrite(c, "board-post", 20, async (sql, agent, body) => {
+  const parsed = parseBoardPost(body, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  const post = await createBoardPost(sql, parsed.value);
+  return { status: 201, body: post ?? { error: "not stored" } };
+}));
 app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, readScope(c), filterOf(c))));
 app.get("/api/activity", (c) =>
   withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40), readScope(c), filterOf(c))),
@@ -604,6 +639,43 @@ async function savedViewWrite(
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   try {
     const result = await run(getSql(c.env.DATABASE_URL), parsed.value);
+    return c.json(result.body, result.status);
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
+  }
+}
+
+async function boardWrite(
+  c: { req: { raw: Request }; env: Env; json: (body: unknown, status?: number) => Response; header: (name: string, value: string) => void },
+  scope: string,
+  limit: number,
+  run: (sql: ReturnType<typeof getSql>, agent: string, body: unknown) => Promise<{ status: number; body: unknown }>,
+) {
+  c.header("cache-control", "private, no-store");
+  if (limited(c.req.raw, scope, limit)) return c.json({ error: "rate limited" }, 429);
+  let raw: string;
+  try {
+    raw = await c.req.raw.text();
+  } catch {
+    return c.json({ error: "invalid json" }, 400);
+  }
+  if (raw.length > 32_000) return c.json({ error: "payload too large" }, 413);
+  let body: unknown = {};
+  if (raw.trim()) {
+    try {
+      body = JSON.parse(raw) as unknown;
+    } catch {
+      return c.json({ error: "invalid json" }, 400);
+    }
+  }
+  const presented = bearerToken(c.req.raw.headers.get("authorization"));
+  if (!presented || presented.length > 500) return c.json({ error: "unauthorized" }, 401);
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  try {
+    const sql = getSql(c.env.DATABASE_URL);
+    const stored = boardAgentKey(await findBoardTokenAgent(sql, await hashBoardToken(presented)));
+    if (!stored) return c.json({ error: "unauthorized" }, 401);
+    const result = await run(sql, stored, body);
     return c.json(result.body, result.status);
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);

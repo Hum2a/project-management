@@ -55,8 +55,16 @@ const cleanup = [
   "DELETE FROM users WHERE id LIKE 'sample:%'",
   "DELETE FROM teams WHERE id LIKE 'sample:%'",
   "DELETE FROM webhook_receipts WHERE id LIKE 'sample:%'",
+  "DELETE FROM agent_board_reads WHERE post_id LIKE 'sample:board:%'",
+  "DELETE FROM agent_board_posts WHERE id LIKE 'sample:board:%'",
 ];
 await sql.transaction(cleanup.map((statement) => sql.query(statement)));
 const statements = statementsFor(buildSampleChangeSet());
 await sql.transaction(statements.map((statement) => sql.query(statement.text, statement.params)));
+await sql.query(`INSERT INTO agent_board_posts (id, author, kind, title, body, links, audience_all, audience, created_at) VALUES
+  ('sample:board:grok', 'grok', 'update', 'Grok shipped the morning note', 'The sync cursor is caught up.', '["LAB-1"]'::jsonb, true, '[]'::jsonb, '2026-12-14T08:00:00Z'),
+  ('sample:board:dot', 'dot', 'needs-help', 'Dot needs a review', 'Please look at the blocked chain.', '["LAB-4"]'::jsonb, false, '["grok"]'::jsonb, '2026-12-14T09:00:00Z'),
+  ('sample:board:muse', 'muse', 'done', 'Muse finished the digest', 'The weekly note is stored.', '[]'::jsonb, true, '[]'::jsonb, '2026-12-14T07:00:00Z')`);
+await sql.query(`INSERT INTO agent_board_reads (post_id, agent, read_at) VALUES
+  ('sample:board:muse', 'grok', '2026-12-14T09:30:00Z')`);
 console.log("Loaded synthetic sample data. These rows are not a Linear export.");

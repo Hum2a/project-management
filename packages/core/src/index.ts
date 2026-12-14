@@ -105,6 +105,23 @@ export {
 } from "./linear.ts";
 export { classifySearch, headlineOptions, likePattern, splitMarks } from "./search-text.ts";
 export { buildBlockerPaths, buildBlockersReport, isOpenDashboardTicket, parseBlockerFilters } from "./blockers.ts";
+export {
+  BOARD_AGENTS,
+  BOARD_KINDS,
+  BOARD_LIMITS,
+  audienceIncludes,
+  boardAgentKey,
+  hashBoardToken,
+  isBoardAgent,
+  isBoardExpired,
+  isUnreadFor,
+  parseBoardInboxQuery,
+  parseBoardListQuery,
+  parseBoardPost,
+  parseMarkRead,
+  unreadPosts,
+} from "./board.ts";
+export type { BoardAudience, BoardKind, BoardListQuery, BoardPostDraft, BoardPostView, BoardResult, MarkReadRequest } from "./board.ts";
 export type {
   AgentBlockerGroup,
   BlockedTicket,
