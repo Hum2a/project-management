@@ -1,3 +1,4 @@
+export { APP_VERSION } from "./version.ts";
 export { adminTokenMatches, bearerToken, timingSafeEqualString, verifyAccessJwt } from "./access.ts";
 export {
   AGENT_ALIASES,

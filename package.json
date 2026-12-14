@@ -19,7 +19,11 @@
     "test:e2e": "npm run test:e2e -w @pm/web",
     "db:migrate": "node scripts/db-migrate.mjs",
     "db:seed": "node scripts/db-seed.mjs",
-    "dev:worker": "npm run dev -w @pm/worker"
+    "dev:worker": "npm run dev -w @pm/worker",
+    "version:patch": "node scripts/release.mjs patch",
+    "version:minor": "node scripts/release.mjs minor",
+    "version:major": "node scripts/release.mjs major",
+    "version:set": "node scripts/release.mjs"
   },
   "devDependencies": {
     "@neondatabase/serverless": "1.2.2"

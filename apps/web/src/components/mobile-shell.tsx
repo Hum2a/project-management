@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router";
+import { APP_VERSION } from "@pm/core";
 import { Folder } from "@/components/animate-ui/icons/folder";
 import { Kanban } from "@/components/animate-ui/icons/kanban";
 import { LayoutDashboard } from "@/components/animate-ui/icons/layout-dashboard";
@@ -216,6 +217,12 @@ export function MobileShell() {
                   </div>
                 </div>
               ))}
+              <div className="flex items-center justify-between border-t border-border/60 pt-3 text-xs text-muted-foreground">
+                <span>Projects · humza.website</span>
+                <span className="rounded-full border bg-muted/40 px-2 py-0.5 font-mono text-[11px] tabular-nums">
+                  v{APP_VERSION}
+                </span>
+              </div>
             </div>
           </div>
         ) : null}

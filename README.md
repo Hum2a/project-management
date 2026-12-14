@@ -250,6 +250,8 @@ Production values are Cloudflare Worker secrets (`npx wrangler secret put <NAME>
 | `npm run build` | Production Vite build (`apps/web/dist`) |
 | `npm run check:bundle` | Gzip chunk budgets (entry ≤ 200 KB, charts ≤ 160 KB, galaxy ≤ 280 KB, route chunks ≤ 80 KB) |
 | `npm run test:e2e` | Playwright layout & functional smoke suite across desktop (`1440×900`) and mobile (`360–430px`) |
+| `npm run version:patch` / `minor` / `major` | Bump semver across all `package.json` files & `APP_VERSION`, commit, and create annotated `vX.Y.Z` tag (add `-- --push` to push branch + tag) |
+| `npm run version:set -- <x.y.z>` | Set an explicit semver across the monorepo and tag `v<x.y.z>` |
 
 > [!NOTE]
 > Pull requests run `checks.yml` (typecheck, unit tests, build, bundle budgets) without accessing production secrets. Pushes to `main` trigger `deploy.yml`, which runs all checks, applies `npm run db:migrate`, deploys to Cloudflare Workers with `--keep-vars`, and smoke-tests `https://projects.humza.website/api/sync`.

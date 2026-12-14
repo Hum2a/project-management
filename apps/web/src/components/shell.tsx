@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
+import { APP_VERSION } from "@pm/core";
 import { MobileShell } from "@/components/mobile-shell";
 import { useLayoutMode } from "@/hooks/use-layout";
 import { RefreshProvider } from "@/lib/refresh";
@@ -212,7 +213,12 @@ function DesktopShell() {
                     P
                   </span>
                   <span className="flex min-w-0 flex-col leading-tight">
-                    <span className="truncate font-semibold tracking-tight">Projects</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate font-semibold tracking-tight">Projects</span>
+                      <span className="shrink-0 rounded-full border border-sidebar-border bg-sidebar-accent/70 px-1.5 py-0.2 font-mono text-[10px] font-medium text-muted-foreground tabular-nums">
+                        v{APP_VERSION}
+                      </span>
+                    </span>
                     <span className="truncate text-xs text-muted-foreground">humza.website</span>
                   </span>
                 </SidebarMenuButton>

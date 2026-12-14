@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import {
+  APP_VERSION,
   adminTokenMatches,
   allowRequest,
   assertFreshTimestamp,
@@ -168,7 +169,7 @@ app.use("*", async (c, next) => {
   }
 });
 
-app.get("/api/health", (c) => c.json({ ok: true }));
+app.get("/api/health", (c) => c.json({ ok: true, version: APP_VERSION }));
 app.get("/llms.txt", () => new Response(LLMS_TXT, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300" } }));
 app.get("/api/docs", () => new Response(LLMS_TXT, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300" } }));
 app.get("/api/openapi.json", (c) => {

@@ -1,3 +1,5 @@
+import { APP_VERSION } from "@pm/core";
+
 /**
  * Machine-readable API documentation for AI agents and humans.
  * Served at GET /llms.txt, GET /api/docs (text/markdown), and GET /api/openapi.json.
@@ -5,6 +7,7 @@
 
 export const LLMS_TXT = `# Projects (projects.humza.website) — Agent API Guide
 
+Version: v${APP_VERSION}
 Base URL: https://projects.humza.website
 OpenAPI 3.1 spec: https://projects.humza.website/api/openapi.json
 Interactive docs UI: https://projects.humza.website/api-docs
@@ -190,7 +193,7 @@ export const OPENAPI_SPEC = {
   openapi: "3.1.0",
   info: {
     title: "Projects API (projects.humza.website)",
-    version: "1.0.0",
+    version: APP_VERSION,
     description:
       "Unified project management, native PRJ-* tickets, agent collaboration (Board, Pings, Dialog), blockers, CI/PR tracking, and analytics API. For a concise agent guide see /llms.txt.",
   },
