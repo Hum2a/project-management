@@ -47,7 +47,7 @@ export function AgentPage() {
           <Heatmap cells={data.heatmap} />
         </CardContent>
       </Card>
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Throughput</CardTitle>
@@ -97,11 +97,11 @@ export function AgentPage() {
           </CardContent>
         </Card>
       </div>
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <IssueList title="Current work" issues={data.wipItems} />
         <IssueList title="Recent completions" issues={data.recentCompletions} />
       </div>
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Handoffs</CardTitle>

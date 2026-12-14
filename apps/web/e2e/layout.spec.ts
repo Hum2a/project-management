@@ -173,3 +173,71 @@ test("desktop keeps the dense shell on the same API", async ({ page }) => {
   await expectNoOverflow(page);
   await page.screenshot({ path: "/opt/cursor/artifacts/desktop-agents-1440.png" });
 });
+
+test("mobile tab bar stays pinned and pages scroll on overview, issues and agents", async ({ page }) => {
+  await installApi(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const route of ["/", "/issues", "/agents", "/projects"]) {
+    await page.goto(route);
+    await expect(page.getByTestId("shell")).toHaveAttribute("data-layout", "mobile");
+    const nav = page.getByRole("tablist", { name: "Primary" });
+    await expect(nav).toBeVisible();
+    const box = await nav.boundingBox();
+    expect(box).not.toBeNull();
+    // Pinned to the bottom of the viewport, not pushed below the fold.
+    expect(Math.abs((box?.y ?? 0) + (box?.height ?? 0) - 844)).toBeLessThanOrEqual(1);
+    const scroller = page.getByTestId("mobile-scroller");
+    await expect(scroller).toBeVisible();
+    const fits = await scroller.evaluate(
+      (el) => el.getBoundingClientRect().bottom <= 844 && el.clientHeight > 300,
+    );
+    expect(fits).toBe(true);
+    await expectNoOverflow(page);
+  }
+});
+
+test("mobile more menu reaches the newer pages", async ({ page }) => {
+  await installApi(page);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/projects");
+  await page.getByRole("tab", { name: "More" }).click();
+  for (const label of ["Analytics", "Compare agents", "Flow", "Activity", "Pull requests", "CI", "Pending", "Sources"]) {
+    await expect(page.getByRole("link", { name: label, exact: true })).toBeVisible();
+  }
+  await expectNoOverflow(page);
+});
+
+test("mobile projects card truncates a long unbroken name inside the screen", async ({ page }) => {
+  await page.route("**/api/**", (route) => {
+    if (new URL(route.request().url()).pathname === "/api/projects") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          projects: [
+            {
+              id: "project-long",
+              name: "Persona-5-Royal-Main-Menu-Opera-GX-Mod-with-a-very-long-name",
+              state: "backlog",
+              progress: 0,
+              archivedAt: null,
+              targetDate: null,
+              issueCount: 0,
+              completedCount: 0,
+              startedCount: 0,
+            },
+          ],
+        }),
+      });
+    }
+    return fulfillApi(route);
+  });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/projects");
+  const card = page.getByRole("link", { name: /Persona-5-Royal/ });
+  await expect(card).toBeVisible();
+  const box = await card.boundingBox();
+  expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(360);
+  await expect(page.getByText("backlog")).toBeVisible();
+  await expectNoOverflow(page);
+});

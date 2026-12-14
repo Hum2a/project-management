@@ -17,17 +17,17 @@ export function ProjectsPage() {
       {data.projects.length === 0 ? (
         <EmptyState title="No projects" description="Projects appear after the first Linear sync." />
       ) : (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {data.projects.map((project) => {
             const ratio = project.issueCount === 0 ? 0 : percent(project.completedCount, project.issueCount);
             const linear = project.progress == null ? ratio : project.progress <= 1 ? Math.round(project.progress * 100) : Math.round(project.progress);
             return (
-              <Link key={project.id} to={`/projects/${project.id}`}>
+              <Link key={project.id} to={`/projects/${project.id}`} className="min-w-0">
                 <Card className="h-full transition-colors hover:bg-muted/40">
                   <CardHeader>
                     <div className="flex items-center justify-between gap-2">
-                      <CardTitle className="truncate">{project.name}</CardTitle>
-                      {project.state ? <Badge variant="outline">{project.state}</Badge> : null}
+                      <CardTitle className="min-w-0 flex-1 truncate">{project.name}</CardTitle>
+                      {project.state ? <Badge variant="outline" className="shrink-0">{project.state}</Badge> : null}
                     </div>
                     <CardDescription>
                       {project.completedCount}/{project.issueCount} done · {project.startedCount} started

@@ -23,12 +23,12 @@ function RangePicker({
   onChange: (from: string, to: string) => void;
 }) {
   return (
-    <fieldset className="flex items-center gap-2 text-sm">
+    <fieldset className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
       <legend className="sr-only">{label}</legend>
       <span className="font-medium">{label}</span>
-      <input type="date" aria-label={`${label} from`} className="h-8 rounded-md border bg-transparent px-2" value={from} onChange={(event) => onChange(event.target.value, to)} />
+      <input type="date" aria-label={`${label} from`} className="h-10 min-w-0 flex-1 rounded-md border bg-transparent px-2 sm:h-8 sm:flex-none" value={from} onChange={(event) => onChange(event.target.value, to)} />
       <span className="text-muted-foreground">to</span>
-      <input type="date" aria-label={`${label} to`} className="h-8 rounded-md border bg-transparent px-2" value={to} onChange={(event) => onChange(from, event.target.value)} />
+      <input type="date" aria-label={`${label} to`} className="h-10 min-w-0 flex-1 rounded-md border bg-transparent px-2 sm:h-8 sm:flex-none" value={to} onChange={(event) => onChange(from, event.target.value)} />
     </fieldset>
   );
 }

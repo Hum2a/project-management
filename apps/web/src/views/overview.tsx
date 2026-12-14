@@ -48,12 +48,7 @@ export function OverviewPage() {
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Overview"><ErrorState message={error ?? "No data"} /></Page>;
   if (mode === "mobile") {
-    return (
-      <div>
-        <div className="px-4 pt-3"><TimeTravelBar /></div>
-        <MobileOverview data={data} />
-      </div>
-    );
+    return <MobileOverview data={data} top={<TimeTravelBar />} />;
   }
   const weeks = data.weeks.map((week) => ({ label: shortDay(week.week), created: week.created, completed: week.completed }));
 
@@ -68,7 +63,7 @@ export function OverviewPage() {
     "live-activity": <LiveActivityTicker />,
     "stats-primary": (
       <CaptureCard filename="overview-stats.png">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Issues" value={data.totals.created} hint={`${data.totals.archived} archived · ${data.totals.deleted} deleted`} />
         <Stat label="Done" value={data.totals.completed} hint={`${delta(data.compare.thisCompleted, data.compare.lastCompleted)} vs last week`} />
         <Stat label="In flight" value={data.totals.inFlight} hint={`${data.totals.inProgress} in progress · ${data.totals.inReview} in review`} />
@@ -77,7 +72,7 @@ export function OverviewPage() {
       </CaptureCard>
     ),
     "stats-mini": (
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Mini label="Created this week" value={data.compare.thisCreated} hint={delta(data.compare.thisCreated, data.compare.lastCreated)} />
         <Mini label="Blocked" value={data.totals.blocked} href="/issues?blocked=1" />
         <Mini label="Stale" value={data.totals.stale} href="/issues?stale=1" tip={HINTS.stale} />
@@ -119,7 +114,7 @@ export function OverviewPage() {
       </CaptureCard>
     ),
     orphans: (
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <OrphanList title="Tickets with no pull request" issues={data.ticketsWithoutPr ?? []} />
         <OrphanList title="Pull requests with no ticket" issues={data.prsWithoutTicket ?? []} />
       </div>
@@ -130,7 +125,7 @@ export function OverviewPage() {
           <CardTitle>Data quality</CardTitle>
           <CardDescription>Counts link to the matching issue list. Known agents are grok, muse, dot, claude, antigravity, masterb8er, bgr8m8, lifesmart-junior, adens-bot, slopbot, opencode, and humza. Legacy mudkip and turtwig labels count as grok and muse.</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <CardContent className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <Link className="underline" to="/issues?noagent=1">
             Completed with no agent: {quality.data.completedUnattributed}
           </Link>

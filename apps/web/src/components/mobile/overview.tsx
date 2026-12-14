@@ -1,11 +1,13 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { MobileFrame } from "@/components/mobile-frame";
 import { TrendChart } from "@/components/series-chart";
+import { WorkspaceHeatmap } from "@/components/workspace-heatmap";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { delta, shortDay } from "@/lib/format";
 import type { OverviewResponse } from "@/lib/types";
 
-export function MobileOverview({ data }: { data: OverviewResponse }) {
+export function MobileOverview({ data, top }: { data: OverviewResponse; top?: ReactNode }) {
   const weeks = data.weeks.map((week) => ({ label: shortDay(week.week), completed: week.completed }));
   const stats = [
     { label: "Issues", value: data.totals.created, hint: `${data.totals.archived} archived` },
@@ -15,9 +17,10 @@ export function MobileOverview({ data }: { data: OverviewResponse }) {
   ];
   return (
     <MobileFrame title="Overview" description={`Sync ${data.sync.phase}`}>
-      <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1">
+      {top ? <div className="mb-3">{top}</div> : null}
+      <div className="grid grid-cols-2 gap-3">
         {stats.map((stat) => (
-          <Card key={stat.label} className="w-[70%] shrink-0 snap-start">
+          <Card key={stat.label} className="min-w-0">
             <CardHeader className="pb-2">
               <CardDescription>{stat.label}</CardDescription>
               <CardTitle className="text-3xl tabular-nums">{stat.value}</CardTitle>
@@ -41,6 +44,9 @@ export function MobileOverview({ data }: { data: OverviewResponse }) {
           />
         </CardContent>
       </Card>
+      <div className="mt-4">
+        <WorkspaceHeatmap />
+      </div>
       <div className="mt-4 flex flex-col gap-2">
         <Jump to="/issues?blocked=1" label="Blocked" value={data.totals.blocked} />
         <Jump to="/issues?stale=1" label="Stale" value={data.totals.stale} />

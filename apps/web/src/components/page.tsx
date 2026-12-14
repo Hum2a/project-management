@@ -21,7 +21,7 @@ export function Page({
     const depth = pathname.split("/").filter(Boolean).length;
     return (
       <MobileFrame title={title} description={description} back={depth > 1}>
-        {actions ? <div className="mb-3 flex justify-end">{actions}</div> : null}
+        {actions ? <div className="mb-3 flex flex-wrap items-center gap-2">{actions}</div> : null}
         {children}
       </MobileFrame>
     );

@@ -69,15 +69,15 @@ export function MobileFrame({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-end gap-2 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
+      <header className="flex shrink-0 items-start gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
         {back ? (
           <Button variant="ghost" className="size-11 shrink-0" aria-label="Back" onClick={() => navigate(-1)}>
             <span aria-hidden className="text-lg">←</span>
           </Button>
         ) : null}
         <div className="min-w-0 flex-1">
-          <h1 className={cn("font-semibold tracking-tight", compact ? "truncate text-base" : "line-clamp-2 text-3xl")}>{title}</h1>
-          {!compact && description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
+          <h1 className={cn("font-semibold tracking-tight break-words", compact ? "truncate text-base" : "line-clamp-2 text-3xl")}>{title}</h1>
+          {!compact && description ? <p className="mt-1 line-clamp-3 text-sm break-words text-muted-foreground">{description}</p> : null}
         </div>
         <Button variant="ghost" className="size-11 shrink-0" data-testid="search-button" aria-label="Search" onClick={openSearch}>
           <Search className="size-5" size={20} />
@@ -94,7 +94,8 @@ export function MobileFrame({
       </header>
       <div
         ref={scroller}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pb-4"
+        data-testid="mobile-scroller"
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-4 [-webkit-overflow-scrolling:touch]"
         onScroll={(event) => setCompact(event.currentTarget.scrollTop > 28)}
       >
         <div style={{ height: pull }} className="overflow-hidden text-center text-xs text-muted-foreground">

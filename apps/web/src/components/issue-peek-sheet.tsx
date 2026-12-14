@@ -71,7 +71,7 @@ function IssuePeekBody({ issue }: { issue: IssueDetail }) {
         {issue.agentKey ? <Badge variant="secondary">{agentLabel(issue.agentKey)}</Badge> : null}
         {issue.blocked ? <Badge variant="destructive">Blocked</Badge> : null}
       </div>
-      <div className="grid gap-1 text-sm text-muted-foreground">
+      <div className="grid grid-cols-1 gap-1 text-sm text-muted-foreground">
         <span>Updated {formatWhenTime(issue.updatedAt)}</span>
         <span>Cycle {formatDuration(cycle)}</span>
       </div>

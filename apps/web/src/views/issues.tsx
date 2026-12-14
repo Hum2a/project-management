@@ -202,9 +202,8 @@ export function IssuesPage() {
   }
   if (mode === "mobile") {
     return (
-      <div>
-      <div className="px-4 pt-3"><TimeTravelBar /></div>
       <MobileIssues
+        top={<TimeTravelBar />}
         params={params}
         setParams={setParams}
         meta={meta.data}
@@ -213,7 +212,6 @@ export function IssuesPage() {
         page={page}
         pages={pages}
       />
-      </div>
     );
   }
   return (

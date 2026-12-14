@@ -75,7 +75,7 @@ export function ComparePage() {
         ))}
       </div>
 
-      <div className={cn("grid gap-3", comparisons.length > 2 ? "lg:grid-cols-4" : "lg:grid-cols-2")}>
+      <div className={cn("grid grid-cols-1 gap-3", comparisons.length > 2 ? "lg:grid-cols-4" : "lg:grid-cols-2")}>
         {comparisons.map((row) => (
           <Card key={row.agentKey}>
             <CardHeader>

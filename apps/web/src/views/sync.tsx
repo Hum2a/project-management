@@ -58,7 +58,7 @@ export function SyncPage() {
   return (
     <Page title="Sync" description="How fresh the Linear archive is. Errors are shown with secrets removed.">
       {empty ? <EmptyState title="No sync yet" description="The archive has no webhook or sync timestamp. Run a sync after the database is migrated." /> : null}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Freshness</CardDescription>

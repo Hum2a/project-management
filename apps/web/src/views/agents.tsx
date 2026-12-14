@@ -23,12 +23,7 @@ export function AgentsPage() {
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Agents"><ErrorState message={error ?? "No data"} /></Page>;
   if (mode === "mobile") {
-    return (
-      <div>
-        <div className="px-4 pt-3"><TimeTravelBar /></div>
-        <MobileAgents agents={data.agents} />
-      </div>
-    );
+    return <MobileAgents agents={data.agents} top={<TimeTravelBar />} />;
   }
   return (
     <Page title="Agents" description="Work attributed from the agent label group, with the older agent:* labels as a fallback. Mirror duplicates are left out of the counts.">
