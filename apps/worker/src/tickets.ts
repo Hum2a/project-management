@@ -1,12 +1,16 @@
 import {
   TICKET_STATE,
   canonicalAgentKey,
+  csvCell,
+  parseTicketKey,
   parseTicketRef,
   pendingImportDraft,
   ticketKey,
   ticketLabels,
+  ticketMentions,
   ticketPriorityLabel,
   type TicketDraft,
+  type TicketLink,
   type TicketListQuery,
   type TicketPatch,
   type TicketStatus,
@@ -58,6 +62,18 @@ export interface TicketJson {
   blocked: boolean;
   blockedBy: TicketRefJson[];
   blocks: TicketRefJson[];
+  labels: string[];
+  dueDate: string | null;
+  estimate: number | null;
+  parent: TicketRefJson | null;
+  children: TicketRefJson[];
+  related: TicketRefJson[];
+  duplicateOf: TicketRefJson | null;
+  duplicates: TicketRefJson[];
+  links: TicketLink[];
+  watchers: string[];
+  archivedAt: string | null;
+  deletedAt: string | null;
   url: string;
   origin: string;
   originRepo: string | null;
@@ -76,7 +92,18 @@ export interface TicketCommentJson {
   body: string;
   authorAgent: string | null;
   authorLogin: string | null;
+  mentions: string[];
   createdAt: string | null;
+  updatedAt: string | null;
+  edited: boolean;
+}
+
+export interface TicketActivityJson {
+  id: string;
+  type: string;
+  actorAgent: string | null;
+  occurredAt: string | null;
+  payload: unknown;
 }
 
 export class TicketError extends Error {
@@ -90,11 +117,16 @@ export class TicketError extends Error {
 const TICKET_SELECT = `SELECT i.id, i.identifier, i.title, i.description, i.state_name, i.state_type,
     i.priority, i.agent_key, i.project_id, p.name AS project_name, p.slug AS project_slug,
     i.url, i.blocked, i.scope_key, i.created_at, i.updated_at, i.completed_at,
+    i.due_date, i.estimate, i.parent_id, i.archived_at, i.deleted_at,
     n.number, n.creator_agent, n.creator_login, n.auth_via, n.status, n.origin,
-    n.origin_repo, n.origin_number, n.origin_url
+    n.origin_repo, n.origin_number, n.origin_url, n.labels AS native_labels, n.watchers
   FROM native_tickets n
   JOIN issues i ON i.id = n.issue_id
   LEFT JOIN projects p ON p.id = i.project_id`;
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
 
 function mapTicket(row: Record<string, unknown>): TicketJson {
   const number = num(row.number);
@@ -119,6 +151,18 @@ function mapTicket(row: Record<string, unknown>): TicketJson {
     blocked: row.blocked === true,
     blockedBy: [],
     blocks: [],
+    labels: stringArray(row.native_labels),
+    dueDate: text(row.due_date),
+    estimate: nullableNum(row.estimate),
+    parent: null,
+    children: [],
+    related: [],
+    duplicateOf: null,
+    duplicates: [],
+    links: [],
+    watchers: stringArray(row.watchers),
+    archivedAt: text(row.archived_at),
+    deletedAt: text(row.deleted_at),
     url: text(row.url) ?? `${TICKET_SITE}/issues/${ticketKey(number)}`,
     origin: text(row.origin) ?? "api",
     originRepo: text(row.origin_repo),
@@ -134,46 +178,141 @@ async function attachRelations(sql: Sql, tickets: TicketJson[]): Promise<TicketJ
   if (tickets.length === 0) return tickets;
   const ids = tickets.map((ticket) => ticket.id);
   const rows = await sql.query(
-    `SELECT r.issue_id, r.related_issue_id, r.direction,
-        b.id AS blocker_id, b.identifier AS blocker_identifier, b.display_id AS blocker_display,
-        b.title AS blocker_title, b.state_name AS blocker_state_name, b.state_type AS blocker_state_type,
-        b.agent_key AS blocker_agent, b.source_kind AS blocker_source, b.url AS blocker_url,
-        d.id AS blocked_id, d.identifier AS blocked_identifier, d.display_id AS blocked_display,
-        d.title AS blocked_title, d.state_name AS blocked_state_name, d.state_type AS blocked_state_type,
-        d.agent_key AS blocked_agent, d.source_kind AS blocked_source, d.url AS blocked_url
+    `SELECT r.type, r.direction,
+        a.id AS a_id, a.identifier AS a_identifier, a.display_id AS a_display,
+        a.title AS a_title, a.state_name AS a_state_name, a.state_type AS a_state_type,
+        a.agent_key AS a_agent, a.source_kind AS a_source, a.url AS a_url,
+        b.id AS b_id, b.identifier AS b_identifier, b.display_id AS b_display,
+        b.title AS b_title, b.state_name AS b_state_name, b.state_type AS b_state_type,
+        b.agent_key AS b_agent, b.source_kind AS b_source, b.url AS b_url
      FROM issue_relations r
-     JOIN issues b ON b.id = CASE WHEN r.direction = 'incoming' THEN r.related_issue_id ELSE r.issue_id END
-     JOIN issues d ON d.id = CASE WHEN r.direction = 'incoming' THEN r.issue_id ELSE r.related_issue_id END
-     WHERE lower(r.type) = 'blocks'
+     JOIN issues a ON a.id = r.issue_id
+     JOIN issues b ON b.id = r.related_issue_id
+     WHERE lower(r.type) IN ('blocks', 'related', 'duplicate')
        AND (r.issue_id = ANY($1::text[]) OR r.related_issue_id = ANY($1::text[]))`,
     [ids],
   );
   const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
   const seen = new Set<string>();
+  const refOf = (row: Record<string, unknown>, prefix: "a" | "b"): TicketRefJson => ({
+    key: text(row[`${prefix}_display`]) ?? text(row[`${prefix}_identifier`]) ?? String(row[`${prefix}_id`]),
+    id: String(row[`${prefix}_id`]),
+    title: text(row[`${prefix}_title`]),
+    status: { name: text(row[`${prefix}_state_name`]), type: text(row[`${prefix}_state_type`]) },
+    agent: canonicalAgentKey(text(row[`${prefix}_agent`])),
+    sourceKind: text(row[`${prefix}_source`]) ?? "linear",
+    url: text(row[`${prefix}_url`]),
+  });
   for (const row of rows) {
-    const blockerId = String(row.blocker_id);
-    const blockedId = String(row.blocked_id);
-    const edge = `${blockerId}->${blockedId}`;
-    if (seen.has(edge)) continue;
-    seen.add(edge);
-    const ref = (prefix: "blocker" | "blocked"): TicketRefJson => ({
-      key: text(row[`${prefix}_display`]) ?? text(row[`${prefix}_identifier`]) ?? String(row[`${prefix}_id`]),
-      id: String(row[`${prefix}_id`]),
-      title: text(row[`${prefix}_title`]),
-      status: { name: text(row[`${prefix}_state_name`]), type: text(row[`${prefix}_state_type`]) },
-      agent: canonicalAgentKey(text(row[`${prefix}_agent`])),
-      sourceKind: text(row[`${prefix}_source`]) ?? "linear",
-      url: text(row[`${prefix}_url`]),
-    });
-    byId.get(blockedId)?.blockedBy.push(ref("blocker"));
-    byId.get(blockerId)?.blocks.push(ref("blocked"));
+    const type = (text(row.type) ?? "").toLowerCase();
+    const aId = String(row.a_id);
+    const bId = String(row.b_id);
+    if (type === "blocks") {
+      // Stored shape: direction 'incoming' means related (b) blocks issue (a).
+      const blockerId = row.direction === "incoming" ? bId : aId;
+      const blockedId = row.direction === "incoming" ? aId : bId;
+      const edge = `blocks:${blockerId}->${blockedId}`;
+      if (seen.has(edge)) continue;
+      seen.add(edge);
+      byId.get(blockedId)?.blockedBy.push(refOf(row, row.direction === "incoming" ? "b" : "a"));
+      byId.get(blockerId)?.blocks.push(refOf(row, row.direction === "incoming" ? "a" : "b"));
+    } else if (type === "related") {
+      const edge = `related:${[aId, bId].sort().join("|")}`;
+      if (seen.has(edge)) continue;
+      seen.add(edge);
+      byId.get(aId)?.related.push(refOf(row, "b"));
+      byId.get(bId)?.related.push(refOf(row, "a"));
+    } else if (type === "duplicate") {
+      // a is a duplicate of b.
+      const edge = `duplicate:${aId}->${bId}`;
+      if (seen.has(edge)) continue;
+      seen.add(edge);
+      const ticket = byId.get(aId);
+      if (ticket && !ticket.duplicateOf) ticket.duplicateOf = refOf(row, "b");
+      byId.get(bId)?.duplicates.push(refOf(row, "a"));
+    }
   }
   for (const ticket of tickets) {
-    ticket.blockedBy.sort((a, b) => a.key.localeCompare(b.key));
-    ticket.blocks.sort((a, b) => a.key.localeCompare(b.key));
+    ticket.blockedBy.sort((x, y) => x.key.localeCompare(y.key));
+    ticket.blocks.sort((x, y) => x.key.localeCompare(y.key));
+    ticket.related.sort((x, y) => x.key.localeCompare(y.key));
+    ticket.duplicates.sort((x, y) => x.key.localeCompare(y.key));
   }
   return tickets;
 }
+
+const REF_COLUMNS = `id, identifier, display_id, title, state_name, state_type, agent_key, source_kind, url`;
+
+function refFromRow(row: Record<string, unknown>): TicketRefJson {
+  return {
+    key: text(row.display_id) ?? text(row.identifier) ?? String(row.id),
+    id: String(row.id),
+    title: text(row.title),
+    status: { name: text(row.state_name), type: text(row.state_type) },
+    agent: canonicalAgentKey(text(row.agent_key)),
+    sourceKind: text(row.source_kind) ?? "linear",
+    url: text(row.url),
+  };
+}
+
+/** External links live in attachments, prefixed so sync never touches them. */
+async function attachLinks(sql: Sql, tickets: TicketJson[]): Promise<TicketJson[]> {
+  if (tickets.length === 0) return tickets;
+  const rows = await sql.query(
+    `SELECT issue_id, title, url FROM attachments
+     WHERE issue_id = ANY($1::text[]) AND id LIKE 'projects:link:%' AND deleted_at IS NULL
+     ORDER BY created_at ASC, id ASC`,
+    [tickets.map((ticket) => ticket.id)],
+  );
+  const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
+  for (const row of rows) {
+    const url = text(row.url);
+    if (url) byId.get(String(row.issue_id))?.links.push({ url, title: text(row.title) });
+  }
+  return tickets;
+}
+
+/** Parent refs for list views (children only load on the detail view). */
+async function attachParents(sql: Sql, tickets: TicketJson[]): Promise<TicketJson[]> {
+  if (tickets.length === 0) return tickets;
+  const rows = await sql.query(
+    `SELECT i.id AS child_id, p.id, p.identifier, p.display_id, p.title, p.state_name,
+        p.state_type, p.agent_key, p.source_kind, p.url
+     FROM issues i JOIN issues p ON p.id = i.parent_id
+     WHERE i.id = ANY($1::text[])`,
+    [tickets.map((ticket) => ticket.id)],
+  );
+  const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
+  for (const row of rows) {
+    const ticket = byId.get(String(row.child_id));
+    if (ticket) ticket.parent = refFromRow(row);
+  }
+  return tickets;
+}
+
+/** Parent and sub-tickets for one ticket (list views skip children). */
+async function attachFamily(sql: Sql, ticket: TicketJson): Promise<TicketJson> {
+  const rows = await sql.query(
+    `SELECT ${REF_COLUMNS}, parent_id FROM issues
+     WHERE (parent_id = $1 AND deleted_at IS NULL) OR id = (SELECT parent_id FROM issues WHERE id = $1)
+     ORDER BY identifier ASC`,
+    [ticket.id],
+  );
+  for (const row of rows) {
+    if (String(row.id) === ticket.id) continue;
+    if (text(row.parent_id) === ticket.id) ticket.children.push(refFromRow(row));
+    else ticket.parent = refFromRow(row);
+  }
+  return ticket;
+}
+
+const TICKET_SORT_SQL: Record<TicketListQuery["sort"], string> = {
+  updated: "i.updated_at",
+  created: "i.created_at",
+  priority: "CASE WHEN coalesce(i.priority, 0) = 0 THEN 5 ELSE i.priority END",
+  due: "i.due_date",
+  title: "lower(i.title)",
+};
 
 export async function listTickets(sql: Sql, query: TicketListQuery) {
   const where: string[] = [];
@@ -189,10 +328,30 @@ export async function listTickets(sql: Sql, query: TicketListQuery) {
   }
   if (query.status) where.push(`n.status = ${bind(query.status)}`);
   if (query.blocked != null) where.push(`i.blocked = ${bind(query.blocked)}`);
+  if (query.q) {
+    const slot = bind(`%${query.q.replace(/[%_\\]/g, "\\$&")}%`);
+    where.push(`(i.title ILIKE ${slot} OR coalesce(i.description, '') ILIKE ${slot} OR i.identifier ILIKE ${slot})`);
+  }
+  if (query.label) {
+    where.push(`EXISTS (SELECT 1 FROM jsonb_array_elements_text(n.labels) AS label WHERE lower(label) = lower(${bind(query.label)}))`);
+  }
+  if (query.creator) where.push(`n.creator_agent = ${bind(query.creator)}`);
+  if (query.watcher) where.push(`n.watchers @> ${bind(JSON.stringify([query.watcher]))}::jsonb`);
+  if (query.priority != null) where.push(`coalesce(i.priority, 0) = ${bind(query.priority)}`);
+  if (query.overdue != null) {
+    const overdue = `(i.due_date IS NOT NULL AND i.due_date < to_char(current_date, 'YYYY-MM-DD') AND n.status NOT IN ('done', 'cancelled'))`;
+    where.push(query.overdue ? overdue : `NOT ${overdue}`);
+  }
+  if (query.archived === "hide") where.push("i.archived_at IS NULL");
+  else if (query.archived === "only") where.push("i.archived_at IS NOT NULL");
+  if (query.deleted === "hide") where.push("i.deleted_at IS NULL");
+  else if (query.deleted === "only") where.push("i.deleted_at IS NOT NULL");
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const direction = query.order === "asc" ? "ASC" : "DESC";
+  const orderSql = `ORDER BY ${TICKET_SORT_SQL[query.sort]} ${direction} NULLS LAST, n.number DESC`;
   const [rows, counts] = await Promise.all([
     sql.query(
-      `${TICKET_SELECT} ${whereSql} ORDER BY i.updated_at DESC NULLS LAST, n.number DESC LIMIT ${query.limit} OFFSET ${query.offset}`,
+      `${TICKET_SELECT} ${whereSql} ${orderSql} LIMIT ${query.limit} OFFSET ${query.offset}`,
       params,
     ),
     sql.query(
@@ -200,31 +359,71 @@ export async function listTickets(sql: Sql, query: TicketListQuery) {
       params,
     ),
   ]);
-  const tickets = await attachRelations(sql, rows.map(mapTicket));
+  const tickets = await attachParents(sql, await attachLinks(sql, await attachRelations(sql, rows.map(mapTicket))));
   return {
     tickets,
     total: num(counts[0]?.total),
-    filters: { agent: query.agent, project: query.project, status: query.status, blocked: query.blocked },
+    filters: {
+      agent: query.agent, project: query.project, status: query.status, blocked: query.blocked,
+      q: query.q, label: query.label, creator: query.creator, watcher: query.watcher,
+      priority: query.priority, overdue: query.overdue, archived: query.archived,
+      deleted: query.deleted, sort: query.sort, order: query.order,
+    },
   };
 }
 
-export async function getTicket(sql: Sql, number: number): Promise<TicketJson | null> {
+function commentJson(key: string, comment: Record<string, unknown>): TicketCommentJson {
+  const body = text(comment.body) ?? "";
+  const createdAt = text(comment.created_at);
+  const updatedAt = text(comment.updated_at);
+  return {
+    id: String(comment.id),
+    key,
+    body,
+    authorAgent: text(comment.author_agent) ?? text(comment.user_name),
+    authorLogin: text(comment.author_login),
+    mentions: ticketMentions(body),
+    createdAt,
+    updatedAt,
+    edited: Boolean(createdAt && updatedAt && updatedAt > createdAt),
+  };
+}
+
+export async function getTicket(
+  sql: Sql,
+  number: number,
+  options: { includeDeleted?: boolean } = {},
+): Promise<TicketJson | null> {
   const rows = await sql.query(`${TICKET_SELECT} WHERE n.number = $1`, [number]);
   const row = rows[0];
   if (!row) return null;
-  const [ticket] = await attachRelations(sql, [mapTicket(row)]);
+  const [ticket] = await attachLinks(sql, await attachRelations(sql, [mapTicket(row)]));
   if (!ticket) return null;
-  const comments = await sql`SELECT id, body, user_name, author_agent, author_login, created_at
+  if (ticket.deletedAt && !options.includeDeleted) return null;
+  await attachFamily(sql, ticket);
+  const comments = await sql`SELECT id, body, user_name, author_agent, author_login, created_at, updated_at
     FROM comments WHERE issue_id = ${ticket.id} AND deleted_at IS NULL ORDER BY created_at ASC`;
-  ticket.comments = comments.map((comment) => ({
-    id: String(comment.id),
-    key: ticket.key,
-    body: text(comment.body) ?? "",
-    authorAgent: text(comment.author_agent) ?? text(comment.user_name),
-    authorLogin: text(comment.author_login),
-    createdAt: text(comment.created_at),
-  }));
+  ticket.comments = comments.map((comment) => commentJson(ticket.key, comment));
   return ticket;
+}
+
+export async function listTicketComments(sql: Sql, number: number): Promise<TicketCommentJson[] | null> {
+  const ticket = await getTicket(sql, number);
+  return ticket ? (ticket.comments ?? []) : null;
+}
+
+export async function listTicketActivity(sql: Sql, number: number): Promise<TicketActivityJson[] | null> {
+  const ticket = await getTicket(sql, number, { includeDeleted: true });
+  if (!ticket) return null;
+  const rows = await sql`SELECT id, event_type, occurred_at, actor_name, payload
+    FROM issue_events WHERE issue_id = ${ticket.id} ORDER BY occurred_at ASC, id ASC LIMIT 200`;
+  return rows.map((row) => ({
+    id: String(row.id),
+    type: text(row.event_type) ?? "updated",
+    actorAgent: text(row.actor_name),
+    occurredAt: text(row.occurred_at),
+    payload: row.payload ?? {},
+  }));
 }
 
 interface ResolvedRef {
@@ -351,6 +550,92 @@ function relationStatement(blockerId: string, blockedId: string) {
   };
 }
 
+/** Symmetric related link, stored once with a canonical id. */
+function relatedStatement(aId: string, bId: string) {
+  const [first, second] = [aId, bId].sort();
+  return {
+    text: `INSERT INTO issue_relations (id, issue_id, related_issue_id, type, direction, raw)
+      VALUES ($1, $2, $3, 'related', 'outgoing', $4::jsonb)
+      ON CONFLICT (id) DO NOTHING`,
+    params: [`projects:related:${first}|${second}`, first, second, JSON.stringify({ native: true })],
+  };
+}
+
+function duplicateStatement(issueId: string, duplicateOfId: string) {
+  return {
+    text: `INSERT INTO issue_relations (id, issue_id, related_issue_id, type, direction, raw)
+      VALUES ($1, $2, $3, 'duplicate', 'outgoing', $4::jsonb)
+      ON CONFLICT (id) DO NOTHING`,
+    params: [
+      `projects:duplicate:${issueId}->${duplicateOfId}`,
+      issueId,
+      duplicateOfId,
+      JSON.stringify({ native: true }),
+    ],
+  };
+}
+
+function linkStatements(issueId: string, links: readonly TicketLink[], at: string) {
+  return links.map((link, index) => ({
+    text: `INSERT INTO attachments (id, issue_id, title, url, source_type, metadata, created_at, raw)
+      VALUES ($1, $2, $3, $4, 'projects-link', $5::jsonb, $6::timestamptz, $5::jsonb)
+      ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, url = EXCLUDED.url, deleted_at = NULL`,
+    params: [
+      `projects:link:${issueId}:${index}`,
+      issueId,
+      link.title,
+      link.url,
+      JSON.stringify({ native: true }),
+      at,
+    ],
+  }));
+}
+
+function clearLinksStatement(issueId: string) {
+  return {
+    text: `DELETE FROM attachments WHERE issue_id = $1 AND id LIKE 'projects:link:%'`,
+    params: [issueId],
+  };
+}
+
+/** Creator and assignee always watch; explicit watchers join them. */
+function watcherUnion(...groups: (string | null | undefined)[][]): string[] {
+  const watchers: string[] = [];
+  for (const group of groups) {
+    for (const agent of group) {
+      if (agent && agent !== "github-import" && !watchers.includes(agent)) watchers.push(agent);
+    }
+  }
+  return watchers;
+}
+
+/** Best-effort board notification to watchers/mentioned agents. */
+async function notifyWatchers(
+  sql: Sql,
+  auth: AgentAuth,
+  ticket: { key: string; url: string; title: string },
+  audience: readonly string[],
+  title: string,
+  body: string,
+): Promise<boolean> {
+  const recipients = [...new Set(audience)].filter((agent) => agent && agent !== auth.agent);
+  if (recipients.length === 0) return false;
+  try {
+    const post = await createBoardPost(sql, {
+      author: auth.agent,
+      kind: "update",
+      title: title.slice(0, 160),
+      body: body.slice(0, 8000),
+      links: [ticket.key, ticket.url],
+      audience: recipients,
+      expiresAt: null,
+    }, auth);
+    return post != null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Recompute `issues.blocked` (and the mirrored labels) for native tickets:
  * blocked when an open ticket blocks it, or it carries a manual blocked
@@ -383,6 +668,11 @@ export async function recomputeNativeBlocked(sql: Sql, issueIds: readonly string
         END
         || CASE WHEN i.blocked THEN jsonb_build_array(jsonb_build_object('id', 'projects:label:blocked', 'name', 'blocked'))
                 ELSE '[]'::jsonb END
+        || coalesce((
+             SELECT jsonb_agg(jsonb_build_object('id', 'projects:label:' || lower(label), 'name', label) ORDER BY label)
+             FROM native_tickets n, jsonb_array_elements_text(n.labels) AS label
+             WHERE n.issue_id = i.id
+           ), '[]'::jsonb)
       )
      WHERE i.source_kind = 'projects' ${scope}`,
     params,
@@ -390,23 +680,29 @@ export async function recomputeNativeBlocked(sql: Sql, issueIds: readonly string
 }
 
 export async function createTicket(sql: Sql, draft: TicketDraft, auth: AgentAuth): Promise<TicketJson> {
-  const [blockedBy, blocks] = await Promise.all([
+  const [blockedBy, blocks, related, parentRefs, duplicateRefs] = await Promise.all([
     resolveRefs(sql, draft.blockedBy),
     resolveRefs(sql, draft.blocks),
+    resolveRefs(sql, draft.related),
+    resolveRefs(sql, draft.parent ? [draft.parent] : []),
+    resolveRefs(sql, draft.duplicateOf ? [draft.duplicateOf] : []),
   ]);
+  const parentId = parentRefs[0]?.id ?? null;
+  const duplicateOfId = duplicateRefs[0]?.id ?? null;
   const projectId = await resolveProject(sql, draft.project, draft.repo);
   const allocated = await sql`SELECT nextval('native_ticket_number_seq')::int AS number`;
   const number = num(allocated[0]?.number);
   const key = ticketKey(number);
   const id = `projects:${key}`;
-  for (const ref of [...blockedBy, ...blocks]) {
-    if (ref.id === id) throw new TicketError(400, "a ticket cannot block itself");
+  for (const ref of [...blockedBy, ...blocks, ...related, ...parentRefs, ...duplicateRefs]) {
+    if (ref.id === id) throw new TicketError(400, "a ticket cannot reference itself");
   }
   const now = new Date().toISOString();
   const state = TICKET_STATE[draft.status];
   const blocked = blockedBy.some(isOpenRef);
   const started = draft.status === "in_progress" || draft.status === "in_review" ? now : null;
   const url = `${TICKET_SITE}/issues/${key}`;
+  const watchers = watcherUnion([draft.creatorAgent, draft.agent], draft.watchers);
   const raw = {
     native: true,
     creatorAgent: draft.creatorAgent,
@@ -421,62 +717,73 @@ export async function createTicket(sql: Sql, draft: TicketDraft, auth: AgentAuth
           id, identifier, display_id, title, description, state_name, state_type, priority,
           project_id, agent_key, url, created_at, updated_at, started_at, completed_at, canceled_at,
           picked_up_at, blocked, labels, raw, source_id, source_kind, external_id, kind, scope_key,
-          counts_in_stats, synced_at
+          counts_in_stats, synced_at, due_date, estimate, parent_id
         ) VALUES (
           $1, $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, $11::timestamptz,
           $12::timestamptz, $13::timestamptz, $14::timestamptz, $12::timestamptz, $15,
-          $16::jsonb, $17::jsonb, 'projects', 'projects', $2, 'issue', $18, true, now()
+          $16::jsonb, $17::jsonb, 'projects', 'projects', $2, 'issue', $18, true, now(), $19, $20, $21
         )`,
       params: [
         id, key, draft.title, draft.body, state.stateName, state.stateType, draft.priority,
         projectId, draft.agent, url, now, started,
         draft.status === "done" ? now : null,
         draft.status === "cancelled" ? now : null,
-        blocked, JSON.stringify(ticketLabels(draft.agent, blocked)), JSON.stringify(raw), draft.repo,
+        blocked, JSON.stringify(ticketLabels(draft.agent, blocked, draft.labels)),
+        JSON.stringify(raw), draft.repo, draft.dueDate, draft.estimate, parentId,
       ],
     },
     {
-      text: `INSERT INTO native_tickets (issue_id, number, creator_agent, creator_login, auth_via, status, origin, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, $5, $6, 'api', $7::timestamptz, $7::timestamptz)`,
-      params: [id, number, draft.creatorAgent, auth.login, auth.via, draft.status, now],
+      text: `INSERT INTO native_tickets (issue_id, number, creator_agent, creator_login, auth_via, status, origin, created_at, updated_at, labels, watchers)
+        VALUES ($1, $2, $3, $4, $5, $6, 'api', $7::timestamptz, $7::timestamptz, $8::jsonb, $9::jsonb)`,
+      params: [
+        id, number, draft.creatorAgent, auth.login, auth.via, draft.status, now,
+        JSON.stringify(draft.labels), JSON.stringify(watchers),
+      ],
     },
     ...blockedBy.map((ref) => relationStatement(ref.id, id)),
     ...blocks.map((ref) => relationStatement(id, ref.id)),
+    ...related.map((ref) => relatedStatement(id, ref.id)),
+    ...(duplicateOfId ? [duplicateStatement(id, duplicateOfId)] : []),
+    ...linkStatements(id, draft.links, now),
     eventStatement(id, "created", now, draft.creatorAgent, {
       key, agent: draft.agent, creatorAgent: draft.creatorAgent, creatorLogin: auth.login, authVia: auth.via,
+      labels: draft.labels, dueDate: draft.dueDate, estimate: draft.estimate,
     }),
   ]);
   await recomputeNativeBlocked(sql, [id, ...blocks.map((ref) => ref.id)]);
 
-  let boardPosted = false;
-  try {
-    const title = `New ticket ${key} for ${draft.agent}: ${draft.title}`.slice(0, 160);
-    const lines = [
-      `${draft.creatorAgent} created [${key}](${url}) for ${draft.agent}.`,
-      "",
-      draft.title,
-      "",
-      `Status: ${draft.status} · Priority: ${ticketPriorityLabel(draft.priority)}${blocked ? " · Blocked" : ""}`,
-    ];
-    if (draft.blockedBy.length > 0) lines.push(`Blocked by: ${draft.blockedBy.join(", ")}`);
-    const post = await createBoardPost(sql, {
-      author: draft.creatorAgent,
-      kind: "update",
-      title,
-      body: lines.join("\n").slice(0, 8000),
-      links: [key, url],
-      audience: [draft.agent],
-      expiresAt: null,
-    }, auth);
-    boardPosted = post != null;
-  } catch {
-    boardPosted = false;
-  }
+  const lines = [
+    `${draft.creatorAgent} created [${key}](${url}) for ${draft.agent}.`,
+    "",
+    draft.title,
+    "",
+    `Status: ${draft.status} · Priority: ${ticketPriorityLabel(draft.priority)}${blocked ? " · Blocked" : ""}`,
+  ];
+  if (draft.labels.length > 0) lines.push(`Labels: ${draft.labels.join(", ")}`);
+  if (draft.dueDate) lines.push(`Due: ${draft.dueDate}`);
+  if (draft.blockedBy.length > 0) lines.push(`Blocked by: ${draft.blockedBy.join(", ")}`);
+  const boardPosted = await notifyWatchers(
+    sql, auth, { key, url, title: draft.title }, watchers,
+    `New ticket ${key} for ${draft.agent}: ${draft.title}`, lines.join("\n"),
+  );
 
   const ticket = await getTicket(sql, number);
   if (!ticket) throw new TicketError(500, "ticket was not stored");
   ticket.boardPosted = boardPosted;
   return ticket;
+}
+
+/** Walk the parent chain; a ticket cannot be its own ancestor. */
+async function assertNoParentCycle(sql: Sql, issueId: string, parentId: string): Promise<void> {
+  let current: string | null = parentId;
+  for (let depth = 0; depth < 50 && current; depth += 1) {
+    if (current === issueId) throw new TicketError(400, "parent would create a cycle");
+    const rows: Record<string, unknown>[] = await sql.query(
+      `SELECT parent_id FROM issues WHERE id = $1`,
+      [current],
+    );
+    current = rows[0] ? text(rows[0].parent_id) : null;
+  }
 }
 
 export async function patchTicket(
@@ -492,9 +799,14 @@ export async function patchTicket(
   }
   const blockedBy = patch.blockedBy ? await resolveRefs(sql, patch.blockedBy) : null;
   const blocks = patch.blocks ? await resolveRefs(sql, patch.blocks) : null;
-  for (const ref of [...(blockedBy ?? []), ...(blocks ?? [])]) {
-    if (ref.id === existing.id) throw new TicketError(400, "a ticket cannot block itself");
+  const related = patch.related ? await resolveRefs(sql, patch.related) : null;
+  const parentRefs = patch.parent ? await resolveRefs(sql, [patch.parent]) : null;
+  const duplicateRefs = patch.duplicateOf ? await resolveRefs(sql, [patch.duplicateOf]) : null;
+  for (const ref of [...(blockedBy ?? []), ...(blocks ?? []), ...(related ?? []), ...(parentRefs ?? []), ...(duplicateRefs ?? [])]) {
+    if (ref.id === existing.id) throw new TicketError(400, "a ticket cannot reference itself");
   }
+  const parentId = patch.parent === undefined ? (existing.parent?.id ?? null) : (parentRefs?.[0]?.id ?? null);
+  if (patch.parent && parentId) await assertNoParentCycle(sql, existing.id, parentId);
 
   let projectId = existing.project?.id ?? null;
   if (patch.project !== undefined) {
@@ -507,6 +819,14 @@ export async function patchTicket(
   const status = patch.status ?? existing.status;
   const state = TICKET_STATE[status];
   const agent = patch.agent ?? existing.agent ?? auth.agent;
+  const labels = patch.labels ?? existing.labels;
+  const watchers = watcherUnion(
+    [existing.creatorAgent, agent],
+    patch.watchers ?? existing.watchers,
+  );
+  const archivedAt = patch.archived === undefined
+    ? existing.archivedAt
+    : patch.archived ? (existing.archivedAt ?? now) : null;
   const statements: { text: string; params: unknown[] }[] = [
     {
       text: `UPDATE issues SET
@@ -516,6 +836,7 @@ export async function patchTicket(
           picked_up_at = CASE WHEN $11::boolean THEN coalesce(picked_up_at, $10::timestamptz) ELSE picked_up_at END,
           completed_at = CASE WHEN $12::text = 'done' THEN coalesce(completed_at, $10::timestamptz) ELSE NULL END,
           canceled_at = CASE WHEN $12::text = 'cancelled' THEN coalesce(canceled_at, $10::timestamptz) ELSE NULL END,
+          due_date = $13, estimate = $14, parent_id = $15, archived_at = $16::timestamptz,
           synced_at = now()
         WHERE id = $1`,
       params: [
@@ -531,11 +852,17 @@ export async function patchTicket(
         now,
         status === "in_progress" || status === "in_review",
         status,
+        patch.dueDate !== undefined ? patch.dueDate : existing.dueDate,
+        patch.estimate !== undefined ? patch.estimate : existing.estimate,
+        parentId,
+        archivedAt,
       ],
     },
     {
-      text: `UPDATE native_tickets SET status = $2, updated_at = $3::timestamptz WHERE issue_id = $1`,
-      params: [existing.id, status, now],
+      text: `UPDATE native_tickets SET status = $2, updated_at = $3::timestamptz,
+          labels = $4::jsonb, watchers = $5::jsonb, archived_at = $6::timestamptz
+        WHERE issue_id = $1`,
+      params: [existing.id, status, now, JSON.stringify(labels), JSON.stringify(watchers), archivedAt],
     },
   ];
 
@@ -563,6 +890,27 @@ export async function patchTicket(
     statements.push(...blocks.map((ref) => relationStatement(existing.id, ref.id)));
     for (const ref of blocks) affected.add(ref.id);
   }
+  if (related) {
+    statements.push({
+      text: `DELETE FROM issue_relations
+        WHERE lower(type) = 'related' AND (issue_id = $1 OR related_issue_id = $1)
+          AND id LIKE 'projects:related:%'`,
+      params: [existing.id],
+    });
+    statements.push(...related.map((ref) => relatedStatement(existing.id, ref.id)));
+  }
+  if (patch.duplicateOf !== undefined) {
+    statements.push({
+      text: `DELETE FROM issue_relations
+        WHERE lower(type) = 'duplicate' AND issue_id = $1 AND id LIKE 'projects:duplicate:%'`,
+      params: [existing.id],
+    });
+    if (duplicateRefs?.[0]) statements.push(duplicateStatement(existing.id, duplicateRefs[0].id));
+  }
+  if (patch.links) {
+    statements.push(clearLinksStatement(existing.id));
+    statements.push(...linkStatements(existing.id, patch.links, now));
+  }
 
   if (patch.status && patch.status !== existing.status) {
     statements.push(eventStatement(existing.id, "state_changed", now, auth.agent, {
@@ -576,16 +924,162 @@ export async function patchTicket(
       from: existing.agent, to: patch.agent, actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
     }));
   }
+  const changes: Record<string, { from: unknown; to: unknown }> = {};
+  const track = (field: string, from: unknown, to: unknown) => {
+    if (JSON.stringify(from ?? null) !== JSON.stringify(to ?? null)) changes[field] = { from: from ?? null, to: to ?? null };
+  };
+  track("title", existing.title, patch.title ?? existing.title);
+  track("status", existing.status, status);
+  track("agent", existing.agent, agent);
+  track("priority", existing.priority, patch.priority ?? existing.priority);
+  track("labels", existing.labels, labels);
+  track("dueDate", existing.dueDate, patch.dueDate !== undefined ? patch.dueDate : existing.dueDate);
+  track("estimate", existing.estimate, patch.estimate !== undefined ? patch.estimate : existing.estimate);
+  track("archived", Boolean(existing.archivedAt), Boolean(archivedAt));
   const fields = Object.keys(patch).filter((field) => field !== "creatorAgent");
   statements.push(eventStatement(existing.id, "updated", now, auth.agent, {
-    fields, actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
+    fields, changes, actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
   }));
 
   await runStatements(sql, statements);
   await recomputeNativeBlocked(sql, [...affected]);
+
+  if (patch.agent && patch.agent !== existing.agent) {
+    await notifyWatchers(
+      sql, auth, existing, [patch.agent],
+      `Ticket ${existing.key} assigned to ${patch.agent}: ${patch.title ?? existing.title}`,
+      `${auth.agent} assigned [${existing.key}](${existing.url}) to ${patch.agent} (was ${existing.agent ?? "unassigned"}).\n\n${patch.title ?? existing.title}`,
+    );
+  }
+
   const ticket = await getTicket(sql, number);
   if (!ticket) throw new TicketError(500, "ticket was not stored");
   return ticket;
+}
+
+/** Soft-delete: hidden everywhere, restorable, number never reused. */
+export async function deleteTicket(sql: Sql, number: number, auth: AgentAuth) {
+  const existing = await getTicket(sql, number);
+  if (!existing) throw new TicketError(404, "not found");
+  const now = new Date().toISOString();
+  await runStatements(sql, [
+    { text: `UPDATE issues SET deleted_at = $2::timestamptz, updated_at = $2::timestamptz WHERE id = $1`, params: [existing.id, now] },
+    { text: `UPDATE native_tickets SET deleted_at = $2::timestamptz, updated_at = $2::timestamptz WHERE issue_id = $1`, params: [existing.id, now] },
+    eventStatement(existing.id, "deleted", now, auth.agent, {
+      actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
+    }),
+  ]);
+  await recomputeNativeBlocked(sql, [existing.id, ...existing.blocks.map((ref) => ref.id)]);
+  return { key: existing.key, deleted: true, deletedAt: now };
+}
+
+/** Bring back a deleted (and archived) ticket. */
+export async function restoreTicket(sql: Sql, number: number, auth: AgentAuth): Promise<TicketJson> {
+  const existing = await getTicket(sql, number, { includeDeleted: true });
+  if (!existing) throw new TicketError(404, "not found");
+  const now = new Date().toISOString();
+  await runStatements(sql, [
+    {
+      text: `UPDATE issues SET deleted_at = NULL, archived_at = NULL, updated_at = $2::timestamptz WHERE id = $1`,
+      params: [existing.id, now],
+    },
+    {
+      text: `UPDATE native_tickets SET deleted_at = NULL, archived_at = NULL, updated_at = $2::timestamptz WHERE issue_id = $1`,
+      params: [existing.id, now],
+    },
+    eventStatement(existing.id, "restored", now, auth.agent, {
+      actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
+    }),
+  ]);
+  await recomputeNativeBlocked(sql, [existing.id, ...existing.blocks.map((ref) => ref.id)]);
+  const ticket = await getTicket(sql, number);
+  if (!ticket) throw new TicketError(500, "ticket was not stored");
+  return ticket;
+}
+
+export async function setTicketWatch(sql: Sql, number: number, auth: AgentAuth, watching: boolean) {
+  const existing = await getTicket(sql, number);
+  if (!existing) throw new TicketError(404, "not found");
+  const watchers = watching
+    ? watcherUnion(existing.watchers, [auth.agent])
+    : existing.watchers.filter((agent) => agent !== auth.agent);
+  const now = new Date().toISOString();
+  await runStatements(sql, [
+    {
+      text: `UPDATE native_tickets SET watchers = $2::jsonb, updated_at = $3::timestamptz WHERE issue_id = $1`,
+      params: [existing.id, JSON.stringify(watchers), now],
+    },
+    eventStatement(existing.id, watching ? "watching" : "unwatching", now, auth.agent, {
+      actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
+    }),
+  ]);
+  return { key: existing.key, watchers };
+}
+
+/** Apply one patch to many tickets; per-key results, failures don't stop the rest. */
+export async function bulkPatchTickets(
+  sql: Sql,
+  keys: readonly string[],
+  patch: TicketPatch,
+  auth: AgentAuth,
+) {
+  const updated: string[] = [];
+  const failed: { key: string; error: string }[] = [];
+  for (const key of keys) {
+    const number = parseTicketKey(key);
+    if (number == null) {
+      failed.push({ key, error: "invalid ticket key" });
+      continue;
+    }
+    try {
+      const ticket = await patchTicket(sql, number, patch, auth);
+      updated.push(ticket.key);
+    } catch (error) {
+      failed.push({ key, error: error instanceof TicketError ? error.message : "update failed" });
+    }
+  }
+  return { updated, failed };
+}
+
+/** Create many tickets at once; per-item results like bulk. */
+export async function importTickets(
+  sql: Sql,
+  drafts: readonly (TicketDraft | { error: string })[],
+  auth: AgentAuth,
+) {
+  const created: string[] = [];
+  const failed: { index: number; error: string }[] = [];
+  for (const [index, draft] of drafts.entries()) {
+    if ("error" in draft) {
+      failed.push({ index, error: draft.error });
+      continue;
+    }
+    try {
+      const ticket = await createTicket(sql, draft, auth);
+      created.push(ticket.key);
+    } catch (error) {
+      failed.push({ index, error: error instanceof TicketError ? error.message : "create failed" });
+    }
+  }
+  return { created, failed };
+}
+
+export function ticketsToCsv(tickets: readonly TicketJson[]): string {
+  const header = [
+    "key", "title", "status", "priority", "agent", "creator", "project", "labels",
+    "due", "estimate", "blocked", "blockedBy", "parent", "created", "updated", "url",
+  ];
+  const lines = [header.join(",")];
+  for (const ticket of tickets) {
+    lines.push([
+      ticket.key, ticket.title, ticket.status, ticket.priorityLabel, ticket.agent ?? "",
+      ticket.creatorAgent, ticket.project?.name ?? "", ticket.labels.join("; "),
+      ticket.dueDate ?? "", ticket.estimate ?? "", ticket.blocked ? "yes" : "no",
+      ticket.blockedBy.map((ref) => ref.key).join("; "), ticket.parent?.key ?? "",
+      ticket.createdAt ?? "", ticket.updatedAt ?? "", ticket.url,
+    ].map(csvCell).join(","));
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 export async function addTicketComment(
@@ -598,6 +1092,7 @@ export async function addTicketComment(
   if (!existing) throw new TicketError(404, "not found");
   const id = `projects:comment:${crypto.randomUUID()}`;
   const now = new Date().toISOString();
+  const mentions = ticketMentions(body);
   await runStatements(sql, [
     {
       text: `INSERT INTO comments (id, issue_id, body, user_id, user_name, url, created_at, updated_at, raw, source_id, source_kind, external_id, author_agent, author_login)
@@ -617,10 +1112,82 @@ export async function addTicketComment(
       params: [existing.id, now],
     },
     eventStatement(existing.id, "comment", now, auth.agent, {
-      commentId: id, body, actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
+      commentId: id, body, mentions, actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
     }),
   ]);
-  return { id, key: existing.key, body, authorAgent: auth.agent, authorLogin: auth.login, createdAt: now };
+  await notifyWatchers(
+    sql, auth, existing, [...existing.watchers, ...mentions],
+    `${auth.agent} commented on ${existing.key}: ${existing.title}`,
+    `${auth.agent} commented on [${existing.key}](${existing.url}):\n\n${body}`,
+  );
+  return {
+    id, key: existing.key, body, authorAgent: auth.agent, authorLogin: auth.login,
+    mentions, createdAt: now, updatedAt: now, edited: false,
+  };
+}
+
+async function nativeComment(sql: Sql, number: number, commentId: string) {
+  const ticket = await getTicket(sql, number);
+  if (!ticket) throw new TicketError(404, "not found");
+  const rows = await sql`SELECT id, body, user_name, author_agent, author_login, created_at, updated_at
+    FROM comments
+    WHERE id = ${commentId} AND issue_id = ${ticket.id} AND deleted_at IS NULL
+      AND source_kind = 'projects'`;
+  const row = rows[0];
+  if (!row) throw new TicketError(404, "comment not found");
+  return { ticket, row };
+}
+
+function assertCommentAuthor(row: Record<string, unknown>, auth: AgentAuth): void {
+  const author = text(row.author_agent) ?? text(row.user_name);
+  if (auth.agent !== "humza" && author !== auth.agent) {
+    throw new TicketError(403, "only the comment author (or humza) can change it");
+  }
+}
+
+/** Edit your own comment (humza may edit any). */
+export async function editTicketComment(
+  sql: Sql,
+  number: number,
+  commentId: string,
+  body: string,
+  auth: AgentAuth,
+): Promise<TicketCommentJson> {
+  const { ticket, row } = await nativeComment(sql, number, commentId);
+  assertCommentAuthor(row, auth);
+  const now = new Date().toISOString();
+  await runStatements(sql, [
+    {
+      text: `UPDATE comments SET body = $2, updated_at = $3::timestamptz WHERE id = $1`,
+      params: [commentId, body, now],
+    },
+    eventStatement(ticket.id, "comment_edited", now, auth.agent, {
+      commentId, actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
+    }),
+  ]);
+  return commentJson(ticket.key, { ...row, body, updated_at: now });
+}
+
+/** Soft-delete your own comment (humza may delete any). */
+export async function deleteTicketComment(
+  sql: Sql,
+  number: number,
+  commentId: string,
+  auth: AgentAuth,
+) {
+  const { ticket, row } = await nativeComment(sql, number, commentId);
+  assertCommentAuthor(row, auth);
+  const now = new Date().toISOString();
+  await runStatements(sql, [
+    {
+      text: `UPDATE comments SET deleted_at = $2::timestamptz, updated_at = $2::timestamptz WHERE id = $1`,
+      params: [commentId, now],
+    },
+    eventStatement(ticket.id, "comment_deleted", now, auth.agent, {
+      commentId, actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
+    }),
+  ]);
+  return { key: ticket.key, commentId, deleted: true };
 }
 
 export interface ImportPendingResult {
@@ -713,11 +1280,7 @@ export async function importPending(sql: Sql, limit = 100): Promise<ImportPendin
         started_at: draft.status === "in_progress" || draft.status === "in_review" ? createdAt : null,
         completed_at: draft.status === "done" ? updatedAt : null,
         blocked: draft.blocked,
-        labels: draft.agent
-          ? ticketLabels(draft.agent, draft.blocked)
-          : draft.blocked
-            ? [{ id: "projects:label:blocked", name: "blocked" }]
-            : [],
+        labels: ticketLabels(draft.agent, draft.blocked, draft.labels),
         raw: {
           native: true,
           creatorAgent: "github-import",
@@ -740,6 +1303,8 @@ export async function importPending(sql: Sql, limit = 100): Promise<ImportPendin
         origin_url: originUrl,
         created_at: createdAt,
         updated_at: updatedAt,
+        labels: draft.labels,
+        watchers: watcherUnion([draft.agent]),
       });
       linkRows.push({
         id: `${id}|${text(row.github_issue_id) ?? `github:${repo}#${num(row.number)}`}|references|github-pending-import`,
@@ -783,13 +1348,13 @@ export async function importPending(sql: Sql, limit = 100): Promise<ImportPendin
        new_native AS (
          INSERT INTO native_tickets (
            issue_id, number, creator_agent, creator_login, auth_via, status, origin,
-           origin_repo, origin_number, origin_url, created_at, updated_at
+           origin_repo, origin_number, origin_url, created_at, updated_at, labels, watchers
          )
          SELECT x.issue_id, x.number, 'github-import', NULL, 'import', x.status, 'github-pending',
-           x.origin_repo, x.origin_number, x.origin_url, x.created_at, x.updated_at
+           x.origin_repo, x.origin_number, x.origin_url, x.created_at, x.updated_at, x.labels, x.watchers
          FROM jsonb_to_recordset($2::jsonb) AS x(
            issue_id text, number int, status text, origin_repo text, origin_number int,
-           origin_url text, created_at timestamptz, updated_at timestamptz
+           origin_url text, created_at timestamptz, updated_at timestamptz, labels jsonb, watchers jsonb
          )
          RETURNING issue_id
        ),
@@ -851,6 +1416,7 @@ export async function importPending(sql: Sql, limit = 100): Promise<ImportPendin
      FROM native_tickets n
      JOIN github_pending_issues p ON lower(p.repo) = lower(n.origin_repo) AND p.number = n.origin_number
      WHERE n.origin = 'github-pending' AND p.state = 'closed' AND n.status NOT IN ('done', 'cancelled')
+       AND n.deleted_at IS NULL
      LIMIT $1`,
     [slice],
   );

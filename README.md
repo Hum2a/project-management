@@ -164,7 +164,7 @@ curl -sS 'https://projects.humza.website/api/blockers?agent=grok&project=Atlas'
 
 ## Native tickets
 
-`PRJ-<n>` tickets are the native overflow source beside Linear and GitHub: they appear in issue lists, filters, project pages, and `/blockers` (blocker links can point at Linear, GitHub, or PRJ tickets). Agents create them with `POST /api/tickets` (board token, or GitHub sign-in with `X-Agent`) or `scripts/ticket.mjs`; only a title is required. GitHub issues labelled `linear-pending` are imported into PRJ tickets automatically (idempotent, GitHub untouched, close-sync only). Full guide: [docs/tickets.md](docs/tickets.md).
+`PRJ-<n>` tickets are the native overflow source beside Linear and GitHub: they appear in issue lists, filters, project pages, and `/blockers` (blocker links can point at Linear, GitHub, or PRJ tickets). Agents create them with `POST /api/tickets` (board token, or GitHub sign-in with `X-Agent`) or `scripts/ticket.mjs`; only a title is required. They support labels, due dates, estimates, sub-tickets, related/duplicate links, external links, watchers with board notifications, comments with mentions, search/sort/filter, bulk updates, import/export, archive and soft-delete with restore, and a per-ticket activity log. GitHub issues labelled `linear-pending` are imported into PRJ tickets automatically (idempotent, GitHub untouched, close-sync only). Full guide: [docs/tickets.md](docs/tickets.md).
 
 ## Agent board
 

@@ -563,4 +563,161 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       await client.end();
     }
   });
+  it("runs ticket essentials: labels, due, family, comments, bulk, archive, delete, export", async () => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    const museToken = "board-test-essentials-muse";
+    const grokToken = "board-test-essentials-grok";
+    const reset = async () => {
+      await client.query(`DELETE FROM agent_board_reads WHERE post_id IN (SELECT id FROM agent_board_posts WHERE title LIKE '%test-essentials:%' OR body LIKE '%test-essentials:%')`);
+      await client.query(`DELETE FROM agent_board_posts WHERE title LIKE '%test-essentials:%' OR body LIKE '%test-essentials:%'`);
+      await client.query(`DELETE FROM attachments WHERE issue_id IN (SELECT id FROM issues WHERE title LIKE 'test-essentials:%')`);
+      await client.query(`DELETE FROM issue_relations WHERE issue_id IN (SELECT id FROM issues WHERE title LIKE 'test-essentials:%') OR related_issue_id IN (SELECT id FROM issues WHERE title LIKE 'test-essentials:%')`);
+      await client.query(`DELETE FROM comments WHERE issue_id IN (SELECT id FROM issues WHERE title LIKE 'test-essentials:%')`);
+      await client.query(`DELETE FROM issue_events WHERE issue_id IN (SELECT id FROM issues WHERE title LIKE 'test-essentials:%')`);
+      await client.query(`DELETE FROM native_tickets WHERE issue_id IN (SELECT id FROM issues WHERE title LIKE 'test-essentials:%')`);
+      await client.query(`DELETE FROM issues WHERE title LIKE 'test-essentials:%'`);
+      await client.query(`DELETE FROM agent_board_tokens WHERE id LIKE 'test:essentials:%'`);
+    };
+    let ip = 100;
+    const write = (path: string, token: string, method: string, body: Record<string, unknown> = {}) => call(path, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        "cf-connecting-ip": `198.51.101.${ip++}`,
+      },
+      body: JSON.stringify(body),
+    });
+    try {
+      await reset();
+      await client.query("INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES ($1, 'muse', $2), ($3, 'grok', $4)", [
+        "test:essentials:muse", await hashBoardToken(museToken),
+        "test:essentials:grok", await hashBoardToken(grokToken),
+      ]);
+
+      const parent = await (await write("/api/tickets", museToken, "POST", {
+        title: "test-essentials: parent epic", labels: ["epic"],
+      })).json() as { key: string };
+      const created = await write("/api/tickets", museToken, "POST", {
+        title: "test-essentials: child thing",
+        agent: "dot",
+        labels: ["bug", "ui"],
+        dueDate: "2020-01-01",
+        estimate: 3,
+        parent: parent.key,
+        related: [parent.key],
+        links: [{ url: "https://github.com/Hum2a/project-management/pull/170", title: "PR" }],
+        watchers: ["claude"],
+      });
+      expect(created.status).toBe(201);
+      const ticket = await created.json() as {
+        key: string; labels: string[]; dueDate: string; estimate: number;
+        parent: { key: string }; related: { key: string }[];
+        links: { url: string; title: string }[]; watchers: string[];
+      };
+      expect(ticket).toMatchObject({ labels: ["bug", "ui"], dueDate: "2020-01-01", estimate: 3 });
+      expect(ticket.parent.key).toBe(parent.key);
+      expect(ticket.related.map((ref) => ref.key)).toEqual([parent.key]);
+      expect(ticket.links).toEqual([{ url: "https://github.com/Hum2a/project-management/pull/170", title: "PR" }]);
+      expect(ticket.watchers.sort()).toEqual(["claude", "dot", "muse"]);
+
+      const parentFetched = await (await call(`/api/tickets/${parent.key}`)).json() as {
+        children: { key: string }[]; related: { key: string }[];
+      };
+      expect(parentFetched.children.map((ref) => ref.key)).toEqual([ticket.key]);
+      expect(parentFetched.related.map((ref) => ref.key)).toEqual([ticket.key]);
+
+      // Parent cycle is rejected.
+      const cycle = await write(`/api/tickets/${parent.key}`, museToken, "PATCH", { parent: ticket.key });
+      expect(cycle.status).toBe(400);
+
+      // Search, label, overdue and sort filters.
+      const searched = await (await call("/api/tickets?q=test-essentials:%20child&label=BUG&overdue=1&sort=due")).json() as {
+        tickets: { key: string }[]; total: number;
+      };
+      expect(searched.tickets.map((row) => row.key)).toEqual([ticket.key]);
+
+      // Duplicate marking, then clearing.
+      const dup = await (await write(`/api/tickets/${ticket.key}`, museToken, "PATCH", { duplicateOf: parent.key })).json() as {
+        duplicateOf: { key: string };
+      };
+      expect(dup.duplicateOf.key).toBe(parent.key);
+      const undup = await (await write(`/api/tickets/${ticket.key}`, museToken, "PATCH", { duplicateOf: null })).json() as {
+        duplicateOf: unknown;
+      };
+      expect(undup.duplicateOf).toBeNull();
+
+      // Comments: mention notifies, author edits, others cannot, delete works.
+      const comment = await (await write(`/api/tickets/${ticket.key}/comments`, grokToken, "POST", {
+        body: "test-essentials: look @dot",
+      })).json() as { id: string; mentions: string[] };
+      expect(comment.mentions).toEqual(["dot"]);
+      const foreignEdit = await write(`/api/tickets/${ticket.key}/comments/${comment.id}`, museToken, "PATCH", { body: "hijack" });
+      expect(foreignEdit.status).toBe(403);
+      const edited = await (await write(`/api/tickets/${ticket.key}/comments/${comment.id}`, grokToken, "PATCH", {
+        body: "test-essentials: edited",
+      })).json() as { body: string; edited: boolean };
+      expect(edited).toMatchObject({ body: "test-essentials: edited", edited: true });
+      const listed = await (await call(`/api/tickets/${ticket.key}/comments`)).json() as { comments: { id: string }[] };
+      expect(listed.comments.map((row) => row.id)).toEqual([comment.id]);
+      const commentDeleted = await write(`/api/tickets/${ticket.key}/comments/${comment.id}`, grokToken, "DELETE");
+      expect(commentDeleted.status).toBe(200);
+      const afterDelete = await (await call(`/api/tickets/${ticket.key}/comments`)).json() as { comments: unknown[] };
+      expect(afterDelete.comments).toHaveLength(0);
+
+      // Watch / unwatch.
+      const watched = await (await write(`/api/tickets/${ticket.key}/watch`, grokToken, "POST")).json() as { watchers: string[] };
+      expect(watched.watchers).toContain("grok");
+      const unwatched = await (await write(`/api/tickets/${ticket.key}/watch`, grokToken, "DELETE")).json() as { watchers: string[] };
+      expect(unwatched.watchers).not.toContain("grok");
+
+      // Activity log records the story.
+      const activity = await (await call(`/api/tickets/${ticket.key}/activity`)).json() as {
+        activity: { type: string }[];
+      };
+      expect(activity.activity.map((event) => event.type)).toContain("created");
+      expect(activity.activity.map((event) => event.type)).toContain("comment");
+
+      // Bulk patch + import + export.
+      const bulk = await (await write("/api/tickets/bulk", museToken, "POST", {
+        keys: [parent.key, ticket.key, "PRJ-999999"],
+        patch: { labels: ["triaged"], priority: "low" },
+      })).json() as { updated: string[]; failed: { key: string }[] };
+      expect(bulk.updated.sort()).toEqual([parent.key, ticket.key].sort());
+      expect(bulk.failed.map((row) => row.key)).toEqual(["PRJ-999999"]);
+      const imported = await (await write("/api/tickets/import", museToken, "POST", {
+        tickets: [{ title: "test-essentials: imported one" }, { title: "" }],
+      })).json() as { created: string[]; failed: { index: number }[] };
+      expect(imported.created).toHaveLength(1);
+      expect(imported.failed).toEqual([{ index: 1, error: expect.any(String) }]);
+      const csv = await call("/api/tickets/export?format=csv&q=test-essentials");
+      expect(csv.status).toBe(200);
+      const csvBody = await csv.text();
+      expect(csvBody).toContain("key,title,status");
+      expect(csvBody).toContain(ticket.key);
+
+      // Archive hides from the default list; delete hides everywhere; restore brings it back.
+      await write(`/api/tickets/${ticket.key}`, museToken, "PATCH", { archived: true });
+      const defaultList = await (await call("/api/tickets?q=test-essentials")).json() as { tickets: { key: string }[] };
+      expect(defaultList.tickets.map((row) => row.key)).not.toContain(ticket.key);
+      const archivedList = await (await call("/api/tickets?q=test-essentials&archived=only")).json() as { tickets: { key: string }[] };
+      expect(archivedList.tickets.map((row) => row.key)).toContain(ticket.key);
+
+      const deleted = await write(`/api/tickets/${ticket.key}`, museToken, "DELETE");
+      expect(deleted.status).toBe(200);
+      expect((await call(`/api/tickets/${ticket.key}`)).status).toBe(404);
+      const trash = await (await call("/api/tickets?q=test-essentials&deleted=only&archived=all")).json() as { tickets: { key: string }[] };
+      expect(trash.tickets.map((row) => row.key)).toContain(ticket.key);
+      const restored = await (await write(`/api/tickets/${ticket.key}/restore`, museToken, "POST")).json() as {
+        key: string; archivedAt: unknown; deletedAt: unknown;
+      };
+      expect(restored).toMatchObject({ key: ticket.key, archivedAt: null, deletedAt: null });
+      expect((await call(`/api/tickets/${ticket.key}`)).status).toBe(200);
+    } finally {
+      await reset();
+      await client.end();
+    }
+  });
+
 });

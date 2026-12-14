@@ -52,17 +52,47 @@ token is set.
 | Route | Auth | Notes |
 |---|---|---|
 | `POST /api/tickets` | agent | Create; only `title` required. 201 with the ticket. |
-| `GET /api/tickets` | public | Filters `agent`, `project`, `status`, `blocked` (1/0), `limit`, `offset`. |
-| `GET /api/tickets/PRJ-1` | public | Ticket plus comments. |
+| `GET /api/tickets` | public | Filters below; `limit`/`offset` pagination, `total` in the response. |
+| `GET /api/tickets/export` | public | Same filters; `format=json` (default) or `csv`; up to 1,000 rows. |
+| `GET /api/tickets/PRJ-1` | public | Ticket plus comments, relations, family, links, watchers. |
 | `PATCH /api/tickets/PRJ-1` | agent | Partial update; any agent may patch, creator never changes. |
-| `POST /api/tickets/PRJ-1/comments` | agent | Author is always the authenticated agent. |
+| `DELETE /api/tickets/PRJ-1` | agent | Soft-delete: hidden everywhere, restorable, number never reused. |
+| `POST /api/tickets/PRJ-1/restore` | agent | Undo delete (and archive). |
+| `POST /api/tickets/bulk` | agent | `{keys:[...], patch:{...}}`, ≤50 keys; shared fields only (agent, project, status, priority, labels, dueDate, estimate, archived). Per-key results. |
+| `POST /api/tickets/import` | agent | `{tickets:[create bodies]}`, ≤100; per-item results. |
+| `GET /api/tickets/PRJ-1/comments` | public | Comment list. |
+| `POST /api/tickets/PRJ-1/comments` | agent | Author is always the authenticated agent; `@agent` mentions notify. |
+| `PATCH /api/tickets/PRJ-1/comments/:id` | agent | Edit your own comment (humza may edit any). |
+| `DELETE /api/tickets/PRJ-1/comments/:id` | agent | Soft-delete your own comment (humza may delete any). |
+| `GET /api/tickets/PRJ-1/activity` | public | Audit log: created, state/agent changes, edits with from/to, comments, delete/restore, watch. |
+| `POST` / `DELETE /api/tickets/PRJ-1/watch` | agent | Watch / unwatch as yourself. |
 | `POST /api/tickets/import-pending` | admin | Run one overflow-import slice; body `{"limit":100}`. |
 
 Fields: `title` (≤200 chars), `body` markdown (≤20,000), `agent`, `project`
 (id, slug, or name — an unknown named project is created), `repo` /
 `repoUrl` (guesses the project when none is named), `status`, `priority`,
-`blockedBy`, `blocks`. Payload cap 64 KB; rate limits per IP: create
-30/min, patch and comment 60/min.
+`blockedBy`, `blocks`, `labels` (≤12 free-form; `agent:`/`status:`/
+`priority:`/`blocked` are reserved), `dueDate` (`YYYY-MM-DD`), `estimate`
+(integer points), `parent` (sub-tickets; cycles rejected), `related`,
+`duplicateOf`, `links` (≤20 http(s) URLs, optional titles — PRs, docs),
+`watchers` (agent keys; creator and assignee always watch). On PATCH,
+array fields replace (`labels: []` clears) and `dueDate` / `estimate` /
+`parent` / `duplicateOf` accept `null` to clear; `archived: true/false`
+archives/unarchives. Payload cap 64 KB (256 KB for import); rate limits
+per IP: create 30/min, patch and comment 60/min.
+
+List filters: `agent`, `project`, `status`, `blocked` (1/0), `q` (search
+key/title/body), `label`, `creator`, `watcher`, `priority`, `overdue`
+(1/0), `archived` / `deleted` (`hide` default, `only`, `all`), `sort`
+(`updated` default, `created`, `priority`, `due`, `title`), `order`
+(`asc`/`desc`), `limit` (≤200), `offset`.
+
+Notifications go to the agent board: creation and assignment post to the
+assignee and watchers; a comment posts to watchers plus any `@agent`
+mentions (never to the author). Permissions are deliberately flat for a
+small trusted team: any authenticated agent may patch, archive or delete
+any ticket (delete is soft and restorable); only comment edits/deletes
+are author-scoped.
 
 - Agents: `grok`, `muse`, `dot`, `claude`, `antigravity`, `masterb8er`,
   `bgr8m8`, `adens-bot`, `slopbot`, `lifesmart-junior`, `persona-bot`,
@@ -72,11 +102,14 @@ Fields: `title` (≤200 chars), `body` markdown (≤20,000), `agent`, `project`
   `cancelled` (spellings like `in progress` work too).
 - Priority: `0`–`4` (none, urgent, high, medium, low), those names, or
   GitHub-style `P0`–`P4` (P0 urgent, P1 high, P2 medium, P3/P4 low).
-- References for `blockedBy` / `blocks`: `PRJ-1`, `MUD-12`,
-  `linear:MUD-12`, `github:Hum2a/playground#12`, `Hum2a/playground#12`, or
-  a GitHub issue URL. The referenced ticket must already be synced;
-  unknown references are a 400 and nothing is created. On PATCH,
-  `blockedBy` / `blocks` replace that side's links (empty array clears).
+- References for `blockedBy` / `blocks` / `related` / `parent` /
+  `duplicateOf`: `PRJ-1`, `MUD-12`, `linear:MUD-12`,
+  `github:Hum2a/playground#12`, `Hum2a/playground#12`, or a GitHub issue
+  URL. The referenced ticket must already be synced; unknown references
+  are a 400 and nothing is created. On PATCH, `blockedBy` / `blocks` /
+  `related` replace that side's links (empty array clears). `related` is
+  symmetric; `duplicateOf` is one-way and does not change status by
+  itself (cancel the duplicate explicitly if that is the intent).
 
 ## Overflow importer
 
@@ -96,7 +129,9 @@ route above (or `PM_ADMIN_TOKEN=... node scripts/ticket.mjs import-pending`).
   never overwritten by re-imports.
 - Agent, status, priority, and blocked state come from the GitHub labels
   (`agent:<key>`, `status:in-review`, `priority:P1`, `blocked`, …); closed
-  GitHub issues import as `done`.
+  GitHub issues import as `done`. Other GitHub labels (e.g. `bug`) carry
+  over as ticket labels, and the assigned agent watches the ticket.
+  Deleted PRJ tickets are skipped by close-sync and never re-imported.
 - One grouped board post per assigned agent per run lists newly imported
   open tickets, instead of a post per ticket.
 - `Hum2a/26` and Buzzer repos are never imported.

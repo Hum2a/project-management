@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { buildBlockersReport, type BlockerIssueInput } from "../src/blockers.ts";
 import {
+  parseTicketBulk,
   parseTicketComment,
   parseTicketCreate,
+  parseTicketImport,
   parseTicketKey,
   parseTicketListQuery,
   parseTicketPatch,
   parseTicketRef,
   pendingImportDraft,
   repoFromInput,
+  ticketMentions,
   ticketRepoExcluded,
 } from "../src/tickets.ts";
 
@@ -148,5 +151,86 @@ describe("blocker paths cross sources", () => {
     const waiting = report.paths.waiting.find((row) => row.ticket.identifier === "PRJ-1");
     expect(waiting?.paths[0]?.root).toBe("github:Hum2a/playground#12");
     expect(waiting?.paths[0]?.steps.map((step) => step.identifier)).toEqual(["linear:MUD-12", "github:Hum2a/playground#12"]);
+  });
+});
+
+describe("ticket essentials validation", () => {
+  it("parses labels, due date, estimate, relations, links and watchers on create", () => {
+    const parsed = parseTicketCreate({
+      title: "Full ticket",
+      labels: ["bug", "UI", "bug"],
+      dueDate: "2026-12-20",
+      estimate: 3,
+      parent: "PRJ-1",
+      related: ["MUD-12"],
+      duplicateOf: "PRJ-2",
+      links: ["https://github.com/Hum2a/project-management/pull/170", { url: "https://example.com/doc", title: "Doc" }],
+      watchers: ["dot", "turtwig"],
+    }, "muse");
+    expect(parsed).toMatchObject({
+      ok: true,
+      value: {
+        labels: ["bug", "UI"],
+        dueDate: "2026-12-20",
+        estimate: 3,
+        parent: "PRJ-1",
+        related: ["MUD-12"],
+        duplicateOf: "PRJ-2",
+        watchers: ["dot", "muse"],
+      },
+    });
+    if (parsed.ok) expect(parsed.value.links).toHaveLength(2);
+  });
+
+  it("rejects reserved labels, impossible dates, bad estimates and non-http links", () => {
+    expect(parseTicketCreate({ title: "x", labels: ["agent:dot"] }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ title: "x", labels: ["blocked"] }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ title: "x", dueDate: "2026-02-30" }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ title: "x", dueDate: "tomorrow" }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ title: "x", estimate: -1 }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ title: "x", estimate: 1.5 }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ title: "x", links: ["javascript:alert(1)"] }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ title: "x", watchers: ["nobody"] }, "muse")).toMatchObject({ ok: false });
+  });
+
+  it("patches clear nullable fields and toggle archive", () => {
+    expect(parseTicketPatch({ dueDate: null, parent: null, duplicateOf: null, estimate: null, archived: true }, "muse"))
+      .toMatchObject({ ok: true, value: { dueDate: null, parent: null, duplicateOf: null, estimate: null, archived: true } });
+    expect(parseTicketPatch({ archived: "yes" }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketPatch({ labels: [] }, "muse")).toMatchObject({ ok: true, value: { labels: [] } });
+  });
+
+  it("parses search, label, sort and visibility list filters", () => {
+    expect(parseTicketListQuery({ q: "bike", label: "bug", sort: "due", archived: "only", overdue: "1" }))
+      .toMatchObject({ ok: true, value: { q: "bike", label: "bug", sort: "due", order: "asc", archived: "only", overdue: true, deleted: "hide" } });
+    expect(parseTicketListQuery({ sort: "random" })).toMatchObject({ ok: false });
+    expect(parseTicketListQuery({ archived: "sometimes" })).toMatchObject({ ok: false });
+    expect(parseTicketListQuery({ limit: "500" }, 1000)).toMatchObject({ ok: true, value: { limit: 500 } });
+    expect(parseTicketListQuery({ limit: "500" })).toMatchObject({ ok: true, value: { limit: 200 } });
+  });
+
+  it("bulk allows shared fields only and import reports per-item errors", () => {
+    expect(parseTicketBulk({ keys: ["PRJ-1", "prj-2"], patch: { status: "done", labels: ["bug"] } }, "muse"))
+      .toMatchObject({ ok: true, value: { keys: ["PRJ-1", "PRJ-2"] } });
+    expect(parseTicketBulk({ keys: ["PRJ-1"], patch: { title: "same" } }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketBulk({ keys: ["MUD-1"], patch: { status: "done" } }, "muse")).toMatchObject({ ok: false });
+    const imported = parseTicketImport({ tickets: [{ title: "One" }, { title: "" }] }, "muse");
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      expect(imported.value.drafts[0]).toMatchObject({ title: "One" });
+      expect(imported.value.drafts[1]).toMatchObject({ error: expect.any(String) });
+    }
+  });
+
+  it("finds agent mentions and carries plain GitHub labels through import", () => {
+    expect(ticketMentions("hey @dot and @turtwig, not @nobody or email@example.com"))
+      .toEqual(["dot", "muse"]);
+    expect(pendingImportDraft({
+      title: "Overflow",
+      body: null,
+      state: "open",
+      labels: ["linear-pending", "agent:dot", "bug", "help wanted"],
+      agentKey: null,
+    })).toMatchObject({ agent: "dot", labels: ["bug", "help wanted"] });
   });
 });
