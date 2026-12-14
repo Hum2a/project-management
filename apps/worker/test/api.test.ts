@@ -179,12 +179,17 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
 
       const dotResponse = await call("/api/blockers?agent=dot");
       const dotBody = await dotResponse.json() as {
+        generatedAt: string;
         agents: { blockedTickets: { identifier: string; blockedBy: { identifier: string; agent: string | null }[] }[] }[];
       };
       const seeded = dotBody.agents[0]?.blockedTickets.find((ticket) => ticket.identifier === "linear:LAB-4");
       expect(seeded?.blockedBy).toEqual([
         expect.objectContaining({ identifier: "linear:LAB-2", agent: "muse" }),
       ]);
+      const etag = dotResponse.headers.get("etag");
+      expect(etag).toBeTruthy();
+      const cached = await call("/api/blockers?agent=dot", { headers: { "if-none-match": etag ?? "" } });
+      expect(cached.status).toBe(304);
     } finally {
       await reset();
       await client.end();
