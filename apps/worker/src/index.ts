@@ -673,6 +673,8 @@ async function agentWrite(
       return c.json({ error: "invalid json" }, 400);
     }
   }
+  const presented = bearerToken(c.req.raw.headers.get("authorization"));
+  if (!presented || presented.length > 500) return c.json({ error: "unauthorized" }, 401);
   if (!c.env.DATABASE_URL) return c.json({ error: "DATABASE_URL is required" }, 500);
   try {
     const sql = getSql(c.env.DATABASE_URL);
