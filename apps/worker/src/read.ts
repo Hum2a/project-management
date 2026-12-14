@@ -1,6 +1,7 @@
 import {
   agentKeysMatching,
   bucketDurations,
+  buildBlockersReport,
   calendarDay,
   canonicalAgentKey,
   canonicalAgentSql,
@@ -21,6 +22,9 @@ import {
   resolveScope,
   resolveTimeZone,
   STALE_AFTER_MS,
+  type BlockerEdgeInput,
+  type BlockerIssueInput,
+  type BlockersReport,
   type ResolvedScope,
 } from "@pm/core";
 import { agentSql, timeSql } from "./analytics.ts";
@@ -1350,6 +1354,103 @@ export async function dataQuality(sql: Sql) {
     noEvents: num(row.no_events),
     historyStartsLate: num(row.history_starts_late),
   };
+}
+
+const OPEN_BLOCKED_SQL = `i.blocked
+  AND i.deleted_at IS NULL
+  AND COALESCE(i.state_type, '') NOT IN ('completed', 'canceled')
+  AND COALESCE(i.counts_in_stats, true)
+  AND COALESCE(i.kind, 'issue') <> 'pull_request'`;
+const BLOCKER_ID_SQL = `CASE WHEN r.direction = 'incoming' THEN r.related_issue_id ELSE r.issue_id END`;
+const BLOCKED_ID_SQL = `CASE WHEN r.direction = 'incoming' THEN r.issue_id ELSE r.related_issue_id END`;
+
+export async function blockersReport(
+  sql: Sql,
+  filter: { agent: string | null; project: string | null },
+  now = new Date(),
+): Promise<BlockersReport> {
+  const [syncRows, matched] = await Promise.all([
+    sql`SELECT updated_at FROM sync_state WHERE id = 1`,
+    filter.project
+      ? sql`SELECT id FROM projects WHERE id = ${filter.project} OR slug = ${filter.project} OR lower(name) = lower(${filter.project})`
+      : Promise.resolve(null),
+  ]);
+  const lastSyncAt = text(syncRows[0]?.updated_at);
+  const projectIds = matched == null ? null : matched.map((row) => String(row.id));
+  if (projectIds && projectIds.length === 0) {
+    return buildBlockersReport({
+      issues: [],
+      edges: [],
+      generatedAt: now.toISOString(),
+      lastSyncAt,
+      agent: filter.agent,
+      project: filter.project,
+      projectIds,
+    });
+  }
+
+  const [issueRows, edgeRows] = await Promise.all([
+    sql`WITH open_blocked AS (
+        SELECT id FROM issues i WHERE ${sql.unsafe(OPEN_BLOCKED_SQL)}
+      ),
+      edges AS (
+        SELECT DISTINCT ${sql.unsafe(BLOCKER_ID_SQL)} AS blocker_id, ${sql.unsafe(BLOCKED_ID_SQL)} AS blocked_id
+        FROM issue_relations r
+        WHERE lower(r.type) = 'blocks'
+          AND r.related_issue_id IS NOT NULL
+          AND (${sql.unsafe(BLOCKED_ID_SQL)}) IN (SELECT id FROM open_blocked)
+          AND (${sql.unsafe(BLOCKER_ID_SQL)}) IS NOT NULL
+      )
+      SELECT i.id,
+        COALESCE(NULLIF(btrim(i.display_id), ''), 'linear:' || COALESCE(i.identifier, i.id)) AS identifier,
+        i.title, i.url, i.state_name, i.state_type, i.project_id, p.name AS project_name,
+        i.agent_key, i.blocked, i.deleted_at, i.counts_in_stats, i.kind
+      FROM issues i
+      LEFT JOIN projects p ON p.id = i.project_id
+      WHERE i.deleted_at IS NULL
+        AND (
+          i.id IN (SELECT id FROM open_blocked)
+          OR i.id IN (SELECT blocker_id FROM edges)
+        )`,
+    sql`WITH open_blocked AS (
+        SELECT id FROM issues i WHERE ${sql.unsafe(OPEN_BLOCKED_SQL)}
+      )
+      SELECT DISTINCT ${sql.unsafe(BLOCKER_ID_SQL)} AS blocker_id, ${sql.unsafe(BLOCKED_ID_SQL)} AS blocked_id
+      FROM issue_relations r
+      WHERE lower(r.type) = 'blocks'
+        AND r.related_issue_id IS NOT NULL
+        AND (${sql.unsafe(BLOCKED_ID_SQL)}) IN (SELECT id FROM open_blocked)
+        AND (${sql.unsafe(BLOCKER_ID_SQL)}) IS NOT NULL`,
+  ]);
+
+  const issues: BlockerIssueInput[] = issueRows.map((row) => ({
+    id: String(row.id),
+    identifier: text(row.identifier) ?? String(row.id),
+    title: text(row.title),
+    url: text(row.url),
+    stateName: text(row.state_name),
+    stateType: text(row.state_type),
+    projectId: text(row.project_id),
+    projectName: text(row.project_name),
+    agent: canonicalAgentKey(text(row.agent_key)),
+    blocked: row.blocked === true,
+    deleted: row.deleted_at != null,
+    countsInStats: row.counts_in_stats !== false,
+    kind: text(row.kind),
+  }));
+  const edges: BlockerEdgeInput[] = edgeRows.map((row) => ({
+    blockerId: text(row.blocker_id) ?? "",
+    blockedId: text(row.blocked_id) ?? "",
+  }));
+  return buildBlockersReport({
+    issues,
+    edges,
+    generatedAt: now.toISOString(),
+    lastSyncAt,
+    agent: filter.agent,
+    project: filter.project,
+    projectIds,
+  });
 }
 
 export async function syncHealth(sql: Sql) {

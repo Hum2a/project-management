@@ -147,6 +147,21 @@ Omit `date` to use the current London day. Apply migrations before the first sen
 
 The agent is the label from whichever label group has the most `agent:*` children. A group label wins over a loose `agent:*` label such as `agent:humza`. Cycle time is the earliest “Picked up by …” comment, or the earliest history entry that added an agent label, through completion. In review means the state type is started and the state name matches `review`.
 
+## Blockers
+
+`GET /api/blockers` is a public read, same as the rest of the dashboard. It groups open blocked tickets by agent so an orchestrator can message each owner in one call. Nothing in the payload is private: titles, urls, statuses, and agent labels are already on the public issue list.
+
+A ticket counts as blocked when `issues.blocked` is true. That flag is set at sync from a `blocked` label or an incoming `blocks` relation, which is the same rule the dashboard uses. Open matches project health: not deleted, not completed, not canceled, and the row counts in dashboard stats (an issue, not a pull request). The overview “Blocked” tile also includes completed and canceled rows that are still flagged. This route does not.
+
+`agent:mudkip` is reported as grok and `agent:turtwig` as muse. Tickets with no agent label are under `unassigned`, not inside `agents`. For each agent, `blocked` is how many of its open tickets are blocked, and `blocking` is how many of its open tickets block at least one other open blocked ticket. A blocked ticket lists each blocker (`blockedBy`: identifier, title, status, agent). A blocking ticket lists the open blocked tickets it holds up (`blocks`), including that ticket’s agent, so the owner can be asked to unblock them. `projects` counts those same tickets per project. `generatedAt` is when the response was built. `lastSyncAt` is `sync_state.updated_at`.
+
+`?agent=` takes a key (`grok`), a label (`agent:grok`), or an alias (`mudkip`). `unassigned`, `none`, `unlabeled`, and `unlabelled` return only the unlabelled group. `?project=` matches a project id, slug, or name. Both filters narrow the counts. The response uses the same `ETag` and `Cache-Control: private, no-cache` as the other reads. A repeat with `If-None-Match` is a 304.
+
+```bash
+curl -sS 'https://projects.humza.website/api/blockers'
+curl -sS 'https://projects.humza.website/api/blockers?agent=grok&project=Atlas'
+```
+
 ## Checks
 
 GitHub Actions runs typecheck, tests, and the web build on pull requests and on `main`. It does not deploy and does not receive `LINEAR_API_KEY` or `LINEAR_WEBHOOK_SECRET`.

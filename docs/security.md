@@ -4,7 +4,7 @@
 
 ## What is public
 
-- The SPA and `GET /api/*` read routes (overview, agents, projects, flow, activity, issues, search, meta, quality, sync health).
+- The SPA and `GET /api/*` read routes (overview, agents, projects, blockers, flow, activity, issues, search, meta, quality, sync health). `/api/blockers` returns the same ticket titles, urls, statuses, and agent labels the dashboard already shows.
 - Responses send `Cache-Control: private, no-cache` and an `ETag`. Shared caches should not store them. A matching `If-None-Match` returns 304.
 
 ## What stays protected
