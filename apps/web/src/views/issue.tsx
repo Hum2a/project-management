@@ -3,7 +3,8 @@ import { describeEvent } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
 import { Link, useLocation } from "react-router";
 import { Markdown } from "@/components/markdown";
-import { NativeTicketActions } from "@/components/native-ticket-actions";
+import { NativeCommentActions, NativeTicketActions } from "@/components/native-ticket-actions";
+import { storedAgentKey } from "@/lib/agent-auth";
 import { Page } from "@/components/page";
 import { stateVariant } from "@/components/issue-row";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -49,6 +50,8 @@ export function IssuePage() {
         {data.projectId ? <Badge variant="outline" asChild><Link to={`/projects/${data.projectId}`}>{data.projectName}</Link></Badge> : null}
         {data.milestoneName ? <Badge variant="outline">{data.milestoneName}</Badge> : null}
         {data.blocked ? <Badge variant="destructive">Blocked</Badge> : null}
+        {data.archivedAt ? <Badge variant="secondary">Archived</Badge> : null}
+        {data.deletedAt ? <Badge variant="destructive">Deleted</Badge> : null}
         {data.labels.map((label) => (
           <Badge key={label.id ?? label.name} variant="outline">{label.name}</Badge>
         ))}
@@ -58,6 +61,29 @@ export function IssuePage() {
         <span>Picked up {formatWhenTime(data.pickedUpAt)}</span>
         <span>Completed {formatWhenTime(data.completedAt)}</span>
         <span>Cycle {formatDuration(cycle)}</span>
+        {data.dueDate ? <span>Due {data.dueDate}</span> : null}
+        {data.estimate != null ? <span>Estimate {data.estimate}</span> : null}
+        {data.native?.parent ? (
+          <span>
+            Parent{" "}
+            <Link className="text-primary hover:underline" to={`/issues/${encodeURIComponent(data.native.parent.key)}`}>
+              {data.native.parent.key}
+            </Link>
+          </span>
+        ) : null}
+        {(data.native?.children?.length ?? 0) > 0 ? (
+          <span>
+            Sub-tickets{" "}
+            {data.native!.children!.map((child, index) => (
+              <span key={child.id}>
+                {index > 0 ? ", " : ""}
+                <Link className="text-primary hover:underline" to={`/issues/${encodeURIComponent(child.key)}`}>
+                  {child.key}
+                </Link>
+              </span>
+            ))}
+          </span>
+        ) : null}
       </div>
       {data.description ? (
         <Card>
@@ -139,6 +165,10 @@ export function IssuePage() {
               <div key={comment.id} className={comment.deletedAt ? "text-muted-foreground line-through" : ""}>
                 <div className="text-xs text-muted-foreground">{comment.userName} · {formatWhenTime(comment.createdAt)}</div>
                 {comment.body ? <Markdown value={comment.body} /> : null}
+                {data.native && !comment.deletedAt && comment.authorAgent &&
+                (comment.authorAgent === storedAgentKey() || storedAgentKey() === "humza") ? (
+                  <NativeCommentActions ticketKey={data.native.key} commentId={comment.id} body={comment.body ?? ""} />
+                ) : null}
               </div>
             ))}
           </CardContent>

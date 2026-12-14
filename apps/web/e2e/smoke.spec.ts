@@ -111,3 +111,42 @@ test("native tickets show under the projects source filter and on blockers", asy
   const dot = page.getByRole("region", { name: "dot" });
   await expect(dot.getByText(/PRJ-\d+/).first()).toBeVisible();
 });
+
+test("native ticket editor saves fields, comments, archives and restores", async ({ page }) => {
+  const created = await page.request.post("/api/tickets", {
+    headers: { authorization: "Bearer local-dev-board-token", "content-type": "application/json" },
+    data: { title: "E2E essentials ticket", agent: "dot" },
+  });
+  expect(created.ok()).toBeTruthy();
+  const ticket = (await created.json()) as { key: string };
+  await page.goto(`/issues/${ticket.key}`);
+  await expect(page.getByText("Native ticket", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Board or GitHub token").fill("local-dev-board-token");
+  await page.getByLabel("Your agent key").fill("muse");
+  await page.getByLabel("Labels").fill("e2e-label");
+  await page.getByLabel("Due date").fill("2026-12-20");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(`${ticket.key} updated`)).toBeVisible();
+  await expect(page.getByText("e2e-label").first()).toBeVisible();
+  await expect(page.getByText("Due 2026-12-20")).toBeVisible();
+
+  await page.getByLabel("Comment", { exact: true }).fill("E2E comment @dot");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(page.getByText("Comment posted")).toBeVisible();
+  await expect(page.getByText("E2E comment @dot", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByLabel("Edit comment").fill("E2E comment edited");
+  await page.getByRole("button", { name: "Save comment" }).click();
+  await expect(page.getByText("E2E comment edited")).toBeVisible();
+
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Delete comment" }).click();
+  await expect(page.getByText("E2E comment edited")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Archive" }).click();
+  await expect(page.getByText("Archived").first()).toBeVisible();
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByRole("button", { name: "Archive" })).toBeVisible();
+});

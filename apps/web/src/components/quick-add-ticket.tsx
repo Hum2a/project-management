@@ -47,6 +47,8 @@ export function QuickAddTicket({ projectId, projectName }: { projectId?: string;
   const [status, setStatus] = useState<string>("todo");
   const [priority, setPriority] = useState<string>("0");
   const [blockedBy, setBlockedBy] = useState("");
+  const [labels, setLabels] = useState("");
+  const [dueDate, setDueDate] = useState("");
   const [body, setBody] = useState("");
   const [token, setToken] = useState(storedAgentToken);
   const [agentKey, setAgentKey] = useState(storedAgentKey);
@@ -78,6 +80,10 @@ export function QuickAddTicket({ projectId, projectName }: { projectId?: string;
           priority: Number(priority),
           body: body.trim() || undefined,
           blockedBy: refs.length ? refs : undefined,
+          labels: labels.split(",").map((label) => label.trim()).filter(Boolean).length
+            ? labels.split(",").map((label) => label.trim()).filter(Boolean)
+            : undefined,
+          dueDate: dueDate || undefined,
         }),
       });
       toast.success(`Created ${ticket.key}`);
@@ -194,6 +200,26 @@ export function QuickAddTicket({ projectId, projectName }: { projectId?: string;
               onChange={(event) => setBlockedBy(event.target.value)}
               placeholder="MUD-12, PRJ-1, Hum2a/playground#12"
             />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="quick-add-labels">Labels</Label>
+              <Input
+                id="quick-add-labels"
+                value={labels}
+                onChange={(event) => setLabels(event.target.value)}
+                placeholder="bug, ui"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="quick-add-due">Due date</Label>
+              <Input
+                id="quick-add-due"
+                type="date"
+                value={dueDate}
+                onChange={(event) => setDueDate(event.target.value)}
+              />
+            </div>
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="quick-add-body">Body (markdown)</Label>
