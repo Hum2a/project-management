@@ -810,6 +810,7 @@ app.post("/api/github/webhook", async (c) => {
     await sql`UPDATE webhook_receipts SET applied = true WHERE id = ${receiptId}`;
     return c.json({ ok: true, event });
   } catch (error) {
+    console.error("github webhook failed", publicError(error));
     return c.json({ error: publicError(error) }, 500);
   }
 });
@@ -883,6 +884,7 @@ async function applySignedLinearWebhook(c: Context<{ Bindings: Env }>, spec: Lin
     console.log(JSON.stringify({ route: "/api/linear/webhook", workspace: spec.id, deliveryId: receiptId, type: parsed.type, action: parsed.action, outcome: "applied" }));
     return c.json({ ok: true, type: parsed.type, action: parsed.action });
   } catch (error) {
+    console.error("linear webhook failed", publicError(error));
     return c.json({ error: publicError(error) }, 500);
   }
 }

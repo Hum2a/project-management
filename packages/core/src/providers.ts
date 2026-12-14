@@ -4,6 +4,7 @@ import {
   INITIAL_CURSOR,
   ISSUES_SINCE_QUERY,
   LINEAR_GRAPHQL_URL,
+  linearApiKey,
   linearErrorMessage,
   parseLinearData,
   runSyncSlice,
@@ -93,7 +94,7 @@ export const linearProvider: TicketProvider = {
     const fetchImpl = input.fetchImpl ?? fetch;
     const response = await fetchImpl(LINEAR_GRAPHQL_URL, {
       method: "POST",
-      headers: { authorization: input.credentials.apiKey ?? "", "content-type": "application/json" },
+      headers: { authorization: linearApiKey(input.credentials.apiKey), "content-type": "application/json" },
       body: JSON.stringify({ query: ISSUES_SINCE_QUERY, variables: { after, since } }),
     });
     const body: unknown = await response.json().catch(() => null);

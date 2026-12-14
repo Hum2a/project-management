@@ -105,6 +105,7 @@ export {
   TRASHED_QUERY,
   LABELS_QUERY,
   LINEAR_GRAPHQL_URL,
+  linearApiKey,
   linearErrorMessage,
   PROJECTS_QUERY,
   TEAMS_QUERY,

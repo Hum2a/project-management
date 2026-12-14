@@ -36,6 +36,7 @@ The original webhook above is unchanged. LifeSmart is a second workspace (`linea
 2. The API key is a personal API key created in the LifeSmart workspace (Settings → Account → Security & access) with Read access. Team scope can be ENG only.
 3. Webhook URL: `https://projects.humza.website/api/linear/webhook/lifesmart`. Signing secret name: `LINEAR_WEBHOOK_SECRET_LIFESMART`. Same data types as the original webhook. Create the webhook only after the secret is stored; until then the route returns 503.
 4. Issues are stored as source `linear:lifesmart` with display id `linear:lifesmart:ENG-15`.
+5. A scheduled run that does not finish within 16 minutes is marked failed (`sync run timed out before it finished`) and the next quarter-hour cron starts another slice. Setting `LINEAR_API_KEY_LIFESMART` is enough for that cron to create the `linear:lifesmart` source; it does not wait for the nightly job. A failure for this workspace is stored on the source and shown on `/api/sync`. The personal API key is sent as the raw `authorization` value, without a `Bearer` prefix.
 
 ## Reconciliation drift
 

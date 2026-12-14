@@ -20,6 +20,14 @@ import {
 
 export const LINEAR_GRAPHQL_URL = "https://api.linear.app/graphql";
 
+/**
+ * Linear personal API keys are the header value themselves.
+ * Do not add `Bearer`. If a secret was stored with that prefix, strip it.
+ */
+export function linearApiKey(value: string | null | undefined): string {
+  return (value ?? "").trim().replace(/^Bearer\s+/i, "");
+}
+
 export const INITIAL_CURSOR: SyncCursor = {
   phase: "teams",
   after: null,
@@ -835,7 +843,7 @@ export async function runSyncSlice(options: {
     const response = await fetchImpl(LINEAR_GRAPHQL_URL, {
       method: "POST",
       headers: {
-        authorization: options.apiKey,
+        authorization: linearApiKey(options.apiKey),
         "content-type": "application/json",
       },
       body: JSON.stringify({ query: step.query, variables: step.variables }),

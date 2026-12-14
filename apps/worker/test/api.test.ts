@@ -2,7 +2,7 @@ import { hashBoardToken, hmacSha256Hex } from "@pm/core";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
-import { scheduledShouldSync } from "../src/sync.ts";
+import { formatSyncSourceError, isStaleSyncRun, linearSourceMissing, scheduledShouldSync, SYNC_RUN_STALE_MS } from "../src/sync.ts";
 
 const databaseUrl = process.env.DATABASE_URL ?? "";
 const enabled = databaseUrl.startsWith("postgres") && !databaseUrl.includes("neon.tech");
@@ -55,6 +55,22 @@ describe("ticket deep links and sync retry", () => {
     expect(scheduledShouldSync("done", false, false)).toBe(false);
     expect(scheduledShouldSync("issues", false, false)).toBe(true);
     expect(scheduledShouldSync("done", false, true)).toBe(true);
+    expect(scheduledShouldSync("done", false, false, true)).toBe(true);
+  });
+
+  it("treats an unfinished run as stale only after the worker can no longer be running it", () => {
+    expect(SYNC_RUN_STALE_MS).toBe(16 * 60 * 1000);
+    const started = "2026-12-14T03:01:55.145Z";
+    expect(isStaleSyncRun(started, null, Date.parse("2026-12-14T03:10:00.000Z"))).toBe(false);
+    expect(isStaleSyncRun(started, null, Date.parse("2026-12-14T03:18:00.000Z"))).toBe(true);
+    expect(isStaleSyncRun(started, "2026-12-14T03:02:00.000Z", Date.parse("2026-12-14T19:00:00.000Z"))).toBe(false);
+  });
+
+  it("names a non-primary workspace on a sync error and notices a missing planned source", () => {
+    expect(formatSyncSourceError("linear", "unauthorized")).toBe("unauthorized");
+    expect(formatSyncSourceError("linear:lifesmart", "unauthorized")).toBe("linear:lifesmart: unauthorized");
+    expect(linearSourceMissing(["linear", "linear:lifesmart"], ["linear"])).toBe(true);
+    expect(linearSourceMissing(["linear", "linear:lifesmart"], ["linear", "linear:lifesmart"])).toBe(false);
   });
 });
 
