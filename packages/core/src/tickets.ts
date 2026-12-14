@@ -871,3 +871,73 @@ export function pendingImportDraft(row: {
     labels: carried.ok ? carried.value : [],
   };
 }
+
+/**
+ * Projects the Linear importer never creates tickets for: the same
+ * exclusions as everywhere else (Hum2a/26 and Buzzer), matched on the
+ * Linear project name/slug since a Linear issue has no repo.
+ */
+export function linearProjectExcluded(name: string | null | undefined, slug?: string | null): boolean {
+  for (const value of [name, slug]) {
+    const lower = (value ?? "").trim().toLowerCase();
+    if (!lower) continue;
+    if (lower.includes("buzzer")) return true;
+    if (lower === "26" || lower === "hum2a/26" || lower === "hum2a-26") return true;
+  }
+  return false;
+}
+
+export interface LinearImportDraft {
+  title: string;
+  body: string;
+  agent: string | null;
+  status: TicketStatus;
+  priority: number;
+  /** Manual blocked label only; relation blocking is recomputed from links. */
+  blocked: boolean;
+  /** Linear labels that are not agent/status/priority plumbing, kept as-is. */
+  labels: string[];
+}
+
+/** Map a synced Linear issue onto native ticket fields. */
+export function linearImportDraft(row: {
+  title: string | null;
+  body: string | null;
+  stateName: string | null;
+  stateType: string | null;
+  priority: number | null;
+  labels: readonly string[];
+  agentKey: string | null;
+}): LinearImportDraft {
+  const labels = row.labels.map((label) => label.toLowerCase());
+  let agent = ticketAgentKey(row.agentKey);
+  if (!agent) {
+    const label = labels.find((item) => item.startsWith("agent:"));
+    agent = label ? ticketAgentKey(label.slice("agent:".length)) : null;
+  }
+  const priority =
+    row.priority != null && Number.isInteger(row.priority) && row.priority >= 0 && row.priority <= 4
+      ? row.priority
+      : 0;
+  const blocked = labels.some((label) => label === "blocked" || label.startsWith("blocked:"));
+  // Carry labels one by one so a single label the native rules reject
+  // (colons, over-long names) does not drop the rest.
+  const carried: string[] = [];
+  for (const label of row.labels) {
+    if (carried.length >= TICKET_LIMITS.labels) break;
+    if (RESERVED_LABEL.test(label.trim()) || /^blocked:/i.test(label.trim())) continue;
+    const parsed = parseTicketLabels([label]);
+    if (parsed.ok && parsed.value[0] && !carried.some((item) => item.toLowerCase() === parsed.value[0]!.toLowerCase())) {
+      carried.push(parsed.value[0]);
+    }
+  }
+  return {
+    title: (row.title ?? "").trim().slice(0, TICKET_LIMITS.title) || "Untitled",
+    body: (row.body ?? "").slice(0, TICKET_LIMITS.body),
+    agent,
+    status: statusFromState(row.stateName, row.stateType),
+    priority,
+    blocked,
+    labels: carried,
+  };
+}

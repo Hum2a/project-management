@@ -720,4 +720,180 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
     }
   });
 
+  it("imports Linear issues into PRJ tickets: dedupe, relations, exclusions, close-sync", async () => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    const copies = `SELECT issue_id FROM native_tickets
+      WHERE origin_id LIKE 'test-linear-import:%' OR origin_identifier LIKE 'LAB-%' OR origin_identifier LIKE 'TLI-%'`;
+    const reset = async () => {
+      await client.query(`DELETE FROM agent_board_reads WHERE post_id IN
+        (SELECT id FROM agent_board_posts WHERE title LIKE 'Linear tickets imported%' OR body LIKE '%test-linear-import%')`);
+      await client.query(`DELETE FROM agent_board_posts
+        WHERE title LIKE 'Linear tickets imported%' OR body LIKE '%test-linear-import%'`);
+      await client.query(`DELETE FROM ticket_links WHERE from_ticket IN (${copies}) OR to_ticket LIKE 'test-linear-import:%'`);
+      await client.query(`DELETE FROM issue_relations
+        WHERE issue_id IN (${copies}) OR related_issue_id IN (${copies})
+           OR issue_id LIKE 'test-linear-import:%' OR related_issue_id LIKE 'test-linear-import:%'`);
+      await client.query(`DELETE FROM attachments WHERE issue_id IN (${copies})`);
+      await client.query(`DELETE FROM comments WHERE issue_id IN (${copies})`);
+      await client.query(`DELETE FROM issue_events WHERE issue_id IN (${copies})`);
+      await client.query(`DELETE FROM native_tickets
+        WHERE origin_id LIKE 'test-linear-import:%' OR origin_identifier LIKE 'LAB-%' OR origin_identifier LIKE 'TLI-%'`);
+      await client.query(`DELETE FROM issues WHERE id LIKE 'test-linear-import:%' OR title LIKE 'test-linear-import:%'`);
+      await client.query(`DELETE FROM projects WHERE id LIKE 'test-linear-import:%'`);
+      await client.query(`DELETE FROM agent_board_tokens WHERE id LIKE 'test:linear-import:%'`);
+    };
+    let ip = 10;
+    const importLinearCall = (body: Record<string, unknown>, admin = true) => call("/api/tickets/import-linear", {
+      method: "POST",
+      headers: {
+        ...(admin ? { authorization: "Bearer test-admin" } : {}),
+        "content-type": "application/json",
+        "cf-connecting-ip": `198.51.102.${ip++}`,
+      },
+      body: JSON.stringify(body),
+    });
+    type ImportBody = {
+      created: number; closed: number; cancelled: number; remaining: number;
+      tickets: { key: string; identifier: string; agent: string | null; status: string }[];
+    };
+    try {
+      await reset();
+      await client.query(
+        `INSERT INTO projects (id, name, slug, source_id, source_kind) VALUES
+          ('test-linear-import:project', 'test-linear-import project', 'test-linear-import-project', 'linear', 'linear'),
+          ('test-linear-import:buzzer', 'Buzzer', 'buzzer', 'linear', 'linear')`,
+      );
+      await client.query(
+        `INSERT INTO issues (id, identifier, display_id, title, description, state_name, state_type,
+            priority, project_id, agent_key, url, created_at, updated_at, blocked, labels, raw,
+            source_id, source_kind, external_id, kind, scope_key)
+         VALUES
+          ('test-linear-import:1', 'TLI-1', 'linear:TLI-1', 'test-linear-import: first', 'First body',
+           'Todo', 'unstarted', 2, 'test-linear-import:project', 'muse',
+           'https://linear.app/mudkips-army/issue/TLI-1', '2020-01-01T00:00:00Z', '2020-01-02T00:00:00Z',
+           false, '[{"id":"l1","name":"agent:muse"},{"id":"l2","name":"bug"}]'::jsonb, '{}'::jsonb,
+           'linear', 'linear', 'TLI-1', 'issue', 'TLI'),
+          ('test-linear-import:2', 'TLI-2', 'linear:TLI-2', 'test-linear-import: second', 'Second body',
+           'In Progress', 'started', 1, 'test-linear-import:project', 'dot',
+           'https://linear.app/mudkips-army/issue/TLI-2', '2020-01-03T00:00:00Z', '2020-01-04T00:00:00Z',
+           true, '[{"id":"l3","name":"agent:dot"}]'::jsonb, '{}'::jsonb,
+           'linear', 'linear', 'TLI-2', 'issue', 'TLI'),
+          ('test-linear-import:3', 'TLI-3', 'linear:TLI-3', 'test-linear-import: third', null,
+           'Backlog', 'backlog', 4, 'test-linear-import:project', null,
+           'https://linear.app/mudkips-army/issue/TLI-3', '2020-01-05T00:00:00Z', '2020-01-06T00:00:00Z',
+           false, '[]'::jsonb, '{}'::jsonb, 'linear', 'linear', 'TLI-3', 'issue', 'TLI'),
+          ('test-linear-import:4', 'TLI-4', 'linear:TLI-4', 'test-linear-import: already done', null,
+           'Done', 'completed', 3, 'test-linear-import:project', 'muse',
+           'https://linear.app/mudkips-army/issue/TLI-4', '2020-01-07T00:00:00Z', '2020-01-08T00:00:00Z',
+           false, '[]'::jsonb, '{}'::jsonb, 'linear', 'linear', 'TLI-4', 'issue', 'TLI'),
+          ('test-linear-import:5', 'TLI-5', 'linear:TLI-5', 'test-linear-import: buzzer thing', null,
+           'Todo', 'unstarted', 2, 'test-linear-import:buzzer', 'muse',
+           'https://linear.app/mudkips-army/issue/TLI-5', '2020-01-09T00:00:00Z', '2020-01-10T00:00:00Z',
+           false, '[]'::jsonb, '{}'::jsonb, 'linear', 'linear', 'TLI-5', 'issue', 'TLI')`,
+      );
+      await client.query(
+        `INSERT INTO issue_relations (id, issue_id, related_issue_id, type, direction, raw)
+         VALUES ('test-linear-import:rel1', 'test-linear-import:2', 'test-linear-import:1', 'blocks', 'incoming', '{}'::jsonb)`,
+      );
+
+      expect((await importLinearCall({ limit: 2 }, false)).status).toBe(401);
+
+      // Batch limit: oldest two first.
+      const first = await (await importLinearCall({ limit: 2 })).json() as ImportBody;
+      expect(first.tickets.map((row) => row.identifier)).toEqual(["TLI-1", "TLI-2"]);
+      const firstKey = first.tickets[0]!.key;
+      const secondKey = first.tickets[1]!.key;
+      const firstTicket = await (await call(`/api/tickets/${firstKey}`)).json() as {
+        agent: string; status: string; priority: number; labels: string[]; body: string;
+        origin: string; originIdentifier: string; originUrl: string;
+        project: { name: string }; links: { url: string; title: string }[];
+      };
+      expect(firstTicket).toMatchObject({
+        agent: "muse", status: "todo", priority: 2, labels: ["bug"], origin: "linear",
+        originIdentifier: "TLI-1",
+        originUrl: "https://linear.app/mudkips-army/issue/TLI-1",
+      });
+      expect(firstTicket.project.name).toBe("test-linear-import project");
+      expect(firstTicket.body).toContain("Imported from Linear");
+      expect(firstTicket.links).toContainEqual(
+        expect.objectContaining({ url: "https://linear.app/mudkips-army/issue/TLI-1" }),
+      );
+      const secondTicket = await (await call(`/api/tickets/${secondKey}`)).json() as {
+        status: string; blocked: boolean; blockedBy: { key: string }[];
+      };
+      expect(secondTicket.status).toBe("in_progress");
+      expect(secondTicket.blocked).toBe(true);
+      expect(secondTicket.blockedBy.map((ref) => ref.key)).toEqual([firstKey]);
+
+      // Next slice drains the rest of the open scope; Done and Buzzer stay out.
+      const second = await (await importLinearCall({ limit: 50 })).json() as ImportBody;
+      expect(second.tickets.map((row) => row.identifier)).toContain("TLI-3");
+      expect(second.tickets.map((row) => row.identifier)).not.toContain("TLI-4");
+      expect(second.tickets.map((row) => row.identifier)).not.toContain("TLI-5");
+      const thirdKey = second.tickets.find((row) => row.identifier === "TLI-3")!.key;
+
+      // Idempotent: a re-run creates nothing twice.
+      const third = await (await importLinearCall({ limit: 50 })).json() as ImportBody;
+      expect(third.tickets.filter((row) => row.identifier.startsWith("TLI-"))).toHaveLength(0);
+      const count = await client.query(
+        `SELECT count(*)::int AS n FROM native_tickets WHERE origin_identifier LIKE 'TLI-%'`,
+      );
+      expect(count.rows[0].n).toBe(3);
+      const board = await client.query(
+        `SELECT count(*)::int AS n FROM agent_board_posts WHERE title LIKE 'Linear tickets imported for muse%'`,
+      );
+      expect(board.rows[0].n).toBeGreaterThanOrEqual(1);
+
+      // Agent edits survive close-sync; Done → done, Cancelled → cancelled.
+      await client.query(
+        "INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES ($1, 'muse', $2)",
+        ["test:linear-import:muse", await hashBoardToken("board-test-linear-import-muse")],
+      );
+      const patched = await call(`/api/tickets/${thirdKey}`, {
+        method: "PATCH",
+        headers: {
+          authorization: "Bearer board-test-linear-import-muse",
+          "content-type": "application/json",
+          "cf-connecting-ip": `198.51.102.${ip++}`,
+        },
+        body: JSON.stringify({ title: "test-linear-import: third (renamed by agent)", status: "in_progress" }),
+      });
+      expect(patched.status).toBe(200);
+      await client.query(
+        `UPDATE issues SET state_name = 'Done', state_type = 'completed', completed_at = now(), updated_at = now()
+         WHERE id = 'test-linear-import:3'`,
+      );
+      await client.query(
+        `UPDATE issues SET state_name = 'Canceled', state_type = 'canceled', canceled_at = now(), updated_at = now()
+         WHERE id = 'test-linear-import:2'`,
+      );
+      const closing = await (await importLinearCall({ limit: 50 })).json() as ImportBody;
+      expect(closing.closed).toBeGreaterThanOrEqual(1);
+      expect(closing.cancelled).toBeGreaterThanOrEqual(1);
+      const thirdTicket = await (await call(`/api/tickets/${thirdKey}`)).json() as { title: string; status: string };
+      expect(thirdTicket).toMatchObject({ title: "test-linear-import: third (renamed by agent)", status: "done" });
+      const secondAfter = await (await call(`/api/tickets/${secondKey}`)).json() as { status: string };
+      expect(secondAfter.status).toBe("cancelled");
+
+      // Never reopened, even if Linear reopens.
+      await client.query(
+        `UPDATE issues SET state_name = 'Todo', state_type = 'unstarted', completed_at = NULL, updated_at = now()
+         WHERE id = 'test-linear-import:3'`,
+      );
+      await importLinearCall({ limit: 50 });
+      const thirdAfter = await (await call(`/api/tickets/${thirdKey}`)).json() as { status: string };
+      expect(thirdAfter.status).toBe("done");
+
+      // includeClosed opts into history; Buzzer stays excluded either way.
+      const history = await (await importLinearCall({ limit: 50, includeClosed: true })).json() as ImportBody;
+      expect(history.tickets).toContainEqual(expect.objectContaining({ identifier: "TLI-4", status: "done" }));
+      expect(history.tickets.map((row) => row.identifier)).not.toContain("TLI-5");
+      const historyAgain = await (await importLinearCall({ limit: 50, includeClosed: true })).json() as ImportBody;
+      expect(historyAgain.tickets.filter((row) => row.identifier.startsWith("TLI-"))).toHaveLength(0);
+    } finally {
+      await reset();
+      await client.end();
+    }
+  });
 });

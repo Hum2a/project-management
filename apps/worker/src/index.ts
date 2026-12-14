@@ -92,6 +92,7 @@ import {
   deleteTicketComment,
   editTicketComment,
   getTicket,
+  importLinear,
   importPending,
   importTickets,
   listTicketActivity,
@@ -289,6 +290,22 @@ app.post("/api/tickets/import-pending", async (c) => {
   const limit = typeof body.value.limit === "number" ? body.value.limit : 100;
   try {
     return c.json(await importPending(getSql(c.env.DATABASE_URL), limit));
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
+  }
+});
+app.post("/api/tickets/import-linear", async (c) => {
+  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (limited(c.req.raw, "ticket-import-linear", 10)) return c.json({ error: "rate limited" }, 429);
+  if (!c.env.DATABASE_URL) return c.json({ error: "DATABASE_URL is required" }, 500);
+  const body = await readJsonObject(c.req.raw);
+  if (!body.ok) return c.json({ error: body.error }, 400);
+  const limit = typeof body.value.limit === "number" ? body.value.limit : 100;
+  const includeClosed = typeof body.value.includeClosed === "boolean"
+    ? body.value.includeClosed
+    : c.env.LINEAR_IMPORT_INCLUDE_CLOSED === "true";
+  try {
+    return c.json(await importLinear(getSql(c.env.DATABASE_URL), { limit, includeClosed }));
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
   }

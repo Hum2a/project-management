@@ -20,7 +20,7 @@ import { runDigestCron } from "./digest.ts";
 import { runInsightCron } from "./narratives.ts";
 import type { Env } from "./env.ts";
 import { publicError } from "./env.ts";
-import { importPending, recomputeNativeBlocked } from "./tickets.ts";
+import { importLinear, importPending, recomputeNativeBlocked } from "./tickets.ts";
 
 const NIGHTLY = "0 3 * * *";
 
@@ -286,7 +286,7 @@ export async function executeSync(
       await sql`UPDATE sync_state SET cursor = ${JSON.stringify(legacy.phase ? legacy : INITIAL_CURSOR)}::jsonb, last_error = ${result.error ?? null}, github_status = COALESCE(${githubStatus === "unknown" ? null : githubStatus}, github_status), updated_at = now() WHERE id = 1`;
     }
   }
-  await runTicketImport(sql);
+  await runTicketImport(sql, env);
   await finishSyncRun(sql, runId, phase, requests, error);
   if (done) await reconcileSlice(env, sql);
   return { phase, done, paused, requests, githubStatus, error };
@@ -320,7 +320,7 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
     const errors = await sql`SELECT 1 FROM sources WHERE last_error IS NOT NULL LIMIT 1`;
     if (!scheduledShouldSync(typeof cursor.phase === "string" ? cursor.phase : null, errors.length > 0, false)) {
       await reconcileSlice(env, sql);
-      await runTicketImport(sql);
+      await runTicketImport(sql, env);
       return;
     }
   }
@@ -449,25 +449,54 @@ export async function resetSource(sql: Sql, sourceId: string): Promise<void> {
 }
 
 /**
- * Overflow importer slice: linear-pending GitHub issues become native PRJ
- * tickets. Runs after sync and on quarter-hour ticks so the backlog drains
- * without a token; one batched statement keeps it cheap. Failures are
- * logged, never fatal to sync.
+ * Importer slices: linear-pending GitHub issues and synced Linear issues
+ * become native PRJ tickets. Runs after sync and on quarter-hour ticks so
+ * the backlog drains without a token; batched statements keep it cheap and
+ * the Linear slice reads only synced rows (no extra Linear API load).
+ * Failures are logged, never fatal to sync, and one importer failing does
+ * not block the other.
  */
-async function runTicketImport(sql: Sql): Promise<void> {
+async function runTicketImport(sql: Sql, env: Env): Promise<void> {
+  let changed = false;
   try {
     const result = await importPending(sql, 100);
     if (result.created > 0 || result.closed > 0) {
+      changed = true;
       console.log(JSON.stringify({
         route: "ticket-import",
         created: result.created,
         closed: result.closed,
         remaining: result.remaining,
       }));
-    } else {
-      await recomputeNativeBlocked(sql, null);
     }
   } catch (error) {
     console.error("ticket import failed", publicError(error));
+  }
+  if (env.LINEAR_IMPORT_DISABLED !== "true") {
+    try {
+      const result = await importLinear(sql, {
+        limit: 100,
+        includeClosed: env.LINEAR_IMPORT_INCLUDE_CLOSED === "true",
+      });
+      if (result.created > 0 || result.closed > 0 || result.cancelled > 0) {
+        changed = true;
+        console.log(JSON.stringify({
+          route: "linear-import",
+          created: result.created,
+          closed: result.closed,
+          cancelled: result.cancelled,
+          remaining: result.remaining,
+        }));
+      }
+    } catch (error) {
+      console.error("linear import failed", publicError(error));
+    }
+  }
+  if (!changed) {
+    try {
+      await recomputeNativeBlocked(sql, null);
+    } catch (error) {
+      console.error("blocked recompute failed", publicError(error));
+    }
   }
 }

@@ -9,6 +9,10 @@ export interface Env {
   GITHUB_WEBHOOK_SECRET?: string;
   GITHUB_AGENT_MAP?: string;
   ADMIN_TOKEN?: string;
+  /** "true" also imports Done/Cancelled Linear history (default: open only). */
+  LINEAR_IMPORT_INCLUDE_CLOSED?: string;
+  /** "true" pauses the automatic Linear import (admin route still works). */
+  LINEAR_IMPORT_DISABLED?: string;
   DIGEST_ENABLED?: string;
   DIGEST_TO?: string;
   DIGEST_FROM?: string;
