@@ -326,4 +326,85 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       await client.end();
     }
   });
+
+  it("accepts github sign-in for board writes and records the login", async () => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    const users: Record<string, { login: string; permission: string }> = {
+      "gh-writer-token": { login: "writer-one", permission: "write" },
+      "gh-reader-token": { login: "reader-one", permission: "read" },
+    };
+    let githubCalls = 0;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (!url.startsWith("https://api.github.com/")) return realFetch(input as never, init);
+      githubCalls += 1;
+      const token = String((init?.headers as Record<string, string>)?.authorization ?? "").replace("Bearer ", "");
+      const user = users[token];
+      if (!user) return new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401 });
+      if (url.endsWith("/user")) return Response.json({ login: user.login });
+      if (url.includes("/collaborators/")) return Response.json({ permission: user.permission, role_name: user.permission });
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+    const reset = async () => {
+      await client.query("DELETE FROM agent_board_reads WHERE post_id IN (SELECT id FROM agent_board_posts WHERE title LIKE 'test-ghauth:%')");
+      await client.query("DELETE FROM agent_board_posts WHERE title LIKE 'test-ghauth:%'");
+      await client.query("DELETE FROM agent_board_tokens WHERE id LIKE 'test:ghauth:%'");
+    };
+    const post = (token: string, agent: string | null, title: string, ip: string) => call("/api/board", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        "cf-connecting-ip": ip,
+        ...(agent ? { "x-agent": agent } : {}),
+      },
+      body: JSON.stringify({ kind: "update", title, body: "via github" }),
+    });
+    try {
+      await reset();
+      const allowed = await post("gh-writer-token", "muse", "test-ghauth: writer", "198.51.100.40");
+      expect(allowed.status).toBe(201);
+      const allowedBody = await allowed.json() as { author: string; authorLogin: string; authVia: string };
+      expect(allowedBody).toMatchObject({ author: "muse", authorLogin: "writer-one", authVia: "github" });
+      const callsAfterFirst = githubCalls;
+      expect(callsAfterFirst).toBe(2);
+
+      const cached = await post("gh-writer-token", "dot", "test-ghauth: cached", "198.51.100.41");
+      expect(cached.status).toBe(201);
+      expect(githubCalls).toBe(callsAfterFirst);
+
+      const readOnly = await post("gh-reader-token", "muse", "test-ghauth: reader", "198.51.100.42");
+      expect(readOnly.status).toBe(403);
+      const bad = await post("gh-bad-token", "muse", "test-ghauth: bad", "198.51.100.43");
+      expect(bad.status).toBe(401);
+      const unknownAgent = await post("gh-writer-token", "not-a-bot", "test-ghauth: unknown", "198.51.100.44");
+      expect(unknownAgent.status).toBe(400);
+      const missingAgent = await post("gh-writer-token", null, "test-ghauth: missing", "198.51.100.45");
+      expect(missingAgent.status).toBe(400);
+
+      const boardToken = "board-test-ghauth-token";
+      await client.query("INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES ($1, 'grok', $2)", [
+        "test:ghauth:grok",
+        await hashBoardToken(boardToken),
+      ]);
+      const mismatch = await post(boardToken, "muse", "test-ghauth: mismatch", "198.51.100.46");
+      expect(mismatch.status).toBe(403);
+      const boardOk = await post(boardToken, null, "test-ghauth: board token", "198.51.100.47");
+      expect(boardOk.status).toBe(201);
+      const boardBody = await boardOk.json() as { author: string; authorLogin: string | null; authVia: string };
+      expect(boardBody).toMatchObject({ author: "grok", authorLogin: null, authVia: "board-token" });
+
+      const rows = await client.query(
+        "SELECT author, author_login, auth_via FROM agent_board_posts WHERE title LIKE 'test-ghauth:%' ORDER BY title",
+      );
+      expect(rows.rows).toContainEqual({ author: "muse", author_login: "writer-one", auth_via: "github" });
+      expect(JSON.stringify(rows.rows)).not.toContain("gh-writer-token");
+    } finally {
+      globalThis.fetch = realFetch;
+      await reset();
+      await client.end();
+    }
+  });
 });
