@@ -465,6 +465,14 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       expect(ticket.project.name).toBe("test-overflow-project");
       expect(ticket.blockedBy.map((ref) => ref.key).sort()).toEqual(["github:Hum2a/playground#12", "linear:LAB-2"]);
 
+      const spaced = await write("/api/tickets", museToken, "POST", {
+        title: "test-tickets: spaced project name",
+        project: "Test Overflow Project",
+      }, "198.51.100.70");
+      expect(spaced.status).toBe(201);
+      const spacedBody = await spaced.json() as { project: { id: string } };
+      expect(spacedBody.project.id).toBe("projects:project:test-overflow-project");
+
       const listed = await call("/api/tickets?agent=dot&blocked=1&project=test-overflow-project");
       const listedBody = await listed.json() as { tickets: { key: string }[]; total: number };
       expect(listedBody.tickets.map((row) => row.key)).toContain(ticket.key);
