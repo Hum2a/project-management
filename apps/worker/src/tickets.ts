@@ -290,9 +290,10 @@ async function resolveProject(sql: Sql, project: string | null, repo: string | n
     const rows = await sql.query(
       `SELECT id FROM projects
        WHERE id = $1 OR lower(coalesce(slug, '')) = lower($1) OR lower(coalesce(name, '')) = lower($1)
+          OR regexp_replace(lower(coalesce(name, '')), '[^a-z0-9]+', '-', 'g') = $2
        ORDER BY CASE WHEN id = $1 THEN 0 WHEN lower(coalesce(slug, '')) = lower($1) THEN 1 ELSE 2 END
        LIMIT 1`,
-      [project],
+      [project, slugify(project)],
     );
     if (rows[0]) return String(rows[0].id);
     return createNativeProject(sql, project);
@@ -302,7 +303,10 @@ async function resolveProject(sql: Sql, project: string | null, repo: string | n
     if (mapped[0]) return String(mapped[0].project_id);
     const repoName = repo.split("/")[1] ?? repo;
     const rows = await sql.query(
-      `SELECT id FROM projects WHERE lower(coalesce(slug, '')) = lower($1) OR lower(coalesce(name, '')) = lower($1) LIMIT 1`,
+      `SELECT id FROM projects
+       WHERE lower(coalesce(slug, '')) = lower($1) OR lower(coalesce(name, '')) = lower($1)
+          OR regexp_replace(lower(coalesce(name, '')), '[^a-z0-9]+', '-', 'g') = lower($1)
+       LIMIT 1`,
       [repoName],
     );
     if (rows[0]) return String(rows[0].id);

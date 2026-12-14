@@ -7,6 +7,7 @@ import { AgentMark } from "@/components/agent-mark";
 import { Markdown } from "@/components/markdown";
 import { IssueMeta, IssueTitle } from "@/components/issue-row";
 import { Page } from "@/components/page";
+import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { BucketChart, TrendChart } from "@/components/series-chart";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,7 +44,15 @@ export function ProjectPage() {
     <Page
       title={data.name ?? "Project"}
       description={data.description ?? undefined}
-      actions={data.url ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in Linear</a> : null}
+      actions={
+        <div className="flex items-center gap-3">
+          <Link className="text-sm text-primary hover:underline" to={`/issues?project=${encodeURIComponent(data.id)}`}>
+            All tickets
+          </Link>
+          {data.url ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in Linear</a> : null}
+          <QuickAddTicket projectId={data.id} projectName={data.name} />
+        </div>
+      }
     >
       {insights.data ? (() => {
         const project = insights.data.projects.find((row) => row.id === data.id);

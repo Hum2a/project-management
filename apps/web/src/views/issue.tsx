@@ -3,6 +3,7 @@ import { describeEvent } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
 import { Link, useLocation } from "react-router";
 import { Markdown } from "@/components/markdown";
+import { NativeTicketActions } from "@/components/native-ticket-actions";
 import { Page } from "@/components/page";
 import { stateVariant } from "@/components/issue-row";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -32,7 +33,7 @@ export function IssuePage() {
           <Button size="sm" variant="outline" asChild>
             <a href={issueJsonHref(data.displayId ?? data.identifier ?? data.id)}>Export JSON</a>
           </Button>
-          {data.url ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in {data.sourceKind === "github" ? "GitHub" : "Linear"}</a> : null}
+          {data.url && data.sourceKind !== "projects" ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in {data.sourceKind === "github" ? "GitHub" : "Linear"}</a> : null}
         </div>
       }
     >
@@ -72,6 +73,7 @@ export function IssuePage() {
         </Card>
       ) : null}
       <Relations relations={data.relations ?? []} />
+      {data.native ? <NativeTicketActions issue={data} /> : null}
       <Card data-testid="issue-timeline">
         <CardHeader>
           <CardTitle>{data.kind === "pull_request" ? "Tickets this pull request touches" : "Linked pull requests and issues"}</CardTitle>

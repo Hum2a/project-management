@@ -228,7 +228,19 @@ export interface IssueDetail extends IssueItem {
     otherIdentifier: string | null;
     otherTitle: string | null;
   }[];
-  comments: { id: string; body: string | null; userName: string | null; createdAt: string | null; deletedAt: string | null }[];
+  comments: { id: string; body: string | null; userName: string | null; authorAgent?: string | null; authorLogin?: string | null; createdAt: string | null; deletedAt: string | null }[];
+  native?: {
+    key: string;
+    number: number;
+    creatorAgent: string | null;
+    creatorLogin: string | null;
+    authVia: string | null;
+    status: string | null;
+    origin: string | null;
+    originRepo: string | null;
+    originNumber: number | null;
+    originUrl: string | null;
+  } | null;
   attachments: {
     id: string;
     title: string | null;

@@ -87,3 +87,27 @@ test("blockers page keeps the agent filter in the URL", async ({ page }) => {
   await expect(dot.getByText("linear:LAB-4")).toBeVisible();
   await expect(page.getByRole("region", { name: "muse" })).toHaveCount(0);
 });
+
+test("quick-add creates a native ticket and opens it", async ({ page }) => {
+  await page.goto("/issues");
+  await page.getByRole("button", { name: "New ticket" }).click();
+  await expect(page.getByRole("heading", { name: "New native ticket" })).toBeVisible();
+  await page.getByLabel("Title").fill("E2E native ticket");
+  await page.getByLabel("Blocked by").fill("LAB-2");
+  await page.getByLabel("Board or GitHub token").fill("local-dev-board-token");
+  await page.getByRole("button", { name: "Create ticket" }).click();
+  await expect(page).toHaveURL(/\/issues\/PRJ-\d+$/);
+  await expect(page.getByText("E2E native ticket").first()).toBeVisible();
+  await expect(page.getByText("Native ticket", { exact: true })).toBeVisible();
+  await expect(page.getByText("PROJECTS").first()).toBeVisible();
+});
+
+test("native tickets show under the projects source filter and on blockers", async ({ page }) => {
+  await page.goto("/issues?source=projects");
+  await expect(page.getByText("Sample native ticket").first()).toBeVisible();
+  await expect(page.getByText(/PRJ-\d+/).first()).toBeVisible();
+
+  await page.goto("/blockers?agent=dot");
+  const dot = page.getByRole("region", { name: "dot" });
+  await expect(dot.getByText(/PRJ-\d+/).first()).toBeVisible();
+});

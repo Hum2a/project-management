@@ -8,6 +8,7 @@ import { TimeTravelBar } from "@/components/time-travel-bar";
 import { SavedViewsBar } from "@/components/saved-views-bar";
 import { issuesCsvHref } from "@/lib/export-href";
 import { IssuePeekSheet } from "@/components/issue-peek-sheet";
+import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { MobileFrame } from "@/components/mobile-frame";
 import { MobileIssues } from "@/components/mobile/issues";
 import { IssueMeta, IssueTitle, stateVariant } from "@/components/issue-row";
@@ -215,7 +216,7 @@ export function IssuesPage() {
     );
   }
   return (
-    <Page title="Issues" description={`${list.data.total} matching the current filters. This URL is the saved view.`}>
+    <Page title="Issues" description={`${list.data.total} matching the current filters. This URL is the saved view.`} actions={<QuickAddTicket />}>
       <TimeTravelBar />
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
