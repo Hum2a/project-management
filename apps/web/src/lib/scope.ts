@@ -62,3 +62,20 @@ export function writeAgent(params: URLSearchParams, agent: string): URLSearchPar
   else next.set("agent", agent);
   return next;
 }
+
+/**
+ * The header agent menu only lists issue agents from /api/meta.
+ * A value outside that list (the dialog page's `agent=muse`) must not be
+ * handed to the menu: its hidden native select resets an unknown value and
+ * clears the query param.
+ */
+export function shellAgentValue(agent: string | null, known: readonly string[]): string {
+  if (agent && known.includes(agent)) return agent;
+  return "all";
+}
+
+/** Null means the header menu must not write. An empty reset would drop `agent=muse`. */
+export function shellAgentChange(current: string | null, known: readonly string[], value: string): string | null {
+  if ((!value || value === "all") && current && !known.includes(current)) return null;
+  return value;
+}
