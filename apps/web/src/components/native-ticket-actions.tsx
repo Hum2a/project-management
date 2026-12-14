@@ -136,7 +136,9 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
             <>
               {" · imported from "}
               <a className="underline" href={native.originUrl} target="_blank" rel="noreferrer">
-                {native.originRepo}#{native.originNumber}
+                {native.originRepo && native.originNumber != null
+                  ? `${native.originRepo}#${native.originNumber}`
+                  : native.originIdentifier ?? "original"}
               </a>
             </>
           ) : null}

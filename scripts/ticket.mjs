@@ -13,7 +13,8 @@
  *   AGENT_BOARD_TOKEN=... node scripts/ticket.mjs comment PRJ-1 "On it"
  *   AGENT_BOARD_TOKEN=... node scripts/ticket.mjs bulk --keys PRJ-1,PRJ-2 --status done
  *   node scripts/ticket.mjs export --format csv --agent muse
- *   PM_ADMIN_TOKEN=... node scripts/ticket.mjs import-pending --limit 100
+ *   PM_ADMIN_TOKEN=... node scripts/ticket.mjs import-pending
+ *   PM_ADMIN_TOKEN=... node scripts/ticket.mjs import-linear [--include-closed] --limit 100
  */
 
 const base = (process.env.PM_BASE_URL ?? "https://projects.humza.website").replace(/\/+$/, "");
@@ -46,6 +47,7 @@ function usage() {
   ticket.mjs export [--format json|csv] [list filters]
   ticket.mjs import tickets.json        ({"tickets":[{...}, ...]})
   ticket.mjs import-pending [--limit 100]   (needs PM_ADMIN_TOKEN)
+  ticket.mjs import-linear [--limit 100] [--include-closed]   (needs PM_ADMIN_TOKEN)
 
 Auth: AGENT_BOARD_TOKEN, or GITHUB_TOKEN with AGENT=<key>. Reads need no token.`);
   process.exit(2);
@@ -153,7 +155,7 @@ function printTicket(ticket) {
   if (ticket.duplicates?.length) console.log(`  duplicates ${ticket.duplicates.map((ref) => ref.key).join(", ")}`);
   for (const link of ticket.links ?? []) console.log(`  link ${link.title ? `${link.title} ` : ""}${link.url}`);
   if (ticket.watchers?.length) console.log(`  watchers ${ticket.watchers.join(", ")}`);
-  if (ticket.originUrl) console.log(`  origin ${ticket.originUrl}`);
+  if (ticket.originUrl) console.log(`  origin ${ticket.originIdentifier ? `${ticket.originIdentifier} ` : ""}${ticket.originUrl}`);
 }
 
 const [command, ...rest] = process.argv.slice(2);
@@ -280,6 +282,21 @@ if (command === "add") {
   });
   console.log(`created ${result.created}, closed ${result.closed}, remaining ${result.remaining}, board posts ${result.boardPosts}`);
   for (const ticket of result.tickets) console.log(`${ticket.key}  ${ticket.repo}#${ticket.number}  ${ticket.agent ?? "unassigned"}  ${ticket.status}`);
+} else if (command === "import-linear") {
+  if (!process.env.PM_ADMIN_TOKEN) {
+    console.error("PM_ADMIN_TOKEN is required for import-linear");
+    process.exit(2);
+  }
+  const result = await request("/api/tickets/import-linear", {
+    method: "POST",
+    headers: { authorization: `Bearer ${process.env.PM_ADMIN_TOKEN}` },
+    body: JSON.stringify({
+      limit: flags.limit ? Number(flags.limit) : 100,
+      includeClosed: Boolean(flags["include-closed"]),
+    }),
+  });
+  console.log(`created ${result.created}, closed ${result.closed}, cancelled ${result.cancelled}, remaining ${result.remaining}, board posts ${result.boardPosts}`);
+  for (const ticket of result.tickets) console.log(`${ticket.key}  ${ticket.identifier}  ${ticket.agent ?? "unassigned"}  ${ticket.status}`);
 } else {
   usage();
 }

@@ -67,6 +67,7 @@ token is set.
 | `GET /api/tickets/PRJ-1/activity` | public | Audit log: created, state/agent changes, edits with from/to, comments, delete/restore, watch. |
 | `POST` / `DELETE /api/tickets/PRJ-1/watch` | agent | Watch / unwatch as yourself. |
 | `POST /api/tickets/import-pending` | admin | Run one overflow-import slice; body `{"limit":100}`. |
+| `POST /api/tickets/import-linear` | admin | Run one Linear-import slice; body `{"limit":100,"includeClosed":false}`. |
 
 Fields: `title` (≤200 chars), `body` markdown (≤20,000), `agent`, `project`
 (id, slug, or name — an unknown named project is created), `repo` /
@@ -135,6 +136,45 @@ route above (or `PM_ADMIN_TOKEN=... node scripts/ticket.mjs import-pending`).
 - One grouped board post per assigned agent per run lists newly imported
   open tickets, instead of a post per ticket.
 - `Hum2a/26` and Buzzer repos are never imported.
+
+## Linear importer
+
+Synced Linear issues (mudkips-army) are also imported into PRJ tickets,
+from the rows the existing Linear sync already keeps — no extra Linear
+API calls, no extra token. It runs after every sync, on the quarter-hour
+scheduled tick, and on demand via the admin route above (or
+`PM_ADMIN_TOKEN=... node scripts/ticket.mjs import-linear`), in slices of
+100 (admin `limit` up to 200).
+
+- **Scope: open issues only by default**, so Done/Cancelled history is not
+  duplicated. Opt into history with `{"includeClosed":true}` on the admin
+  route (or `--include-closed` in the script), or set the Worker var
+  `LINEAR_IMPORT_INCLUDE_CLOSED=true` to make the automatic runs include
+  it. `LINEAR_IMPORT_DISABLED=true` pauses the automatic runs (the admin
+  route still works). Archived and deleted Linear issues are never
+  imported.
+- **Idempotent**: dedupe is keyed on the Linear issue id
+  (`origin_id`, with `origin_identifier` like `MUD-123` beside it), so
+  re-runs create nothing twice. The response reports `created`, `closed`,
+  `cancelled`, and `remaining`.
+- **Linear is never edited**: no writes, comments or closes go back to
+  Linear. The PRJ ticket links to the original (origin link, body
+  footer, `originIdentifier`/`originUrl` in the API).
+- **Close-sync only**: when the Linear issue later reaches Done, the PRJ
+  ticket is marked done; Cancelled marks it cancelled. Nothing reopens,
+  a ticket an agent already closed is left as-is, and agent edits to a
+  PRJ ticket are never overwritten by re-imports. Deleted PRJ tickets
+  are skipped by close-sync and never re-imported.
+- Title, body, project, agent (`agent:<key>` label), status, priority,
+  due date, estimate, parent and non-plumbing labels carry over; the
+  assigned agent watches the ticket. `blocks` / `related` / `duplicate`
+  relations are copied once at import time, pointing at the PRJ copy
+  where one exists and at the Linear row otherwise, so blocker paths
+  keep working across sources.
+- One grouped board post per assigned agent per run lists newly imported
+  open tickets, instead of a post per ticket.
+- Linear projects matching the usual exclusions (`Hum2a/26`, Buzzer) are
+  never imported.
 
 ## Local development
 

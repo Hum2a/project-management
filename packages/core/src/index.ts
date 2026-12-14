@@ -337,6 +337,8 @@ export {
   parseTicketRef,
   parseTicketStatus,
   parseTicketWatchers,
+  linearImportDraft,
+  linearProjectExcluded,
   pendingImportDraft,
   repoFromInput,
   statusFromState,
@@ -348,6 +350,7 @@ export {
   ticketRepoExcluded,
 } from "./tickets.ts";
 export type {
+  LinearImportDraft,
   PendingImportDraft,
   TicketDraft,
   TicketLink,

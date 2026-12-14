@@ -803,7 +803,7 @@ export async function issueDetail(sql: Sql, id: string) {
     `SELECT ${ISSUE_COLUMNS}, i.description, i.estimate, i.picked_up_at, i.canceled_at, i.labels, i.raw,
             i.additions, i.deletions, i.merged_by, i.due_date, i.issue_type, i.parent_id, t.name AS team_name,
             n.number AS native_number, n.creator_agent, n.creator_login, n.auth_via, n.status AS native_status,
-            n.origin, n.origin_repo, n.origin_number, n.origin_url,
+            n.origin, n.origin_repo, n.origin_number, n.origin_url, n.origin_id, n.origin_identifier,
             n.labels AS native_labels, n.watchers AS native_watchers
      ${ISSUE_FROM}
      LEFT JOIN teams t ON t.id = i.team_id
@@ -897,6 +897,8 @@ export async function issueDetail(sql: Sql, id: string) {
       originRepo: text(row.origin_repo),
       originNumber: nullableNum(row.origin_number),
       originUrl: text(row.origin_url),
+      originId: text(row.origin_id),
+      originIdentifier: text(row.origin_identifier),
       labels: Array.isArray(row.native_labels) ? row.native_labels.map(String) : [],
       watchers: Array.isArray(row.native_watchers) ? row.native_watchers.map(String) : [],
       parent: family.parent,

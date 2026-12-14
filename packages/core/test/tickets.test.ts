@@ -9,6 +9,8 @@ import {
   parseTicketListQuery,
   parseTicketPatch,
   parseTicketRef,
+  linearImportDraft,
+  linearProjectExcluded,
   pendingImportDraft,
   repoFromInput,
   ticketMentions,
@@ -109,6 +111,41 @@ describe("pending import mapping", () => {
     })).toMatchObject({ agent: "dot", status: "in_review", priority: 2, blocked: true });
     expect(pendingImportDraft({ title: "Done thing", body: null, state: "closed", labels: [], agentKey: "muse" }))
       .toMatchObject({ agent: "muse", status: "done", priority: 0, blocked: false });
+  });
+});
+
+describe("linear import mapping", () => {
+  it("maps state, priority, agent and labels onto ticket fields", () => {
+    expect(linearImportDraft({
+      title: "Ship it",
+      body: "body",
+      stateName: "In Review",
+      stateType: "started",
+      priority: 1,
+      labels: ["agent:dot", "bug", "blocked:waiting", "type:feature"],
+      agentKey: null,
+    })).toMatchObject({ agent: "dot", status: "in_review", priority: 1, blocked: true, labels: ["bug"] });
+    expect(linearImportDraft({
+      title: "Done thing", body: null, stateName: "Done", stateType: "completed",
+      priority: 9, labels: [], agentKey: "turtwig",
+    })).toMatchObject({ agent: "muse", status: "done", priority: 0, blocked: false, labels: [] });
+    expect(linearImportDraft({
+      title: "Nope", body: null, stateName: "Canceled", stateType: "canceled",
+      priority: null, labels: ["agent:not-a-bot"], agentKey: null,
+    })).toMatchObject({ agent: null, status: "cancelled", priority: 0 });
+    expect(linearImportDraft({
+      title: "Later", body: null, stateName: "Backlog", stateType: "backlog",
+      priority: 4, labels: ["ui", "UI", "x".repeat(41)], agentKey: "grok",
+    })).toMatchObject({ agent: "grok", status: "backlog", priority: 4, labels: ["ui"] });
+  });
+
+  it("excludes Hum2a/26 and Buzzer projects", () => {
+    expect(linearProjectExcluded("Buzzer")).toBe(true);
+    expect(linearProjectExcluded("buzzer-party")).toBe(true);
+    expect(linearProjectExcluded("26")).toBe(true);
+    expect(linearProjectExcluded(null, "hum2a-26")).toBe(true);
+    expect(linearProjectExcluded("postmark-valley")).toBe(false);
+    expect(linearProjectExcluded(null, null)).toBe(false);
   });
 });
 
