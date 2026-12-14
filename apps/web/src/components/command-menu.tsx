@@ -27,6 +27,7 @@ const PAGES = [
   { to: "/activity", label: "Activity" },
   { to: "/issues", label: "Issues" },
   { to: "/blockers", label: "Blockers" },
+  { to: "/board", label: "Board" },
   { to: "/pulls", label: "Pull requests" },
   { to: "/ci", label: "CI" },
   { to: "/pending", label: "Pending" },

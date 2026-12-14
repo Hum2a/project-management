@@ -49,6 +49,31 @@ test("issue filters stay in the URL", async ({ page }) => {
   expect(download.suggestedFilename()).toBe("issues.csv");
 });
 
+test("board page loads and keeps filters in the URL", async ({ page }) => {
+  await page.goto("/board");
+  await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
+  await expect(page.getByText("Grok shipped the morning note")).toBeVisible();
+  await page.getByRole("navigation", { name: "Kind" }).getByRole("link", { name: "Needs help" }).click();
+  await expect(page).toHaveURL(/kind=needs-help/);
+  await expect(page.getByText("Dot needs a review")).toBeVisible();
+  await expect(page.getByText("Grok shipped the morning note")).toHaveCount(0);
+  await page.getByLabel("Author").selectOption("grok");
+  await expect(page).toHaveURL(/author=grok/);
+  await expect(page).toHaveURL(/kind=needs-help/);
+  await page.getByLabel("For you").selectOption("grok");
+  await expect(page).toHaveURL(/agent=grok/);
+  await expect(page.getByRole("heading", { name: "For you" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mark all read" })).toBeDisabled();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/board?agent=grok");
+  await expect(page.getByTestId("shell")).toHaveAttribute("data-layout", "mobile");
+  await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
+  await expect(page.getByText("Grok shipped the morning note")).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
 test("blockers page keeps the agent filter in the URL", async ({ page }) => {
   await page.goto("/blockers");
   await expect(page.getByRole("heading", { name: "Blockers" })).toBeVisible();

@@ -1,4 +1,4 @@
-import { hmacSha256Hex } from "@pm/core";
+import { hashBoardToken, hmacSha256Hex } from "@pm/core";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
@@ -18,6 +18,25 @@ describe("ticket deep links and sync retry", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("location")).toBeNull();
     expect(await response.text()).toBe("asset");
+  });
+
+  it("rejects a board write that is too large or has no token", async () => {
+    const oversized = await call("/api/board", {
+      method: "POST",
+      body: "x".repeat(32_001),
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.10" },
+    });
+    expect(oversized.status).toBe(413);
+    const missing = await call("/api/board", {
+      method: "POST",
+      body: "{}",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.11" },
+    });
+    expect(missing.status).toBe(401);
+    const inbox = await call("/api/board/inbox");
+    expect(inbox.status).toBe(400);
+    const unread = await call("/api/board?unread=1");
+    expect(unread.status).toBe(400);
   });
 
   it("rejects a blocker agent filter that is not a key", async () => {
@@ -190,6 +209,118 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       expect(etag).toBeTruthy();
       const cached = await call("/api/blockers?agent=dot", { headers: { "if-none-match": etag ?? "" } });
       expect(cached.status).toBe(304);
+    } finally {
+      await reset();
+      await client.end();
+    }
+  });
+
+  it("scopes board writes to the token agent and tracks unread posts", async () => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    const grokToken = "board-test-grok-token";
+    const museToken = "board-test-muse-token";
+    const grokHash = await hashBoardToken(grokToken);
+    const museHash = await hashBoardToken(museToken);
+    const reset = async () => {
+      await client.query("DELETE FROM agent_board_reads WHERE post_id IN (SELECT id FROM agent_board_posts WHERE title LIKE 'test-board:%')");
+      await client.query("DELETE FROM agent_board_posts WHERE title LIKE 'test-board:%'");
+      await client.query("DELETE FROM agent_board_tokens WHERE id LIKE 'test:board:%'");
+    };
+    const post = (token: string, body: Record<string, unknown>, ip = "198.51.100.20") => call("/api/board", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "cf-connecting-ip": ip },
+      body: JSON.stringify(body),
+    });
+    try {
+      await reset();
+      await client.query("INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES ($1, 'grok', $2), ($3, 'muse', $4)", [
+        "test:board:grok",
+        grokHash,
+        "test:board:muse",
+        museHash,
+      ]);
+
+      const denied = await post(grokToken, { author: "muse", kind: "update", title: "test-board: stolen", body: "no" });
+      expect(denied.status).toBe(403);
+      const unknown = await post(grokToken, { author: "not-a-bot", kind: "update", title: "test-board: unknown", body: "no" });
+      expect(unknown.status).toBe(400);
+
+      const created = await post(grokToken, { kind: "update", title: "test-board: grok update", body: "Shipped.", links: ["LAB-1"], audience: "all" });
+      expect(created.status).toBe(201);
+      const createdBody = await created.json() as { id: string; author: string };
+      expect(createdBody.author).toBe("grok");
+
+      const help = await post(museToken, { kind: "needs-help", title: "test-board: muse help", body: "Look here.", audience: ["grok"] });
+      expect(help.status).toBe(201);
+      const helpBody = await help.json() as { id: string };
+      const hidden = await post(museToken, { kind: "update", title: "test-board: muse private", body: "Muse only.", audience: ["muse"] });
+      expect(hidden.status).toBe(201);
+      const expired = await post(grokToken, {
+        kind: "heads-up",
+        title: "test-board: expired",
+        body: "Old.",
+        expires_at: "2020-01-01T00:00:00.000Z",
+      });
+      expect(expired.status).toBe(201);
+
+      const before = await call("/api/board/inbox?for=mudkip");
+      const beforeBody = await before.json() as { agent: string; count: number; posts: { title: string; read: boolean }[] };
+      expect(before.status).toBe(200);
+      expect(beforeBody.agent).toBe("grok");
+      expect(beforeBody.posts.some((item) => item.title === "test-board: grok update" && item.read === false)).toBe(true);
+      expect(beforeBody.posts.some((item) => item.title === "test-board: muse help" && item.read === false)).toBe(true);
+      expect(beforeBody.posts.some((item) => item.title.startsWith("test-board: muse private") || item.title === "test-board: expired")).toBe(false);
+      expect(beforeBody.count).toBeGreaterThanOrEqual(2);
+
+      const listed = await call("/api/board?agent=muse&kind=needs-help");
+      const listedBody = await listed.json() as { posts: { title: string; author: string }[]; filters: { agent: string; kind: string } };
+      expect(listedBody.filters).toMatchObject({ agent: "muse", kind: "needs-help" });
+      expect(listedBody.posts.map((item) => item.title)).toContain("test-board: muse help");
+      expect(listedBody.posts.some((item) => item.title === "test-board: grok update")).toBe(false);
+
+      const unread = await call("/api/board?for=grok&unread=1");
+      const unreadBody = await unread.json() as { posts: { title: string }[] };
+      expect(unreadBody.posts.some((item) => item.title === "test-board: muse help")).toBe(true);
+
+      const marked = await call("/api/board/read", {
+        method: "POST",
+        headers: { authorization: `Bearer ${grokToken}`, "content-type": "application/json", "cf-connecting-ip": "198.51.100.22" },
+        body: JSON.stringify({ post_ids: [helpBody.id], agent: "muse" }),
+      });
+      expect(marked.status).toBe(403);
+      const readOne = await call("/api/board/read", {
+        method: "POST",
+        headers: { authorization: `Bearer ${grokToken}`, "content-type": "application/json", "cf-connecting-ip": "198.51.100.23" },
+        body: JSON.stringify({ post_ids: [helpBody.id] }),
+      });
+      expect(readOne.status).toBe(200);
+      const readOneBody = await readOne.json() as { marked: number; agent: string };
+      expect(readOneBody).toMatchObject({ agent: "grok", marked: 1 });
+
+      const afterOne = await call("/api/board/inbox?for=grok");
+      const afterOneBody = await afterOne.json() as { posts: { title: string }[] };
+      expect(afterOneBody.posts.some((item) => item.title === "test-board: muse help")).toBe(false);
+      expect(afterOneBody.posts.some((item) => item.title === "test-board: grok update")).toBe(true);
+
+      const readAll = await call("/api/board/read", {
+        method: "POST",
+        headers: { authorization: `Bearer ${grokToken}`, "content-type": "application/json", "cf-connecting-ip": "198.51.100.24" },
+        body: JSON.stringify({ all: true }),
+      });
+      expect(readAll.status).toBe(200);
+      const empty = await call("/api/board/inbox?for=grok");
+      const emptyBody = await empty.json() as { count: number };
+      expect(emptyBody.count).toBe(0);
+
+      const museInbox = await call("/api/board/inbox?for=muse");
+      const museInboxBody = await museInbox.json() as { posts: { title: string }[] };
+      expect(museInboxBody.posts.some((item) => item.title === "test-board: muse private")).toBe(true);
+
+      await client.query("UPDATE agent_board_tokens SET revoked_at = now() WHERE id = 'test:board:grok'");
+      const revoked = await post(grokToken, { kind: "update", title: "test-board: after revoke", body: "no" });
+      expect(revoked.status).toBe(401);
+      expect(JSON.stringify(createdBody)).not.toContain(grokToken);
     } finally {
       await reset();
       await client.end();

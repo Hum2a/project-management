@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from "react-router";
-import type { BlockerChainPath, BlockerTreeNode, ChainNode, RootBlocker } from "@pm/core";
+import { isBoardAgent, type BlockerChainPath, type BlockerTreeNode, type ChainNode, type RootBlocker } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -98,7 +98,14 @@ function AgentSection({
 }) {
   return (
     <section className="flex flex-col gap-3" aria-label={agentLabel(agent === "unassigned" ? null : agent)}>
-      <h2 className="text-base font-semibold">{agentLabel(agent === "unassigned" ? null : agent)}</h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-base font-semibold">{agentLabel(agent === "unassigned" ? null : agent)}</h2>
+        {isBoardAgent(agent) ? (
+          <Link className="text-sm text-muted-foreground underline" to={`/board?agent=${encodeURIComponent(agent)}`}>
+            Board inbox
+          </Link>
+        ) : null}
+      </div>
       <Card>
         <CardHeader>
           <CardTitle><h3>Your next moves</h3></CardTitle>
