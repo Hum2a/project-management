@@ -801,9 +801,12 @@ export async function issueList(sql: Sql, query: IssueQuery) {
 export async function issueDetail(sql: Sql, id: string) {
   const rows = await sql.query(
     `SELECT ${ISSUE_COLUMNS}, i.description, i.estimate, i.picked_up_at, i.canceled_at, i.labels, i.raw,
-            i.additions, i.deletions, i.merged_by, i.due_date, i.issue_type, i.parent_id, t.name AS team_name
+            i.additions, i.deletions, i.merged_by, i.due_date, i.issue_type, i.parent_id, t.name AS team_name,
+            n.number AS native_number, n.creator_agent, n.creator_login, n.auth_via, n.status AS native_status,
+            n.origin, n.origin_repo, n.origin_number, n.origin_url
      ${ISSUE_FROM}
      LEFT JOIN teams t ON t.id = i.team_id
+     LEFT JOIN native_tickets n ON n.issue_id = i.id
      WHERE i.id = $1 OR i.identifier = $1 OR i.display_id = $1
      ORDER BY CASE WHEN i.id = $1 THEN 0 WHEN i.display_id = $1 THEN 1 ELSE 2 END
      LIMIT 1`,
@@ -814,7 +817,7 @@ export async function issueDetail(sql: Sql, id: string) {
   const issueId = String(row.id);
   const events = await sql`SELECT id, event_type, occurred_at, actor_name, source, payload
     FROM issue_events WHERE issue_id = ${issueId} ORDER BY occurred_at ASC, id ASC`;
-  const comments = await sql`SELECT id, body, user_name, created_at, deleted_at FROM comments WHERE issue_id = ${issueId} ORDER BY created_at ASC`;
+  const comments = await sql`SELECT id, body, user_name, author_agent, author_login, created_at, deleted_at FROM comments WHERE issue_id = ${issueId} ORDER BY created_at ASC`;
   const attachments = await sql`SELECT id, title, url, source_type, created_at, deleted_at FROM attachments WHERE issue_id = ${issueId} ORDER BY created_at ASC`;
   const relationRows = await sql`SELECT r.id, r.issue_id, r.related_issue_id, r.type, r.direction,
       o.identifier, o.display_id, o.title
@@ -864,6 +867,18 @@ export async function issueDetail(sql: Sql, id: string) {
     pickedUpAt: text(row.picked_up_at),
     canceledAt: text(row.canceled_at),
     teamName: text(row.team_name),
+    native: row.native_number == null ? null : {
+      key: `PRJ-${num(row.native_number)}`,
+      number: num(row.native_number),
+      creatorAgent: text(row.creator_agent),
+      creatorLogin: text(row.creator_login),
+      authVia: text(row.auth_via),
+      status: text(row.native_status),
+      origin: text(row.origin),
+      originRepo: text(row.origin_repo),
+      originNumber: nullableNum(row.origin_number),
+      originUrl: text(row.origin_url),
+    },
     labels: Array.isArray(row.labels) ? row.labels : [],
     events: events.map((event) => ({
       id: String(event.id),
@@ -877,6 +892,8 @@ export async function issueDetail(sql: Sql, id: string) {
       id: String(comment.id),
       body: text(comment.body),
       userName: text(comment.user_name),
+      authorAgent: text(comment.author_agent),
+      authorLogin: text(comment.author_login),
       createdAt: text(comment.created_at),
       deletedAt: text(comment.deleted_at),
     })),
@@ -1265,14 +1282,17 @@ export async function ciReport(sql: Sql, query: { repo?: string }) {
 export async function pendingIssues(sql: Sql, query: { repo?: string; state?: string; agent?: string; label?: string }) {
   const where = ["TRUE"];
   const params: unknown[] = [];
-  if (query.repo) bindWhere(where, params, "repo = ?", query.repo);
-  if (query.state) bindWhere(where, params, "state = ?", query.state);
-  if (query.agent) bindWhere(where, params, "agent_key = ?", query.agent);
-  if (query.label) bindWhere(where, params, "labels @> ?::jsonb", JSON.stringify([query.label]));
+  if (query.repo) bindWhere(where, params, "p.repo = ?", query.repo);
+  if (query.state) bindWhere(where, params, "p.state = ?", query.state);
+  if (query.agent) bindWhere(where, params, "p.agent_key = ?", query.agent);
+  if (query.label) bindWhere(where, params, "p.labels @> ?::jsonb", JSON.stringify([query.label]));
   const rows = await sql.query(
-    `SELECT repo, number, title, url, state, updated_at, synced_at, body, labels, agent_key
-     FROM github_pending_issues WHERE ${where.join(" AND ")}
-     ORDER BY repo, updated_at DESC NULLS LAST`,
+    `SELECT p.repo, p.number, p.title, p.url, p.state, p.updated_at, p.synced_at, p.body, p.labels, p.agent_key,
+        n.number AS prj_number
+     FROM github_pending_issues p
+     LEFT JOIN native_tickets n ON lower(n.origin_repo) = lower(p.repo) AND n.origin_number = p.number
+     WHERE ${where.join(" AND ")}
+     ORDER BY p.repo, p.updated_at DESC NULLS LAST`,
     params,
   );
   const refreshed = await sql`SELECT max(synced_at) AS synced_at, count(*)::int AS total FROM github_pending_issues`;
@@ -1289,6 +1309,7 @@ export async function pendingIssues(sql: Sql, query: { repo?: string; state?: st
       body: text(row.body),
       labels: Array.isArray(row.labels) ? row.labels.map(String) : [],
       agentKey: text(row.agent_key),
+      prjKey: row.prj_number == null ? null : `PRJ-${num(row.prj_number)}`,
     })),
   };
 }

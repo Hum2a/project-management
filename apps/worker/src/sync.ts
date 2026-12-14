@@ -20,6 +20,7 @@ import { runDigestCron } from "./digest.ts";
 import { runInsightCron } from "./narratives.ts";
 import type { Env } from "./env.ts";
 import { publicError } from "./env.ts";
+import { importPending, recomputeNativeBlocked } from "./tickets.ts";
 
 const NIGHTLY = "0 3 * * *";
 
@@ -285,6 +286,7 @@ export async function executeSync(
       await sql`UPDATE sync_state SET cursor = ${JSON.stringify(legacy.phase ? legacy : INITIAL_CURSOR)}::jsonb, last_error = ${result.error ?? null}, github_status = COALESCE(${githubStatus === "unknown" ? null : githubStatus}, github_status), updated_at = now() WHERE id = 1`;
     }
   }
+  await runTicketImport(sql);
   await finishSyncRun(sql, runId, phase, requests, error);
   if (done) await reconcileSlice(env, sql);
   return { phase, done, paused, requests, githubStatus, error };
@@ -318,6 +320,7 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
     const errors = await sql`SELECT 1 FROM sources WHERE last_error IS NOT NULL LIMIT 1`;
     if (!scheduledShouldSync(typeof cursor.phase === "string" ? cursor.phase : null, errors.length > 0, false)) {
       await reconcileSlice(env, sql);
+      await runTicketImport(sql);
       return;
     }
   }
@@ -443,4 +446,28 @@ export async function resetSource(sql: Sql, sourceId: string): Promise<void> {
         mode: typeof config.mode === "string" ? config.mode : null,
       });
   await sql`UPDATE sources SET sync_state = ${JSON.stringify({ backfill: cursor })}::jsonb, last_error = NULL WHERE id = ${sourceId}`;
+}
+
+/**
+ * Overflow importer slice: linear-pending GitHub issues become native PRJ
+ * tickets. Runs after sync and on quarter-hour ticks so the backlog drains
+ * without a token; one batched statement keeps it cheap. Failures are
+ * logged, never fatal to sync.
+ */
+async function runTicketImport(sql: Sql): Promise<void> {
+  try {
+    const result = await importPending(sql, 100);
+    if (result.created > 0 || result.closed > 0) {
+      console.log(JSON.stringify({
+        route: "ticket-import",
+        created: result.created,
+        closed: result.closed,
+        remaining: result.remaining,
+      }));
+    } else {
+      await recomputeNativeBlocked(sql, null);
+    }
+  } catch (error) {
+    console.error("ticket import failed", publicError(error));
+  }
 }
