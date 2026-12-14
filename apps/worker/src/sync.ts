@@ -1,8 +1,10 @@
 import {
   diffArchive,
+  githubWebhookChange,
   INITIAL_CURSOR,
   initialGithubCursor,
   LINEAR_GRAPHQL_URL,
+  linearApiKey,
   parseAgentMap,
   githubExcludeRepos,
   githubRepoExcluded,
@@ -28,11 +30,51 @@ import { importLinear, importPending, recomputeNativeBlocked } from "./tickets.t
 
 const NIGHTLY = "0 3 * * *";
 
+/**
+ * A scheduled invocation cannot outlive the platform limit (15 minutes).
+ * A run row older than this was killed or threw before finish, and must not
+ * keep later crons from starting another slice.
+ */
+export const SYNC_RUN_STALE_MS = 16 * 60 * 1000;
+
+const GITHUB_RECEIPT_TYPES = [
+  "issues",
+  "issue_comment",
+  "pull_request",
+  "pull_request_review",
+  "check_run",
+  "check_suite",
+  "workflow_run",
+] as const;
+
 /** Quarter-hour crons retry while a source still has an error, even after the legacy cursor is done. */
-export function scheduledShouldSync(cursorPhase: string | null, sourceError: boolean, nightly: boolean): boolean {
+export function scheduledShouldSync(
+  cursorPhase: string | null,
+  sourceError: boolean,
+  nightly: boolean,
+  missingPlannedSource = false,
+): boolean {
   if (nightly) return true;
+  if (missingPlannedSource) return true;
   if (cursorPhase !== "done") return true;
   return sourceError;
+}
+
+/** An unfinished run is stale once it is older than the worker can still be executing it. */
+export function isStaleSyncRun(startedAt: string, finishedAt: string | null, now: number, staleMs = SYNC_RUN_STALE_MS): boolean {
+  if (finishedAt) return false;
+  const started = Date.parse(startedAt);
+  return Number.isFinite(started) && now - started >= staleMs;
+}
+
+/** Primary Linear errors stay unprefixed. Other workspaces are named so /api/sync can show them. */
+export function formatSyncSourceError(sourceId: string, message: string): string {
+  return sourceId === "linear" ? message : `${sourceId}: ${message}`;
+}
+
+export function linearSourceMissing(wanted: readonly string[], present: readonly string[]): boolean {
+  const have = new Set(present);
+  return wanted.some((id) => !have.has(id));
 }
 
 interface SourceRow {
@@ -188,8 +230,28 @@ export async function executeSync(
     return { phase: "teams", done: false, paused: false, requests: 0, githubStatus: "unknown", error: "DATABASE_URL is required" };
   }
   const sql = getSql(env.DATABASE_URL);
+  await releaseStaleSyncRuns(sql);
+  const active = await sql`SELECT id FROM sync_runs
+    WHERE finished_at IS NULL AND started_at >= now() - (${String(SYNC_RUN_STALE_MS)} || ' milliseconds')::interval
+    LIMIT 1`;
+  if (active.length > 0) {
+    return { phase: "locked", done: false, paused: true, requests: 0, githubStatus: "unknown", error: null };
+  }
   const trigger = options.nightly ? "cron" : options.restart ? "manual" : "continue";
   const runId = await startSyncRun(sql, trigger, options.sourceId ?? "sources");
+  let requests = 0;
+  let paused = false;
+  let done = true;
+  let phase = "done";
+  let error: string | null = null;
+  let githubStatus = "unknown";
+  let sawPrimary = false;
+  let primaryDone = false;
+  const noteError = (sourceId: string, message: string) => {
+    const labeled = formatSyncSourceError(sourceId, message);
+    error = error ? `${error}; ${labeled}` : labeled;
+  };
+  try {
   if (linearWorkspacesConfigIgnored(env.LINEAR_WORKSPACES)) {
     console.log(JSON.stringify({ route: "sync", outcome: "ignored", reason: "LINEAR_WORKSPACES" }));
   }
@@ -206,14 +268,6 @@ export async function executeSync(
   const known = await loadKnown(sql);
   const agentMap = parseAgentMap(env.GITHUB_AGENT_MAP);
   const excludeRepos = githubExcludeRepos(env.GITHUB_EXCLUDE_REPOS);
-  let requests = 0;
-  let paused = false;
-  let done = true;
-  let phase = "done";
-  let error: string | null = null;
-  let githubStatus = "unknown";
-  let sawPrimary = false;
-  let primaryDone = false;
 
   for (const source of sources) {
     if (requests >= 8) break;
@@ -222,9 +276,9 @@ export async function executeSync(
     let linearKey = env.LINEAR_API_KEY;
     if (source.kind === "linear") {
       const spec = linearWorkspaceSpecs(env.LINEAR_WORKSPACES).find((item) => item.id === source.id);
-      linearKey = spec ? readEnvSecret(env, spec.apiKeyEnv) : source.id === "linear" ? env.LINEAR_API_KEY : undefined;
+      linearKey = linearApiKey(spec ? readEnvSecret(env, spec.apiKeyEnv) : source.id === "linear" ? env.LINEAR_API_KEY : undefined);
       if (!linearKey) {
-        if (source.id === "linear") error = error ?? "LINEAR_API_KEY is required";
+        if (source.id === "linear") noteError(source.id, "LINEAR_API_KEY is required");
         else if (source.last_error) await sql`UPDATE sources SET last_error = NULL WHERE id = ${source.id}`;
         continue;
       }
@@ -285,7 +339,7 @@ export async function executeSync(
     } catch (caught) {
       const message = publicError(caught);
       await sql`UPDATE sources SET last_error = ${message}, last_sync_at = now() WHERE id = ${source.id}`;
-      if (source.id === "linear" || source.kind !== "linear") error = message;
+      noteError(source.id, message);
       continue;
     }
     await applyChangeSet(sql, result.change as ChangeSet);
@@ -314,18 +368,27 @@ export async function executeSync(
     paused = paused || result.paused;
     done = done && result.done;
     phase = result.done ? phase : source.id;
-    if (result.error && (source.id === "linear" || source.kind !== "linear")) error = result.error;
+    if (result.error) noteError(source.id, result.error);
     if (source.id === "linear") {
       sawPrimary = true;
       primaryDone = result.done && !result.error;
       const legacy = asRecord(nextState.backfill ?? nextState);
-      await sql`UPDATE sync_state SET cursor = ${JSON.stringify(legacy.phase ? legacy : INITIAL_CURSOR)}::jsonb, last_error = ${result.error ?? null}, github_status = COALESCE(${githubStatus === "unknown" ? null : githubStatus}, github_status), updated_at = now() WHERE id = 1`;
+      await sql`UPDATE sync_state SET cursor = ${JSON.stringify(legacy.phase ? legacy : INITIAL_CURSOR)}::jsonb, last_error = ${error}, github_status = COALESCE(${githubStatus === "unknown" ? null : githubStatus}, github_status), updated_at = now() WHERE id = 1`;
     }
   }
+  if (error) {
+    await sql`UPDATE sync_state SET last_error = ${error}, updated_at = now() WHERE id = 1`;
+  }
   await runTicketImport(sql, env);
-  await finishSyncRun(sql, runId, phase, requests, error);
   if (done || (sawPrimary && primaryDone)) await reconcileSlice(env, sql);
   return { phase, done, paused, requests, githubStatus, error };
+  } catch (caught) {
+    error = publicError(caught);
+    console.error("sync failed", error);
+    return { phase, done: false, paused: false, requests, githubStatus, error };
+  } finally {
+    await finishSyncRun(sql, runId, phase, requests, error);
+  }
 }
 
 export async function runScheduled(controller: ScheduledController, env: Env): Promise<void> {
@@ -348,9 +411,15 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
     console.error("insight cron failed", publicError(error));
   }
   if (!env.DATABASE_URL) return;
+  const sql = getSql(env.DATABASE_URL);
+  let released = 0;
+  try {
+    released = await releaseStaleSyncRuns(sql);
+  } catch (error) {
+    console.error("sync run release failed", publicError(error));
+  }
   const nightly = controller.cron === NIGHTLY;
   if (!nightly) {
-    const sql = getSql(env.DATABASE_URL);
     const rows = await sql`SELECT cursor FROM sync_state WHERE id = 1`;
     const cursor = asRecord(rows[0]?.cursor);
     const errors = await sql`SELECT 1 FROM sources WHERE last_error IS NOT NULL LIMIT 1`;
@@ -358,13 +427,28 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
       WHERE kind = 'linear' AND id <> 'linear'
         AND COALESCE(sync_state->'backfill'->>'phase', '') <> 'done'
       LIMIT 1`;
-    if (extraLinear.length === 0 && !scheduledShouldSync(typeof cursor.phase === "string" ? cursor.phase : null, errors.length > 0, false)) {
+    const present = await sql`SELECT id FROM sources WHERE kind = 'linear'`;
+    const wanted = plannedSources(env).filter((source) => source.kind === "linear").map((source) => source.id);
+    const missing = linearSourceMissing(wanted, present.map((row) => String(row.id)));
+    const should = scheduledShouldSync(
+      typeof cursor.phase === "string" ? cursor.phase : null,
+      errors.length > 0,
+      false,
+      missing || released > 0,
+    );
+    if (extraLinear.length === 0 && !should) {
       await reconcileSlice(env, sql);
       await runTicketImport(sql, env);
+      await reapplyUnappliedReceipts(sql, env);
       return;
     }
   }
-  await executeSync(env, { nightly });
+  try {
+    await executeSync(env, { nightly });
+  } catch (error) {
+    console.error("sync failed", publicError(error));
+  }
+  await reapplyUnappliedReceipts(sql, env);
 }
 
 async function historyGapExtras(sql: Sql, sourceId: string): Promise<SyncExtra[]> {
@@ -407,7 +491,7 @@ async function reconcileSlice(env: Env, sql: Sql): Promise<void> {
     for (let page = 0; page < 3; page += 1) {
       const response = await fetch(LINEAR_GRAPHQL_URL, {
         method: "POST",
-        headers: { authorization: env.LINEAR_API_KEY, "content-type": "application/json" },
+        headers: { authorization: linearApiKey(env.LINEAR_API_KEY), "content-type": "application/json" },
         body: JSON.stringify({ query: RECONCILE_QUERY, variables: { after } }),
       });
       if (!response.ok) return;
@@ -450,6 +534,48 @@ async function reconcileSlice(env: Env, sql: Sql): Promise<void> {
 function asIdList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === "string").slice(0, 20);
+}
+
+/** Mark unfinished runs that outlived the worker as failed. Rows are kept. */
+export async function releaseStaleSyncRuns(sql: Sql, now = Date.now()): Promise<number> {
+  const cutoff = new Date(now - SYNC_RUN_STALE_MS).toISOString();
+  const rows = await sql`UPDATE sync_runs
+    SET finished_at = now(),
+        end_phase = COALESCE(end_phase, start_phase),
+        error = 'sync run timed out before it finished'
+    WHERE finished_at IS NULL AND started_at < ${cutoff}::timestamptz
+    RETURNING id`;
+  return rows.length;
+}
+
+const GITHUB_RECEIPT_TYPE_LIST = GITHUB_RECEIPT_TYPES.join(",");
+
+/**
+ * Re-apply stored GitHub deliveries that never committed.
+ * Linear receipts are left for their own webhook path.
+ */
+export async function reapplyUnappliedReceipts(sql: Sql, env: Env, limit = 40): Promise<{ applied: number; failed: number }> {
+  const rows = await sql`SELECT id, type, payload FROM webhook_receipts
+    WHERE applied = false AND type = ANY(string_to_array(${GITHUB_RECEIPT_TYPE_LIST}, ','))
+    ORDER BY received_at ASC
+    LIMIT ${limit}`;
+  const agentMap = parseAgentMap(env.GITHUB_AGENT_MAP);
+  let applied = 0;
+  let failed = 0;
+  for (const row of rows) {
+    const type = text(row.type) ?? "";
+    try {
+      const payload = typeof row.payload === "string" ? JSON.parse(row.payload) as Record<string, unknown> : row.payload;
+      const change = githubWebhookChange(type, payload, agentMap);
+      await applyChangeSet(sql, change);
+      await sql`UPDATE webhook_receipts SET applied = true WHERE id = ${String(row.id)} AND applied = false`;
+      applied += 1;
+    } catch (caught) {
+      failed += 1;
+      console.error("webhook reapply failed", publicError(caught));
+    }
+  }
+  return { applied, failed };
 }
 
 async function startSyncRun(sql: Sql, trigger: string, phase: string): Promise<string | null> {

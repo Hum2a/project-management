@@ -83,4 +83,26 @@ describe("batched upserts", () => {
     expect(github[0]?.title).toBe("Last");
     expect(github[0]?.state).toBe("closed");
   });
+
+  it("retargets display-id links only when the unique key would not collide", () => {
+    const change = emptyChangeSet();
+    change.ticketLinks.push({
+      id: "github:Hum2a/project-management#175|linear:MUD-134|references|pr_body",
+      fromTicket: "github:Hum2a/project-management#175",
+      toTicket: "linear:MUD-134",
+      linkType: "references",
+      detectedBy: "pr_body",
+      confidence: 1,
+      manual: false,
+      suppressed: false,
+    });
+    const statements = statementsFor(change);
+    const update = statements.find((statement) => statement.text.includes("UPDATE ticket_links"));
+    const remove = statements.find((statement) => statement.text.includes("DELETE FROM ticket_links"));
+    expect(update?.text).toContain("NOT EXISTS");
+    expect(update?.text).toContain("jsonb_array_elements_text");
+    expect(remove?.text).toContain("EXISTS");
+    expect(statements.some((statement) => statement.text.includes("l.to_ticket = i.display_id OR l.to_ticket = i.id"))).toBe(false);
+    expect(String(update?.params[0])).toContain("linear:MUD-134");
+  });
 });

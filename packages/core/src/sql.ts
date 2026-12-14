@@ -480,6 +480,52 @@ function pullRequestRows(change: ChangeSet) {
     .filter((row) => row.number != null);
 }
 
+/**
+ * Resolve display-id links (`linear:MUD-134`) onto the stored issue id.
+ * A row that would collide with a link already pointing at that id is removed
+ * instead of updated, so the unique key does not abort the webhook transaction.
+ */
+export function ticketLinkRetarget(linkIds: readonly string[]): Statement[] {
+  if (linkIds.length === 0) return [];
+  const ids = JSON.stringify([...linkIds]);
+  const scope = `l.id IN (SELECT value FROM jsonb_array_elements_text($1::jsonb))`;
+  return [
+    {
+      text: `DELETE FROM ticket_links AS l
+        USING issues AS i
+        WHERE ${scope}
+          AND i.display_id = l.to_ticket
+          AND i.id IS DISTINCT FROM l.to_ticket
+          AND EXISTS (
+            SELECT 1 FROM ticket_links AS other
+            WHERE other.id <> l.id
+              AND other.from_ticket = l.from_ticket
+              AND other.to_ticket = i.id
+              AND other.link_type = l.link_type
+              AND other.detected_by = l.detected_by
+          )`,
+      params: [ids],
+    },
+    {
+      text: `UPDATE ticket_links AS l
+        SET to_ticket = i.id
+        FROM issues AS i
+        WHERE ${scope}
+          AND i.display_id = l.to_ticket
+          AND i.id IS DISTINCT FROM l.to_ticket
+          AND NOT EXISTS (
+            SELECT 1 FROM ticket_links AS other
+            WHERE other.id <> l.id
+              AND other.from_ticket = l.from_ticket
+              AND other.to_ticket = i.id
+              AND other.link_type = l.link_type
+              AND other.detected_by = l.detected_by
+          )`,
+      params: [ids],
+    },
+  ];
+}
+
 /** Statements that archive a changeset. Issue rows are upserted, never deleted. */
 export function statementsFor(change: ChangeSet): Statement[] {
   const issueIds = [
@@ -754,16 +800,10 @@ export function statementsFor(change: ChangeSet): Statement[] {
         WHERE i.source_kind = 'github' AND i.scope_key = m.repo AND i.project_id IS NULL`,
       params: [],
     },
-    change.ticketLinks.length === 0
-      ? null
-      : {
-          text: `UPDATE ticket_links AS l
-            SET to_ticket = i.id
-            FROM issues i
-            WHERE l.to_ticket IS DISTINCT FROM i.id
-              AND (l.to_ticket = i.display_id OR l.to_ticket = i.id)`,
-          params: [],
-        },
+    // A webhook stores `linear:MUD-134` before this resolves it to the issue id.
+    // If that id is already linked, retargeting the new row hits the unique key
+    // and rolls the whole receipt back, so the receipt stays unapplied.
+    ...ticketLinkRetarget(change.ticketLinks.map((link) => link.id)),
     issueIds.length === 0
       ? null
       : {

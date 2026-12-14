@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INITIAL_CURSOR, ISSUE_COMMENTS_QUERY, ISSUES_QUERY, ISSUES_SINCE_QUERY, TRASHED_QUERY, linearErrorMessage, pauseForLimit, runSyncSlice } from "../src/linear.ts";
+import { INITIAL_CURSOR, ISSUE_COMMENTS_QUERY, ISSUES_QUERY, ISSUES_SINCE_QUERY, TRASHED_QUERY, linearApiKey, linearErrorMessage, pauseForLimit, runSyncSlice } from "../src/linear.ts";
 import { linearProvider } from "../src/providers.ts";
 import { SAMPLE_CATALOG } from "../src/sample.ts";
 
@@ -224,6 +224,22 @@ describe("incremental Linear errors", () => {
       },
     });
     expect(result.error).toBe("The query is too complex. Complexity: 12000.");
+  });
+
+  it("sends a Linear personal key without a Bearer prefix", async () => {
+    expect(linearApiKey("Bearer lin_api_test")).toBe("lin_api_test");
+    expect(linearApiKey("lin_api_test")).toBe("lin_api_test");
+    let authorization: string | null = null;
+    await linearProvider.fetchIncremental({
+      source: { id: "linear:lifesmart", kind: "linear", name: "LifeSmart", config: {} },
+      cursor: { backfill: { ...INITIAL_CURSOR, phase: "done", extras: [] }, since: "2026-12-01T00:00:00.000Z" },
+      credentials: { apiKey: "Bearer lin_api_lifesmart_test" },
+      fetchImpl: async (_input, init) => {
+        authorization = new Headers(init?.headers).get("authorization");
+        return new Response(JSON.stringify({ errors: [{ message: "unauthorized" }] }), { status: 401 });
+      },
+    });
+    expect(authorization).toBe("lin_api_lifesmart_test");
   });
 
   it("namespaces a second workspace and leaves the original display id alone", async () => {

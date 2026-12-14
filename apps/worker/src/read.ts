@@ -1580,6 +1580,12 @@ export async function syncHealth(sql: Sql) {
   const issueUpdated = text(recentIssue[0]?.updated_at);
   const alerts: { level: "amber" | "red"; message: string }[] = [];
   if (lastError) alerts.push({ level: "red", message: "The last sync stored an error." });
+  const sourceErrors = await sql`SELECT id, last_error FROM sources WHERE last_error IS NOT NULL ORDER BY id LIMIT 10`;
+  for (const item of sourceErrors) {
+    const id = text(item.id);
+    const message = text(item.last_error);
+    if (id && message) alerts.push({ level: "red", message: `${id}: ${message}` });
+  }
   const webhookMs = lastWebhook ? Date.now() - Date.parse(lastWebhook) : Number.POSITIVE_INFINITY;
   const issueMs = issueUpdated ? Date.now() - Date.parse(issueUpdated) : Number.POSITIVE_INFINITY;
   if (webhookMs > 48 * 3_600_000 && issueMs <= 48 * 3_600_000) {
