@@ -122,6 +122,8 @@ export {
   unreadPosts,
 } from "./board.ts";
 export type { BoardAudience, BoardKind, BoardListQuery, BoardPostDraft, BoardPostView, BoardResult, MarkReadRequest } from "./board.ts";
+export { GITHUB_AUTH_REPO, decideAgentAuth, githubPermissionAllowsWrite } from "./github-auth.ts";
+export type { AgentAuth, AgentAuthResult, AgentAuthVia } from "./github-auth.ts";
 export type {
   AgentBlockerGroup,
   BlockedTicket,
