@@ -217,6 +217,8 @@ describe("incremental Linear errors", () => {
       fetchImpl: async (_input, init) => {
         const payload = JSON.parse(String(init?.body)) as { query: string };
         expect(payload.query).toBe(ISSUES_SINCE_QUERY);
+        expect(payload.query).toContain("$since: DateTimeOrDuration!");
+        expect(payload.query).not.toContain("DateTime!");
         expect(payload.query).not.toContain("reactions { nodes");
         return new Response(JSON.stringify({ errors: [{ message: "The query is too complex. Complexity: 12000." }] }), { status: 400 });
       },

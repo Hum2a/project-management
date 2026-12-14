@@ -151,7 +151,8 @@ export const TRASHED_QUERY = `query SyncTrashed($after: String) {
   }
 }`;
 
-export const ISSUES_SINCE_QUERY = `query SyncIssuesSince($after: String, $since: DateTime!) {
+// DateComparator.gt takes DateTimeOrDuration, not DateTime. A DateTime variable is a GraphQL 400.
+export const ISSUES_SINCE_QUERY = `query SyncIssuesSince($after: String, $since: DateTimeOrDuration!) {
   issues(first: 15, after: $after, includeArchived: true, filter: { updatedAt: { gt: $since } }) {
     nodes { ${ISSUE_NODES} }
     pageInfo { hasNextPage endCursor }
