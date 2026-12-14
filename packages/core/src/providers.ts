@@ -4,6 +4,7 @@ import {
   INITIAL_CURSOR,
   ISSUES_SINCE_QUERY,
   LINEAR_GRAPHQL_URL,
+  linearErrorMessage,
   parseLinearData,
   runSyncSlice,
 } from "./linear.ts";
@@ -91,8 +92,15 @@ export const linearProvider: TicketProvider = {
     const body: unknown = await response.json().catch(() => null);
     const data = asRecord(body)?.data;
     if (!response.ok || data == null) {
-      const message = str(asRecord(asRecord(body)?.errors)?.message) ?? `Linear HTTP ${response.status}`;
-      return { change: emptyChangeSet(), cursor: input.cursor, done: false, paused: false, pauseMs: 0, requests: 1, error: message };
+      return {
+        change: emptyChangeSet(),
+        cursor: input.cursor,
+        done: false,
+        paused: false,
+        pauseMs: 0,
+        requests: 1,
+        error: linearErrorMessage(body, response.status),
+      };
     }
     const parsed = parseLinearData("issues", data, input.catalog ?? []);
     stampLinearSource(parsed.change);
@@ -139,6 +147,7 @@ export const githubProvider: TicketProvider = {
       fetchImpl: input.fetchImpl,
       now: input.now,
       maxRequests: input.maxRequests ?? 6,
+      excludeRepos: input.excludeRepos,
     });
     return {
       change: result.change,
@@ -170,6 +179,7 @@ export const githubProvider: TicketProvider = {
         fetchImpl: input.fetchImpl,
         now: input.now,
         maxRequests: input.maxRequests ?? 6,
+        excludeRepos: input.excludeRepos,
       });
       return {
         change: page.change,
@@ -190,6 +200,7 @@ export const githubProvider: TicketProvider = {
       fetchImpl: input.fetchImpl,
       now: input.now,
       maxRequests: input.maxRequests ?? 6,
+      excludeRepos: input.excludeRepos,
     });
     return {
       change: page.change,

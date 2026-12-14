@@ -3,6 +3,7 @@ import { githubDisplayId, linearDisplayId, parseDisplayId } from "../src/ids.ts"
 import { parseCommitActivity, parseGithubPending } from "../src/github.ts";
 import {
   githubAgent,
+  githubExcludeRepos,
   githubPauseMs,
   githubWebhookChange,
   initialGithubCursor,
@@ -54,9 +55,70 @@ describe("GitHub mapping", () => {
     expect(mapped.issue.locked).toBe(true);
     expect(mapped.issue.issueType).toBe("Bug");
     expect(mapped.issue.countsInStats).toBe(false);
+    expect(mapped.issue.sourceId).toBe("github:Hum2a/kart-party");
+    expect(mapped.issue.sourceKind).toBe("github");
     expect(mapped.issue.archivedAt).toBeTruthy();
     expect(mapped.change.githubPending).toHaveLength(1);
     expect(githubAgent([{ name: "bug" }], "copilot", { copilot: "copilot" }).agentKey).toBe("copilot");
+  });
+});
+
+describe("GitHub pull requests from the issues API", () => {
+  it("stores kind pull_request when the payload has a pull_request object", () => {
+    const mapped = mapGithubIssue({
+      id: 8,
+      number: 180,
+      title: "Hand-off",
+      state: "closed",
+      html_url: "https://github.com/Hum2a/postmark-valley/pull/180",
+      pull_request: { url: "https://api.github.com/repos/Hum2a/postmark-valley/pulls/180" },
+      user: { login: "ada" },
+      labels: [],
+      created_at: "2026-04-01T00:00:00.000Z",
+      updated_at: "2026-04-02T00:00:00.000Z",
+    }, { owner: "Hum2a", name: "postmark-valley", archived: false }, {});
+    expect(mapped.issue.kind).toBe("pull_request");
+    expect(mapped.issue.sourceId).toBe("github:Hum2a/postmark-valley");
+    expect(mapped.issue.sourceKind).toBe("github");
+  });
+
+  it("keeps the github source id when a detail patch does not repeat it", () => {
+    const change = githubWebhookChange("check_run", {
+      repository: { name: "postmark-valley", owner: { login: "Hum2a" } },
+      check_run: {
+        head_sha: "abc",
+        conclusion: "success",
+        completed_at: "2026-04-02T00:00:00.000Z",
+        pull_requests: [{ number: 180 }],
+      },
+    }, {});
+    expect(change.issues[0]).toMatchObject({
+      id: "github:Hum2a/postmark-valley#180",
+      sourceId: "github:Hum2a/postmark-valley",
+      sourceKind: "github",
+      scopeKey: "Hum2a/postmark-valley",
+    });
+    expect(change.issues[0]?.kind).toBeUndefined();
+  });
+});
+
+describe("excluded repositories", () => {
+  it("always excludes Hum2a/26 and skips the list request", async () => {
+    expect(githubExcludeRepos("Hum2a/other, Hum2a/26")).toEqual(["Hum2a/26", "Hum2a/other"]);
+    let called = false;
+    const result = await runGithubSlice({
+      token: "ghp_test",
+      cursor: initialGithubCursor({ owner: "Hum2a", repo: "26" }),
+      maxRequests: 2,
+      fetchImpl: async () => {
+        called = true;
+        return new Response("[]", { status: 200 });
+      },
+    });
+    expect(called).toBe(false);
+    expect(result.requests).toBe(0);
+    expect(result.change.issues).toHaveLength(0);
+    expect(result.cursor.phase).toBe("done");
   });
 });
 

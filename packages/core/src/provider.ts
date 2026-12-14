@@ -24,6 +24,8 @@ export interface ProviderInput {
   fetchImpl?: typeof fetch;
   now?: () => number;
   maxRequests?: number;
+  /** `owner/repo` values skipped while expanding GitHub sources. */
+  excludeRepos?: readonly string[];
 }
 
 export interface ProviderPage {

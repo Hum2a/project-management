@@ -1,6 +1,7 @@
 import { hmacSha256Hex } from "@pm/core";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
+import { scheduledShouldSync } from "../src/sync.ts";
 
 const databaseUrl = process.env.DATABASE_URL ?? "";
 const enabled = databaseUrl.startsWith("postgres") && !databaseUrl.includes("neon.tech");
@@ -9,6 +10,22 @@ async function call(path: string, init: RequestInit = {}, env: Record<string, st
   const request = new Request(`http://pm.test${path}`, init);
   return worker.fetch(request, { DATABASE_URL: databaseUrl, ADMIN_TOKEN: "test-admin", LINEAR_WEBHOOK_SECRET: "whsec", ...env, ASSETS: { fetch: () => Promise.resolve(new Response("asset")) } } as never, {} as ExecutionContext);
 }
+
+describe("ticket deep links and sync retry", () => {
+  it("serves the app shell for a GitHub ticket path without redirecting", async () => {
+    const response = await call("/issues/github%3AHum2a%2Fpostmark-valley%23180");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+    expect(await response.text()).toBe("asset");
+  });
+
+  it("retries a finished cursor while a source error is stored", () => {
+    expect(scheduledShouldSync("done", true, false)).toBe(true);
+    expect(scheduledShouldSync("done", false, false)).toBe(false);
+    expect(scheduledShouldSync("issues", false, false)).toBe(true);
+    expect(scheduledShouldSync("done", false, true)).toBe(true);
+  });
+});
 
 describe.skipIf(!enabled)("worker API against Postgres", () => {
   it("returns read shapes, 404s, rejects a bad webhook, and requires admin for sync", async () => {

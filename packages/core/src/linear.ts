@@ -95,15 +95,15 @@ const ISSUE_NODES = `
       creator { id name displayName email }
       delegate { id name displayName }
       parent { id identifier title }
-      labels { nodes { id name parent { id name } } }
+      labels(first: 25) { nodes { id name parent { id name } } }
       subscribers(first: 20) { nodes { id name displayName } }
-      reactions { nodes { id emoji user { id name } } }
+      reactions { id emoji user { id name } }
       children(first: 15) { nodes { id identifier title } }
       comments(first: 15, includeArchived: true) {
         nodes {
           id body url createdAt updatedAt
           user { id name displayName }
-          reactions { nodes { id emoji user { id name } } }
+          reactions { id emoji user { id name } }
         }
         pageInfo { hasNextPage endCursor }
       }
@@ -139,8 +139,13 @@ export const ISSUES_QUERY = `query SyncIssues($after: String) {
   }
 }`;
 
+/**
+ * Linear removed `IssueFilter.trashed`. Sending it returns HTTP 400.
+ * Trash still arrives on webhooks (`data.trashed`) and issue history, so the
+ * sync cursor skips this document instead of querying a filter that no longer exists.
+ */
 export const TRASHED_QUERY = `query SyncTrashed($after: String) {
-  issues(first: 15, after: $after, includeArchived: true, filter: { trashed: { eq: true } }) {
+  issues(first: 15, after: $after, includeArchived: true) {
     nodes { ${ISSUE_NODES} }
     pageInfo { hasNextPage endCursor }
   }
@@ -160,7 +165,7 @@ export const ISSUE_COMMENTS_QUERY = `query SyncIssueComments($id: String!, $afte
         nodes {
           id body url createdAt updatedAt
           user { id name displayName }
-          reactions { nodes { id emoji user { id name } } }
+          reactions { id emoji user { id name } }
         }
       pageInfo { hasNextPage endCursor }
     }
@@ -195,6 +200,14 @@ export interface RateLimitSnapshot {
   requestRemaining: number | null;
   complexityRemaining: number | null;
   resetAtMs: number | null;
+}
+
+/** GraphQL failures are an `errors` array. A missing message falls back to the HTTP status. */
+export function linearErrorMessage(body: unknown, status: number): string {
+  const record = asRecord(body);
+  const listed = str(asRecord(asArray(record?.errors)?.[0])?.message);
+  const nested = str(asRecord(record?.errors)?.message);
+  return listed ?? nested ?? `Linear HTTP ${status}`;
 }
 
 export function readRateLimit(headers: { get(name: string): string | null }): RateLimitSnapshot {
@@ -755,6 +768,10 @@ export async function runSyncSlice(options: {
   };
 
   while (cursor.phase !== "done" && requests < maxRequests) {
+    if (cursor.phase === "trashed") {
+      cursor = advancePaged(cursor, { hasNextPage: false, endCursor: null }, []);
+      continue;
+    }
     if (cursor.phase === "issue_extras" && cursor.extras.length === 0) {
       cursor = { ...cursor, phase: "github", githubStartedAt: cursor.githubStartedAt ?? new Date(now()).toISOString() };
       continue;
@@ -835,11 +852,9 @@ export async function runSyncSlice(options: {
     } catch {
       return finish({ cursor: cursorBefore, error: `Linear HTTP ${response.status}` });
     }
-    const record = asRecord(body);
-    const data = record?.data;
+    const data = asRecord(body)?.data;
     if (!response.ok || data == null) {
-      const message = str(asRecord(asArray(record?.errors)?.[0])?.message) ?? `Linear HTTP ${response.status}`;
-      return finish({ cursor: cursorBefore, error: message });
+      return finish({ cursor: cursorBefore, error: linearErrorMessage(body, response.status) });
     }
 
     if (cursor.phase === "issue_extras") {

@@ -1,6 +1,6 @@
 import { agentKeyFromName, isAgentLabelName } from "./agents.ts";
-import { githubSearchUrl, parseCommitActivity, parseGithubPending } from "./github.ts";
-import { githubDisplayId, githubSourceId } from "./ids.ts";
+import { githubSearchUrl, isPullRequestUrl, parseCommitActivity, parseGithubPending } from "./github.ts";
+import { githubDisplayId, githubSourceId, parseDisplayId } from "./ids.ts";
 import { asArray, asRecord, bool, num, str, timestamp } from "./json.ts";
 import { applyMirrorPlan, linksFromPullRequest, planMirrors, type TicketRef } from "./links.ts";
 import { emptyChangeSet, type ChangeSet, type CommentWrite, type EventWrite, type IssueWrite, type UserWrite } from "./types.ts";
@@ -53,6 +53,26 @@ export interface GithubCursor {
   stats: GithubStatJob[];
   /** Set when an incremental pass finishes, used as the next `since`. */
   watermark: string | null;
+}
+
+/** Repos that must not be imported. Hum2a/26 is always excluded. */
+export const DEFAULT_GITHUB_EXCLUDE_REPOS = ["Hum2a/26"];
+
+export function githubExcludeRepos(extra: string | null | undefined): string[] {
+  const repos = [...DEFAULT_GITHUB_EXCLUDE_REPOS];
+  if (!extra) return repos;
+  for (const part of extra.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    if (repos.some((item) => item.toLowerCase() === trimmed.toLowerCase())) continue;
+    repos.push(trimmed);
+  }
+  return repos;
+}
+
+export function githubRepoExcluded(owner: string, name: string, excludes: readonly string[]): boolean {
+  const full = `${owner}/${name}`.toLowerCase();
+  return excludes.some((item) => item.toLowerCase() === full);
 }
 
 export function parseGithubSources(value: string | null | undefined): GithubSourceSpec[] {
@@ -223,7 +243,11 @@ export function mapGithubIssue(
   const sourceId = githubSourceId(full);
   const number = num(record.number) ?? 0;
   const id = githubDisplayId(full, number);
-  const isPr = options.isPr === true || record.pull_request != null || asRecord(options.lifecycle)?.merged != null && asRecord(options.lifecycle)?.head != null;
+  const pullPayload = record.pull_request;
+  const isPr = options.isPr === true
+    || (pullPayload != null && typeof pullPayload === "object")
+    || isPullRequestUrl(str(record.html_url))
+    || (asRecord(options.lifecycle)?.merged != null && asRecord(options.lifecycle)?.head != null);
   const lifecycle = asRecord(options.lifecycle) ?? (isPr ? asRecord(record.pull_request) : null);
   const merged = bool(record.merged) === true || bool(lifecycle?.merged) === true || timestamp(record.merged_at) != null || timestamp(lifecycle?.merged_at) != null;
   const state = str(record.state) ?? "open";
@@ -481,11 +505,13 @@ export async function runGithubSlice(options: {
   fetchImpl?: typeof fetch;
   now?: () => number;
   maxRequests?: number;
+  excludeRepos?: readonly string[];
 }): Promise<GithubSliceResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? Date.now;
   const maxRequests = options.maxRequests ?? 6;
   const agentMap = options.agentMap ?? {};
+  const excludes = options.excludeRepos ?? githubExcludeRepos(undefined);
   const known = options.knownTickets ?? [];
   const cursor: GithubCursor = {
     ...options.cursor,
@@ -602,6 +628,7 @@ export async function runGithubSlice(options: {
         const record = asRecord(row);
         const name = str(record?.name);
         if (!record || !name) continue;
+        if (githubRepoExcluded(owner.owner, name, excludes)) continue;
         const full = repoName(owner.owner, name);
         discovered.push({
           id: githubSourceId(full),
@@ -625,6 +652,11 @@ export async function runGithubSlice(options: {
         continue;
       }
       const repo = cursor.repos[cursor.repoIndex];
+      if (repo && githubRepoExcluded(repo.owner, repo.name, excludes)) {
+        cursor.repoIndex += 1;
+        cursor.listPage = 1;
+        continue;
+      }
       if (!repo) {
         cursor.phase = cursor.queue.length > 0 ? "detail" : cursor.stats.length > 0 ? "stats" : "done";
         if (cursor.phase === "done") cursor.watermark = cursor.startedAt;
@@ -923,6 +955,8 @@ export async function runGithubSlice(options: {
 }
 
 function partialIssue(id: string, patch: Partial<IssueWrite>): IssueWrite {
+  const parsed = parseDisplayId(id);
+  const sourceId = parsed?.kind === "github" && parsed.repo ? githubSourceId(parsed.repo) : undefined;
   return {
     id,
     identifier: null,
@@ -959,6 +993,8 @@ function partialIssue(id: string, patch: Partial<IssueWrite>): IssueWrite {
     raw: patch.raw ?? {},
     displayId: id,
     sourceKind: "github",
+    sourceId,
+    scopeKey: parsed?.kind === "github" ? parsed.repo ?? null : null,
     ...patch,
   };
 }
