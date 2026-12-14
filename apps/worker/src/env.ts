@@ -4,6 +4,8 @@ export interface Env {
   LINEAR_WEBHOOK_SECRET?: string;
   GITHUB_TOKEN?: string;
   GITHUB_SOURCES?: string;
+  /** Extra `owner/repo` values to skip. Hum2a/26 is always skipped. */
+  GITHUB_EXCLUDE_REPOS?: string;
   GITHUB_WEBHOOK_SECRET?: string;
   GITHUB_AGENT_MAP?: string;
   ADMIN_TOKEN?: string;

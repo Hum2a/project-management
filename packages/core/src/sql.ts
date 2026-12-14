@@ -97,8 +97,19 @@ SELECT
   created_at, updated_at, started_at, completed_at, canceled_at, archived_at,
   deleted_at, picked_up_at, COALESCE(blocked, false),
   COALESCE(labels, '[]'::jsonb), COALESCE(raw, '{}'::jsonb),
-  COALESCE(source_id, 'linear'), COALESCE(source_kind, 'linear'), COALESCE(external_id, id),
-  COALESCE(display_id, 'linear:' || COALESCE(identifier, id)), COALESCE(kind, 'issue'), scope_key,
+  COALESCE(
+    CASE
+      WHEN source_kind = 'github' AND (source_id IS NULL OR source_id = 'linear') AND display_id ~ '^github:[^#]+#[0-9]+$'
+        THEN 'github:' || substring(display_id from '^github:([^#]+)#[0-9]+$')
+      WHEN source_kind = 'github' AND source_id = 'linear' THEN NULL
+      ELSE source_id
+    END,
+    CASE WHEN COALESCE(source_kind, 'linear') = 'github' THEN NULL ELSE 'linear' END
+  ),
+  COALESCE(source_kind, 'linear'), COALESCE(external_id, id),
+  COALESCE(display_id, 'linear:' || COALESCE(identifier, id)),
+  CASE WHEN COALESCE(raw, '{}'::jsonb) ? 'pull_request' THEN 'pull_request' ELSE COALESCE(kind, 'issue') END,
+  scope_key,
   COALESCE(counts_in_stats, true),
   draft, state_reason, review_state, ci_status, additions, deletions, merged_by, merged_at,
   locked, due_date, parent_id, sla, issue_type
@@ -140,11 +151,24 @@ ON CONFLICT (id) DO UPDATE SET
     WHEN COALESCE((SELECT raw_merge FROM incoming s WHERE s.id = issues.id), false) THEN COALESCE(issues.raw, '{}'::jsonb) || EXCLUDED.raw
     ELSE EXCLUDED.raw
   END,
-  source_id = COALESCE(EXCLUDED.source_id, issues.source_id),
+  source_id = COALESCE(
+    CASE
+      WHEN EXCLUDED.source_kind = 'github' AND (EXCLUDED.source_id IS NULL OR EXCLUDED.source_id = 'linear')
+        AND EXCLUDED.display_id ~ '^github:[^#]+#[0-9]+$'
+        THEN 'github:' || substring(EXCLUDED.display_id from '^github:([^#]+)#[0-9]+$')
+      WHEN EXCLUDED.source_kind = 'github' AND EXCLUDED.source_id = 'linear' THEN NULL
+      ELSE EXCLUDED.source_id
+    END,
+    issues.source_id
+  ),
   source_kind = COALESCE(EXCLUDED.source_kind, issues.source_kind),
   external_id = COALESCE(EXCLUDED.external_id, issues.external_id),
   display_id = COALESCE(EXCLUDED.display_id, issues.display_id),
-  kind = COALESCE(EXCLUDED.kind, issues.kind),
+  kind = CASE
+    WHEN COALESCE(EXCLUDED.raw, '{}'::jsonb) ? 'pull_request' OR COALESCE(issues.raw, '{}'::jsonb) ? 'pull_request' THEN 'pull_request'
+    WHEN EXCLUDED.kind IS NULL THEN issues.kind
+    ELSE EXCLUDED.kind
+  END,
   scope_key = COALESCE(EXCLUDED.scope_key, issues.scope_key),
   counts_in_stats = CASE WHEN EXCLUDED.counts_in_stats IS NULL THEN issues.counts_in_stats ELSE EXCLUDED.counts_in_stats END,
   draft = CASE WHEN COALESCE((SELECT lifecycle_known FROM incoming s WHERE s.id = issues.id), false) THEN EXCLUDED.draft ELSE COALESCE(EXCLUDED.draft, issues.draft) END,
@@ -197,11 +221,11 @@ function issueRow(issue: IssueWrite) {
     agent_known: issue.agentKnown,
     touch_deleted: issue.touchDeleted,
     blocked_known: issue.blockedKnown,
-    source_id: issue.sourceId ?? "linear",
+    source_id: issue.sourceId ?? (issue.sourceKind === "github" ? null : "linear"),
     source_kind: issue.sourceKind ?? "linear",
     external_id: issue.externalId ?? issue.id,
     display_id: issue.displayId ?? linearDisplayId(issue.identifier ?? issue.id),
-    kind: issue.kind ?? "issue",
+    kind: issue.kind ?? (issue.sourceKind === "github" ? null : "issue"),
     scope_key: issue.scopeKey ?? null,
     counts_in_stats: issue.countsInStats ?? null,
     draft: issue.draft ?? null,

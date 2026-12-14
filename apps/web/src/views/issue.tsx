@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { describeEvent } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
-import { Link, useParams } from "react-router";
+import { Link, useLocation } from "react-router";
 import { Markdown } from "@/components/markdown";
 import { Page } from "@/components/page";
 import { stateVariant } from "@/components/issue-row";
@@ -10,6 +10,7 @@ import { issueHref, SourceBadge } from "@/components/source-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { issueJsonHref } from "@/lib/export-href";
+import { ticketIdFromPathname } from "@/lib/ticket-route";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { agentLabel } from "@/lib/agents";
 import { api, useApi } from "@/lib/api";
@@ -17,7 +18,8 @@ import { formatDuration, formatWhenTime } from "@/lib/format";
 import type { IssueDetail } from "@/lib/types";
 
 export function IssuePage() {
-  const { id = "" } = useParams();
+  const { pathname } = useLocation();
+  const id = ticketIdFromPathname(pathname);
   const { data, error, loading } = useApi<IssueDetail>(id ? `/api/issues/${encodeURIComponent(id)}` : null);
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Issue"><ErrorState message={error ?? "Not found"} /></Page>;

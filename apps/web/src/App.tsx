@@ -51,7 +51,7 @@ export function App() {
           <Route path="activity" element={<PageRoute><ActivityPage /></PageRoute>} />
           <Route path="replay" element={<PageRoute><ReplayPage /></PageRoute>} />
           <Route path="issues" element={<PageRoute><IssuesPage /></PageRoute>} />
-          <Route path="issues/:id" element={<PageRoute><IssuePage /></PageRoute>} />
+          <Route path="issues/*" element={<PageRoute><IssuePage /></PageRoute>} />
           <Route path="sync" element={<PageRoute><SyncPage /></PageRoute>} />
           <Route path="views" element={<PageRoute><SavedViewsPage /></PageRoute>} />
           <Route path="digest" element={<PageRoute><DigestPage /></PageRoute>} />

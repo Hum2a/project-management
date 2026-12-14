@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { INITIAL_CURSOR, ISSUES_QUERY, pauseForLimit, runSyncSlice } from "../src/linear.ts";
+import { INITIAL_CURSOR, ISSUE_COMMENTS_QUERY, ISSUES_QUERY, ISSUES_SINCE_QUERY, TRASHED_QUERY, linearErrorMessage, pauseForLimit, runSyncSlice } from "../src/linear.ts";
+import { linearProvider } from "../src/providers.ts";
 import { SAMPLE_CATALOG } from "../src/sample.ts";
 
 function issueNode(id: string) {
@@ -72,7 +73,10 @@ describe("backfill pagination", () => {
     expect(first.query).toContain("slaStartedAt");
     expect(first.query).toContain("branchName");
     expect(first.query).toContain("subscribers");
-    expect(first.query).toContain("reactions");
+    expect(first.query).toContain("reactions { id emoji");
+    expect(first.query).not.toContain("reactions { nodes");
+    expect(ISSUE_COMMENTS_QUERY).not.toContain("reactions { nodes");
+    expect(TRASHED_QUERY).not.toContain("trashed:");
     expect(first.query).toContain("parent");
     expect(result.batches[0]?.issues[0]?.displayId).toBe("linear:LAB-issue-a");
     expect(result.batches[0]?.issues[0]?.sourceKind).toBe("linear");
@@ -172,5 +176,51 @@ describe("backfill pagination", () => {
     expect(calls).toBe(0);
     expect(result.done).toBe(true);
     expect(result.githubStatus).toBe("skipped");
+  });
+
+  it("skips the removed trashed filter and reports the GraphQL error text", async () => {
+    const queries: string[] = [];
+    const skipped = await runSyncSlice({
+      fetchImpl: async (_input, init) => {
+        const payload = JSON.parse(String(init?.body)) as { query: string };
+        queries.push(payload.query);
+        return new Response(JSON.stringify(issuesPage([], { hasNextPage: false, endCursor: null })), { status: 200 });
+      },
+      apiKey: "lin_test_key",
+      cursor: { ...INITIAL_CURSOR, phase: "trashed", extras: [] },
+      maxRequests: 1,
+    });
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toBe(ISSUES_QUERY);
+    expect(queries[0]).not.toContain("trashed:");
+    expect(skipped.cursor.phase).not.toBe("trashed");
+
+    const failed = await runSyncSlice({
+      fetchImpl: async () => new Response(JSON.stringify({
+        errors: [{ message: "Cannot query field \"nodes\" on type \"Reaction\"." }],
+      }), { status: 400 }),
+      apiKey: "lin_test_key",
+      cursor: { ...INITIAL_CURSOR, phase: "issues", extras: [] },
+      maxRequests: 1,
+    });
+    expect(failed.error).toBe("Cannot query field \"nodes\" on type \"Reaction\".");
+    expect(linearErrorMessage({ errors: [{ message: "Query too complex" }] }, 400)).toBe("Query too complex");
+  });
+});
+
+describe("incremental Linear errors", () => {
+  it("keeps the GraphQL message instead of a bare HTTP status", async () => {
+    const result = await linearProvider.fetchIncremental({
+      source: { id: "linear", kind: "linear", name: "Linear", config: {} },
+      cursor: { backfill: { ...INITIAL_CURSOR, phase: "done", extras: [] }, since: "2026-12-01T00:00:00.000Z" },
+      credentials: { apiKey: "lin_test_key" },
+      fetchImpl: async (_input, init) => {
+        const payload = JSON.parse(String(init?.body)) as { query: string };
+        expect(payload.query).toBe(ISSUES_SINCE_QUERY);
+        expect(payload.query).not.toContain("reactions { nodes");
+        return new Response(JSON.stringify({ errors: [{ message: "The query is too complex. Complexity: 12000." }] }), { status: 400 });
+      },
+    });
+    expect(result.error).toBe("The query is too complex. Complexity: 12000.");
   });
 });

@@ -4,6 +4,8 @@ import {
   initialGithubCursor,
   LINEAR_GRAPHQL_URL,
   parseAgentMap,
+  githubExcludeRepos,
+  githubRepoExcluded,
   parseGithubSources,
   providerFor,
   pruneGithubPending,
@@ -20,6 +22,13 @@ import type { Env } from "./env.ts";
 import { publicError } from "./env.ts";
 
 const NIGHTLY = "0 3 * * *";
+
+/** Quarter-hour crons retry while a source still has an error, even after the legacy cursor is done. */
+export function scheduledShouldSync(cursorPhase: string | null, sourceError: boolean, nightly: boolean): boolean {
+  if (nightly) return true;
+  if (cursorPhase !== "done") return true;
+  return sourceError;
+}
 
 interface SourceRow {
   id: string;
@@ -79,7 +88,8 @@ async function loadKnown(sql: Sql): Promise<TicketRef[]> {
 
 function plannedSources(env: Env): { id: string; kind: string; name: string; config: Record<string, unknown> }[] {
   const plans = [{ id: "linear", kind: "linear", name: "Linear", config: {} as Record<string, unknown> }];
-  const specs = parseGithubSources(env.GITHUB_SOURCES);
+  const excluded = githubExcludeRepos(env.GITHUB_EXCLUDE_REPOS);
+  const specs = parseGithubSources(env.GITHUB_SOURCES).filter((spec) => spec.repo == null || !githubRepoExcluded(spec.owner, spec.repo, excluded));
   if (specs.length === 0 && env.GITHUB_TOKEN) {
     plans.push({ id: "github:pending", kind: "github", name: "GitHub linear-pending", config: { mode: "pending" } });
   }
@@ -158,10 +168,17 @@ export async function executeSync(
   const trigger = options.nightly ? "cron" : options.restart ? "manual" : "continue";
   const runId = await startSyncRun(sql, trigger, options.sourceId ?? "sources");
   await ensureSources(sql, env);
-  const sources = await listSources(sql, options.sourceId ?? null);
+  const sources = (await listSources(sql, options.sourceId ?? null)).sort((a, b) => {
+    if (a.kind === "linear" && b.kind !== "linear") return -1;
+    if (b.kind === "linear" && a.kind !== "linear") return 1;
+    if (a.last_error && !b.last_error) return -1;
+    if (b.last_error && !a.last_error) return 1;
+    return 0;
+  });
   const catalog = await loadCatalog(sql);
   const known = await loadKnown(sql);
   const agentMap = parseAgentMap(env.GITHUB_AGENT_MAP);
+  const excludeRepos = githubExcludeRepos(env.GITHUB_EXCLUDE_REPOS);
   let requests = 0;
   let paused = false;
   let done = true;
@@ -180,6 +197,10 @@ export async function executeSync(
     if (source.kind === "github" && !env.GITHUB_TOKEN) {
       githubStatus = "skipped";
       continue;
+    }
+    if (source.kind === "github" && source.id.startsWith("github:") && source.id.includes("/")) {
+      const [owner, ...rest] = source.id.slice("github:".length).split("/");
+      if (owner && rest.length > 0 && githubRepoExcluded(owner, rest.join("/"), excludeRepos)) continue;
     }
     let backfill = backfillOf(source);
     if (options.restart || options.nightly) {
@@ -214,6 +235,7 @@ export async function executeSync(
             agentMap,
             knownTickets: known,
             maxRequests: Math.max(1, 8 - requests),
+            excludeRepos,
           })
         : await provider.fetchBackfillPage({
             source,
@@ -223,6 +245,7 @@ export async function executeSync(
             agentMap,
             knownTickets: known,
             maxRequests: Math.max(1, 8 - requests),
+            excludeRepos,
           });
     } catch (caught) {
       const message = publicError(caught);
@@ -236,6 +259,7 @@ export async function executeSync(
       : { ...source.sync_state, backfill: result.cursor };
     await sql`UPDATE sources SET sync_state = ${JSON.stringify(nextState)}::jsonb, last_error = ${result.error ?? null}, last_sync_at = now() WHERE id = ${source.id}`;
     for (const found of result.discovered ?? []) {
+      if (excludeRepos.some((repo) => found.id.toLowerCase() === `github:${repo}`.toLowerCase())) continue;
       const foundConfig = found.config;
       const foundCursor = initialGithubCursor({
         owner: typeof foundConfig.owner === "string" ? foundConfig.owner : null,
@@ -291,7 +315,8 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
     const sql = getSql(env.DATABASE_URL);
     const rows = await sql`SELECT cursor FROM sync_state WHERE id = 1`;
     const cursor = asRecord(rows[0]?.cursor);
-    if (cursor.phase === "done") {
+    const errors = await sql`SELECT 1 FROM sources WHERE last_error IS NOT NULL LIMIT 1`;
+    if (!scheduledShouldSync(typeof cursor.phase === "string" ? cursor.phase : null, errors.length > 0, false)) {
       await reconcileSlice(env, sql);
       return;
     }

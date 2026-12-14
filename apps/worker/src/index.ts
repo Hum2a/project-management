@@ -14,6 +14,7 @@ import {
   verifyAccessJwt,
   githubProvider,
   parseAgentMap,
+  SOURCE_ISSUE_MATCH_SQL,
   verifyLinearSignature,
   webhookReceiptId,
   type LabelRef,
@@ -217,9 +218,10 @@ app.get("/api/issues/:id", async (c) => {
 });
 app.get("/api/meta", (c) => withDb(c, (sql) => meta(sql, filterOf(c))));
 app.get("/api/sources", (c) => withDb(c, async (sql) => {
+  const match = sql.unsafe(SOURCE_ISSUE_MATCH_SQL);
   const rows = await sql`SELECT s.id, s.kind, s.name, s.config, s.sync_state, s.last_sync_at, s.last_error,
-      (SELECT count(*)::int FROM issues i WHERE i.source_id = s.id OR (s.id = 'linear' AND COALESCE(i.source_kind, 'linear') = 'linear' AND i.source_id IS NULL)) AS issues,
-      (SELECT count(*)::int FROM issues i WHERE (i.source_id = s.id OR (s.id = 'linear' AND COALESCE(i.source_kind, 'linear') = 'linear')) AND COALESCE(i.kind, 'issue') = 'pull_request') AS pull_requests
+      (SELECT count(*)::int FROM issues i WHERE ${match}) AS issues,
+      (SELECT count(*)::int FROM issues i WHERE ${match} AND COALESCE(i.kind, 'issue') = 'pull_request') AS pull_requests
     FROM sources s ORDER BY s.kind, s.name`;
   return {
     sources: rows.map((row) => {
@@ -564,6 +566,13 @@ app.post("/api/notification-rules/:id", async (c) => {
 });
 
 app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
+
+app.get("/issues/*", (c) => {
+  const url = new URL(c.req.url);
+  url.pathname = "/";
+  url.search = "";
+  return c.env.ASSETS.fetch(new Request(url, c.req.raw));
+});
 
 async function readJsonObject(request: Request): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false; error: string }> {
   const raw = await request.text();

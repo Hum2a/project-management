@@ -53,7 +53,9 @@ export { GITHUB_PENDING_QUERY, githubSearchUrl, isPullRequestUrl, parseGithubPen
 export {
   asGithubCursor,
   githubAgent,
+  githubExcludeRepos,
   githubPauseMs,
+  githubRepoExcluded,
   githubWebhookChange,
   initialGithubCursor,
   mapGithubIssue,
@@ -79,6 +81,7 @@ export { LINEAR_SOURCE_ID } from "./provider.ts";
 export type { ProviderInput, ProviderPage, TicketProvider } from "./provider.ts";
 export { githubProvider, linearProvider, providerFor, registerProvider } from "./providers.ts";
 export { stampLinearSource } from "./source-stamp.ts";
+export { SOURCE_ISSUE_MATCH_SQL, issueMatchesSource } from "./source-stats.ts";
 export {
   CYCLES_QUERY,
   INITIAL_CURSOR,
@@ -89,6 +92,7 @@ export {
   TRASHED_QUERY,
   LABELS_QUERY,
   LINEAR_GRAPHQL_URL,
+  linearErrorMessage,
   PROJECTS_QUERY,
   TEAMS_QUERY,
   USERS_QUERY,
