@@ -240,6 +240,10 @@ export interface IssueDetail extends IssueItem {
     originRepo: string | null;
     originNumber: number | null;
     originUrl: string | null;
+    labels?: string[];
+    watchers?: string[];
+    parent?: { id: string; key: string; title: string | null; stateName: string | null } | null;
+    children?: { id: string; key: string; title: string | null; stateName: string | null }[];
   } | null;
   attachments: {
     id: string;
