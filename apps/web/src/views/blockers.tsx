@@ -2,6 +2,7 @@ import { Link, useSearchParams } from "react-router";
 import { isBoardAgent, type BlockerChainPath, type BlockerTreeNode, type ChainNode, type RootBlocker } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
 import { Page } from "@/components/page";
+import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -175,6 +176,7 @@ export function BlockersPage() {
     <Page
       title="Blockers"
       description="Open tickets only. Follow each blocked ticket to the root that nothing else blocks. That root is the work that unblocks the rest."
+      actions={<QuickAddTicket />}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
         <nav aria-label="Agent" className="flex flex-wrap gap-2">

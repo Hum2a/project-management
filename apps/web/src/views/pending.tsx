@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Link } from "react-router";
 import { useSearchParams } from "react-router";
 import { Page } from "@/components/page";
 import { SourceBadge } from "@/components/source-badge";
@@ -16,6 +17,7 @@ interface PendingIssue {
   updatedAt: string | null;
   labels: string[];
   agentKey: string | null;
+  prjKey?: string | null;
 }
 
 export function PendingPage() {
@@ -61,16 +63,23 @@ export function PendingPage() {
         <section key={name} className="flex flex-col gap-2">
           <h2 className="flex items-center gap-2 text-sm font-medium"><SourceBadge kind="github" />{name}</h2>
           {issues.map((issue) => (
-            <a key={`${issue.repo}#${issue.number}`} href={issue.url ?? "#"} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 hover:bg-muted/40">
+            <div key={`${issue.repo}#${issue.number}`} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 hover:bg-muted/40">
               <span className="text-muted-foreground">#{issue.number}</span>
-              <span>{issue.title}</span>
+              <a href={issue.url ?? "#"} className="hover:underline">{issue.title}</a>
               <Badge variant="outline">{issue.state}</Badge>
               {issue.agentKey ? <Badge variant="secondary">{issue.agentKey}</Badge> : null}
+              {issue.prjKey ? (
+                <Badge variant="default" asChild>
+                  <Link to={`/issues/${issue.prjKey}`}>
+                    {issue.prjKey}
+                  </Link>
+                </Badge>
+              ) : null}
               {issue.labels.filter((label) => label !== "linear-pending" && !label.startsWith("agent:")).slice(0, 4).map((label) => (
                 <Badge key={label} variant="outline">{label}</Badge>
               ))}
               <span className="ml-auto text-xs text-muted-foreground">{formatWhenTime(issue.updatedAt)}</span>
-            </a>
+            </div>
           ))}
         </section>
       ))}

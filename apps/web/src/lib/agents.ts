@@ -11,6 +11,7 @@ const KNOWN: Record<string, string> = {
   slopbot: "oklch(0.68 0.1 30)",
   opencode: "oklch(0.74 0.1 220)",
   humza: "oklch(0.7 0.08 260)",
+  "persona-bot": "oklch(0.72 0.15 350)",
 };
 
 export function agentLabel(key: string | null | undefined): string {
