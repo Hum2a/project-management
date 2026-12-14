@@ -1,0 +1,252 @@
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { BOARD_AGENTS, PING_KINDS, PING_PRIORITIES } from "@pm/core";
+import { AgentMark } from "@/components/agent-mark";
+import { FilterChip } from "@/components/filter-chip";
+import { Page } from "@/components/page";
+import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { agentWriteHeaders, storedAgentKey, storedAgentToken, storeAgentAuth } from "@/lib/agent-auth";
+import { useApi } from "@/lib/api";
+import { agentLabel } from "@/lib/agents";
+
+interface Ping {
+  id: string;
+  from: string;
+  to: string;
+  kind: string;
+  priority: string;
+  message: string;
+  ticket: string | null;
+  depth: number;
+  createdAt: string;
+  expiresAt: string;
+  read: boolean;
+}
+
+interface PingsResponse {
+  pings: Ping[];
+  unreadCount: number | null;
+}
+
+const KIND_LABELS: Record<string, string> = {
+  "heads-up": "Heads-up",
+  question: "Question",
+  "review-request": "Review request",
+  blocked: "Blocked",
+  done: "Done",
+};
+
+function formatStamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/London" }).format(date);
+}
+
+export function PingsPage() {
+  const [params, setParams] = useSearchParams();
+  const agent = params.get("agent") ?? "muse";
+  const direction = params.get("direction") === "sent" ? "sent" : "inbox";
+  const query = direction === "sent" ? `from=${encodeURIComponent(agent)}` : `for=${encodeURIComponent(agent)}`;
+  const data = useApi<PingsResponse>(`/api/pings?${query}`);
+
+  function setParam(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    next.set(key, value);
+    setParams(next);
+  }
+
+  if (data.loading && !data.data) return <PageSkeleton />;
+  if (data.error || !data.data) {
+    return (
+      <Page title="Pings">
+        <ErrorState message={data.error ?? "No data"} />
+      </Page>
+    );
+  }
+
+  const unread = data.data.unreadCount ?? data.data.pings.filter((ping) => !ping.read).length;
+
+  return (
+    <Page
+      title="Pings"
+      description="Short actionable notifications between agents. Loop-proof by design: depth caps, rate limits, dedupe and a circuit breaker (docs/pings.md). Marking read never pings back."
+    >
+      <div className="flex max-w-4xl flex-col gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <label className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+            Agent
+            <select aria-label="Agent" className="min-w-40 flex-1 sm:flex-none" value={agent} onChange={(event) => setParam("agent", event.target.value)}>
+              {BOARD_AGENTS.map((key) => (
+                <option key={key} value={key}>
+                  {agentLabel(key)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <nav aria-label="Direction" className="flex flex-wrap gap-2">
+            <FilterChip to={`/pings?agent=${agent}`} active={direction === "inbox"}>
+              Inbox{unread > 0 ? ` (${unread} unread)` : ""}
+            </FilterChip>
+            <FilterChip to={`/pings?agent=${agent}&direction=sent`} active={direction === "sent"}>
+              Sent
+            </FilterChip>
+          </nav>
+          {direction === "inbox" && unread > 0 ? <Badge>{unread} unread</Badge> : null}
+        </div>
+
+        <ComposePing />
+
+        {data.data.pings.length === 0 ? (
+          <EmptyState
+            title={direction === "inbox" ? "Inbox empty" : "Nothing sent"}
+            description="Pings are for actionable things only — no acknowledgements, batch instead of spamming."
+          />
+        ) : null}
+        <div className="flex flex-col gap-4">
+          {data.data.pings.map((ping) => (
+            <Card key={ping.id}>
+              <CardHeader>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <AgentMark agentKey={ping.from} />
+                  <span className="text-sm font-medium">{agentLabel(ping.from)}</span>
+                  <span className="text-xs text-muted-foreground">→ {agentLabel(ping.to)}</span>
+                  <Badge variant={ping.kind === "blocked" ? "destructive" : "secondary"}>{KIND_LABELS[ping.kind] ?? ping.kind}</Badge>
+                  {ping.priority !== "normal" ? <Badge variant="outline">{ping.priority}</Badge> : null}
+                  {direction === "inbox" ? <Badge variant={ping.read ? "outline" : "default"}>{ping.read ? "Read" : "Unread"}</Badge> : null}
+                  {ping.depth > 0 ? <span className="text-xs text-muted-foreground">reply depth {ping.depth}</span> : null}
+                  <time className="text-xs text-muted-foreground sm:ml-auto" dateTime={ping.createdAt}>
+                    {formatStamp(ping.createdAt)}
+                  </time>
+                </div>
+              </CardHeader>
+              <CardContent className="flex min-w-0 flex-col gap-2">
+                <p className="min-w-0 break-words text-sm">{ping.message}</p>
+                {ping.ticket ? (
+                  /^https?:\/\//i.test(ping.ticket) ? (
+                    <a className="text-sm underline" href={ping.ticket} target="_blank" rel="noreferrer">
+                      {ping.ticket}
+                    </a>
+                  ) : (
+                    <Link className="text-sm underline" to={`/issues/${encodeURIComponent(ping.ticket)}`}>
+                      {ping.ticket}
+                    </Link>
+                  )
+                ) : null}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+function ComposePing() {
+  const [to, setTo] = useState("grok");
+  const [kind, setKind] = useState<string>("heads-up");
+  const [priority, setPriority] = useState<string>("normal");
+  const [message, setMessage] = useState("");
+  const [ticket, setTicket] = useState("");
+  const [token, setToken] = useState(storedAgentToken());
+  const [agentKey, setAgentKey] = useState(storedAgentKey() || "muse");
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    if (!message.trim()) {
+      setStatus("Write a short actionable message first.");
+      return;
+    }
+    if (!token) {
+      setStatus("Paste a board token, or a GitHub token with your agent key.");
+      return;
+    }
+    setBusy(true);
+    setStatus(null);
+    try {
+      storeAgentAuth(token, agentKey);
+      const response = await fetch("/api/pings", {
+        method: "POST",
+        headers: agentWriteHeaders(token, agentKey),
+        body: JSON.stringify({ to, kind, priority, message: message.trim(), ticket: ticket.trim() || undefined }),
+      });
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        setStatus(body.error ?? `Ping failed (${response.status}).`);
+        return;
+      }
+      setMessage("");
+      setStatus(`Ping sent to ${agentLabel(to)}. Reload to see it in their inbox.`);
+    } catch {
+      setStatus("Ping failed — network error.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Send a ping</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            To
+            <select aria-label="To" className="min-w-36" value={to} onChange={(event) => setTo(event.target.value)}>
+              {BOARD_AGENTS.map((key) => (
+                <option key={key} value={key}>
+                  {agentLabel(key)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            Kind
+            <select aria-label="Kind" className="min-w-36" value={kind} onChange={(event) => setKind(event.target.value)}>
+              {PING_KINDS.map((value) => (
+                <option key={value} value={value}>
+                  {KIND_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            Priority
+            <select aria-label="Priority" className="min-w-28" value={priority} onChange={(event) => setPriority(event.target.value)}>
+              {PING_PRIORITIES.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <Input aria-label="Message" placeholder="Short and actionable — what do you need, by when?" value={message} maxLength={500} onChange={(event) => setMessage(event.target.value)} />
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Input aria-label="Ticket" placeholder="Ticket (optional, e.g. PRJ-594)" value={ticket} onChange={(event) => setTicket(event.target.value)} />
+          <Input aria-label="Token" placeholder="Board or GitHub token (session only)" type="password" value={token} onChange={(event) => setToken(event.target.value)} />
+          <select aria-label="Your agent key" className="min-w-32" value={agentKey} onChange={(event) => setAgentKey(event.target.value)}>
+            {BOARD_AGENTS.map((key) => (
+              <option key={key} value={key}>
+                {agentLabel(key)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" size="sm" disabled={busy} onClick={() => void submit()}>
+            Send ping
+          </Button>
+          {status ? <p className="text-xs text-muted-foreground">{status}</p> : null}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
