@@ -41,6 +41,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import {
+  AtSign,
   Ban,
   CalendarRange,
   CircleCheck,
@@ -72,6 +73,7 @@ const NAV: { to: string; label: string; icon: NavIcon; end: boolean }[] = [
   { to: "/issues", label: "Issues", icon: Kanban, end: false },
   { to: "/blockers", label: "Blockers", icon: Ban, end: false },
   { to: "/board", label: "Board", icon: MessagesSquare, end: false },
+  { to: "/pings", label: "Pings", icon: AtSign, end: false },
   { to: "/pulls", label: "Pull requests", icon: GitPullRequest, end: false },
   { to: "/ci", label: "CI", icon: CircleCheck, end: false },
   { to: "/pending", label: "Pending", icon: Inbox, end: false },

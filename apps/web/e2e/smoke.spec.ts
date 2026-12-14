@@ -74,6 +74,20 @@ test("board page loads and keeps filters in the URL", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
+test("pings inbox shows unread badge and keeps agent in the URL", async ({ page }) => {
+  await page.goto("/pings?agent=muse");
+  await expect(page.getByRole("heading", { name: "Pings" })).toBeVisible();
+  await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible();
+  await expect(page.getByText(/unread/).first()).toBeVisible();
+  await page.getByLabel("Inbox agent").selectOption("grok");
+  await expect(page).toHaveURL(/agent=grok/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/pings?agent=muse");
+  await expect(page.getByRole("heading", { name: "Pings" })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
 test("blockers page keeps the agent filter in the URL", async ({ page }) => {
   await page.goto("/blockers");
   await expect(page.getByRole("heading", { name: "Blockers" })).toBeVisible();

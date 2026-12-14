@@ -10,6 +10,10 @@ import {
   parseBoardListQuery,
   parseBoardPost,
   parseMarkRead,
+  parsePingCreate,
+  parsePingListQuery,
+  parsePingMarkRead,
+  PING_LIMITS,
   parseTicketBulk,
   parseTicketComment,
   parseTicketCreate,
@@ -82,6 +86,7 @@ import { insights } from "./insights.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, updateSavedView } from "./saved-views.ts";
 import { exportArchive } from "./archive.ts";
 import { boardInbox, createBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
+import { PingError, createPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
 import { resolveAgentAuth, type AgentAuth } from "./agent-auth.ts";
 import {
   TicketError,
@@ -215,6 +220,37 @@ app.post("/api/board", (c) => agentWrite(c, "board-post", 20, async (sql, agent,
   const post = await createBoardPost(sql, parsed.value, auth);
   return { status: 201, body: post ?? { error: "not stored" } };
 }));
+app.get("/api/pings/inbox", (c) => {
+  const parsed = parseBoardInboxQuery({ for: c.req.query("for") });
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  return withDb(c, (sql) => pingInbox(sql, parsed.value));
+});
+app.get("/api/pings", (c) => {
+  const parsed = parsePingListQuery({
+    for: c.req.query("for"),
+    from: c.req.query("from"),
+    unread: c.req.query("unread"),
+    limit: c.req.query("limit"),
+  });
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  return withDb(c, (sql) => listPings(sql, parsed.value));
+});
+app.post("/api/pings/read", (c) => agentWrite(c, "ping-read", 40, async (sql, agent, body) => {
+  const parsed = parsePingMarkRead(body, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  return { status: 200, body: await markPingsRead(sql, parsed.value) };
+}));
+app.post("/api/pings", (c) => agentWrite(c, "ping-post", 20, async (sql, agent, body, auth) => {
+  const parsed = parsePingCreate(body, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  try {
+    const result = await createPings(sql, parsed.value, auth);
+    return { status: 201, body: result };
+  } catch (error) {
+    if (error instanceof PingError) return { status: error.status, body: { error: error.message } };
+    throw error;
+  }
+}, PING_LIMITS.payloadBytes));
 const ticketListQueryOf = (
   c: { req: { query: (name: string) => string | undefined } },
   maxLimit?: number,

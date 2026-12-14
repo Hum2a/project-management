@@ -327,6 +327,121 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
     }
   });
 
+  it("pings: auth, self-ping, dedupe, reply depth cap, breaker, inbox and read", async () => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    const grokToken = "ping-test-grok-token";
+    const museToken = "ping-test-muse-token";
+    const reset = async () => {
+      await client.query("DELETE FROM agent_pings WHERE message LIKE 'test-ping:%'");
+      await client.query("DELETE FROM agent_ping_breakers WHERE pair_key = 'grok:muse'");
+      await client.query("DELETE FROM agent_board_posts WHERE title LIKE 'Ping circuit breaker%'");
+      await client.query("DELETE FROM agent_board_tokens WHERE id LIKE 'test:ping:%'");
+    };
+    let ip = 40;
+    const ping = (token: string, body: Record<string, unknown>) => call("/api/pings", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ip++}` },
+      body: JSON.stringify(body),
+    });
+    try {
+      await reset();
+      await client.query("INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES ($1, 'grok', $2), ($3, 'muse', $4)", [
+        "test:ping:grok", await hashBoardToken(grokToken), "test:ping:muse", await hashBoardToken(museToken),
+      ]);
+
+      const noToken = await call("/api/pings", { method: "POST", body: "{}", headers: { "cf-connecting-ip": "198.51.100.39" } });
+      expect(noToken.status).toBe(401);
+      const self = await ping(museToken, { to: "muse", message: "test-ping: me" });
+      expect(self.status).toBe(400);
+      const broadcast = await ping(museToken, { to: "all", message: "test-ping: everyone" });
+      expect(broadcast.status).toBe(403);
+
+      const created = await ping(museToken, { to: "grok", kind: "blocked", priority: "high", message: "test-ping: b8 CI red", ticket: "PRJ-594" });
+      expect(created.status).toBe(201);
+      const createdBody = await created.json() as { pings: { id: string; from: string; to: string; depth: number; chainId: string }[]; rejected: unknown[] };
+      expect(createdBody.pings[0]).toMatchObject({ from: "muse", to: "grok", depth: 0 });
+      expect(createdBody.rejected).toEqual([]);
+
+      // Dedupe: identical ping inside the window returns the same row.
+      const again = await ping(museToken, { to: "grok", kind: "blocked", message: "test-ping: b8 CI red", ticket: "PRJ-594" });
+      const againBody = await again.json() as { pings: { id: string; deduped?: boolean }[] };
+      expect(again.status).toBe(201);
+      expect(againBody.pings[0].id).toBe(createdBody.pings[0].id);
+      expect(againBody.pings[0].deduped).toBe(true);
+
+      const inbox = await call("/api/pings/inbox?for=mudkip");
+      const inboxBody = await inbox.json() as { agent: string; count: number; pings: { message: string; read: boolean }[] };
+      expect(inboxBody.agent).toBe("grok");
+      expect(inboxBody.pings.some((item) => item.message === "test-ping: b8 CI red" && !item.read)).toBe(true);
+
+      // Auto-reply loop in one chain terminates at the depth cap.
+      let parentId = createdBody.pings[0].id;
+      let turn: "grok" | "muse" = "grok";
+      let depthReached = 0;
+      for (let step = 0; step < 20; step += 1) {
+        const token = turn === "grok" ? grokToken : museToken;
+        const reply = await ping(token, { replyTo: parentId, message: `test-ping: auto-reply ${step}` });
+        if (reply.status !== 201) {
+          expect(reply.status).toBe(409);
+          break;
+        }
+        const replyBody = await reply.json() as { pings: { id: string; depth: number; chainId: string }[] };
+        expect(replyBody.pings[0].chainId).toBe(createdBody.pings[0].chainId);
+        parentId = replyBody.pings[0].id;
+        depthReached = replyBody.pings[0].depth;
+        turn = turn === "grok" ? "muse" : "grok";
+        if (step === 19) throw new Error("ping loop did not terminate");
+      }
+      expect(depthReached).toBe(4);
+
+      // Third party cannot reply in someone else's chain.
+      const thirdParty = await ping(museToken, { replyTo: createdBody.pings[0].id, message: "test-ping: hijack" });
+      expect(thirdParty.status).toBe(403);
+
+      // Mark read is passive and scoped.
+      const wrongAgent = await call("/api/pings/read", {
+        method: "POST",
+        headers: { authorization: `Bearer ${grokToken}`, "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ip++}` },
+        body: JSON.stringify({ all: true, agent: "muse" }),
+      });
+      expect(wrongAgent.status).toBe(403);
+      const readAll = await call("/api/pings/read", {
+        method: "POST",
+        headers: { authorization: `Bearer ${grokToken}`, "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ip++}` },
+        body: JSON.stringify({ all: true }),
+      });
+      expect(readAll.status).toBe(200);
+      const empty = await call("/api/pings/inbox?for=grok");
+      expect((await empty.json() as { count: number }).count).toBe(0);
+      const sent = await call("/api/pings?from=muse");
+      expect(sent.status).toBe(200);
+
+      // Fresh-chain spam between the pair trips the circuit breaker, pauses
+      // the pair, and surfaces once to humza on the board.
+      let tripped = false;
+      for (let step = 0; step < 20 && !tripped; step += 1) {
+        const token = step % 2 === 0 ? museToken : grokToken;
+        const to = step % 2 === 0 ? "grok" : "muse";
+        const spam = await ping(token, { to, message: `test-ping: spam ${step}` });
+        if (spam.status === 429) {
+          const spamBody = await spam.json() as { error: string };
+          if (spamBody.error.includes("circuit breaker")) tripped = true;
+        }
+      }
+      expect(tripped).toBe(true);
+      const breaker = await client.query("SELECT pair_key FROM agent_ping_breakers WHERE pair_key = 'grok:muse' AND paused_until > now()");
+      expect(breaker.rows.length).toBe(1);
+      const alert = await client.query("SELECT title FROM agent_board_posts WHERE title LIKE 'Ping circuit breaker%'");
+      expect(alert.rows.length).toBe(1);
+      const paused = await ping(museToken, { to: "grok", message: "test-ping: while paused" });
+      expect(paused.status).toBe(429);
+    } finally {
+      await reset();
+      await client.end();
+    }
+  });
+
   it("accepts github sign-in for board writes and records the login", async () => {
     const client = new pg.Client({ connectionString: databaseUrl });
     await client.connect();

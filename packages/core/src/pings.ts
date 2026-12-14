@@ -1,0 +1,267 @@
+import { BOARD_AGENTS, boardAgentKey, type BoardResult } from "./board.ts";
+
+/**
+ * Agent-to-agent pings: short, actionable notifications through Projects.
+ *
+ * Loop prevention is defence in depth (see docs/pings.md):
+ * - no self-pings, and read receipts are passive state, never messages;
+ * - every ping belongs to a causation chain; replies increment depth and a
+ *   hard depth cap terminates any reply loop;
+ * - per-sender, per-pair and per-chain rate limits, deduplication, an unread
+ *   inbox cap, TTL expiry, and a fan-out cap (broadcast is humza-only);
+ * - a circuit breaker pauses a pair that exchanges pings too fast.
+ * The pure decisions live here so they can be unit-tested and simulated;
+ * the worker supplies the database counts.
+ */
+
+export const PING_KINDS = ["heads-up", "question", "review-request", "blocked", "done"] as const;
+export type PingKind = (typeof PING_KINDS)[number];
+
+export const PING_PRIORITIES = ["low", "normal", "high", "urgent"] as const;
+export type PingPriority = (typeof PING_PRIORITIES)[number];
+
+export const PING_LIMITS = {
+  message: 500,
+  recipients: 5,
+  ticketLength: 400,
+  payloadBytes: 16_000,
+  listDefault: 50,
+  listMax: 100,
+  /** Replies deeper than this are rejected: a loop cannot outlive the chain. */
+  maxDepth: 4,
+  /** Total pings allowed in one causation chain, across all branches. */
+  maxChainPings: 12,
+  dedupeWindowMinutes: 10,
+  senderPer10Min: 10,
+  senderPerHour: 30,
+  pairPer10Min: 4,
+  pairPerHour: 12,
+  /** Both directions combined; at/above this in the window the breaker trips. */
+  cyclePer10Min: 8,
+  breakerPauseMinutes: 30,
+  inboxUnreadCap: 50,
+  defaultTtlHours: 24 * 7,
+  maxTtlHours: 24 * 30,
+  minTtlHours: 1,
+} as const;
+
+const TICKET_REF = /^[A-Za-z][A-Za-z0-9_.:/+#-]{0,200}$/;
+const PING_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
+
+export interface PingDraft {
+  sender: string;
+  recipients: string[];
+  broadcast: boolean;
+  kind: PingKind;
+  priority: PingPriority;
+  message: string;
+  ticket: string | null;
+  replyTo: string | null;
+  expiresAt: string;
+}
+
+export interface PingListQuery {
+  viewer: string | null;
+  sender: string | null;
+  unread: boolean;
+  limit: number;
+}
+
+export function parsePingCreate(input: unknown, tokenAgent: string, nowMs = Date.now()): BoardResult<PingDraft> {
+  const sender = boardAgentKey(tokenAgent);
+  if (!sender) return { ok: false, status: 401, error: "unauthorized" };
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, status: 400, error: "invalid json" };
+  const record = input as Record<string, unknown>;
+
+  if ("from" in record && record.from != null) {
+    const requested = boardAgentKey(typeof record.from === "string" ? record.from : "");
+    if (!requested) return { ok: false, status: 400, error: "unknown agent" };
+    if (requested !== sender) return { ok: false, status: 403, error: "token cannot act as another agent" };
+  }
+
+  const replyToRaw = record.replyTo ?? record.reply_to ?? record.parentId;
+  let replyTo: string | null = null;
+  if (replyToRaw != null && replyToRaw !== "") {
+    if (typeof replyToRaw !== "string" || !PING_ID.test(replyToRaw)) return { ok: false, status: 400, error: "invalid replyTo" };
+    replyTo = replyToRaw;
+  }
+
+  const rawRecipients = record.to ?? record.recipients ?? record.recipient;
+  let recipients: string[] = [];
+  let broadcast = false;
+  if (rawRecipients === "all") {
+    // Broadcast is the storm vector: humza only, everyone else names names.
+    if (sender !== "humza") return { ok: false, status: 403, error: "broadcast pings are humza-only; name up to 5 recipients" };
+    broadcast = true;
+    recipients = BOARD_AGENTS.filter((agent) => agent !== sender);
+  } else if (rawRecipients != null) {
+    const list = Array.isArray(rawRecipients) ? rawRecipients : [rawRecipients];
+    if (list.length < 1) return { ok: false, status: 400, error: "invalid recipients" };
+    for (const item of list) {
+      const key = boardAgentKey(typeof item === "string" ? item : "");
+      if (!key) return { ok: false, status: 400, error: "unknown agent" };
+      if (!recipients.includes(key)) recipients.push(key);
+    }
+    if (recipients.length > PING_LIMITS.recipients) {
+      return { ok: false, status: 400, error: `too many recipients (max ${PING_LIMITS.recipients})` };
+    }
+  } else if (!replyTo) {
+    return { ok: false, status: 400, error: "to is required" };
+  }
+  // With replyTo and no explicit recipients, the worker replies to the
+  // parent ping's sender. Self-pings are never allowed either way.
+  if (recipients.includes(sender)) return { ok: false, status: 400, error: "cannot ping yourself" };
+
+  const kind = typeof record.kind === "string" ? record.kind : "heads-up";
+  if (!PING_KINDS.includes(kind as PingKind)) return { ok: false, status: 400, error: "invalid kind" };
+  const priority = typeof record.priority === "string" ? record.priority : "normal";
+  if (!PING_PRIORITIES.includes(priority as PingPriority)) return { ok: false, status: 400, error: "invalid priority" };
+
+  if (typeof record.message !== "string") return { ok: false, status: 400, error: "invalid message" };
+  const message = record.message.trim();
+  if (message.length < 1 || message.length > PING_LIMITS.message) return { ok: false, status: 400, error: "invalid message" };
+
+  let ticket: string | null = null;
+  const ticketRaw = record.ticket ?? record.ticketRef;
+  if (ticketRaw != null && ticketRaw !== "") {
+    if (typeof ticketRaw !== "string") return { ok: false, status: 400, error: "invalid ticket" };
+    ticket = ticketRaw.trim();
+    if (ticket.length > PING_LIMITS.ticketLength) return { ok: false, status: 400, error: "invalid ticket" };
+    if (/^https?:\/\//i.test(ticket)) {
+      try {
+        new URL(ticket);
+        if (/\s/.test(ticket)) return { ok: false, status: 400, error: "invalid ticket" };
+      } catch {
+        return { ok: false, status: 400, error: "invalid ticket" };
+      }
+    } else if (!TICKET_REF.test(ticket)) {
+      return { ok: false, status: 400, error: "invalid ticket" };
+    }
+  }
+
+  let ttlHours: number = PING_LIMITS.defaultTtlHours;
+  const ttlRaw = record.ttlHours ?? record.ttl_hours;
+  if (ttlRaw != null) {
+    if (typeof ttlRaw !== "number" || !Number.isFinite(ttlRaw)) return { ok: false, status: 400, error: "invalid ttlHours" };
+    ttlHours = Math.min(PING_LIMITS.maxTtlHours, Math.max(PING_LIMITS.minTtlHours, Math.floor(ttlRaw)));
+  }
+  const expiresAt = new Date(nowMs + ttlHours * 3_600_000).toISOString();
+
+  return {
+    ok: true,
+    value: { sender, recipients, broadcast, kind: kind as PingKind, priority: priority as PingPriority, message, ticket, replyTo, expiresAt },
+  };
+}
+
+export function parsePingListQuery(input: {
+  for?: string | null;
+  from?: string | null;
+  unread?: string | null;
+  limit?: string | null;
+}): BoardResult<PingListQuery> {
+  const viewerRaw = input.for?.trim() ?? "";
+  const viewer = viewerRaw ? boardAgentKey(viewerRaw) : null;
+  if (viewerRaw && !viewer) return { ok: false, status: 400, error: "unknown agent" };
+  const senderRaw = input.from?.trim() ?? "";
+  const sender = senderRaw ? boardAgentKey(senderRaw) : null;
+  if (senderRaw && !sender) return { ok: false, status: 400, error: "unknown agent" };
+  if (!viewer && !sender) return { ok: false, status: 400, error: "for or from is required" };
+  const unreadRaw = input.unread?.trim() ?? "";
+  const unread = unreadRaw === "1" || unreadRaw === "true";
+  if (unreadRaw && !unread) return { ok: false, status: 400, error: "invalid unread" };
+  if (unread && !viewer) return { ok: false, status: 400, error: "unread requires for" };
+  let limit: number = PING_LIMITS.listDefault;
+  const limitRaw = input.limit?.trim() ?? "";
+  if (limitRaw) {
+    if (!/^[0-9]+$/.test(limitRaw)) return { ok: false, status: 400, error: "invalid limit" };
+    limit = Math.min(PING_LIMITS.listMax, Number(limitRaw));
+    if (limit < 1) return { ok: false, status: 400, error: "invalid limit" };
+  }
+  return { ok: true, value: { viewer, sender, unread, limit } };
+}
+
+export interface PingMarkReadRequest {
+  agent: string;
+  all: boolean;
+  pingIds: string[];
+}
+
+export function parsePingMarkRead(input: unknown, tokenAgent: string): BoardResult<PingMarkReadRequest> {
+  const agent = boardAgentKey(tokenAgent);
+  if (!agent) return { ok: false, status: 401, error: "unauthorized" };
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, status: 400, error: "invalid json" };
+  const record = input as Record<string, unknown>;
+  for (const field of ["agent", "for"] as const) {
+    if (!(field in record) || record[field] == null) continue;
+    const requested = boardAgentKey(typeof record[field] === "string" ? record[field] : "");
+    if (!requested) return { ok: false, status: 400, error: "unknown agent" };
+    if (requested !== agent) return { ok: false, status: 403, error: "token cannot act as another agent" };
+  }
+  const all = record.all === true;
+  const rawIds = record.ping_ids ?? record.pingIds ?? record.ids;
+  const hasIds = Array.isArray(rawIds) && rawIds.length > 0;
+  if (all && hasIds) return { ok: false, status: 400, error: "pass ping_ids or all, not both" };
+  if (!all && !hasIds) return { ok: false, status: 400, error: "ping_ids or all is required" };
+  if (all) return { ok: true, value: { agent, all: true, pingIds: [] } };
+  if (!Array.isArray(rawIds) || rawIds.length > PING_LIMITS.listMax) return { ok: false, status: 400, error: "too many ping_ids" };
+  const pingIds: string[] = [];
+  for (const id of rawIds) {
+    if (typeof id !== "string" || !PING_ID.test(id)) return { ok: false, status: 400, error: "invalid ping id" };
+    if (!pingIds.includes(id)) pingIds.push(id);
+  }
+  return { ok: true, value: { agent, all: false, pingIds } };
+}
+
+/** Normalised identity for deduplication: same sender/recipient/content/ticket. */
+export function pingDedupeKey(sender: string, recipient: string, message: string, ticket: string | null): string {
+  const normalised = message.trim().toLowerCase().replace(/\s+/g, " ");
+  return `${sender}→${recipient}|${ticket ?? ""}|${normalised}`;
+}
+
+export interface PingGuardStats {
+  /** Depth the new ping would have (0 for a fresh chain). */
+  depth: number;
+  chainPings: number;
+  senderLast10Min: number;
+  senderLastHour: number;
+  pairLast10Min: number;
+  pairLastHour: number;
+  /** Pings between the pair in both directions, last 10 minutes. */
+  pairExchangeLast10Min: number;
+  recipientUnread: number;
+  breakerPaused: boolean;
+}
+
+export type PingGuardDecision =
+  | { allowed: true }
+  | { allowed: false; status: 400 | 409 | 429; error: string; tripBreaker: boolean };
+
+/**
+ * The loop-prevention gate. Pure: the worker counts rows and asks here.
+ * Order matters — structural caps (depth/chain) first, then the breaker,
+ * then rate limits, then the inbox cap.
+ */
+export function evaluatePingGuard(stats: PingGuardStats): PingGuardDecision {
+  if (stats.depth > PING_LIMITS.maxDepth) {
+    return { allowed: false, status: 409, tripBreaker: false, error: `ping chain too deep (max depth ${PING_LIMITS.maxDepth}); start a fresh ping or ask humza` };
+  }
+  if (stats.chainPings >= PING_LIMITS.maxChainPings) {
+    return { allowed: false, status: 409, tripBreaker: false, error: `ping chain exhausted (max ${PING_LIMITS.maxChainPings} pings per chain); start a fresh ping or ask humza` };
+  }
+  if (stats.breakerPaused) {
+    return { allowed: false, status: 429, tripBreaker: false, error: "ping circuit breaker is pausing this pair; try again later or use the board" };
+  }
+  if (stats.pairExchangeLast10Min >= PING_LIMITS.cyclePer10Min) {
+    return { allowed: false, status: 429, tripBreaker: true, error: "ping cycle detected between this pair; circuit breaker tripped, pair paused" };
+  }
+  if (stats.senderLast10Min >= PING_LIMITS.senderPer10Min || stats.senderLastHour >= PING_LIMITS.senderPerHour) {
+    return { allowed: false, status: 429, tripBreaker: false, error: "sender ping rate limit; batch instead of spamming" };
+  }
+  if (stats.pairLast10Min >= PING_LIMITS.pairPer10Min || stats.pairLastHour >= PING_LIMITS.pairPerHour) {
+    return { allowed: false, status: 429, tripBreaker: false, error: "pair ping rate limit; batch instead of spamming" };
+  }
+  if (stats.recipientUnread >= PING_LIMITS.inboxUnreadCap) {
+    return { allowed: false, status: 429, tripBreaker: false, error: "recipient inbox is full of unread pings" };
+  }
+  return { allowed: true };
+}

@@ -237,6 +237,16 @@ export async function fulfillApi(route: Route) {
       note: "Fixture",
     });
   }
+  if (path === "/api/pings") {
+    return json(route, {
+      unreadCount: 1,
+      pings: [{
+        id: "ping-1", from: "grok", to: "muse", kind: "heads-up", priority: "normal",
+        message: "Fixture ping for muse", ticket: "PRJ-1", depth: 0,
+        createdAt: "2026-12-14T09:00:00.000Z", expiresAt: "2026-12-21T09:00:00.000Z", read: false,
+      }],
+    });
+  }
   if (path === "/api/activity") return json(route, { events: [] });
   if (path === "/api/patterns") {
     return json(route, {

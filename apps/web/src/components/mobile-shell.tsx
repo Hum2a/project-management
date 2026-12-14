@@ -23,6 +23,7 @@ const TABS = [
 const MORE = [
   { to: "/blockers", label: "Blockers" },
   { to: "/board", label: "Board" },
+  { to: "/pings", label: "Pings" },
   { to: "/analytics", label: "Analytics" },
   { to: "/agents/compare", label: "Compare agents" },
   { to: "/flow", label: "Flow" },

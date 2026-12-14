@@ -246,7 +246,7 @@ test("mobile projects card truncates a long unbroken name inside the screen", as
 // desktop and mobile widths, and the page title keeps its type-scale size.
 const ALL_ROUTES = [
   "/", "/agents", "/agents/compare", "/projects", "/analytics", "/flow",
-  "/activity", "/replay", "/issues", "/blockers", "/board", "/sync",
+  "/activity", "/replay", "/issues", "/blockers", "/board", "/pings", "/sync",
   "/views", "/digest", "/digests", "/ask", "/achievements", "/galaxy",
   "/search", "/sources", "/pulls", "/ci", "/pending",
 ];

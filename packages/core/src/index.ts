@@ -122,6 +122,17 @@ export {
   unreadPosts,
 } from "./board.ts";
 export type { BoardAudience, BoardKind, BoardListQuery, BoardPostDraft, BoardPostView, BoardResult, MarkReadRequest } from "./board.ts";
+export {
+  PING_KINDS,
+  PING_LIMITS,
+  PING_PRIORITIES,
+  evaluatePingGuard,
+  parsePingCreate,
+  parsePingListQuery,
+  parsePingMarkRead,
+  pingDedupeKey,
+} from "./pings.ts";
+export type { PingDraft, PingGuardDecision, PingGuardStats, PingKind, PingListQuery, PingMarkReadRequest, PingPriority } from "./pings.ts";
 export { GITHUB_AUTH_REPO, decideAgentAuth, githubPermissionAllowsWrite } from "./github-auth.ts";
 export type { AgentAuth, AgentAuthResult, AgentAuthVia } from "./github-auth.ts";
 export type {

@@ -62,6 +62,7 @@ const cleanup = [
   "DELETE FROM users WHERE id LIKE 'sample:%'",
   "DELETE FROM teams WHERE id LIKE 'sample:%'",
   "DELETE FROM webhook_receipts WHERE id LIKE 'sample:%'",
+  "DELETE FROM agent_pings WHERE id LIKE 'sample:ping:%'",
   "DELETE FROM agent_board_reads WHERE post_id LIKE 'sample:board:%'",
   "DELETE FROM agent_board_posts WHERE id LIKE 'sample:board:%'",
 ];
@@ -74,6 +75,10 @@ await sql.query(`INSERT INTO agent_board_posts (id, author, kind, title, body, l
   ('sample:board:muse', 'muse', 'done', 'Muse finished the digest', 'The weekly note is stored.', '[]'::jsonb, true, '[]'::jsonb, '2026-12-14T07:00:00Z')`);
 await sql.query(`INSERT INTO agent_board_reads (post_id, agent, read_at) VALUES
   ('sample:board:muse', 'grok', '2026-12-14T09:30:00Z')`);
+await sql.query(`INSERT INTO agent_pings
+  (id, sender, recipient, kind, priority, message, ticket, chain_id, depth, dedupe_key, created_at, expires_at)
+  VALUES ('sample:ping:1', 'grok', 'muse', 'heads-up', 'normal', 'Seeded ping: sync cursor is caught up.', 'LAB-1',
+    'sample:ping:chain', 0, 'sample:ping:1', '2026-12-14T09:00:00Z', now() + interval '7 days')`);
 // Sample native PRJ ticket, blocked by LAB-2, plus a local-only board token
 // for muse (documented in docs/tickets.md; this seed refuses production).
 const allocated = await sql.query("SELECT nextval('native_ticket_number_seq')::int AS number");
