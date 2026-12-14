@@ -803,7 +803,8 @@ export async function issueDetail(sql: Sql, id: string) {
     `SELECT ${ISSUE_COLUMNS}, i.description, i.estimate, i.picked_up_at, i.canceled_at, i.labels, i.raw,
             i.additions, i.deletions, i.merged_by, i.due_date, i.issue_type, i.parent_id, t.name AS team_name,
             n.number AS native_number, n.creator_agent, n.creator_login, n.auth_via, n.status AS native_status,
-            n.origin, n.origin_repo, n.origin_number, n.origin_url
+            n.origin, n.origin_repo, n.origin_number, n.origin_url,
+            n.labels AS native_labels, n.watchers AS native_watchers
      ${ISSUE_FROM}
      LEFT JOIN teams t ON t.id = i.team_id
      LEFT JOIN native_tickets n ON n.issue_id = i.id
@@ -849,6 +850,24 @@ export async function issueDetail(sql: Sql, id: string) {
     draft: link.draft === true,
     ciStatus: text(link.ci_status),
   }));
+  const familyRows = row.native_number == null ? [] : await sql.query(
+    `SELECT id, identifier, display_id, title, state_name, parent_id FROM issues
+     WHERE (parent_id = $1 AND deleted_at IS NULL) OR id = $2
+     ORDER BY identifier ASC`,
+    [issueId, text(row.parent_id)],
+  );
+  const familyRef = (familyRow: Record<string, unknown>) => ({
+    id: String(familyRow.id),
+    key: text(familyRow.display_id) ?? text(familyRow.identifier) ?? String(familyRow.id),
+    title: text(familyRow.title),
+    stateName: text(familyRow.state_name),
+  });
+  const family = {
+    parent: familyRows.filter((familyRow) => String(familyRow.id) === text(row.parent_id)).map(familyRef)[0] ?? null,
+    children: familyRows
+      .filter((familyRow) => text(familyRow.parent_id) === issueId && String(familyRow.id) !== issueId)
+      .map(familyRef),
+  };
   const linkedPrs = links.filter((link) => link.kind === "pull_request");
   const prStatus = linkedPrs.some((link) => link.mergedAt) ? "PR merged" : linkedPrs.some((link) => !link.mergedAt && link.stateType !== "canceled") ? "has open PR" : null;
   return {
@@ -878,6 +897,10 @@ export async function issueDetail(sql: Sql, id: string) {
       originRepo: text(row.origin_repo),
       originNumber: nullableNum(row.origin_number),
       originUrl: text(row.origin_url),
+      labels: Array.isArray(row.native_labels) ? row.native_labels.map(String) : [],
+      watchers: Array.isArray(row.native_watchers) ? row.native_watchers.map(String) : [],
+      parent: family.parent,
+      children: family.children,
     },
     labels: Array.isArray(row.labels) ? row.labels : [],
     events: events.map((event) => ({

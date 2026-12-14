@@ -10,8 +10,10 @@ import {
   parseBoardListQuery,
   parseBoardPost,
   parseMarkRead,
+  parseTicketBulk,
   parseTicketComment,
   parseTicketCreate,
+  parseTicketImport,
   parseTicketKey,
   parseTicketListQuery,
   parseTicketPatch,
@@ -84,11 +86,21 @@ import { resolveAgentAuth, type AgentAuth } from "./agent-auth.ts";
 import {
   TicketError,
   addTicketComment,
+  bulkPatchTickets,
   createTicket,
+  deleteTicket,
+  deleteTicketComment,
+  editTicketComment,
   getTicket,
   importPending,
+  importTickets,
+  listTicketActivity,
+  listTicketComments,
   listTickets,
   patchTicket,
+  restoreTicket,
+  setTicketWatch,
+  ticketsToCsv,
 } from "./tickets.ts";
 import { executeSync, resetSource, runScheduled } from "./sync.ts";
 
@@ -202,17 +214,59 @@ app.post("/api/board", (c) => agentWrite(c, "board-post", 20, async (sql, agent,
   const post = await createBoardPost(sql, parsed.value, auth);
   return { status: 201, body: post ?? { error: "not stored" } };
 }));
+const ticketListQueryOf = (
+  c: { req: { query: (name: string) => string | undefined } },
+  maxLimit?: number,
+) =>
+  parseTicketListQuery(
+    {
+      agent: c.req.query("agent"),
+      project: c.req.query("project"),
+      status: c.req.query("status"),
+      blocked: c.req.query("blocked"),
+      q: c.req.query("q"),
+      label: c.req.query("label"),
+      creator: c.req.query("creator"),
+      watcher: c.req.query("watcher"),
+      priority: c.req.query("priority"),
+      overdue: c.req.query("overdue"),
+      archived: c.req.query("archived"),
+      deleted: c.req.query("deleted"),
+      sort: c.req.query("sort"),
+      order: c.req.query("order"),
+      limit: c.req.query("limit"),
+      offset: c.req.query("offset"),
+    },
+    maxLimit,
+  );
+
 app.get("/api/tickets", (c) => {
-  const parsed = parseTicketListQuery({
-    agent: c.req.query("agent"),
-    project: c.req.query("project"),
-    status: c.req.query("status"),
-    blocked: c.req.query("blocked"),
-    limit: c.req.query("limit"),
-    offset: c.req.query("offset"),
-  });
+  const parsed = ticketListQueryOf(c);
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
   return withDb(c, (sql) => listTickets(sql, parsed.value));
+});
+app.get("/api/tickets/export", async (c) => {
+  const format = (c.req.query("format") ?? "json").toLowerCase();
+  if (format !== "json" && format !== "csv") return c.json({ error: "format must be json or csv" }, 400);
+  const parsed = ticketListQueryOf(c, TICKET_LIMITS.exportMax);
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  if (!c.env.DATABASE_URL) return c.json({ error: "DATABASE_URL is required" }, 500);
+  try {
+    const query = { ...parsed.value, limit: c.req.query("limit") ? parsed.value.limit : TICKET_LIMITS.exportMax };
+    const result = await listTickets(getSql(c.env.DATABASE_URL), query);
+    if (format === "csv") {
+      return new Response(ticketsToCsv(result.tickets), {
+        headers: {
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition": 'attachment; filename="tickets.csv"',
+          "cache-control": "private, no-cache",
+        },
+      });
+    }
+    return c.json({ tickets: result.tickets, total: result.total, exported: result.tickets.length });
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
+  }
 });
 app.get("/api/tickets/:key", async (c) => {
   const number = parseTicketKey(c.req.param("key"));
@@ -273,6 +327,82 @@ app.post("/api/tickets/:key/comments", (c) => agentWrite(c, "ticket-comment", 60
     throw error;
   }
 }, TICKET_LIMITS.payloadBytes));
+const ticketWrite = (
+  c: Parameters<typeof agentWrite>[0] & { req: { param: (name: string) => string } },
+  scope: string,
+  limit: number,
+  run: (sql: ReturnType<typeof getSql>, number: number, body: unknown, auth: AgentAuth) => Promise<{ status: number; body: unknown }>,
+) =>
+  agentWrite(c, scope, limit, async (sql, _agent, body, auth) => {
+    const number = parseTicketKey(c.req.param("key"));
+    if (number == null) return { status: 404, body: { error: "not found" } };
+    try {
+      return await run(sql, number, body, auth);
+    } catch (error) {
+      if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
+      throw error;
+    }
+  }, TICKET_LIMITS.payloadBytes);
+
+app.post("/api/tickets/bulk", (c) => agentWrite(c, "ticket-bulk", 20, async (sql, agent, body, auth) => {
+  const parsed = parseTicketBulk(body, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  return { status: 200, body: await bulkPatchTickets(sql, parsed.value.keys, parsed.value.patch, auth) };
+}, TICKET_LIMITS.payloadBytes));
+app.post("/api/tickets/import", (c) => agentWrite(c, "ticket-import-many", 10, async (sql, agent, body, auth) => {
+  const parsed = parseTicketImport(body, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  return { status: 201, body: await importTickets(sql, parsed.value.drafts, auth) };
+}, TICKET_LIMITS.importPayloadBytes));
+app.delete("/api/tickets/:key", (c) => ticketWrite(c, "ticket-delete", 30, async (sql, number, _body, auth) => ({
+  status: 200,
+  body: await deleteTicket(sql, number, auth),
+})));
+app.post("/api/tickets/:key/restore", (c) => ticketWrite(c, "ticket-restore", 30, async (sql, number, _body, auth) => ({
+  status: 200,
+  body: await restoreTicket(sql, number, auth),
+})));
+app.get("/api/tickets/:key/comments", async (c) => {
+  const number = parseTicketKey(c.req.param("key"));
+  if (number == null) return c.json({ error: "not found" }, 404);
+  if (!c.env.DATABASE_URL) return c.json({ error: "DATABASE_URL is required" }, 500);
+  try {
+    const comments = await listTicketComments(getSql(c.env.DATABASE_URL), number);
+    if (!comments) return c.json({ error: "not found" }, 404);
+    return c.json({ key: `PRJ-${number}`, comments });
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
+  }
+});
+app.patch("/api/tickets/:key/comments/:id", (c) => ticketWrite(c, "ticket-comment-edit", 60, async (sql, number, body, auth) => {
+  const parsed = parseTicketComment(body, auth.agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  return { status: 200, body: await editTicketComment(sql, number, c.req.param("id"), parsed.value.body, auth) };
+}));
+app.delete("/api/tickets/:key/comments/:id", (c) => ticketWrite(c, "ticket-comment-delete", 60, async (sql, number, _body, auth) => ({
+  status: 200,
+  body: await deleteTicketComment(sql, number, c.req.param("id"), auth),
+})));
+app.get("/api/tickets/:key/activity", async (c) => {
+  const number = parseTicketKey(c.req.param("key"));
+  if (number == null) return c.json({ error: "not found" }, 404);
+  if (!c.env.DATABASE_URL) return c.json({ error: "DATABASE_URL is required" }, 500);
+  try {
+    const activity = await listTicketActivity(getSql(c.env.DATABASE_URL), number);
+    if (!activity) return c.json({ error: "not found" }, 404);
+    return c.json({ key: `PRJ-${number}`, activity });
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
+  }
+});
+app.post("/api/tickets/:key/watch", (c) => ticketWrite(c, "ticket-watch", 60, async (sql, number, _body, auth) => ({
+  status: 200,
+  body: await setTicketWatch(sql, number, auth, true),
+})));
+app.delete("/api/tickets/:key/watch", (c) => ticketWrite(c, "ticket-watch", 60, async (sql, number, _body, auth) => ({
+  status: 200,
+  body: await setTicketWatch(sql, number, auth, false),
+})));
 app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, readScope(c), filterOf(c))));
 app.get("/api/activity", (c) =>
   withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40), readScope(c), filterOf(c))),
