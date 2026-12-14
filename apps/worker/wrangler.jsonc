@@ -16,7 +16,7 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     // The bare /api prefix is required. A pattern of /api/* does not match /api.
-    "run_worker_first": ["/api", "/api/*", "/issues/*"]
+    "run_worker_first": ["/api", "/api/*", "/issues/*", "/llms.txt"]
   },
   "routes": [{ "pattern": "projects.humza.website", "custom_domain": true }],
   // Free-tier Workers AI for the digest TL;DR. The binding needs no secret.

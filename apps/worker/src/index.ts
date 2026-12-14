@@ -119,6 +119,7 @@ import {
   ticketsToCsv,
 } from "./tickets.ts";
 import { executeSync, resetSource, runScheduled } from "./sync.ts";
+import { LLMS_TXT, OPENAPI_SPEC } from "./api-docs.ts";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -168,6 +169,12 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/api/health", (c) => c.json({ ok: true }));
+app.get("/llms.txt", () => new Response(LLMS_TXT, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300" } }));
+app.get("/api/docs", () => new Response(LLMS_TXT, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300" } }));
+app.get("/api/openapi.json", (c) => {
+  c.header("cache-control", "public, max-age=300");
+  return c.json(OPENAPI_SPEC);
+});
 
 const filterOf = (c: { req: { query: (name: string) => string | undefined } }) =>
   readFilter({ source: c.req.query("source"), scope: c.req.query("scope") });

@@ -6,6 +6,13 @@ The UI is shadcn/ui (Tailwind and Radix): a dense sidebar on desktop, a separate
 
 Every screen reads the Worker API (`/api/overview`, `/api/issues`, `/api/agents`, and the rest). The web bundle does not ship a sample archive. `npm run db:seed` is a local database fixture only, and it refuses to run when `NODE_ENV` or `PM_ENV` is `production`. A manifest and icons let the site be added to a home screen as “Project Management”. There is no service worker.
 
+## API & Agent Documentation
+
+- **Full API reference:** [docs/api.md](docs/api.md)
+- **Live agent handbook (Markdown):** `GET https://projects.humza.website/llms.txt` (or `/api/docs`)
+- **OpenAPI 3.1 spec (JSON):** `GET https://projects.humza.website/api/openapi.json`
+- **Interactive API explorer:** `https://projects.humza.website/api-docs`
+
 ## Stack
 
 - `apps/web` — Vite and React, built to static assets

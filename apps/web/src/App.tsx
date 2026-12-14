@@ -34,6 +34,7 @@ const ReplayPage = lazy(() => import("@/views/replay").then((module) => ({ defau
 const DigestsPage = lazy(() => import("@/views/digests").then((module) => ({ default: module.DigestsPage })));
 const DigestWeekPage = lazy(() => import("@/views/digests").then((module) => ({ default: module.DigestWeekPage })));
 const AskPage = lazy(() => import("@/views/ask").then((module) => ({ default: module.AskPage })));
+const ApiDocsPage = lazy(() => import("@/views/api-docs").then((module) => ({ default: module.ApiDocsPage })));
 
 function PageRoute({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
@@ -75,6 +76,7 @@ export function App() {
           <Route path="pulls" element={<PageRoute><PullsPage /></PageRoute>} />
           <Route path="ci" element={<PageRoute><CiPage /></PageRoute>} />
           <Route path="pending" element={<PageRoute><PendingPage /></PageRoute>} />
+          <Route path="api-docs" element={<PageRoute><ApiDocsPage /></PageRoute>} />
         </Route>
       </Routes>
     </BrowserRouter>

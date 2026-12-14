@@ -57,6 +57,7 @@ const MORE_GROUPS = [
       { to: "/views", label: "Saved views" },
       { to: "/sources", label: "Sources" },
       { to: "/sync", label: "Sync" },
+      { to: "/api-docs", label: "API docs" },
       { to: "/achievements", label: "Achievements" },
       { to: "/galaxy", label: "Galaxy" },
     ],

@@ -45,6 +45,7 @@ import {
 import {
   AtSign,
   Ban,
+  BookOpen,
   CalendarRange,
   CircleCheck,
   Database,
@@ -111,6 +112,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { to: "/sources", label: "Sources", icon: Database, end: false, scoped: true },
       { to: "/sync", label: "Sync", icon: RefreshCw, end: false, scoped: true },
+      { to: "/api-docs", label: "API docs", icon: BookOpen, end: false, scoped: false },
     ],
   },
 ];
