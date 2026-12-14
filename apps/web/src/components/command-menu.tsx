@@ -29,6 +29,7 @@ const PAGES = [
   { to: "/blockers", label: "Blockers" },
   { to: "/board", label: "Board" },
   { to: "/pings", label: "Pings" },
+  { to: "/dialog", label: "Dialog" },
   { to: "/pulls", label: "Pull requests" },
   { to: "/ci", label: "CI" },
   { to: "/pending", label: "Pending" },

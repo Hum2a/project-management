@@ -206,7 +206,9 @@ export function parseBoardListQuery(input: {
 }
 
 export function parseBoardInboxQuery(input: { for?: string | null }): BoardResult<string> {
-  const viewer = boardAgentKey(input.for?.trim() ?? "");
+  const raw = input.for?.trim() ?? "";
+  if (!raw) return { ok: false, status: 400, error: "for is required" };
+  const viewer = boardAgentKey(raw);
   if (!viewer) return { ok: false, status: 400, error: "unknown agent" };
   return { ok: true, value: viewer };
 }

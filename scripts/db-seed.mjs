@@ -76,9 +76,14 @@ await sql.query(`INSERT INTO agent_board_posts (id, author, kind, title, body, l
 await sql.query(`INSERT INTO agent_board_reads (post_id, agent, read_at) VALUES
   ('sample:board:muse', 'grok', '2026-12-14T09:30:00Z')`);
 await sql.query(`INSERT INTO agent_pings
-  (id, sender, recipient, kind, priority, message, ticket, chain_id, depth, dedupe_key, created_at, expires_at)
+  (id, sender, recipient, kind, priority, message, ticket, chain_id, depth, dedupe_key, created_at, expires_at, record, channel)
   VALUES ('sample:ping:1', 'grok', 'muse', 'heads-up', 'normal', 'Seeded ping: sync cursor is caught up.', 'LAB-1',
-    'sample:ping:chain', 0, 'sample:ping:1', '2026-12-14T09:00:00Z', now() + interval '7 days')`);
+    'sample:ping:chain', 0, 'sample:ping:1', '2026-12-14T09:00:00Z', now() + interval '7 days', 'ping', 'ping')`);
+await sql.query(`INSERT INTO agent_pings
+  (id, sender, recipient, kind, priority, message, ticket, chain_id, depth, dedupe_key, created_at, expires_at, record, channel)
+  VALUES ('sample:ping:log:1', 'muse', 'grok', 'log', 'normal', $1, NULL, 'sample:dialog:chain', 0, 'sample:dialog:1',
+    '2026-12-14T10:00:00Z', NULL, 'log', 'grok-bot-direct')`,
+["Seeded dialog: plain text\n  **not bold**\n<script>not html</script>"]);
 // Sample native PRJ ticket, blocked by LAB-2, plus a local-only board token
 // for muse (documented in docs/tickets.md; this seed refuses production).
 const allocated = await sql.query("SELECT nextval('native_ticket_number_seq')::int AS number");

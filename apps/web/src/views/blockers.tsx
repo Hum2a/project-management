@@ -15,11 +15,22 @@ interface BlockerStatus {
   type: string | null;
 }
 
+interface BlockedPing {
+  id: string;
+  type?: string;
+  from: string;
+  to: string;
+  message: string;
+  ticket: string | null;
+  createdAt: string;
+}
+
 interface BlockersResponse {
   generatedAt: string;
   lastSyncAt: string | null;
   totals: { blocked: number; blocking: number };
   projects: { id: string | null; name: string | null; blocked: number; blocking: number }[];
+  pings?: BlockedPing[];
   paths: {
     roots: RootBlocker[];
     waiting: { ticket: ChainNode; paths: BlockerChainPath[] }[];
@@ -93,10 +104,12 @@ function AgentSection({
   agent,
   roots,
   waiting,
+  pings,
 }: {
   agent: string;
   roots: RootBlocker[];
   waiting: BlockersResponse["paths"]["waiting"];
+  pings: BlockedPing[];
 }) {
   return (
     <section className="flex flex-col gap-4" aria-label={agentLabel(agent === "unassigned" ? null : agent)}>
@@ -144,6 +157,29 @@ function AgentSection({
           ))}
         </CardContent>
       </Card>
+      {pings.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle><h3>Blocked pings</h3></CardTitle>
+            <CardDescription>Unread pings of kind blocked addressed to this agent. Reading them leaves the row in the dialog log.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {pings.map((ping) => (
+              <div key={ping.id} className="border-b pb-2 last:border-0">
+                <p className="text-sm">{agentLabel(ping.from)} → {agentLabel(ping.to)}</p>
+                <pre className="m-0 whitespace-pre-wrap break-words font-sans text-sm leading-5">{ping.message}</pre>
+                {ping.ticket ? (
+                  /^https?:\/\//i.test(ping.ticket) ? (
+                    <a className="text-sm underline" href={ping.ticket} target="_blank" rel="noreferrer">{ping.ticket}</a>
+                  ) : (
+                    <Link className="text-sm underline" to={`/issues/${encodeURIComponent(ping.ticket)}`}>{ping.ticket}</Link>
+                  )
+                ) : null}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
     </section>
   );
 }
@@ -167,9 +203,11 @@ export function BlockersPage() {
   if (data.error || !data.data) return <Page title="Blockers"><ErrorState message={data.error ?? "No data"} /></Page>;
 
   const body = data.data;
+  const pings = body.pings ?? [];
   const agents = [...new Set([
     ...body.paths.roots.map((root) => root.ticket.agent ?? "unassigned"),
     ...body.paths.waiting.map((row) => row.ticket.agent ?? "unassigned"),
+    ...pings.map((ping) => ping.to),
   ])].sort((a, b) => (a === "unassigned" ? 1 : b === "unassigned" ? -1 : a.localeCompare(b)));
   const shown = agent ? agents.filter((key) => key === agent) : agents;
 
@@ -279,6 +317,7 @@ export function BlockersPage() {
           agent={key}
           roots={body.paths.roots.filter((root) => (root.ticket.agent ?? "unassigned") === key)}
           waiting={body.paths.waiting.filter((row) => (row.ticket.agent ?? "unassigned") === key)}
+          pings={pings.filter((ping) => ping.to === key)}
         />
       ))}
       <p className="text-xs text-muted-foreground">

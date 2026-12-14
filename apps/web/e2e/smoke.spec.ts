@@ -74,6 +74,24 @@ test("board page loads and keeps filters in the URL", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
+test("dialog page renders bot messages as plain text", async ({ page }) => {
+  await page.goto("/dialog");
+  await expect(page.getByRole("heading", { name: "Dialog" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Dialog" }).first()).toBeVisible();
+  const body = page.getByTestId("dialog-body").filter({ hasText: "**not bold**" });
+  await expect(body).toBeVisible();
+  await expect(body).toContainText("Seeded dialog: plain text");
+  await expect(body.locator("strong")).toHaveCount(0);
+  await expect(body.locator("script")).toHaveCount(0);
+  await expect(body).toHaveCSS("white-space", "pre-wrap");
+  await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible();
+  await page.getByLabel("Dialog agent").selectOption("muse");
+  await page.getByLabel("Pair with").selectOption("grok");
+  await expect(page).toHaveURL(/agent=muse/);
+  await expect(page).toHaveURL(/with=grok/);
+  await expect(page.getByText("Seeded dialog: plain text")).toBeVisible();
+});
+
 test("pings inbox shows unread badge and keeps agent in the URL", async ({ page }) => {
   await page.goto("/pings?agent=muse");
   await expect(page.getByRole("heading", { name: "Pings" })).toBeVisible();

@@ -14,6 +14,7 @@ const IssuesPage = lazy(() => import("@/views/issues").then((module) => ({ defau
 const BlockersPage = lazy(() => import("@/views/blockers").then((module) => ({ default: module.BlockersPage })));
 const BoardPage = lazy(() => import("@/views/board").then((module) => ({ default: module.BoardPage })));
 const PingsPage = lazy(() => import("@/views/pings").then((module) => ({ default: module.PingsPage })));
+const DialogPage = lazy(() => import("@/views/dialog").then((module) => ({ default: module.DialogPage })));
 const IssuePage = lazy(() => import("@/views/issue").then((module) => ({ default: module.IssuePage })));
 const SyncPage = lazy(() => import("@/views/sync").then((module) => ({ default: module.SyncPage })));
 const SavedViewsPage = lazy(() => import("@/views/saved-views").then((module) => ({ default: module.SavedViewsPage })));
@@ -57,6 +58,7 @@ export function App() {
           <Route path="blockers" element={<PageRoute><BlockersPage /></PageRoute>} />
           <Route path="board" element={<PageRoute><BoardPage /></PageRoute>} />
           <Route path="pings" element={<PageRoute><PingsPage /></PageRoute>} />
+          <Route path="dialog" element={<PageRoute><DialogPage /></PageRoute>} />
           <Route path="issues/*" element={<PageRoute><IssuePage /></PageRoute>} />
           <Route path="sync" element={<PageRoute><SyncPage /></PageRoute>} />
           <Route path="views" element={<PageRoute><SavedViewsPage /></PageRoute>} />

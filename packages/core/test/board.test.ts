@@ -141,6 +141,8 @@ describe("board validation", () => {
       ok: true,
       value: { author: "grok", viewer: "muse", kind: "done", unread: true, since: "2026-12-01T00:00:00.000Z" },
     });
+    expect(parseBoardInboxQuery({})).toEqual({ ok: false, status: 400, error: "for is required" });
+    expect(parseBoardInboxQuery({ for: "  " })).toEqual({ ok: false, status: 400, error: "for is required" });
     expect(parseBoardInboxQuery({ for: "mudkip" })).toEqual({ ok: true, value: "grok" });
     expect(parseBoardInboxQuery({ for: "not-a-bot" })).toEqual({ ok: false, status: 400, error: "unknown agent" });
     expect(parseMarkRead({ all: true, post_ids: ["abc"] }, "grok")).toMatchObject({ ok: false, error: "pass post_ids or all, not both" });

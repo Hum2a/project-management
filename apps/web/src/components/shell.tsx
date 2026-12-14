@@ -53,6 +53,7 @@ import {
   Newspaper,
   Orbit,
   RefreshCw,
+  ScrollText,
   Trophy,
   Workflow,
 } from "lucide-react";
@@ -74,6 +75,7 @@ const NAV: { to: string; label: string; icon: NavIcon; end: boolean }[] = [
   { to: "/blockers", label: "Blockers", icon: Ban, end: false },
   { to: "/board", label: "Board", icon: MessagesSquare, end: false },
   { to: "/pings", label: "Pings", icon: AtSign, end: false },
+  { to: "/dialog", label: "Dialog", icon: ScrollText, end: false },
   { to: "/pulls", label: "Pull requests", icon: GitPullRequest, end: false },
   { to: "/ci", label: "CI", icon: CircleCheck, end: false },
   { to: "/pending", label: "Pending", icon: Inbox, end: false },
