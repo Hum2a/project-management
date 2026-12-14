@@ -1356,6 +1356,19 @@ export async function dataQuality(sql: Sql) {
   };
 }
 
+const BLOCKERS_CACHE_MS = 30_000;
+const blockersCache = new Map<string, { expires: number; body: BlockersReport }>();
+
+function cachedBlockers(key: string): BlockersReport | null {
+  const hit = blockersCache.get(key);
+  if (!hit) return null;
+  if (hit.expires <= Date.now()) {
+    blockersCache.delete(key);
+    return null;
+  }
+  return hit.body;
+}
+
 const OPEN_BLOCKED_SQL = `i.blocked
   AND i.deleted_at IS NULL
   AND COALESCE(i.state_type, '') NOT IN ('completed', 'canceled')
@@ -1369,6 +1382,10 @@ export async function blockersReport(
   filter: { agent: string | null; project: string | null },
   now = new Date(),
 ): Promise<BlockersReport> {
+  const cacheKey = `${filter.agent ?? ""}\0${filter.project ?? ""}`;
+  const cached = cachedBlockers(cacheKey);
+  if (cached) return cached;
+
   const [syncRows, matched] = await Promise.all([
     sql`SELECT updated_at FROM sync_state WHERE id = 1`,
     filter.project
@@ -1378,7 +1395,7 @@ export async function blockersReport(
   const lastSyncAt = text(syncRows[0]?.updated_at);
   const projectIds = matched == null ? null : matched.map((row) => String(row.id));
   if (projectIds && projectIds.length === 0) {
-    return buildBlockersReport({
+    return storeBlockers(cacheKey, buildBlockersReport({
       issues: [],
       edges: [],
       generatedAt: now.toISOString(),
@@ -1386,7 +1403,7 @@ export async function blockersReport(
       agent: filter.agent,
       project: filter.project,
       projectIds,
-    });
+    }));
   }
 
   const [issueRows, edgeRows] = await Promise.all([
@@ -1442,7 +1459,7 @@ export async function blockersReport(
     blockerId: text(row.blocker_id) ?? "",
     blockedId: text(row.blocked_id) ?? "",
   }));
-  return buildBlockersReport({
+  return storeBlockers(cacheKey, buildBlockersReport({
     issues,
     edges,
     generatedAt: now.toISOString(),
@@ -1450,7 +1467,16 @@ export async function blockersReport(
     agent: filter.agent,
     project: filter.project,
     projectIds,
-  });
+  }));
+}
+
+function storeBlockers(key: string, body: BlockersReport): BlockersReport {
+  blockersCache.set(key, { expires: Date.now() + BLOCKERS_CACHE_MS, body });
+  if (blockersCache.size > 32) {
+    const oldest = [...blockersCache.entries()].sort((a, b) => a[1].expires - b[1].expires)[0];
+    if (oldest) blockersCache.delete(oldest[0]);
+  }
+  return body;
 }
 
 export async function syncHealth(sql: Sql) {

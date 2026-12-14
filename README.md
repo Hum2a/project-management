@@ -155,7 +155,7 @@ A ticket counts as blocked when `issues.blocked` is true. That flag is set at sy
 
 `agent:mudkip` is reported as grok and `agent:turtwig` as muse. Tickets with no agent label are under `unassigned`, not inside `agents`. For each agent, `blocked` is how many of its open tickets are blocked, and `blocking` is how many of its open tickets block at least one other open blocked ticket. A blocked ticket lists each blocker (`blockedBy`: identifier, title, status, agent). A blocking ticket lists the open blocked tickets it holds up (`blocks`), including that ticket’s agent, so the owner can be asked to unblock them. `projects` counts those same tickets per project. `generatedAt` is when the response was built. `lastSyncAt` is `sync_state.updated_at`.
 
-`?agent=` takes a key (`grok`), a label (`agent:grok`), or an alias (`mudkip`). `unassigned`, `none`, `unlabeled`, and `unlabelled` return only the unlabelled group. `?project=` matches a project id, slug, or name. Both filters narrow the counts. The response uses the same `ETag` and `Cache-Control: private, no-cache` as the other reads. A repeat with `If-None-Match` is a 304.
+`?agent=` takes a key (`grok`), a label (`agent:grok`), or an alias (`mudkip`). `unassigned`, `none`, `unlabeled`, and `unlabelled` return only the unlabelled group. `?project=` matches a project id, slug, or name. Both filters narrow the counts. The worker reuses each response for 30 seconds, so `generatedAt` stays put and a matching `If-None-Match` is a 304. `Cache-Control` stays `private, no-cache`, the same as the other reads, so shared caches do not store it.
 
 ```bash
 curl -sS 'https://projects.humza.website/api/blockers'
