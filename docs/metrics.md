@@ -7,7 +7,7 @@ Definitions match `packages/core/src/metrics.ts`, `packages/core/src/agents.ts`,
 | Cycle time | Median of completion minus the earliest “Picked up by” comment. | Missing pickup, or completion before pickup, is excluded. |
 | Lead time | Median of completion minus creation. | Deleted issues are excluded. Archived completed issues still count. |
 | Stale | In progress, state name does not contain “review”, and the later of `updated_at` and `started_at` is older than 7 days. | Review issues are not stale. |
-| Blocked | `issues.blocked` is true. | Clearing the relation in Linear clears it on the next sync. |
+| Blocked | `issues.blocked` is true. | Clearing the relation in Linear clears it on the next sync. `GET /api/blockers` counts the flag on open tickets only (not deleted, not completed, not canceled, counted in dashboard stats). The overview tile also includes completed and canceled rows that are still flagged. |
 | In review | Current state is started and the name contains “review”. | The flow chart uses state-change history instead of the current name. If an issue has no state events, the current name is the fallback. |
 | Streak | Consecutive London calendar days with a completion, ending today, or yesterday if today has none. | Canceled and deleted completions are excluded. |
 | ETA | Remaining open issues divided by mean weekly completions over the last four weeks. | Zero velocity leaves the date empty. |

@@ -1,4 +1,5 @@
 import { hmacSha256Hex } from "@pm/core";
+import pg from "pg";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
 import { scheduledShouldSync } from "../src/sync.ts";
@@ -17,6 +18,13 @@ describe("ticket deep links and sync retry", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("location")).toBeNull();
     expect(await response.text()).toBe("asset");
+  });
+
+  it("rejects a blocker agent filter that is not a key", async () => {
+    const response = await call("/api/blockers?agent=bad%20key");
+    expect(response.status).toBe(400);
+    const body = await response.json() as { error: string };
+    expect(body.error).toBe("invalid agent");
   });
 
   it("retries a finished cursor while a source error is stored", () => {
@@ -88,5 +96,98 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
 
     const limited = await call("/api/linear/webhook", { method: "POST", body: raw, headers: { "cf-connecting-ip": "203.0.113.9", "linear-signature": "00" } });
     expect([401, 429]).toContain(limited.status);
+  });
+
+  it("returns open blockers grouped by agent, including the seeded block and a fixture", async () => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    const reset = async () => {
+      await client.query("DELETE FROM issue_relations WHERE id LIKE 'test:blockers:%' OR issue_id LIKE 'test:blockers:%'");
+      await client.query("DELETE FROM issues WHERE id LIKE 'test:blockers:%'");
+      await client.query("DELETE FROM projects WHERE id LIKE 'test:blockers:%'");
+    };
+    try {
+      await reset();
+      await client.query(
+        `INSERT INTO projects (id, name, slug, raw) VALUES ('test:blockers:project', 'Blocker Fixture', 'blocker-fixture', '{}')`,
+      );
+      await client.query(
+        `INSERT INTO issues (id, identifier, display_id, title, state_name, state_type, agent_key, project_id, url, blocked, kind)
+         VALUES
+           ('test:blockers:blocked', 'FIX-1', 'linear:FIX-1', 'Alias blocked', 'In Progress', 'started', 'mudkip', 'test:blockers:project', 'https://example.test/fix-1', true, 'issue'),
+           ('test:blockers:blocker', 'FIX-2', 'github:Hum2a/kart-party#42', 'GitHub blocker', 'Todo', 'unstarted', 'persona-bot', 'test:blockers:project', 'https://example.test/fix-2', false, 'issue'),
+           ('test:blockers:done', 'FIX-3', 'linear:FIX-3', 'Finished blocked', 'Done', 'completed', 'grok', 'test:blockers:project', 'https://example.test/fix-3', true, 'issue'),
+           ('test:blockers:pr', 'FIX-4', 'github:Hum2a/kart-party#99', 'Pull request', 'In Progress', 'started', 'grok', 'test:blockers:project', 'https://example.test/fix-4', true, 'pull_request'),
+           ('test:blockers:none', 'FIX-5', 'linear:FIX-5', 'No agent label', 'Backlog', 'backlog', NULL, NULL, 'https://example.test/fix-5', true, 'issue')`,
+      );
+      await client.query(
+        `INSERT INTO issue_relations (id, issue_id, related_issue_id, type, direction) VALUES
+           ('test:blockers:rel-in', 'test:blockers:blocked', 'test:blockers:blocker', 'blocks', 'incoming'),
+           ('test:blockers:rel-out', 'test:blockers:blocker', 'test:blockers:blocked', 'blocks', 'outgoing')`,
+      );
+
+      const grokResponse = await call("/api/blockers?agent=mudkip");
+      expect(grokResponse.status).toBe(200);
+      expect(grokResponse.headers.get("cache-control")).toContain("private");
+      expect(grokResponse.headers.get("etag")).toBeTruthy();
+      const grokBody = await grokResponse.json() as {
+        generatedAt: string;
+        filters: { agent: string | null };
+        totals: { blocked: number; blocking: number };
+        agents: { agent: string; blocked: number; blocking: number; blockedTickets: { identifier: string; blockedBy: { identifier: string; agent: string | null }[] }[] }[];
+        unassigned: { blocked: number };
+      };
+      expect(grokBody.filters.agent).toBe("grok");
+      expect(Number.isNaN(Date.parse(grokBody.generatedAt))).toBe(false);
+      expect(grokBody.agents.map((group) => group.agent)).toEqual(["grok"]);
+      expect(grokBody.totals).toEqual({ blocked: 1, blocking: 0 });
+      expect(grokBody.unassigned.blocked).toBe(0);
+      const alias = grokBody.agents[0]?.blockedTickets.find((ticket) => ticket.identifier === "linear:FIX-1");
+      expect(alias?.blockedBy).toEqual([
+        expect.objectContaining({ identifier: "github:Hum2a/kart-party#42", agent: "persona-bot" }),
+      ]);
+      expect(JSON.stringify(grokBody)).not.toContain("linear:FIX-3");
+      expect(JSON.stringify(grokBody)).not.toContain("kart-party#99");
+
+      const blockerResponse = await call("/api/blockers?agent=persona-bot");
+      const blockerBody = await blockerResponse.json() as {
+        agents: { blockingTickets: { identifier: string; blocks: { identifier: string; agent: string | null }[] }[] }[];
+      };
+      expect(blockerBody.agents[0]?.blockingTickets[0]).toMatchObject({
+        identifier: "github:Hum2a/kart-party#42",
+        blocks: [expect.objectContaining({ identifier: "linear:FIX-1", agent: "grok" })],
+      });
+
+      const unassignedResponse = await call("/api/blockers?agent=unassigned");
+      const unassignedBody = await unassignedResponse.json() as {
+        agents: unknown[];
+        unassigned: { blockedTickets: { identifier: string; blockedBy: unknown[] }[] };
+      };
+      expect(unassignedBody.agents).toEqual([]);
+      expect(unassignedBody.unassigned.blockedTickets.some((ticket) => ticket.identifier === "linear:FIX-5" && ticket.blockedBy.length === 0)).toBe(true);
+
+      const projectResponse = await call("/api/blockers?project=Blocker%20Fixture");
+      const projectBody = await projectResponse.json() as { totals: { blocked: number }; projects: { name: string | null; blocked: number }[] };
+      expect(projectBody.projects.some((project) => project.name === "Blocker Fixture" && project.blocked >= 1)).toBe(true);
+      expect(JSON.stringify(projectBody)).not.toContain("linear:LAB-4");
+
+      const missed = await call("/api/blockers?project=does-not-exist");
+      const missedBody = await missed.json() as { totals: { blocked: number; blocking: number }; agents: unknown[] };
+      expect(missed.status).toBe(200);
+      expect(missedBody.totals).toEqual({ blocked: 0, blocking: 0 });
+      expect(missedBody.agents).toEqual([]);
+
+      const dotResponse = await call("/api/blockers?agent=dot");
+      const dotBody = await dotResponse.json() as {
+        agents: { blockedTickets: { identifier: string; blockedBy: { identifier: string; agent: string | null }[] }[] }[];
+      };
+      const seeded = dotBody.agents[0]?.blockedTickets.find((ticket) => ticket.identifier === "linear:LAB-4");
+      expect(seeded?.blockedBy).toEqual([
+        expect.objectContaining({ identifier: "linear:LAB-2", agent: "muse" }),
+      ]);
+    } finally {
+      await reset();
+      await client.end();
+    }
   });
 });

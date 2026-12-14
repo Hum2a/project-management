@@ -104,6 +104,18 @@ export {
   runSyncSlice,
 } from "./linear.ts";
 export { classifySearch, headlineOptions, likePattern, splitMarks } from "./search-text.ts";
+export { buildBlockersReport, isOpenDashboardTicket, parseBlockerFilters } from "./blockers.ts";
+export type {
+  AgentBlockerGroup,
+  BlockedTicket,
+  BlockerEdgeInput,
+  BlockerIssueInput,
+  BlockerParty,
+  BlockerStatus,
+  BlockersReport,
+  BlockingTicket,
+  ProjectBlockerCount,
+} from "./blockers.ts";
 export { relationFromSide, relationRole } from "./relations.ts";
 export {
   agentsAt,

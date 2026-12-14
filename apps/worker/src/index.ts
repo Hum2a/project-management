@@ -5,6 +5,7 @@ import {
   assertFreshTimestamp,
   bearerToken,
   digestForceFlag,
+  parseBlockerFilters,
   parseWebhook,
   receiptReplayAction,
   readWebhookTimestamp,
@@ -27,6 +28,7 @@ import { publicError } from "./env.ts";
 import {
   activity,
   agentProfile,
+  blockersReport,
   agents,
   ciReport,
   dataQuality,
@@ -146,6 +148,11 @@ app.get("/api/projects/:id", async (c) => {
   return c.json(detail);
 });
 app.get("/api/insights", (c) => withDb(c, (sql) => insights(sql, filterOf(c))));
+app.get("/api/blockers", (c) => {
+  const parsed = parseBlockerFilters({ agent: c.req.query("agent"), project: c.req.query("project") });
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  return withDb(c, (sql) => blockersReport(sql, parsed));
+});
 app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, readScope(c), filterOf(c))));
 app.get("/api/activity", (c) =>
   withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40), readScope(c), filterOf(c))),
