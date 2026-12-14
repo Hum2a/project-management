@@ -121,8 +121,8 @@ export function IssuePage() {
                     <span className="tabular-nums">{formatWhenTime(comment.createdAt)}</span>
                   </div>
                   {comment.body ? <Markdown value={comment.body} /> : null}
-                  {data.native && !comment.deletedAt && comment.authorAgent &&
-                  (comment.authorAgent === storedAgentKey() || storedAgentKey() === "humza") ? (
+                  {/* PRJ-204: comment moderation is open to any agent. */}
+                  {data.native && !comment.deletedAt && comment.authorAgent && storedAgentKey() ? (
                     <NativeCommentActions ticketKey={data.native.key} commentId={comment.id} body={comment.body ?? ""} />
                   ) : null}
                 </div>
