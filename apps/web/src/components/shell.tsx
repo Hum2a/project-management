@@ -18,7 +18,7 @@ import { SourceFilter } from "@/components/source-filter";
 import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { api, useApi } from "@/lib/api";
-import { withScope, writeAgent, writeRange } from "@/lib/scope";
+import { shellAgentChange, shellAgentValue, withScope, writeAgent, writeRange } from "@/lib/scope";
 import type { MetaResponse, SavedView } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -279,7 +279,14 @@ function DesktopShell() {
               <Input className="h-8 w-36" type="date" aria-label="To" value={params.get("to") ?? ""} onChange={(event) => setParams(writeRange(params, "custom", params.get("from") ?? "", event.target.value))} />
             </>
           ) : null}
-          <Select value={params.get("agent") ?? "all"} onValueChange={(value) => setParams(writeAgent(params, value))}>
+          <Select
+            value={shellAgentValue(params.get("agent"), meta.data?.agents ?? [])}
+            onValueChange={(value) => {
+              const next = shellAgentChange(params.get("agent"), meta.data?.agents ?? [], value);
+              if (next === null) return;
+              setParams(writeAgent(params, next));
+            }}
+          >
             <SelectTrigger size="sm" className="w-[9rem]" aria-label="Agent">
               <SelectValue placeholder="All agents" />
             </SelectTrigger>
