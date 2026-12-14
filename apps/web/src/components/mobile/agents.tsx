@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { AgentMark } from "@/components/agent-mark";
 import { MobileFrame } from "@/components/mobile-frame";
@@ -5,15 +6,16 @@ import { agentLabel } from "@/lib/agents";
 import { delta, formatDuration } from "@/lib/format";
 import type { AgentRow } from "@/lib/types";
 
-export function MobileAgents({ agents }: { agents: AgentRow[] }) {
+export function MobileAgents({ agents, top }: { agents: AgentRow[]; top?: ReactNode }) {
   return (
     <MobileFrame title="Agents" description="Attributed from the agent label group.">
-      <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2">
+      {top ? <div className="mb-3">{top}</div> : null}
+      <div className="flex flex-col gap-3">
         {agents.map((agent) => (
           <Link
             key={agent.agentKey}
             to={`/agents/${encodeURIComponent(agent.agentKey)}`}
-            className="flex w-[78%] shrink-0 snap-start flex-col gap-3 rounded-2xl border p-4"
+            className="flex min-w-0 flex-col gap-3 rounded-2xl border p-4"
           >
             <span className="flex items-center gap-3">
               <AgentMark agentKey={agent.agentKey} className="size-11 text-sm" />

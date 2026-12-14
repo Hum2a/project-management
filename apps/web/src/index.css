@@ -303,6 +303,11 @@ html[data-reduced-motion="true"] .page-header-effect {
   .markdown code { font-family: ui-monospace, monospace; font-size: 0.85em; }
   .markdown pre { overflow-x: auto; border-radius: 0.5rem; background: var(--muted); padding: 0.75rem; }
   .markdown blockquote { border-left: 2px solid var(--border); padding-left: 0.75rem; color: var(--muted-foreground); }
+  .markdown { overflow-wrap: anywhere; }
+  .markdown img { max-width: 100%; height: auto; }
   .markdown table { width: 100%; border-collapse: collapse; }
+  @media (max-width: 767px) {
+    .markdown table { display: block; overflow-x: auto; }
+  }
   .markdown th, .markdown td { border: 1px solid var(--border); padding: 0.25rem 0.5rem; text-align: left; }
 }

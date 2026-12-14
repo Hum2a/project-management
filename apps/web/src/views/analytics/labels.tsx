@@ -26,7 +26,7 @@ export function LabelsSection({ data }: { data: InsightsResponse }) {
           completions.
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-4 text-sm lg:grid-cols-3">
+      <CardContent className="grid grid-cols-1 gap-4 text-sm lg:grid-cols-3">
         <div>
           <p className="mb-1 text-xs font-medium text-muted-foreground">Over time (by month)</p>
           {result.byMonth.slice(-12).map((row) => (

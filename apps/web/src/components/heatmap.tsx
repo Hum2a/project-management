@@ -55,6 +55,10 @@ export function Heatmap({
   const [picked, setPicked] = useState<string | null>(null);
   useEffect(() => {
     const node = scroller.current;
+    if (node) node.scrollLeft = node.scrollWidth;
+  }, [weeks.length]);
+  useEffect(() => {
+    const node = scroller.current;
     if (!node || !windowWeeks) return;
     const observer = new ResizeObserver(() => setWidth(node.clientWidth));
     observer.observe(node);

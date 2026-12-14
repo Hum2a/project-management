@@ -67,7 +67,7 @@ export function PullsPage() {
           <option value="closed">Closed</option>
         </select>
       </div>
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Card>
           <CardHeader><CardTitle>Opened and merged</CardTitle></CardHeader>
           <CardContent>

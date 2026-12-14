@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { IssueMeta } from "@/components/issue-row";
 import { MobileFrame } from "@/components/mobile-frame";
@@ -31,6 +31,7 @@ export function MobileIssues({
   total,
   page,
   pages,
+  top,
 }: {
   params: URLSearchParams;
   setParams: (next: URLSearchParams) => void;
@@ -39,6 +40,7 @@ export function MobileIssues({
   total: number;
   page: number;
   pages: number;
+  top?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(() => new URLSearchParams(params));
@@ -66,6 +68,7 @@ export function MobileIssues({
 
   return (
     <MobileFrame title="Issues" description={`${total} from the archive`}>
+      {top ? <div className="mb-3">{top}</div> : null}
       <a className="mb-3 inline-flex min-h-11 items-center text-sm underline" href={issuesCsvHref(params)}>Export CSV</a>
       <div className="flex gap-2 overflow-x-auto pb-3">
         {CHIPS.map((chip) => (

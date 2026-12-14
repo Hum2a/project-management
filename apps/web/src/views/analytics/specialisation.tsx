@@ -41,7 +41,7 @@ export function SpecialisationSection({ data }: { data: InsightsResponse }) {
         <CardTitle>Agent specialisation</CardTitle>
         <CardDescription>What each agent mostly completes: project mix and type-label mix, compared across agents.</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-4 lg:grid-cols-2">
+      <CardContent className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {rows.length === 0 ? <p className="text-muted-foreground">No completions yet.</p> : null}
         {rows.map((row) => (
           <div key={row.agentKey} className="flex flex-col gap-2">

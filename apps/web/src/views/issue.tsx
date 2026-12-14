@@ -50,7 +50,7 @@ export function IssuePage() {
           <Badge key={label.id ?? label.name} variant="outline">{label.name}</Badge>
         ))}
       </div>
-      <div className="grid gap-2 text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2 text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
         <span>Created {formatWhenTime(data.createdAt)}</span>
         <span>Picked up {formatWhenTime(data.pickedUpAt)}</span>
         <span>Completed {formatWhenTime(data.completedAt)}</span>
@@ -124,7 +124,7 @@ export function IssuePage() {
           })}
         </CardContent>
       </Card>
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Comments</CardTitle>
@@ -184,7 +184,7 @@ function Relations({ relations }: { relations: NonNullable<IssueDetail["relation
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {blocks.length > 0 || blockedBy.length > 0 ? (
-          <div className="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-start" role="region" aria-label="Dependency graph">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-start" role="region" aria-label="Dependency graph">
             <RelationList title="Blocked by" rows={blockedBy} />
             <span className="hidden text-center text-xs text-muted-foreground sm:block">read only</span>
             <RelationList title="Blocks" rows={blocks} />

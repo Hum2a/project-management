@@ -49,7 +49,7 @@ export function FlowPage() {
           {velocitySeries.length > 0 ? <StackedBarChart data={velocitySeries} series={velocityAgents} /> : null}
         </CardContent>
       </Card>
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Cycle time</CardTitle>
@@ -150,7 +150,7 @@ export function FlowPage() {
           )}
         </CardContent>
       </Card>
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Created vs completed</CardTitle>
@@ -215,7 +215,7 @@ export function FlowPage() {
           ))}
         </CardContent>
       </Card>
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <IssueCard title="Stale in progress" issues={data.stale} empty="Nothing has sat in progress for more than 7 days." />
         <IssueCard title="Blocked" issues={data.blocked} empty="No blocked issues." />
       </div>

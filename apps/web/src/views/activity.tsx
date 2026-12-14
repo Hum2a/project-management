@@ -29,7 +29,7 @@ export function ActivityPage() {
   const last = events.at(-1)?.occurredAt;
   return (
     <Page title="Activity" description="Times are shown in Europe/London.">
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Hour of day</CardTitle>
