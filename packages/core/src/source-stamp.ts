@@ -3,44 +3,47 @@ import type { ChangeSet } from "./types.ts";
 
 const LINEAR = { sourceId: "linear", sourceKind: "linear" };
 
+/** Which Linear workspace a changeset belongs to. Omit it for the original workspace. */
+export interface LinearSourceStamp {
+  sourceId: string;
+  slug: string;
+}
+
+interface Stamped {
+  sourceId?: string | null;
+  sourceKind?: string | null;
+  externalId?: string | null;
+  id?: string;
+}
+
 /** Fill source columns on a Linear changeset without overwriting an explicit source. */
-export function stampLinearSource(change: ChangeSet): ChangeSet {
-  for (const team of change.teams) {
-    team.sourceId ??= LINEAR.sourceId;
-    team.sourceKind ??= LINEAR.sourceKind;
-    team.externalId ??= team.id;
-  }
-  for (const user of change.users) {
-    user.sourceId ??= LINEAR.sourceId;
-    user.sourceKind ??= LINEAR.sourceKind;
-    user.externalId ??= user.id;
-  }
-  for (const project of change.projects) {
-    project.sourceId ??= LINEAR.sourceId;
-    project.sourceKind ??= LINEAR.sourceKind;
-    project.externalId ??= project.id;
-  }
-  for (const label of change.labels) {
-    label.sourceId ??= LINEAR.sourceId;
-    label.sourceKind ??= LINEAR.sourceKind;
-    label.externalId ??= label.id;
-  }
+export function stampLinearSource(change: ChangeSet, workspace?: LinearSourceStamp | null): ChangeSet {
+  const sourceId = workspace?.sourceId ?? LINEAR.sourceId;
+  const force = Boolean(workspace?.slug);
+  const fill = (row: Stamped, externalId?: string | null) => {
+    if (force) {
+      row.sourceId = sourceId;
+      row.sourceKind = LINEAR.sourceKind;
+    } else {
+      row.sourceId ??= sourceId;
+      row.sourceKind ??= LINEAR.sourceKind;
+    }
+    if (externalId !== undefined) row.externalId ??= externalId;
+  };
+  for (const team of change.teams) fill(team, team.id);
+  for (const user of change.users) fill(user, user.id);
+  for (const project of change.projects) fill(project, project.id);
+  for (const label of change.labels) fill(label, label.id);
   for (const issue of change.issues) {
-    issue.sourceId ??= LINEAR.sourceId;
-    issue.sourceKind ??= LINEAR.sourceKind;
-    issue.externalId ??= issue.id;
-    issue.displayId ??= linearDisplayId(issue.identifier ?? issue.id);
+    fill(issue, issue.id);
+    if (workspace?.slug) issue.displayId = linearDisplayId(issue.identifier ?? issue.id, workspace.slug);
+    else issue.displayId ??= linearDisplayId(issue.identifier ?? issue.id);
     issue.kind ??= "issue";
     if (issue.countsInStats == null) issue.countsInStats = true;
   }
-  for (const comment of change.comments) {
-    comment.sourceId ??= LINEAR.sourceId;
-    comment.sourceKind ??= LINEAR.sourceKind;
-    comment.externalId ??= comment.id;
-  }
+  for (const comment of change.comments) fill(comment, comment.id);
   for (const event of change.events) {
-    event.sourceId ??= LINEAR.sourceId;
-    event.sourceKind ??= LINEAR.sourceKind;
+    fill(event);
     event.raw ??= event.payload;
   }
   return change;

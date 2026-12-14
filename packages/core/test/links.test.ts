@@ -37,6 +37,19 @@ describe("link detection", () => {
     });
     const kinds = links.map((link) => `${link.linkType}:${link.toTicket}:${link.detectedBy}`);
     expect(kinds).toContain("references:linear:MUD-134:pr_title");
+    const preferred = linksFromPullRequest({
+      fromId: "github:Hum2a/kart-party#9",
+      repo: "Hum2a/kart-party",
+      title: "ENG-15",
+      body: null,
+      branch: null,
+      known: [
+        { id: "ls-15", identifier: "ENG-15", displayId: "linear:lifesmart:ENG-15", title: "LifeSmart", url: null, sourceKind: "linear" },
+        { id: "mud-15", identifier: "ENG-15", displayId: "linear:ENG-15", title: "Original", url: null, sourceKind: "linear" },
+      ],
+    });
+    expect(preferred.some((link) => link.toTicket === "mud-15")).toBe(true);
+    expect(preferred.some((link) => link.toTicket === "ls-15")).toBe(false);
     expect(kinds).toContain("implements:linear:MUD-134:pr_branch");
     expect(kinds).toContain("closes:github:Hum2a/kart-party#4:closing_keyword");
     expect(kinds).toContain("references:linear:LAB-2:commit_message");

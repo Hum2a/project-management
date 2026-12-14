@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupIssues, pageLimit, parseReorderIds, parseSavedViewBody } from "../src/saved-views.ts";
+import { groupIssues, issuePageSize, pageLimit, parseReorderIds, parseSavedViewBody } from "../src/saved-views.ts";
 
 const id = "11111111-1111-4111-8111-111111111111";
 
@@ -19,6 +19,12 @@ describe("saved views", () => {
     expect(pageLimit("200")).toBe(200);
     expect(pageLimit("201")).toBe(40);
     expect(pageLimit("nope")).toBe(40);
+    expect(issuePageSize({})).toBe(40);
+    expect(issuePageSize({ pageSize: "100" })).toBe(100);
+    expect(issuePageSize({ pageSize: "500" })).toBe(100);
+    expect(issuePageSize({ limit: "80" })).toBe(80);
+    expect(issuePageSize({ pageSize: "100", limit: "10" })).toBe(100);
+    expect(issuePageSize({ pageSize: "0" })).toBe(40);
   });
 
   it("orders board columns by Linear state type and keeps cards in place", () => {

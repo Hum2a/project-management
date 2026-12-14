@@ -23,7 +23,7 @@ Read routes live in `apps/worker/src/read.ts`. They aggregate issues, events, an
 
 Before issue extras run, the worker adds up to 20 issues whose history is missing or starts later than `created_at`. History writes use `(source, external_id)`, so a retry does not duplicate events.
 
-Webhooks hit `POST /api/linear/webhook`. The signature and timestamp are checked before any write. Receipts are stored first with `applied = false`, then the changeset is applied.
+Webhooks hit `POST /api/linear/webhook`. The signature and timestamp are checked before any write. Receipts are stored first with `applied = false`, then the changeset is applied. A second Linear workspace uses `POST /api/linear/webhook/<slug>` (LifeSmart: `/api/linear/webhook/lifesmart`) and is stored on `source_id` `linear:<slug>` with display id `linear:<slug>:ENG-15`. The original workspace stays `linear` / `linear:MUD-134`. `GET /api/issues` accepts `pageSize` up to 100.
 
 ## Reconciliation
 

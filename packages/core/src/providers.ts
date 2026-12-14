@@ -10,7 +10,7 @@ import {
 } from "./linear.ts";
 import type { ProviderInput, ProviderPage, TicketProvider } from "./provider.ts";
 import { verifyGithubSignature, verifyLinearSignature } from "./signature.ts";
-import { stampLinearSource } from "./source-stamp.ts";
+import { stampLinearSource, type LinearSourceStamp } from "./source-stamp.ts";
 import { emptyChangeSet, type SyncCursor } from "./types.ts";
 import { parseWebhook } from "./webhook.ts";
 
@@ -50,6 +50,12 @@ function mergeBatches(result: { batches: { issues: unknown[] }[] }): ReturnType<
   return change;
 }
 
+function linearWorkspaceStamp(input: ProviderInput): LinearSourceStamp | undefined {
+  const slug = str(input.source.config.workspace);
+  if (!slug) return undefined;
+  return { sourceId: input.source.id, slug };
+}
+
 export const linearProvider: TicketProvider = {
   kind: "linear",
   async fetchBackfillPage(input: ProviderInput): Promise<ProviderPage> {
@@ -62,6 +68,7 @@ export const linearProvider: TicketProvider = {
       catalog: input.catalog,
       maxRequests: input.maxRequests ?? 6,
       now: input.now,
+      workspace: linearWorkspaceStamp(input),
     });
     const next: SyncCursor = result.cursor.phase === "github" ? { ...result.cursor, phase: "done" } : result.cursor;
     return {
@@ -103,7 +110,7 @@ export const linearProvider: TicketProvider = {
       };
     }
     const parsed = parseLinearData("issues", data, input.catalog ?? []);
-    stampLinearSource(parsed.change);
+    stampLinearSource(parsed.change, linearWorkspaceStamp(input));
     const done = !parsed.page.hasNextPage;
     return {
       change: parsed.change,
@@ -119,7 +126,7 @@ export const linearProvider: TicketProvider = {
   },
   async handleWebhook(rawBody, _headers, input) {
     const body: unknown = JSON.parse(rawBody);
-    return parseWebhook(body, input.catalog ?? []).change;
+    return parseWebhook(body, input.catalog ?? [], linearWorkspaceStamp(input)).change;
   },
 };
 

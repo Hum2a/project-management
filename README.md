@@ -26,6 +26,9 @@ Fill in `.dev.vars`. Production values are Worker secrets, not committed vars:
 npx wrangler secret put DATABASE_URL -c apps/worker/wrangler.jsonc
 npx wrangler secret put LINEAR_API_KEY -c apps/worker/wrangler.jsonc
 npx wrangler secret put LINEAR_WEBHOOK_SECRET -c apps/worker/wrangler.jsonc
+# Optional. Omit both when the LifeSmart workspace should stay unsynced.
+npx wrangler secret put LINEAR_API_KEY_LIFESMART -c apps/worker/wrangler.jsonc
+npx wrangler secret put LINEAR_WEBHOOK_SECRET_LIFESMART -c apps/worker/wrangler.jsonc
 npx wrangler secret put ADMIN_TOKEN -c apps/worker/wrangler.jsonc
 npx wrangler secret put GITHUB_TOKEN -c apps/worker/wrangler.jsonc
 npx wrangler secret put RESEND_API_KEY -c apps/worker/wrangler.jsonc
@@ -44,8 +47,11 @@ npx wrangler secret put GITHUB_AGENT_MAP -c apps/worker/wrangler.jsonc
 | Variable | Required | Used for |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Neon connection string |
-| `LINEAR_API_KEY` | yes | GraphQL backfill. Send the key as the `Authorization` header value |
-| `LINEAR_WEBHOOK_SECRET` | yes | HMAC-SHA256 of the raw webhook body (`Linear-Signature`) |
+| `LINEAR_API_KEY` | yes | GraphQL backfill for the original workspace (mudkips-army). Send the key as the `Authorization` header value, with no `Bearer` prefix |
+| `LINEAR_WEBHOOK_SECRET` | yes | HMAC-SHA256 of the raw webhook body (`Linear-Signature`) for `POST /api/linear/webhook` |
+| `LINEAR_API_KEY_LIFESMART` | no | GraphQL backfill for the LifeSmart workspace (`linear.app/lifesmart`). Same key type as `LINEAR_API_KEY`. When this Worker secret is unset, that workspace is skipped: no error and no failed deploy |
+| `LINEAR_WEBHOOK_SECRET_LIFESMART` | no | Signing secret for `POST /api/linear/webhook/lifesmart`. The route stays off (503) until this Worker secret is set |
+| `LINEAR_WORKSPACES` | no | Optional JSON array of further workspaces. It names env vars and must not contain a key. `[{"slug":"acme","name":"Acme","urlKey":"acme"}]` reads `LINEAR_API_KEY_ACME` and `LINEAR_WEBHOOK_SECRET_ACME`. Invalid JSON is ignored |
 | `ADMIN_TOKEN` | yes | Bearer token for `POST /api/sync`, source re-sync, link edits, and the digest routes when Access is not in front |
 | `GITHUB_TOKEN` | no | GitHub issue and pull-request sync. Without it, GitHub sources are skipped |
 | `GITHUB_SOURCES` | no | Comma-separated `owner` or `owner/repo` list. An owner expands to every repo the token can see, including archived repos. When unset, the token only refreshes the `linear-pending` search |
@@ -85,7 +91,9 @@ How to add another tracker (HiveMind is the worked example) is in [docs/provider
 
 UI work follows the design standard in [docs/design.md](docs/design.md) (layout, type scale, components, states).
 
-`POST /api/github/webhook` checks `X-Hub-Signature-256` and stores `X-GitHub-Delivery` so a replay does not apply twice. It accepts `pull_request`, `issues`, `check_run`, `check_suite`, and `workflow_run`. The route stays off until `GITHUB_WEBHOOK_SECRET` is set. Cloudflare Access should bypass only `/api/github/webhook` and `/api/linear/webhook`; Humza creates the GitHub webhook and the secret. Neither value is written into the repo.
+`GET /api/issues` takes `pageSize` (or the older `limit`). The default is 40 and the maximum is 100. A larger value is clamped to 100.
+
+`POST /api/github/webhook` checks `X-Hub-Signature-256` and stores `X-GitHub-Delivery` so a replay does not apply twice. It accepts `pull_request`, `issues`, `check_run`, `check_suite`, and `workflow_run`. The route stays off until `GITHUB_WEBHOOK_SECRET` is set. Cloudflare Access should bypass only `/api/github/webhook`, `/api/linear/webhook`, and `/api/linear/webhook/lifesmart`; Humza creates the GitHub webhook and the secret. Neither value is written into the repo.
 
 `POST /api/linear/webhook`
 
@@ -99,6 +107,30 @@ Create a Cloudflare Access bypass for that path so Linear can reach it. The rout
 - Cycle
 - Attachment
 - Document
+
+### LifeSmart workspace
+
+The original Linear workspace is unchanged: source id `linear`, display id `linear:MUD-134`, secrets `LINEAR_API_KEY` and `LINEAR_WEBHOOK_SECRET`.
+
+LifeSmart (`linear.app/lifesmart`, team key `ENG`) is a second workspace. Its issues use source id `linear:lifesmart` and display id `linear:lifesmart:ENG-15`, so `ENG-15` cannot collide with an issue from the original workspace. `agent:lifesmart-junior` is stored the same way as any other `agent:*` label. The rows show up on `/api/issues`, `/blockers`, project pages, and agent filters because `source_kind` stays `linear`.
+
+Both extra secrets are Cloudflare Worker secrets only. They are not GitHub Actions secrets. The deploy workflow does not read them; `wrangler deploy --keep-vars` leaves Worker secrets in place. Set them after this code is deployed:
+
+```bash
+npx wrangler secret put LINEAR_API_KEY_LIFESMART -c apps/worker/wrangler.jsonc
+npx wrangler secret put LINEAR_WEBHOOK_SECRET_LIFESMART -c apps/worker/wrangler.jsonc
+```
+
+Create `LINEAR_API_KEY_LIFESMART` in the LifeSmart workspace: Settings → Account → Security & access → New API key. Use a personal API key with **Read** access (that is enough; the sync only queries). Limit it to the ENG team if that is the only team that should appear. The key acts as the user who created it and cannot see more than that user can. Do not put the key in git, in `LINEAR_WORKSPACES`, or in a GitHub Actions secret.
+
+Webhook, after the signing secret is stored:
+
+1. In the LifeSmart workspace, open Settings → Administration → API → Webhooks and create a webhook.
+2. URL: `https://projects.humza.website/api/linear/webhook/lifesmart`
+3. Signing secret: the same value as the Worker secret `LINEAR_WEBHOOK_SECRET_LIFESMART`.
+4. Enable the same data types as the original webhook: Issue, Comment, IssueLabel, Project, ProjectUpdate, Cycle, Attachment, Document.
+
+If `LINEAR_API_KEY_LIFESMART` is missing, sync does not register that workspace and does not record an error. If the webhook secret is missing, `POST /api/linear/webhook/lifesmart` returns 503 and Linear should not be pointed at it yet.
 
 `POST /api/sync` is the manual backfill. It accepts a Cloudflare Access JWT (`Cf-Access-Jwt-Assertion`, RS256, issuer `https://<team>.cloudflareaccess.com`) or `Authorization: Bearer $ADMIN_TOKEN`. The dashboard Sync button uses the Access cookie when the site is behind Access, or a token stored in the tab.
 
@@ -176,4 +208,4 @@ curl -sS 'https://projects.humza.website/api/blockers?agent=grok&project=Atlas'
 
 ## Checks
 
-GitHub Actions runs typecheck, tests, and the web build on pull requests and on `main`. It does not deploy and does not receive `LINEAR_API_KEY` or `LINEAR_WEBHOOK_SECRET`.
+GitHub Actions runs typecheck, tests, and the web build on pull requests and on `main`. It does not deploy and does not receive `LINEAR_API_KEY`, `LINEAR_WEBHOOK_SECRET`, `LINEAR_API_KEY_LIFESMART`, or `LINEAR_WEBHOOK_SECRET_LIFESMART`.

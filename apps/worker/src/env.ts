@@ -2,6 +2,18 @@ export interface Env {
   DATABASE_URL?: string;
   LINEAR_API_KEY?: string;
   LINEAR_WEBHOOK_SECRET?: string;
+  /**
+   * LifeSmart workspace (linear.app/lifesmart). Optional.
+   * When unset, that workspace is skipped and deploy still succeeds.
+   */
+  LINEAR_API_KEY_LIFESMART?: string;
+  LINEAR_WEBHOOK_SECRET_LIFESMART?: string;
+  /**
+   * Optional JSON array of extra workspaces. Names env vars; never put a key in it.
+   * Example: [{"slug":"acme","name":"Acme","urlKey":"acme"}]
+   * reads LINEAR_API_KEY_ACME and LINEAR_WEBHOOK_SECRET_ACME.
+   */
+  LINEAR_WORKSPACES?: string;
   GITHUB_TOKEN?: string;
   GITHUB_SOURCES?: string;
   /** Extra `owner/repo` values to skip. Hum2a/26 is always skipped. */

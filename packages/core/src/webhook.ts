@@ -1,5 +1,5 @@
 import { earliestPickup, resolveIssueAgent, type IssueLabelInput } from "./agents.ts";
-import { stampLinearSource } from "./source-stamp.ts";
+import { stampLinearSource, type LinearSourceStamp } from "./source-stamp.ts";
 import { diffIssueEvents, labelsFromUnknown } from "./events.ts";
 import { asArray, asRecord, bool, num, str, timestamp } from "./json.ts";
 import {
@@ -375,7 +375,11 @@ function applyComment(
   }
 }
 
-export function parseWebhook(body: unknown, catalog: readonly LabelRef[] = []): ParsedWebhook {
+export function parseWebhook(
+  body: unknown,
+  catalog: readonly LabelRef[] = [],
+  workspace?: LinearSourceStamp | null,
+): ParsedWebhook {
   const record = asRecord(body);
   if (!record) throw new WebhookParseError("Webhook body must be a JSON object");
   const data = asRecord(record.data);
@@ -516,5 +520,5 @@ export function parseWebhook(body: unknown, catalog: readonly LabelRef[] = []): 
     // is still stored by the worker so Linear stops retrying.
   }
 
-  return { webhookId, type, action, occurredAt, actor, change: stampLinearSource(change) };
+  return { webhookId, type, action, occurredAt, actor, change: stampLinearSource(change, workspace) };
 }

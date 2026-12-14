@@ -124,12 +124,14 @@ export function makeTicketLink(
 
 function linearTarget(identifier: string, known: readonly TicketRef[]): string {
   const upper = identifier.toUpperCase();
-  const hit = known.find(
+  const matches = known.filter(
     (ticket) =>
       (ticket.sourceKind ?? "linear") === "linear" &&
       (ticket.identifier?.toUpperCase() === upper || ticket.displayId?.toUpperCase() === `LINEAR:${upper}`),
   );
-  return hit?.id ?? linearDisplayId(upper);
+  // The original workspace keeps `linear:ENG-15`. A second workspace is `linear:lifesmart:ENG-15`.
+  const primary = matches.find((ticket) => ticket.displayId?.toUpperCase() === `LINEAR:${upper}`);
+  return (primary ?? matches[0])?.id ?? linearDisplayId(upper);
 }
 
 function githubTarget(repo: string, number: number, known: readonly TicketRef[]): string {
