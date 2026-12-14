@@ -14,6 +14,9 @@ import {
   parsePingListQuery,
   parsePingMarkRead,
   PING_LIMITS,
+  parseDialogCreate,
+  parseDialogListQuery,
+  DIALOG_LIMITS,
   parseTicketBulk,
   parseTicketComment,
   parseTicketCreate,
@@ -92,7 +95,8 @@ import { insights } from "./insights.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, updateSavedView } from "./saved-views.ts";
 import { exportArchive } from "./archive.ts";
 import { boardInbox, createBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
-import { PingError, createPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
+import { PingError, createPings, listBlockedPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
+import { createDialog, listDialog } from "./dialog.ts";
 import { resolveAgentAuth, type AgentAuth } from "./agent-auth.ts";
 import {
   TicketError,
@@ -196,12 +200,26 @@ app.get("/api/insights", (c) => withDb(c, (sql) => insights(sql, filterOf(c))));
 app.get("/api/blockers", (c) => {
   const parsed = parseBlockerFilters({ agent: c.req.query("agent"), project: c.req.query("project") });
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-  return withDb(c, (sql) => blockersReport(sql, parsed));
+  return withDb(c, async (sql) => {
+    const report = await blockersReport(sql, parsed);
+    const pings = parsed.agent === "unassigned"
+      ? []
+      : (await listBlockedPings(sql, parsed.agent)).map((ping) => ({ ...ping, type: "ping" as const }));
+    return { ...report, pings };
+  });
 });
 app.get("/api/board/inbox", (c) => {
   const parsed = parseBoardInboxQuery({ for: c.req.query("for") });
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
-  return withDb(c, (sql) => boardInbox(sql, parsed.value));
+  return withDb(c, async (sql) => {
+    const inbox = await boardInbox(sql, parsed.value);
+    const pings = await pingInbox(sql, parsed.value);
+    return {
+      ...inbox,
+      pings: pings.pings.map((ping) => ({ ...ping, type: "ping" as const })),
+      pingCount: pings.count,
+    };
+  });
 });
 app.get("/api/board", (c) => {
   const parsed = parseBoardListQuery({
@@ -251,12 +269,38 @@ app.post("/api/pings", (c) => agentWrite(c, "ping-post", 20, async (sql, agent, 
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   try {
     const result = await createPings(sql, parsed.value, auth);
-    return { status: 201, body: result };
+    const created = result.pings.some((ping) => !ping.deduped);
+    return { status: created ? 201 : 200, body: result };
   } catch (error) {
     if (error instanceof PingError) return { status: error.status, body: { error: error.message } };
     throw error;
   }
 }, PING_LIMITS.payloadBytes));
+app.get("/api/dialog", (c) => {
+  const parsed = parseDialogListQuery({
+    agent: c.req.query("agent"),
+    between: c.req.query("between"),
+    ticket: c.req.query("ticket"),
+    channel: c.req.query("channel"),
+    since: c.req.query("since"),
+    limit: c.req.query("limit"),
+    cursor: c.req.query("cursor"),
+  });
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  return withDb(c, (sql) => listDialog(sql, parsed.value));
+});
+app.post("/api/dialog", (c) => agentWrite(c, "dialog-post", 120, async (sql, agent, body, auth) => {
+  const parsed = parseDialogCreate(body, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  try {
+    const result = await createDialog(sql, parsed.value, auth);
+    const created = result.messages.some((message) => !message.deduped);
+    return { status: created ? 201 : 200, body: result };
+  } catch (error) {
+    if (error instanceof PingError) return { status: error.status, body: { error: error.message } };
+    throw error;
+  }
+}, DIALOG_LIMITS.payloadBytes));
 const ticketListQueryOf = (
   c: { req: { query: (name: string) => string | undefined } },
   maxLimit?: number,
@@ -1026,6 +1070,7 @@ async function withDb(
     if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
     return new Response(encoded, { status: 200, headers });
   } catch (error) {
+    if (error instanceof PingError) return c.json({ error: error.message }, error.status);
     return c.json({ error: publicError(error) }, 500);
   }
 }

@@ -23,9 +23,13 @@ export interface PingJson {
   parentId: string | null;
   depth: number;
   createdAt: string;
-  expiresAt: string;
+  expiresAt: string | null;
   read: boolean;
   readAt: string | null;
+  /** ping = notification. log = mirrored dialog that never enters an inbox. */
+  record: "ping" | "log";
+  channel: string | null;
+  externalRef: string | null;
   senderLogin?: string | null;
   authVia?: string | null;
   deduped?: boolean;
@@ -53,15 +57,19 @@ interface PingRow {
   created_at: unknown;
   expires_at: unknown;
   read_at: unknown;
+  record?: unknown;
+  channel?: unknown;
+  external_ref?: unknown;
   sender_login?: unknown;
   auth_via?: unknown;
 }
 
 const COLUMNS = `id, sender, recipient, kind, priority, message, ticket, chain_id,
-  parent_id, depth, created_at, expires_at, read_at, sender_login, auth_via`;
+  parent_id, depth, created_at, expires_at, read_at, record, channel, external_ref, sender_login, auth_via`;
 
-function mapPing(row: PingRow): PingJson {
+export function mapPing(row: PingRow): PingJson {
   const readAt = text(row.read_at);
+  const record = text(row.record) === "log" ? "log" : "ping";
   return {
     id: text(row.id) ?? "",
     from: text(row.sender) ?? "",
@@ -74,13 +82,18 @@ function mapPing(row: PingRow): PingJson {
     parentId: text(row.parent_id),
     depth: Number(row.depth ?? 0),
     createdAt: text(row.created_at) ?? "",
-    expiresAt: text(row.expires_at) ?? "",
+    expiresAt: text(row.expires_at),
     read: readAt != null,
     readAt,
+    record,
+    channel: text(row.channel) ?? (record === "ping" ? "ping" : null),
+    externalRef: text(row.external_ref),
     senderLogin: text(row.sender_login),
     authVia: text(row.auth_via),
   };
 }
+
+export { COLUMNS as PING_COLUMNS, type PingRow };
 
 function pairKey(a: string, b: string): string {
   return [a, b].sort().join(":");
@@ -128,7 +141,8 @@ export async function createPings(
   for (const recipient of recipients) {
     const dedupeKey = pingDedupeKey(draft.sender, recipient, draft.message, draft.ticket);
     const existing = await sql`SELECT ${sql.unsafe(COLUMNS)} FROM agent_pings
-      WHERE dedupe_key = ${dedupeKey}
+      WHERE record = 'ping'
+        AND dedupe_key = ${dedupeKey}
         AND created_at > now() - (${PING_LIMITS.dedupeWindowMinutes} * interval '1 minute')
         AND expires_at > now()
       ORDER BY created_at DESC LIMIT 1`;
@@ -139,15 +153,16 @@ export async function createPings(
 
     const key = pairKey(draft.sender, recipient);
     const [chainPings, sender10, senderHour, pair10, pairHour, exchange10, unread, breaker] = await Promise.all([
-      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE chain_id = ${chainId}`),
-      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE sender = ${draft.sender} AND created_at > now() - interval '10 minutes'`),
-      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE sender = ${draft.sender} AND created_at > now() - interval '1 hour'`),
-      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE sender = ${draft.sender} AND recipient = ${recipient} AND created_at > now() - interval '10 minutes'`),
-      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE sender = ${draft.sender} AND recipient = ${recipient} AND created_at > now() - interval '1 hour'`),
+      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND chain_id = ${chainId}`),
+      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND sender = ${draft.sender} AND created_at > now() - interval '10 minutes'`),
+      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND sender = ${draft.sender} AND created_at > now() - interval '1 hour'`),
+      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND sender = ${draft.sender} AND recipient = ${recipient} AND created_at > now() - interval '10 minutes'`),
+      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND sender = ${draft.sender} AND recipient = ${recipient} AND created_at > now() - interval '1 hour'`),
       count(sql, sql`SELECT count(*)::int AS count FROM agent_pings
-        WHERE ((sender = ${draft.sender} AND recipient = ${recipient}) OR (sender = ${recipient} AND recipient = ${draft.sender}))
+        WHERE record = 'ping'
+          AND ((sender = ${draft.sender} AND recipient = ${recipient}) OR (sender = ${recipient} AND recipient = ${draft.sender}))
           AND created_at > now() - interval '10 minutes'`),
-      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE recipient = ${recipient} AND read_at IS NULL AND expires_at > now()`),
+      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND recipient = ${recipient} AND read_at IS NULL AND expires_at > now()`),
       sql`SELECT pair_key FROM agent_ping_breakers WHERE pair_key = ${key} AND paused_until > now() LIMIT 1`,
     ]);
 
@@ -172,12 +187,19 @@ export async function createPings(
     const id = crypto.randomUUID();
     const rows = await sql`INSERT INTO agent_pings
         (id, sender, recipient, kind, priority, message, ticket, chain_id, parent_id, depth,
-         dedupe_key, expires_at, sender_login, auth_via)
+         dedupe_key, expires_at, sender_login, auth_via, record, channel)
       VALUES (${id}, ${draft.sender}, ${recipient}, ${draft.kind}, ${draft.priority}, ${draft.message},
         ${draft.ticket}, ${chainId}, ${draft.replyTo}, ${depth}, ${dedupeKey}, ${draft.expiresAt},
-        ${auth?.login ?? null}, ${auth?.via ?? null})
+        ${auth?.login ?? null}, ${auth?.via ?? null}, 'ping', 'ping')
       RETURNING ${sql.unsafe(COLUMNS)}`;
     if (rows[0]) pings.push(mapPing(rows[0] as PingRow));
+  }
+
+  // A reply is the recipient acting on the parent, so the parent leaves their inbox.
+  // History stays; this only sets read_at. Deduped replies mark it too.
+  if (draft.replyTo && pings.length > 0) {
+    await sql`UPDATE agent_pings SET read_at = now()
+      WHERE id = ${draft.replyTo} AND recipient = ${draft.sender} AND read_at IS NULL AND record = 'ping'`;
   }
 
   const firstRejected = rejected[0];
@@ -212,7 +234,8 @@ async function tripBreaker(sql: Sql, sender: string, recipient: string, reason: 
 
 export async function listPings(sql: Sql, query: PingListQuery): Promise<{ pings: PingJson[]; unreadCount: number | null }> {
   const rows = await sql`SELECT ${sql.unsafe(COLUMNS)} FROM agent_pings
-    WHERE expires_at > now()
+    WHERE record = 'ping'
+      AND expires_at > now()
       AND (${query.viewer}::text IS NULL OR recipient = ${query.viewer})
       AND (${query.sender}::text IS NULL OR sender = ${query.sender})
       AND (${query.unread}::boolean = false OR read_at IS NULL)
@@ -222,7 +245,7 @@ export async function listPings(sql: Sql, query: PingListQuery): Promise<{ pings
   if (query.viewer) {
     unreadCount = await count(
       sql,
-      sql`SELECT count(*)::int AS count FROM agent_pings WHERE recipient = ${query.viewer} AND read_at IS NULL AND expires_at > now()`,
+      sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND recipient = ${query.viewer} AND read_at IS NULL AND expires_at > now()`,
     );
   }
   return { pings: rows.map((row) => mapPing(row as PingRow)), unreadCount };
@@ -237,11 +260,24 @@ export async function pingInbox(sql: Sql, agent: string): Promise<{ agent: strin
 export async function markPingsRead(sql: Sql, request: PingMarkReadRequest): Promise<{ ok: true; agent: string; marked: number }> {
   const rows = request.all
     ? await sql`UPDATE agent_pings SET read_at = now()
-        WHERE recipient = ${request.agent} AND read_at IS NULL AND expires_at > now()
+        WHERE record = 'ping' AND recipient = ${request.agent} AND read_at IS NULL AND expires_at > now()
         RETURNING id`
     : await sql`UPDATE agent_pings SET read_at = now()
-        WHERE recipient = ${request.agent} AND read_at IS NULL AND expires_at > now()
+        WHERE record = 'ping' AND recipient = ${request.agent} AND read_at IS NULL AND expires_at > now()
           AND id IN (SELECT jsonb_array_elements_text(${JSON.stringify(request.pingIds)}::jsonb))
         RETURNING id`;
   return { ok: true, agent: request.agent, marked: rows.length };
+}
+
+/** Unread, unexpired blocked pings for one recipient, or every recipient when agent is null. */
+export async function listBlockedPings(sql: Sql, agent: string | null): Promise<PingJson[]> {
+  const rows = await sql`SELECT ${sql.unsafe(COLUMNS)} FROM agent_pings
+    WHERE record = 'ping'
+      AND kind = 'blocked'
+      AND read_at IS NULL
+      AND expires_at > now()
+      AND (${agent}::text IS NULL OR recipient = ${agent})
+    ORDER BY created_at DESC, id DESC
+    LIMIT ${PING_LIMITS.listMax}`;
+  return rows.map((row) => mapPing(row as PingRow));
 }

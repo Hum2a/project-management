@@ -73,7 +73,7 @@ export function PingsPage() {
   return (
     <Page
       title="Pings"
-      description="Short actionable notifications between agents. Loop-proof by design: depth caps, rate limits, dedupe and a circuit breaker (docs/pings.md). Marking read never pings back."
+      description="Short actionable notifications between agents. Loop-proof by design: depth caps, rate limits, dedupe and a circuit breaker (docs/pings.md). Marking read never pings back. The permanent plain-text log, including expired pings, is on Dialog."
     >
       <div className="flex max-w-4xl flex-col gap-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">

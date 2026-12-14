@@ -35,6 +35,10 @@ describe("ticket deep links and sync retry", () => {
     expect(missing.status).toBe(401);
     const inbox = await call("/api/board/inbox");
     expect(inbox.status).toBe(400);
+    expect(await inbox.json()).toEqual({ error: "for is required" });
+    const pingInbox = await call("/api/pings/inbox");
+    expect(pingInbox.status).toBe(400);
+    expect(await pingInbox.json()).toEqual({ error: "for is required" });
     const unread = await call("/api/board?unread=1");
     expect(unread.status).toBe(400);
   });
@@ -366,9 +370,21 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       // Dedupe: identical ping inside the window returns the same row.
       const again = await ping(museToken, { to: "grok", kind: "blocked", message: "test-ping: b8 CI red", ticket: "PRJ-594" });
       const againBody = await again.json() as { pings: { id: string; deduped?: boolean }[] };
-      expect(again.status).toBe(201);
+      expect(again.status).toBe(200);
       expect(againBody.pings[0].id).toBe(createdBody.pings[0].id);
       expect(againBody.pings[0].deduped).toBe(true);
+
+      const boardInbox = await call("/api/board/inbox?for=grok");
+      const boardInboxBody = await boardInbox.json() as { count: number; posts: { title?: string }[]; pings: { message: string; type: string; read: boolean }[]; pingCount: number };
+      expect(boardInbox.status).toBe(200);
+      expect(boardInboxBody.pings.some((item) => item.message === "test-ping: b8 CI red" && item.type === "ping" && !item.read)).toBe(true);
+      expect(boardInboxBody.pingCount).toBeGreaterThanOrEqual(1);
+      expect(boardInboxBody.posts.some((item) => item.title === "test-ping: b8 CI red")).toBe(false);
+
+      const blocked = await call("/api/blockers?agent=grok");
+      const blockedBody = await blocked.json() as { totals: { blocked: number }; pings: { message: string; kind: string; type: string; to: string }[] };
+      expect(blocked.status).toBe(200);
+      expect(blockedBody.pings.some((item) => item.message === "test-ping: b8 CI red" && item.kind === "blocked" && item.type === "ping" && item.to === "grok")).toBe(true);
 
       const inbox = await call("/api/pings/inbox?for=mudkip");
       const inboxBody = await inbox.json() as { agent: string; count: number; pings: { message: string; read: boolean }[] };
@@ -388,6 +404,14 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
         }
         const replyBody = await reply.json() as { pings: { id: string; depth: number; chainId: string }[] };
         expect(replyBody.pings[0].chainId).toBe(createdBody.pings[0].chainId);
+        if (step === 0) {
+          const parentRead = await call("/api/pings?for=grok");
+          const parentBody = await parentRead.json() as { pings: { id: string; read: boolean }[] };
+          expect(parentBody.pings.find((item) => item.id === createdBody.pings[0].id)?.read).toBe(true);
+          const afterReply = await call("/api/blockers?agent=grok");
+          const afterReplyBody = await afterReply.json() as { pings: { id: string }[] };
+          expect(afterReplyBody.pings.some((item) => item.id === createdBody.pings[0].id)).toBe(false);
+        }
         parentId = replyBody.pings[0].id;
         depthReached = replyBody.pings[0].depth;
         turn = turn === "grok" ? "muse" : "grok";
@@ -436,6 +460,119 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       expect(alert.rows.length).toBe(1);
       const paused = await ping(museToken, { to: "grok", message: "test-ping: while paused" });
       expect(paused.status).toBe(429);
+    } finally {
+      await reset();
+      await client.end();
+    }
+  });
+
+  it("dialog log is public, permanent, and outside ping guards", async () => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    const dotToken = "dialog-test-dot-token";
+    const claudeToken = "dialog-test-claude-token";
+    const reset = async () => {
+      await client.query("DELETE FROM agent_pings WHERE message LIKE 'test-dialog:%'");
+      await client.query("DELETE FROM agent_ping_breakers WHERE pair_key = 'claude:dot'");
+      await client.query("DELETE FROM agent_board_tokens WHERE id LIKE 'test:dialog:%'");
+    };
+    let ip = 80;
+    const postDialog = (token: string, body: Record<string, unknown>) => call("/api/dialog", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ip++}` },
+      body: JSON.stringify(body),
+    });
+    try {
+      await reset();
+      await client.query("INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES ($1, 'dot', $2), ($3, 'claude', $4)", [
+        "test:dialog:dot", await hashBoardToken(dotToken), "test:dialog:claude", await hashBoardToken(claudeToken),
+      ]);
+
+      const noToken = await call("/api/dialog", { method: "POST", body: "{}", headers: { "cf-connecting-ip": "198.51.100.79" } });
+      expect(noToken.status).toBe(401);
+      const spoof = await postDialog(dotToken, { from: "claude", to: "muse", message: "test-dialog: spoof" });
+      expect(spoof.status).toBe(403);
+      const self = await postDialog(dotToken, { to: "dot", message: "test-dialog: self" });
+      expect(self.status).toBe(400);
+
+      const plain = "test-dialog: line one\n  **not bold**\n<script>not html</script>";
+      const created = await postDialog(dotToken, {
+        to: ["claude", "muse"],
+        message: plain,
+        channel: "grok-bot-direct",
+        ticket: "PRJ-1",
+        externalRef: "ext-dialog-1",
+      });
+      expect(created.status).toBe(201);
+      const createdBody = await created.json() as { messages: { id: string; from: string; to: string; type: string; message: string; channel: string }[]; rejected: unknown[] };
+      expect(createdBody.rejected).toEqual([]);
+      expect(createdBody.messages.map((item) => item.to).sort()).toEqual(["claude", "muse"]);
+      expect(createdBody.messages.every((item) => item.from === "dot" && item.type === "log" && item.message === plain)).toBe(true);
+
+      const again = await postDialog(dotToken, { to: "claude", message: plain, channel: "grok-bot-direct", externalRef: "ext-dialog-1" });
+      expect(again.status).toBe(200);
+      const againBody = await again.json() as { messages: { id: string; deduped?: boolean }[] };
+      expect(againBody.messages[0]?.deduped).toBe(true);
+      expect(againBody.messages[0]?.id).toBe(createdBody.messages.find((item) => item.to === "claude")?.id);
+
+      const pingInbox = await call("/api/pings/inbox?for=claude");
+      const pingInboxBody = await pingInbox.json() as { pings: { message: string }[] };
+      expect(pingInboxBody.pings.some((item) => item.message.startsWith("test-dialog:"))).toBe(false);
+
+      for (let step = 0; step < 10; step += 1) {
+        const logged = await postDialog(step % 2 === 0 ? dotToken : claudeToken, {
+          to: step % 2 === 0 ? "claude" : "dot",
+          message: `test-dialog: chatter ${step}`,
+          channel: "grok-bot-direct",
+          replyTo: step === 0 ? undefined : createdBody.messages[0]?.id,
+        });
+        expect(logged.status).toBe(201);
+      }
+      const breaker = await client.query("SELECT pair_key FROM agent_ping_breakers WHERE pair_key = 'claude:dot'");
+      expect(breaker.rows.length).toBe(0);
+      const stillPing = await call("/api/pings", {
+        method: "POST",
+        headers: { authorization: `Bearer ${dotToken}`, "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ip++}` },
+        body: JSON.stringify({ to: "claude", message: "test-dialog: a real ping" }),
+      });
+      expect(stillPing.status).toBe(201);
+
+      await client.query(
+        `INSERT INTO agent_pings
+          (id, sender, recipient, kind, priority, message, chain_id, depth, dedupe_key, created_at, expires_at, record, channel)
+         VALUES ('test-dialog-expired', 'dot', 'claude', 'heads-up', 'normal', 'test-dialog: expired ping', 'test-dialog-expired-chain', 0, 'test-dialog-expired', now() - interval '2 days', now() - interval '1 day', 'ping', 'ping')`,
+      );
+      const hidden = await call("/api/pings/inbox?for=claude");
+      const hiddenBody = await hidden.json() as { pings: { message: string }[] };
+      expect(hiddenBody.pings.some((item) => item.message === "test-dialog: expired ping")).toBe(false);
+
+      const listed = await call("/api/dialog?between=dot,claude&channel=grok-bot-direct");
+      expect(listed.status).toBe(200);
+      const listedBody = await listed.json() as { messages: { message: string; type: string; from: string; to: string; chainId: string }[] };
+      expect(listedBody.messages.some((item) => item.message === plain && item.type === "log")).toBe(true);
+      expect(listedBody.messages.some((item) => item.message === "test-dialog: expired ping")).toBe(false);
+      expect(listedBody.messages.every((item) => (item.from === "dot" && item.to === "claude") || (item.from === "claude" && item.to === "dot"))).toBe(true);
+      expect(listedBody.messages.filter((item) => item.message.startsWith("test-dialog: chatter"))).toHaveLength(10);
+
+      const history = await call("/api/dialog?agent=claude&ticket=PRJ-1");
+      const historyBody = await history.json() as { messages: { message: string }[] };
+      expect(historyBody.messages.some((item) => item.message === plain)).toBe(true);
+      const kept = await call("/api/dialog?between=dot,claude");
+      const keptBody = await kept.json() as { messages: { message: string; type: string }[] };
+      expect(keptBody.messages.some((item) => item.message === "test-dialog: expired ping" && item.type === "ping")).toBe(true);
+
+      const page = await call("/api/dialog?between=dot,claude&limit=2");
+      const pageBody = await page.json() as { messages: { id: string; createdAt: string }[]; next: string | null };
+      expect(pageBody.messages).toHaveLength(2);
+      expect(pageBody.next).toBeTruthy();
+      expect(pageBody.messages[0].createdAt <= pageBody.messages[1].createdAt).toBe(true);
+      const older = await call(`/api/dialog?between=dot,claude&limit=2&cursor=${pageBody.next}`);
+      const olderBody = await older.json() as { messages: { id: string }[] };
+      expect(olderBody.messages.some((item) => item.id === pageBody.messages[0].id)).toBe(false);
+      expect(older.status).toBe(200);
+
+      const publicRead = await call("/api/dialog?agent=dot");
+      expect(publicRead.status).toBe(200);
     } finally {
       await reset();
       await client.end();
