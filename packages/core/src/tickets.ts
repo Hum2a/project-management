@@ -148,7 +148,7 @@ export function statusFromState(stateName: string | null, stateType: string | nu
   return "todo";
 }
 
-/** 0–4, or none/urgent/high/medium/low, or a GitHub-style P0–P4 label value. */
+/** 0–4, or none/urgent/high/medium/low, or a GitHub-style P0–P4 label value (P0 urgent, P1 high, P2 medium, P3/P4 low). */
 export function parseTicketPriority(value: unknown): number | null {
   if (typeof value === "number") {
     return Number.isInteger(value) && value >= 0 && value <= 4 ? value : null;
@@ -156,7 +156,7 @@ export function parseTicketPriority(value: unknown): number | null {
   if (typeof value !== "string") return null;
   const raw = value.trim();
   const pLabel = /^p([0-4])$/i.exec(raw);
-  if (pLabel?.[1]) return Number(pLabel[1]);
+  if (pLabel?.[1]) return Math.min(4, Number(pLabel[1]) + 1);
   return priorityNumber(raw);
 }
 
@@ -175,7 +175,7 @@ export function ticketKey(number: number): string {
   return `PRJ-${number}`;
 }
 
-export type TicketRef =
+export type ParsedTicketRef =
   | { kind: "native"; number: number }
   | { kind: "linear"; identifier: string }
   | { kind: "github"; repo: string; number: number }
@@ -186,7 +186,7 @@ export type TicketRef =
  * `linear:MUD-12`, `github:Hum2a/playground#12`, `Hum2a/playground#12`, a
  * GitHub issue/pull URL, or an internal row id.
  */
-export function parseTicketRef(value: string): TicketRef | null {
+export function parseTicketRef(value: string): ParsedTicketRef | null {
   const raw = value.trim();
   if (!raw || raw.length > TICKET_LIMITS.refLength) return null;
   const native = parseTicketKey(raw);

@@ -407,4 +407,152 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       await client.end();
     }
   });
+
+  it("runs native tickets end to end: create, blockers, patch, comment, import", async () => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    const museToken = "board-test-tickets-muse";
+    const grokToken = "board-test-tickets-grok";
+    const reset = async () => {
+      await client.query(`DELETE FROM agent_board_reads WHERE post_id IN (SELECT id FROM agent_board_posts WHERE title LIKE '%test-tickets:%' OR title LIKE 'Overflow tickets imported%')`);
+      await client.query(`DELETE FROM agent_board_posts WHERE title LIKE '%test-tickets:%' OR title LIKE 'Overflow tickets imported%'`);
+      await client.query(`DELETE FROM ticket_links WHERE from_ticket IN (SELECT id FROM issues WHERE title LIKE 'test-tickets:%' OR scope_key = 'Hum2a/test-overflow')`);
+      await client.query(`DELETE FROM issue_relations WHERE issue_id IN (SELECT id FROM issues WHERE title LIKE 'test-tickets:%') OR related_issue_id IN (SELECT id FROM issues WHERE title LIKE 'test-tickets:%')`);
+      await client.query(`DELETE FROM comments WHERE issue_id IN (SELECT id FROM issues WHERE title LIKE 'test-tickets:%' OR scope_key = 'Hum2a/test-overflow')`);
+      await client.query(`DELETE FROM issue_events WHERE issue_id IN (SELECT id FROM issues WHERE title LIKE 'test-tickets:%' OR scope_key = 'Hum2a/test-overflow')`);
+      await client.query(`DELETE FROM native_tickets WHERE issue_id IN (SELECT id FROM issues WHERE title LIKE 'test-tickets:%' OR scope_key = 'Hum2a/test-overflow')`);
+      await client.query(`DELETE FROM issues WHERE title LIKE 'test-tickets:%' OR scope_key = 'Hum2a/test-overflow' OR id = 'github:Hum2a/playground#12'`);
+      await client.query(`DELETE FROM github_pending_issues WHERE repo IN ('Hum2a/test-overflow', 'Hum2a/26')`);
+      await client.query(`DELETE FROM projects WHERE id IN ('projects:project:test-overflow-project', 'projects:project:test-overflow')`);
+      await client.query(`DELETE FROM agent_board_tokens WHERE id LIKE 'test:tickets:%'`);
+    };
+    const write = (path: string, token: string, method: string, body: Record<string, unknown>, ip: string, agent?: string) => call(path, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        "cf-connecting-ip": ip,
+        ...(agent ? { "x-agent": agent } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    try {
+      await reset();
+      await client.query("INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES ($1, 'muse', $2), ($3, 'grok', $4)", [
+        "test:tickets:muse", await hashBoardToken(museToken),
+        "test:tickets:grok", await hashBoardToken(grokToken),
+      ]);
+      await client.query(
+        `INSERT INTO issues (id, identifier, display_id, title, state_name, state_type, agent_key, url, blocked, kind, source_kind, source_id, scope_key)
+         VALUES ('github:Hum2a/playground#12', 'Hum2a/playground#12', 'github:Hum2a/playground#12', 'test-tickets: github blocker', 'Open', 'started', 'humza', 'https://github.com/Hum2a/playground/issues/12', false, 'issue', 'github', 'github:Hum2a/playground', 'Hum2a/playground')`,
+      );
+
+      const created = await write("/api/tickets", museToken, "POST", {
+        title: "test-tickets: blocked thing",
+        body: "Markdown **body**",
+        agent: "dot",
+        project: "test-overflow-project",
+        priority: "high",
+        blockedBy: ["LAB-2", "github:Hum2a/playground#12"],
+      }, "198.51.100.60");
+      expect(created.status).toBe(201);
+      const ticket = await created.json() as {
+        key: string; agent: string; creatorAgent: string; blocked: boolean; boardPosted: boolean;
+        project: { name: string }; blockedBy: { key: string }[]; priorityLabel: string; status: string;
+      };
+      expect(ticket.key).toMatch(/^PRJ-\d+$/);
+      expect(ticket).toMatchObject({ agent: "dot", creatorAgent: "muse", blocked: true, boardPosted: true, priorityLabel: "High", status: "todo" });
+      expect(ticket.project.name).toBe("test-overflow-project");
+      expect(ticket.blockedBy.map((ref) => ref.key).sort()).toEqual(["github:Hum2a/playground#12", "linear:LAB-2"]);
+
+      const listed = await call("/api/tickets?agent=dot&blocked=1&project=test-overflow-project");
+      const listedBody = await listed.json() as { tickets: { key: string }[]; total: number };
+      expect(listedBody.tickets.map((row) => row.key)).toContain(ticket.key);
+
+      const blockers = await call("/api/blockers?agent=dot&project=test-overflow-project");
+      const blockersBody = await blockers.json() as {
+        agents: { blockedTickets: { identifier: string; blockedBy: { identifier: string }[] }[] }[];
+        paths: { waiting: { ticket: { identifier: string } }[] };
+      };
+      const blockedTicket = blockersBody.agents[0]?.blockedTickets.find((row) => row.identifier === ticket.key);
+      expect(blockedTicket?.blockedBy.map((ref) => ref.identifier).sort()).toEqual(["github:Hum2a/playground#12", "linear:LAB-2"]);
+      expect(blockersBody.paths.waiting.some((row) => row.ticket.identifier === ticket.key)).toBe(true);
+
+      const inbox = await call("/api/board/inbox?for=dot");
+      const inboxBody = await inbox.json() as { posts: { title: string }[] };
+      expect(inboxBody.posts.some((post) => post.title.includes(ticket.key))).toBe(true);
+
+      const issueList = await call("/api/issues?source=projects&q=test-tickets");
+      const issueBody = await issueList.json() as { issues: { identifier: string; sourceKind: string }[] };
+      expect(issueBody.issues.some((row) => row.identifier === ticket.key && row.sourceKind === "projects")).toBe(true);
+
+      const detail = await call(`/api/issues/${ticket.key}`);
+      const detailBody = await detail.json() as { native: { key: string; creatorAgent: string }; relations: { role: string }[] };
+      expect(detailBody.native).toMatchObject({ key: ticket.key, creatorAgent: "muse" });
+      expect(detailBody.relations.filter((row) => row.role === "blocked-by")).toHaveLength(2);
+
+      const patched = await write(`/api/tickets/${ticket.key}`, grokToken, "PATCH", { status: "in progress" }, "198.51.100.61");
+      expect(patched.status).toBe(200);
+      expect(await patched.json()).toMatchObject({ status: "in_progress" });
+
+      const creatorChange = await write(`/api/tickets/${ticket.key}`, grokToken, "PATCH", { creatorAgent: "grok" }, "198.51.100.62");
+      expect(creatorChange.status).toBe(403);
+      const unknownRef = await write(`/api/tickets/${ticket.key}`, grokToken, "PATCH", { blockedBy: ["MUD-999999"] }, "198.51.100.63");
+      expect(unknownRef.status).toBe(400);
+      const selfBlock = await write(`/api/tickets/${ticket.key}`, grokToken, "PATCH", { blockedBy: [ticket.key] }, "198.51.100.64");
+      expect(selfBlock.status).toBe(400);
+
+      const comment = await write(`/api/tickets/${ticket.key}/comments`, grokToken, "POST", { body: "On it" }, "198.51.100.65");
+      expect(comment.status).toBe(201);
+      expect(await comment.json()).toMatchObject({ authorAgent: "grok", body: "On it" });
+
+      const unblocked = await write(`/api/tickets/${ticket.key}`, museToken, "PATCH", { blockedBy: [] }, "198.51.100.66");
+      expect(await unblocked.json()).toMatchObject({ blocked: false, blockedBy: [] });
+
+      const fetched = await call(`/api/tickets/${ticket.key}`);
+      const fetchedBody = await fetched.json() as { comments: { body: string; authorAgent: string }[] };
+      expect(fetchedBody.comments).toContainEqual(expect.objectContaining({ body: "On it", authorAgent: "grok" }));
+
+      // Overflow importer: dedupe, excluded repo, close-sync, GitHub untouched.
+      await client.query(
+        `INSERT INTO github_pending_issues (repo, number, title, url, state, updated_at, body, labels, agent_key) VALUES
+          ('Hum2a/test-overflow', 1, 'test-tickets: imported open', 'https://github.com/Hum2a/test-overflow/issues/1', 'open', now(), 'Imported body', '["linear-pending","agent:muse","status:in-review","priority:P1"]'::jsonb, 'muse'),
+          ('Hum2a/test-overflow', 2, 'test-tickets: imported closed', 'https://github.com/Hum2a/test-overflow/issues/2', 'closed', now(), 'Done body', '["linear-pending","agent:dot"]'::jsonb, 'dot'),
+          ('Hum2a/26', 3, 'test-tickets: excluded', 'https://github.com/Hum2a/26/issues/3', 'open', now(), 'Nope', '["linear-pending"]'::jsonb, null)`,
+      );
+      const importCall = (ip: string) => call("/api/tickets/import-pending", {
+        method: "POST",
+        headers: { authorization: "Bearer test-admin", "content-type": "application/json", "cf-connecting-ip": ip },
+        body: JSON.stringify({ limit: 50 }),
+      });
+      const first = await importCall("198.51.100.67");
+      expect(first.status).toBe(200);
+      const firstBody = await first.json() as { created: number; tickets: { repo: string; status: string; agent: string | null }[] };
+      const imported = firstBody.tickets.filter((row) => row.repo === "Hum2a/test-overflow");
+      expect(imported).toHaveLength(2);
+      expect(imported).toContainEqual(expect.objectContaining({ status: "in_review", agent: "muse" }));
+      expect(imported).toContainEqual(expect.objectContaining({ status: "done", agent: "dot" }));
+      expect(firstBody.tickets.some((row) => row.repo === "Hum2a/26")).toBe(false);
+
+      const second = await importCall("198.51.100.68");
+      const secondBody = await second.json() as { created: number; tickets: { repo: string }[] };
+      expect(secondBody.tickets.filter((row) => row.repo === "Hum2a/test-overflow")).toHaveLength(0);
+
+      const pendingAfter = await call("/api/pending?repo=Hum2a/test-overflow");
+      const pendingBody = await pendingAfter.json() as { issues: { number: number; prjKey: string | null }[] };
+      expect(pendingBody.issues.every((row) => row.prjKey?.startsWith("PRJ-"))).toBe(true);
+
+      await client.query("UPDATE github_pending_issues SET state = 'closed', updated_at = now() WHERE repo = 'Hum2a/test-overflow' AND number = 1");
+      const third = await importCall("198.51.100.69");
+      const thirdBody = await third.json() as { closed: number };
+      expect(thirdBody.closed).toBeGreaterThanOrEqual(1);
+      const importedList = await call("/api/tickets?project=test-overflow&status=done");
+      const importedBody = await importedList.json() as { tickets: { originRepo: string; originUrl: string }[] };
+      expect(importedBody.tickets.filter((row) => row.originRepo === "Hum2a/test-overflow")).toHaveLength(2);
+      expect(importedBody.tickets[0]?.originUrl).toContain("github.com/Hum2a/test-overflow/issues/");
+    } finally {
+      await reset();
+      await client.end();
+    }
+  });
 });
