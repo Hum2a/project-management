@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { issueJsonHref } from "@/lib/export-href";
 import { ticketIdFromPathname } from "@/lib/ticket-route";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { agentLabel } from "@/lib/agents";
 import { api, useApi } from "@/lib/api";
 import { formatDuration, formatWhenTime } from "@/lib/format";
@@ -38,7 +39,8 @@ export function IssuePage() {
         </div>
       }
     >
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex max-w-4xl flex-col" style={{ gap: "var(--layout-gap)" }}>
+      <div className="flex flex-wrap items-center gap-1.5">
         <SourceBadge kind={data.sourceKind} />
         <Badge variant="outline">{data.displayId ?? data.identifier}</Badge>
         {data.prStatus ? <Badge>{data.prStatus}</Badge> : null}
@@ -56,7 +58,7 @@ export function IssuePage() {
           <Badge key={label.id ?? label.name} variant="outline">{label.name}</Badge>
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-2 text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground tabular-nums lg:grid-cols-4">
         <span>Created {formatWhenTime(data.createdAt)}</span>
         <span>Picked up {formatWhenTime(data.pickedUpAt)}</span>
         <span>Completed {formatWhenTime(data.completedAt)}</span>
@@ -187,10 +189,11 @@ export function IssuePage() {
           </CardContent>
         </Card>
       </div>
-      <details className="rounded-xl border p-3">
+      <details className="rounded-xl border bg-card p-4">
         <summary className="cursor-pointer text-sm font-medium">Raw payload</summary>
         <pre className="mt-3 max-h-96 overflow-auto text-xs">{JSON.stringify(data.raw ?? {}, null, 2)}</pre>
       </details>
+      </div>
     </Page>
   );
 }
@@ -218,9 +221,8 @@ function Relations({ relations }: { relations: NonNullable<IssueDetail["relation
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {blocks.length > 0 || blockedBy.length > 0 ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-start" role="region" aria-label="Dependency graph">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start" role="region" aria-label="Dependency graph">
             <RelationList title="Blocked by" rows={blockedBy} />
-            <span className="hidden text-center text-xs text-muted-foreground sm:block">read only</span>
             <RelationList title="Blocks" rows={blocks} />
           </div>
         ) : null}
@@ -263,16 +265,16 @@ function LinkForm({ issueId }: { issueId: string }) {
     await api("/api/links", { method, headers, body: JSON.stringify({ fromTicket: issueId, toTicket: to, linkType }) });
   }
   return (
-    <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void send("POST"); }}>
-      <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="Ticket id to link" value={to} onChange={(event) => setTo(event.target.value)} />
-      <select className="h-8 rounded-md border bg-transparent px-2 text-sm" value={linkType} onChange={(event) => setLinkType(event.target.value)}>
+    <form className="mt-2 flex flex-wrap items-center gap-2 border-t pt-3" onSubmit={(event) => { event.preventDefault(); void send("POST"); }}>
+      <Input className="w-48" aria-label="Ticket id to link" placeholder="Ticket id to link" value={to} onChange={(event) => setTo(event.target.value)} />
+      <select aria-label="Link type" value={linkType} onChange={(event) => setLinkType(event.target.value)}>
         <option value="closes">closes</option>
         <option value="references">references</option>
         <option value="implements">implements</option>
         <option value="mirror">mirror</option>
       </select>
-      <button type="submit" className="text-sm text-primary">Link</button>
-      <button type="button" className="text-sm text-muted-foreground" onClick={() => void send("DELETE")}>Unlink</button>
+      <Button type="submit" size="sm" variant="outline">Link</Button>
+      <Button type="button" size="sm" variant="ghost" onClick={() => void send("DELETE")}>Unlink</Button>
     </form>
   );
 }

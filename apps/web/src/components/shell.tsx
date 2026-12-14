@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
 import { MobileShell } from "@/components/mobile-shell";
 import { useLayoutMode } from "@/hooks/use-layout";
@@ -40,33 +40,51 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
+import {
+  Ban,
+  CalendarRange,
+  CircleCheck,
+  Database,
+  GitPullRequest,
+  History,
+  Inbox,
+  MessagesSquare,
+  Newspaper,
+  Orbit,
+  RefreshCw,
+  Trophy,
+  Workflow,
+} from "lucide-react";
 import { NotificationBell } from "@/components/notification-bell";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
 
-const NAV = [
+// One distinct icon per destination (docs/design.md). Animated icons where we
+// have them, lucide otherwise — same 16px box either way.
+type NavIcon = React.ComponentType<{ className?: string }>;
+const NAV: { to: string; label: string; icon: NavIcon; end: boolean }[] = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/agents", label: "Agents", icon: Users, end: false },
   { to: "/projects", label: "Projects", icon: Folder, end: false },
   { to: "/analytics", label: "Analytics", icon: ChartColumn, end: false },
-  { to: "/flow", label: "Flow", icon: ChartColumn, end: false },
+  { to: "/flow", label: "Flow", icon: Workflow, end: false },
   { to: "/activity", label: "Activity", icon: Activity, end: false },
-  { to: "/replay", label: "Replay", icon: Activity, end: false },
+  { to: "/replay", label: "Replay", icon: History, end: false },
   { to: "/issues", label: "Issues", icon: Kanban, end: false },
-  { to: "/blockers", label: "Blockers", icon: Kanban, end: false },
-  { to: "/board", label: "Board", icon: Activity, end: false },
-  { to: "/pulls", label: "Pull requests", icon: ChartColumn, end: false },
-  { to: "/ci", label: "CI", icon: Activity, end: false },
-  { to: "/pending", label: "Pending", icon: Search, end: false },
-  { to: "/sources", label: "Sources", icon: Folder, end: false },
-  { to: "/sync", label: "Sync", icon: Activity, end: false },
-  { to: "/digests", label: "Weekly reports", icon: Activity, end: false },
+  { to: "/blockers", label: "Blockers", icon: Ban, end: false },
+  { to: "/board", label: "Board", icon: MessagesSquare, end: false },
+  { to: "/pulls", label: "Pull requests", icon: GitPullRequest, end: false },
+  { to: "/ci", label: "CI", icon: CircleCheck, end: false },
+  { to: "/pending", label: "Pending", icon: Inbox, end: false },
+  { to: "/sources", label: "Sources", icon: Database, end: false },
+  { to: "/sync", label: "Sync", icon: RefreshCw, end: false },
+  { to: "/digests", label: "Weekly reports", icon: Newspaper, end: false },
   { to: "/ask", label: "Ask", icon: Search, end: false },
 ] as const;
 
-const DELIGHT = [
-  { to: "/achievements", label: "Achievements" },
-  { to: `/recap/${new Date().getFullYear()}`, label: "Year recap" },
-  { to: "/galaxy", label: "Galaxy" },
+const DELIGHT: { to: string; label: string; icon: NavIcon }[] = [
+  { to: "/achievements", label: "Achievements", icon: Trophy },
+  { to: `/recap/${new Date().getFullYear()}`, label: "Year recap", icon: CalendarRange },
+  { to: "/galaxy", label: "Galaxy", icon: Orbit },
 ] as const;
 
 function freshnessClass(level: string | undefined): string {
@@ -160,7 +178,7 @@ function DesktopShell() {
                   <SidebarMenuItem key={item.to}>
                     <SidebarMenuButton asChild tooltip={item.label}>
                       <NavLink to={withScope(item.to, params)} end={item.end}>
-                        <item.icon className="size-4" size={16} animateOnHover={!reducedMotion} />
+                        <item.icon className="size-4 shrink-0" />
                         <span>{item.label}</span>
                       </NavLink>
                     </SidebarMenuButton>
@@ -199,7 +217,10 @@ function DesktopShell() {
                 {DELIGHT.map((item) => (
                   <SidebarMenuItem key={item.to}>
                     <SidebarMenuButton asChild tooltip={item.label}>
-                      <NavLink to={item.to}>{item.label}</NavLink>
+                      <NavLink to={item.to}>
+                        <item.icon className="size-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </NavLink>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}
@@ -208,7 +229,7 @@ function DesktopShell() {
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>
-          <NavLink to="/sync" className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
+          <NavLink to="/sync" className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
             <span className={`size-2 rounded-full ${freshnessClass(health.data?.freshness)}`} />
             <span>{health.data?.lastError ? "Sync error" : `Archive ${health.data?.freshness ?? "…"}`}</span>
           </NavLink>
@@ -222,18 +243,18 @@ function DesktopShell() {
       </Sidebar>
       <SidebarInset>
         {health.data?.alerts && health.data.alerts.length > 0 ? (
-          <NavLink to="/sync" className="block border-b bg-amber-500/15 px-4 py-2 text-sm">
+          <NavLink to="/sync" className="block border-b bg-amber-500/15 px-4 py-2 text-sm md:px-[var(--page-padding)]">
             {health.data.alerts[0]?.message} Open Sync.
           </NavLink>
         ) : null}
-        <header className="sticky top-0 z-20 flex min-h-12 flex-wrap items-center gap-2 border-b bg-background/90 px-3 py-2 backdrop-blur">
+        <header className="sticky top-0 z-20 flex min-h-12 flex-wrap items-center gap-2 border-b bg-background/90 px-4 py-2 backdrop-blur md:px-[var(--page-padding)]">
           <SidebarTrigger />
           <Separator orientation="vertical" className="h-4" />
           <SourceFilter />
-          <Button variant="outline" size="sm" className="hidden text-muted-foreground sm:inline-flex" onClick={() => setOpen(true)}>
+          <Button variant="outline" size="sm" className="hidden w-44 justify-start text-muted-foreground sm:inline-flex lg:w-56" onClick={() => setOpen(true)}>
             <Search className="size-3.5" size={14} />
             Search
-            <kbd className="ml-2 rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium">⌘K</kbd>
+            <kbd className="ml-auto rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium">⌘K</kbd>
           </Button>
           <Select value={range} onValueChange={(value) => setParams(writeRange(params, value))}>
             <SelectTrigger size="sm" className="w-[8.5rem]" aria-label="Date range">

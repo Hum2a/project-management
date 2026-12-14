@@ -27,13 +27,13 @@ export function MilestonesSection({ data }: { data: InsightsResponse }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-2">
-          <select aria-label="Project" className="h-8 rounded-md border bg-transparent px-2 text-sm" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+          <select aria-label="Project"  value={projectId} onChange={(event) => setProjectId(event.target.value)}>
             <option value="">All projects</option>
             {data.projects.map((project) => (
               <option key={project.id} value={project.id}>{project.name ?? project.id}</option>
             ))}
           </select>
-          <select aria-label="Agent" className="h-8 rounded-md border bg-transparent px-2 text-sm" value={agentKey} onChange={(event) => setAgentKey(event.target.value)}>
+          <select aria-label="Agent"  value={agentKey} onChange={(event) => setAgentKey(event.target.value)}>
             <option value="">All agents</option>
             {agents.map((key) => (
               <option key={key} value={key}>{agentLabel(key)}</option>

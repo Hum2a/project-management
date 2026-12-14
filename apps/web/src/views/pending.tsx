@@ -5,6 +5,7 @@ import { Page } from "@/components/page";
 import { SourceBadge } from "@/components/source-badge";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { useApi } from "@/lib/api";
 import { formatWhenTime } from "@/lib/format";
 
@@ -52,20 +53,20 @@ export function PendingPage() {
   }
   return (
     <Page title="Pending" description={`${data.total} cached linear-pending issues. Last refresh ${formatWhenTime(data.refreshedAt)}. These stay out of Linear completion totals.`}>
-      <div className="flex flex-wrap gap-2">
-        <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="owner/repo" value={repo} onChange={(event) => set("repo", event.target.value)} />
-        <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="state" value={state} onChange={(event) => set("state", event.target.value)} />
-        <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="agent" value={agent} onChange={(event) => set("agent", event.target.value)} />
-        <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="label" value={label} onChange={(event) => set("label", event.target.value)} />
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <Input aria-label="Repository" placeholder="owner/repo" value={repo} onChange={(event) => set("repo", event.target.value)} />
+        <Input aria-label="State" placeholder="state" value={state} onChange={(event) => set("state", event.target.value)} />
+        <Input aria-label="Agent" placeholder="agent" value={agent} onChange={(event) => set("agent", event.target.value)} />
+        <Input aria-label="Label" placeholder="label" value={label} onChange={(event) => set("label", event.target.value)} />
       </div>
       {groups.length === 0 ? <EmptyState title="No pending issues" description="They show up after a GitHub sync finds the linear-pending label." /> : null}
       {groups.map(([name, issues]) => (
         <section key={name} className="flex flex-col gap-2">
-          <h2 className="flex items-center gap-2 text-sm font-medium"><SourceBadge kind="github" />{name}</h2>
+          <h2 className="flex min-w-0 items-center gap-2 pt-2 text-sm font-semibold"><SourceBadge kind="github" /><span className="truncate">{name}</span><span className="font-normal text-muted-foreground">({issues.length})</span></h2>
           {issues.map((issue) => (
-            <div key={`${issue.repo}#${issue.number}`} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 hover:bg-muted/40">
-              <span className="text-muted-foreground">#{issue.number}</span>
-              <a href={issue.url ?? "#"} className="hover:underline">{issue.title}</a>
+            <div key={`${issue.repo}#${issue.number}`} className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border bg-card px-3.5 py-2.5 transition-colors hover:bg-muted/40">
+              <span className="shrink-0 text-muted-foreground tabular-nums">#{issue.number}</span>
+              <a href={issue.url ?? "#"} className="min-w-0 hover:underline">{issue.title}</a>
               <Badge variant="outline">{issue.state}</Badge>
               {issue.agentKey ? <Badge variant="secondary">{issue.agentKey}</Badge> : null}
               {issue.prjKey ? (
@@ -78,7 +79,7 @@ export function PendingPage() {
               {issue.labels.filter((label) => label !== "linear-pending" && !label.startsWith("agent:")).slice(0, 4).map((label) => (
                 <Badge key={label} variant="outline">{label}</Badge>
               ))}
-              <span className="ml-auto text-xs text-muted-foreground">{formatWhenTime(issue.updatedAt)}</span>
+              <span className="ml-auto shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">{formatWhenTime(issue.updatedAt)}</span>
             </div>
           ))}
         </section>

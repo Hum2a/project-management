@@ -63,7 +63,7 @@ export function OverviewPage() {
     "live-activity": <LiveActivityTicker />,
     "stats-primary": (
       <CaptureCard filename="overview-stats.png">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Issues" value={data.totals.created} hint={`${data.totals.archived} archived · ${data.totals.deleted} deleted`} />
         <Stat label="Done" value={data.totals.completed} hint={`${delta(data.compare.thisCompleted, data.compare.lastCompleted)} vs last week`} />
         <Stat label="In flight" value={data.totals.inFlight} hint={`${data.totals.inProgress} in progress · ${data.totals.inReview} in review`} />
@@ -72,7 +72,7 @@ export function OverviewPage() {
       </CaptureCard>
     ),
     "stats-mini": (
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-7">
         <Mini label="Created this week" value={data.compare.thisCreated} hint={delta(data.compare.thisCreated, data.compare.lastCreated)} />
         <Mini label="Blocked" value={data.totals.blocked} href="/issues?blocked=1" />
         <Mini label="Stale" value={data.totals.stale} href="/issues?stale=1" tip={HINTS.stale} />
@@ -169,14 +169,16 @@ export function OverviewPage() {
 
 function Stat({ label, value, hint, tip }: { label: string; value: string | number; hint?: string; tip?: string }) {
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardDescription>{tip ? <Tip label={label} tip={tip} /> : label}</CardDescription>
-        <CardTitle className="text-3xl font-semibold tracking-tight tabular-nums">
+    <Card className="h-full">
+      <CardHeader className="gap-1.5 pb-2">
+        <CardDescription className="text-xs font-medium tracking-wide uppercase">
+          {tip ? <Tip label={label} tip={tip} /> : label}
+        </CardDescription>
+        <CardTitle className="text-3xl leading-9 font-semibold tracking-tight tabular-nums">
           {typeof value === "number" ? <AnimatedNumber value={value} /> : value}
         </CardTitle>
       </CardHeader>
-      {hint ? <CardContent className="text-muted-foreground">{hint}</CardContent> : null}
+      {hint ? <CardContent className="mt-auto text-sm text-muted-foreground">{hint}</CardContent> : null}
     </Card>
   );
 }
@@ -214,13 +216,15 @@ function OrphanList({ title, issues }: { title: string; issues: NonNullable<Over
 function Mini({ label, value, hint, href, tip }: { label: string; value: number; hint?: string; href?: string; tip?: string }) {
   const body = (
     <Card className="h-full">
-      <CardHeader className="pb-1">
-        <CardDescription>{tip ? <Tip label={label} tip={tip} /> : label}</CardDescription>
-        <CardTitle className="text-xl tabular-nums">
+      <CardHeader className="gap-1 pb-1">
+        <CardDescription className="truncate text-xs font-medium tracking-wide uppercase">
+          {tip ? <Tip label={label} tip={tip} /> : label}
+        </CardDescription>
+        <CardTitle className="text-xl leading-7 font-semibold tabular-nums">
           <AnimatedNumber value={value} />
         </CardTitle>
       </CardHeader>
-      {hint ? <CardContent className="text-xs text-muted-foreground">{hint}</CardContent> : null}
+      {hint ? <CardContent className="mt-auto truncate text-xs text-muted-foreground">{hint}</CardContent> : null}
     </Card>
   );
   return href ? <Link to={href}>{body}</Link> : body;

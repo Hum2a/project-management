@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from "react-router";
 import { isBoardAgent, type BlockerChainPath, type BlockerTreeNode, type ChainNode, type RootBlocker } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
+import { FilterChip } from "@/components/filter-chip";
 import { Page } from "@/components/page";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -98,7 +99,7 @@ function AgentSection({
   waiting: BlockersResponse["paths"]["waiting"];
 }) {
   return (
-    <section className="flex flex-col gap-3" aria-label={agentLabel(agent === "unassigned" ? null : agent)}>
+    <section className="flex flex-col gap-4" aria-label={agentLabel(agent === "unassigned" ? null : agent)}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold">{agentLabel(agent === "unassigned" ? null : agent)}</h2>
         {isBoardAgent(agent) ? (
@@ -178,38 +179,34 @@ export function BlockersPage() {
       description="Open tickets only. Follow each blocked ticket to the root that nothing else blocks. That root is the work that unblocks the rest."
       actions={<QuickAddTicket />}
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         <nav aria-label="Agent" className="flex flex-wrap gap-2">
-          <Link
+          <FilterChip
             to={(() => {
               const next = new URLSearchParams(params);
               next.delete("agent");
               const search = next.toString();
               return search ? `/blockers?${search}` : "/blockers";
             })()}
-            className={`rounded-md border px-2 py-1 text-sm ${agent ? "text-muted-foreground" : "bg-primary text-primary-foreground"}`}
+            active={!agent}
           >
             All agents
-          </Link>
+          </FilterChip>
           {agents.map((key) => {
             const next = new URLSearchParams(params);
             next.set("agent", key);
             return (
-              <Link
-                key={key}
-                to={`/blockers?${next}`}
-                className={`rounded-md border px-2 py-1 text-sm ${agent === key ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
-              >
+              <FilterChip key={key} to={`/blockers?${next}`} active={agent === key}>
                 {agentLabel(key === "unassigned" ? null : key)}
-              </Link>
+              </FilterChip>
             );
           })}
         </nav>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Project
+        <label className="flex items-center gap-2 text-sm text-muted-foreground sm:ml-auto">
+          <span className="sr-only">Project</span>
           <select
             aria-label="Project"
-            className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
+            className="w-full sm:w-56"
             value={project ?? "all"}
             onChange={(event) => setFilter("project", event.target.value)}
           >
@@ -221,27 +218,27 @@ export function BlockersPage() {
         </label>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle>Open blocked</CardTitle>
-            <CardDescription>Same flag the dashboard uses, open tickets only.</CardDescription>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card className="h-full">
+          <CardHeader className="gap-1">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Open blocked</CardTitle>
+            <CardDescription className="sm:min-h-10">Same flag the dashboard uses, open tickets only.</CardDescription>
           </CardHeader>
-          <CardContent className="text-2xl font-semibold">{body.totals.blocked}</CardContent>
+          <CardContent className="mt-auto text-3xl leading-9 font-semibold tracking-tight tabular-nums">{body.totals.blocked}</CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Blocking</CardTitle>
-            <CardDescription>Open tickets that block another open blocked ticket.</CardDescription>
+        <Card className="h-full">
+          <CardHeader className="gap-1">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Blocking</CardTitle>
+            <CardDescription className="sm:min-h-10">Open tickets that block another open blocked ticket.</CardDescription>
           </CardHeader>
-          <CardContent className="text-2xl font-semibold">{body.totals.blocking}</CardContent>
+          <CardContent className="mt-auto text-3xl leading-9 font-semibold tracking-tight tabular-nums">{body.totals.blocking}</CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Root blockers</CardTitle>
-            <CardDescription>Tickets nothing else blocks.</CardDescription>
+        <Card className="h-full">
+          <CardHeader className="gap-1">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Root blockers</CardTitle>
+            <CardDescription className="sm:min-h-10">Tickets nothing else blocks.</CardDescription>
           </CardHeader>
-          <CardContent className="text-2xl font-semibold">{body.paths.roots.length}</CardContent>
+          <CardContent className="mt-auto text-3xl leading-9 font-semibold tracking-tight tabular-nums">{body.paths.roots.length}</CardContent>
         </Card>
       </div>
 

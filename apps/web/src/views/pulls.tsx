@@ -58,9 +58,9 @@ export function PullsPage() {
   return (
     <Page title="Pull requests" description={`Median time to merge ${formatDuration(data.medianMergeMs)}. Filters follow the source selector plus the fields below.`}>
       <div className="flex flex-wrap gap-2">
-        <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="owner/repo" value={repo} onChange={(event) => set("repo", event.target.value)} />
-        <input className="h-8 rounded-md border bg-transparent px-2 text-sm" placeholder="agent" value={agent} onChange={(event) => set("agent", event.target.value)} />
-        <select className="h-8 rounded-md border bg-transparent px-2 text-sm" value={state} onChange={(event) => set("state", event.target.value)}>
+        <input  placeholder="owner/repo" value={repo} onChange={(event) => set("repo", event.target.value)} />
+        <input  placeholder="agent" value={agent} onChange={(event) => set("agent", event.target.value)} />
+        <select  value={state} onChange={(event) => set("state", event.target.value)}>
           <option value="">Any state</option>
           <option value="open">Open</option>
           <option value="merged">Merged</option>

@@ -76,7 +76,7 @@ export function MobileFrame({
           </Button>
         ) : null}
         <div className="min-w-0 flex-1">
-          <h1 className={cn("font-semibold tracking-tight break-words", compact ? "truncate text-base" : "line-clamp-2 text-3xl")}>{title}</h1>
+          <h1 className={cn("font-semibold tracking-tight break-words", compact ? "truncate text-base" : "line-clamp-2 text-2xl leading-8")}>{title}</h1>
           {!compact && description ? <p className="mt-1 line-clamp-3 text-sm break-words text-muted-foreground">{description}</p> : null}
         </div>
         <Button variant="ghost" className="size-11 shrink-0" data-testid="search-button" aria-label="Search" onClick={openSearch}>
@@ -95,13 +95,13 @@ export function MobileFrame({
       <div
         ref={scroller}
         data-testid="mobile-scroller"
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-4 [-webkit-overflow-scrolling:touch]"
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-6 [-webkit-overflow-scrolling:touch]"
         onScroll={(event) => setCompact(event.currentTarget.scrollTop > 28)}
       >
         <div style={{ height: pull }} className="overflow-hidden text-center text-xs text-muted-foreground">
           {pull > 0 ? (shouldRefresh(pull) ? "Release to refresh" : "Pull to refresh") : null}
         </div>
-        {children}
+        <div className="flex min-w-0 flex-col gap-4">{children}</div>
       </div>
     </div>
   );
