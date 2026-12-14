@@ -225,4 +225,41 @@ describe("incremental Linear errors", () => {
     });
     expect(result.error).toBe("The query is too complex. Complexity: 12000.");
   });
+
+  it("namespaces a second workspace and leaves the original display id alone", async () => {
+    let authorization: string | null = null;
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      authorization = new Headers(init?.headers).get("authorization");
+      return new Response(JSON.stringify({
+        data: {
+          issues: {
+            nodes: [{ ...issueNode("15"), identifier: "ENG-15", labels: { nodes: [{ id: "ls-label", name: "agent:lifesmart-junior", parent: { id: "ls-group" } }] } }],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const page = await linearProvider.fetchBackfillPage({
+      source: { id: "linear:lifesmart", kind: "linear", name: "LifeSmart", config: { workspace: "lifesmart" } },
+      cursor: { ...INITIAL_CURSOR, phase: "issues", after: null, extras: [] },
+      credentials: { apiKey: "lin_api_lifesmart_test" },
+      catalog: [{ id: "ls-group", name: "Agent", parentId: null, isGroup: true }, { id: "ls-label", name: "agent:lifesmart-junior", parentId: "ls-group", isGroup: false }],
+      maxRequests: 1,
+      fetchImpl,
+    });
+    expect(authorization).toBe("lin_api_lifesmart_test");
+    expect(page.change.issues[0]?.displayId).toBe("linear:lifesmart:ENG-15");
+    expect(page.change.issues[0]?.sourceId).toBe("linear:lifesmart");
+    expect(page.change.issues[0]?.agentKey).toBe("lifesmart-junior");
+
+    const original = await linearProvider.fetchBackfillPage({
+      source: { id: "linear", kind: "linear", name: "Linear", config: {} },
+      cursor: { ...INITIAL_CURSOR, phase: "issues", after: null, extras: [] },
+      credentials: { apiKey: "lin_api_original" },
+      maxRequests: 1,
+      fetchImpl,
+    });
+    expect(original.change.issues[0]?.displayId).toBe("linear:ENG-15");
+    expect(original.change.issues[0]?.sourceId).toBe("linear");
+  });
 });

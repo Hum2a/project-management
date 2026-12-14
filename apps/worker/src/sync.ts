@@ -7,8 +7,12 @@ import {
   githubExcludeRepos,
   githubRepoExcluded,
   parseGithubSources,
+  linearWorkspacesConfigIgnored,
+  planLinearSources,
   providerFor,
   pruneGithubPending,
+  readEnvSecret,
+  linearWorkspaceSpecs,
   type ChangeSet,
   type LabelRef,
   type SyncCursor,
@@ -65,14 +69,27 @@ export async function loadSync(sql: Sql): Promise<{ cursor: SyncCursor; github_s
   };
 }
 
-async function loadCatalog(sql: Sql): Promise<LabelRef[]> {
-  const rows = await sql`SELECT id, name, parent_id, is_group FROM labels WHERE deleted_at IS NULL`;
+interface CatalogLabel extends LabelRef {
+  sourceId: string | null;
+}
+
+async function loadCatalog(sql: Sql): Promise<CatalogLabel[]> {
+  const rows = await sql`SELECT id, name, parent_id, is_group, source_id FROM labels WHERE deleted_at IS NULL`;
   return rows.map((row) => ({
     id: String(row.id),
     name: text(row.name) ?? "",
     parentId: text(row.parent_id),
     isGroup: row.is_group === true,
+    sourceId: text(row.source_id),
   }));
+}
+
+/** Agent groups are per workspace. Another workspace's labels must not win the count. */
+function catalogFor(catalog: readonly CatalogLabel[], source: SourceRow): LabelRef[] {
+  const rows = source.kind === "linear"
+    ? catalog.filter((label) => label.sourceId == null || label.sourceId === source.id)
+    : catalog;
+  return rows.map(({ sourceId: _sourceId, ...label }) => label);
 }
 
 async function loadKnown(sql: Sql): Promise<TicketRef[]> {
@@ -88,7 +105,12 @@ async function loadKnown(sql: Sql): Promise<TicketRef[]> {
 }
 
 function plannedSources(env: Env): { id: string; kind: string; name: string; config: Record<string, unknown> }[] {
-  const plans = [{ id: "linear", kind: "linear", name: "Linear", config: {} as Record<string, unknown> }];
+  const plans = planLinearSources(env, env.LINEAR_WORKSPACES).map((source) => ({
+    id: source.id,
+    kind: "linear",
+    name: source.name,
+    config: source.config,
+  }));
   const excluded = githubExcludeRepos(env.GITHUB_EXCLUDE_REPOS);
   const specs = parseGithubSources(env.GITHUB_SOURCES).filter((spec) => spec.repo == null || !githubRepoExcluded(spec.owner, spec.repo, excluded));
   if (specs.length === 0 && env.GITHUB_TOKEN) {
@@ -168,10 +190,14 @@ export async function executeSync(
   const sql = getSql(env.DATABASE_URL);
   const trigger = options.nightly ? "cron" : options.restart ? "manual" : "continue";
   const runId = await startSyncRun(sql, trigger, options.sourceId ?? "sources");
+  if (linearWorkspacesConfigIgnored(env.LINEAR_WORKSPACES)) {
+    console.log(JSON.stringify({ route: "sync", outcome: "ignored", reason: "LINEAR_WORKSPACES" }));
+  }
   await ensureSources(sql, env);
   const sources = (await listSources(sql, options.sourceId ?? null)).sort((a, b) => {
-    if (a.kind === "linear" && b.kind !== "linear") return -1;
-    if (b.kind === "linear" && a.kind !== "linear") return 1;
+    const rank = (source: SourceRow) => (source.kind === "linear" ? (source.id === "linear" ? 0 : 1) : 2);
+    const byKind = rank(a) - rank(b);
+    if (byKind !== 0) return byKind;
     if (a.last_error && !b.last_error) return -1;
     if (b.last_error && !a.last_error) return 1;
     return 0;
@@ -186,14 +212,22 @@ export async function executeSync(
   let phase = "done";
   let error: string | null = null;
   let githubStatus = "unknown";
+  let sawPrimary = false;
+  let primaryDone = false;
 
   for (const source of sources) {
     if (requests >= 8) break;
     const provider = providerFor(source.kind);
     if (!provider) continue;
-    if (source.kind === "linear" && !env.LINEAR_API_KEY) {
-      error = error ?? "LINEAR_API_KEY is required";
-      continue;
+    let linearKey = env.LINEAR_API_KEY;
+    if (source.kind === "linear") {
+      const spec = linearWorkspaceSpecs(env.LINEAR_WORKSPACES).find((item) => item.id === source.id);
+      linearKey = spec ? readEnvSecret(env, spec.apiKeyEnv) : source.id === "linear" ? env.LINEAR_API_KEY : undefined;
+      if (!linearKey) {
+        if (source.id === "linear") error = error ?? "LINEAR_API_KEY is required";
+        else if (source.last_error) await sql`UPDATE sources SET last_error = NULL WHERE id = ${source.id}`;
+        continue;
+      }
     }
     if (source.kind === "github" && !env.GITHUB_TOKEN) {
       githubStatus = "skipped";
@@ -217,7 +251,7 @@ export async function executeSync(
       const record = asRecord(backfill);
       const extras = Array.isArray(record.extras) ? record.extras : [];
       if (record.phase === "issue_extras" && extras.length === 0) {
-        const gaps = await historyGapExtras(sql);
+        const gaps = await historyGapExtras(sql, source.id);
         if (gaps.length > 0) backfill = { ...record, extras: gaps };
       }
     }
@@ -231,8 +265,8 @@ export async function executeSync(
         ? await provider.fetchIncremental({
             source,
             cursor,
-            credentials: { token: env.GITHUB_TOKEN, apiKey: env.LINEAR_API_KEY },
-            catalog,
+            credentials: { token: env.GITHUB_TOKEN, apiKey: linearKey },
+            catalog: catalogFor(catalog, source),
             agentMap,
             knownTickets: known,
             maxRequests: Math.max(1, 8 - requests),
@@ -241,8 +275,8 @@ export async function executeSync(
         : await provider.fetchBackfillPage({
             source,
             cursor: backfill,
-            credentials: { token: env.GITHUB_TOKEN, apiKey: env.LINEAR_API_KEY },
-            catalog,
+            credentials: { token: env.GITHUB_TOKEN, apiKey: linearKey },
+            catalog: catalogFor(catalog, source),
             agentMap,
             knownTickets: known,
             maxRequests: Math.max(1, 8 - requests),
@@ -251,7 +285,7 @@ export async function executeSync(
     } catch (caught) {
       const message = publicError(caught);
       await sql`UPDATE sources SET last_error = ${message}, last_sync_at = now() WHERE id = ${source.id}`;
-      error = message;
+      if (source.id === "linear" || source.kind !== "linear") error = message;
       continue;
     }
     await applyChangeSet(sql, result.change as ChangeSet);
@@ -280,15 +314,17 @@ export async function executeSync(
     paused = paused || result.paused;
     done = done && result.done;
     phase = result.done ? phase : source.id;
-    if (result.error) error = result.error;
-    if (source.kind === "linear") {
+    if (result.error && (source.id === "linear" || source.kind !== "linear")) error = result.error;
+    if (source.id === "linear") {
+      sawPrimary = true;
+      primaryDone = result.done && !result.error;
       const legacy = asRecord(nextState.backfill ?? nextState);
       await sql`UPDATE sync_state SET cursor = ${JSON.stringify(legacy.phase ? legacy : INITIAL_CURSOR)}::jsonb, last_error = ${result.error ?? null}, github_status = COALESCE(${githubStatus === "unknown" ? null : githubStatus}, github_status), updated_at = now() WHERE id = 1`;
     }
   }
   await runTicketImport(sql, env);
   await finishSyncRun(sql, runId, phase, requests, error);
-  if (done) await reconcileSlice(env, sql);
+  if (done || (sawPrimary && primaryDone)) await reconcileSlice(env, sql);
   return { phase, done, paused, requests, githubStatus, error };
 }
 
@@ -318,7 +354,11 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
     const rows = await sql`SELECT cursor FROM sync_state WHERE id = 1`;
     const cursor = asRecord(rows[0]?.cursor);
     const errors = await sql`SELECT 1 FROM sources WHERE last_error IS NOT NULL LIMIT 1`;
-    if (!scheduledShouldSync(typeof cursor.phase === "string" ? cursor.phase : null, errors.length > 0, false)) {
+    const extraLinear = await sql`SELECT 1 FROM sources
+      WHERE kind = 'linear' AND id <> 'linear'
+        AND COALESCE(sync_state->'backfill'->>'phase', '') <> 'done'
+      LIMIT 1`;
+    if (extraLinear.length === 0 && !scheduledShouldSync(typeof cursor.phase === "string" ? cursor.phase : null, errors.length > 0, false)) {
       await reconcileSlice(env, sql);
       await runTicketImport(sql, env);
       return;
@@ -327,9 +367,12 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
   await executeSync(env, { nightly });
 }
 
-async function historyGapExtras(sql: Sql): Promise<SyncExtra[]> {
+async function historyGapExtras(sql: Sql, sourceId: string): Promise<SyncExtra[]> {
   const rows = await sql`SELECT i.id FROM issues i
-    WHERE i.deleted_at IS NULL AND (
+    WHERE i.deleted_at IS NULL
+      AND coalesce(i.source_kind, 'linear') = 'linear'
+      AND coalesce(i.source_id, 'linear') = ${sourceId}
+      AND (
       NOT EXISTS (SELECT 1 FROM issue_events e WHERE e.issue_id = i.id)
       OR (
         i.created_at IS NOT NULL

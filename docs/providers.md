@@ -16,7 +16,8 @@ The archive stores every tracker behind one changeset. Linear and GitHub are the
 
 Every ticket, comment, event, label, user, and project row stores `source_id`, `source_kind`, and the platform's `external_id`. The human id is `display_id`:
 
-- `linear:MUD-134`
+- `linear:MUD-134` (the original Linear workspace)
+- `linear:lifesmart:ENG-15` (another Linear workspace; the slug keeps team keys from colliding)
 - `github:Hum2a/kart-party#42`
 
 The original API object is kept in `raw` (jsonb) as well as the normalized columns. New fields can be read from `raw` before a migration promotes them.

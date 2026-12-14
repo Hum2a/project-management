@@ -69,7 +69,8 @@ describe("ticket refs", () => {
     expect(parseTicketKey("MUD-12")).toBeNull();
     expect(parseTicketRef("PRJ-1")).toEqual({ kind: "native", number: 1 });
     expect(parseTicketRef("MUD-12")).toEqual({ kind: "linear", identifier: "MUD-12" });
-    expect(parseTicketRef("linear:mud-12")).toEqual({ kind: "linear", identifier: "MUD-12" });
+    expect(parseTicketRef("linear:mud-12")).toEqual({ kind: "linear", identifier: "MUD-12", display: true });
+    expect(parseTicketRef("linear:lifesmart:ENG-15")).toEqual({ kind: "linear", identifier: "ENG-15", workspace: "lifesmart" });
     expect(parseTicketRef("github:Hum2a/playground#12")).toEqual({ kind: "github", repo: "Hum2a/playground", number: 12 });
     expect(parseTicketRef("Hum2a/playground#12")).toEqual({ kind: "github", repo: "Hum2a/playground", number: 12 });
     expect(parseTicketRef("https://github.com/Hum2a/playground/issues/12")).toEqual({ kind: "github", repo: "Hum2a/playground", number: 12 });

@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import {
   adminTokenMatches,
   allowRequest,
@@ -18,7 +18,11 @@ import {
   parseTicketListQuery,
   parseTicketPatch,
   TICKET_LIMITS,
+  linearWorkspaceBySlug,
+  linearWorkspaceFromPayload,
+  PRIMARY_LINEAR_WORKSPACE,
   parseWebhook,
+  readEnvSecret,
   receiptReplayAction,
   readWebhookTimestamp,
   resolveDigestDate,
@@ -31,6 +35,8 @@ import {
   verifyLinearSignature,
   webhookReceiptId,
   type LabelRef,
+  type LinearSourceStamp,
+  type LinearWorkspaceSpec,
   type RateBucket,
 } from "@pm/core";
 import { cycleTime, velocity } from "./analytics.ts";
@@ -583,14 +589,9 @@ app.post("/api/sync/receipts/:id/replay", async (c) => {
   if (!row) return c.json({ error: "not found" }, 404);
   if (receiptReplayAction(row.applied === true) === "noop") return c.json({ ok: true, noop: true });
   try {
-    const labelRows = await sql`SELECT id, name, parent_id, is_group FROM labels`;
-    const catalog: LabelRef[] = labelRows.map((label) => ({
-      id: String(label.id),
-      name: text(label.name) ?? "",
-      parentId: text(label.parent_id),
-      isGroup: label.is_group === true,
-    }));
-    const parsed = parseWebhook(row.payload, catalog);
+    const labelRows = await sql`SELECT id, name, parent_id, is_group, source_id FROM labels`;
+    const spec = workspaceFromReceipt(id, row.payload, c.env.LINEAR_WORKSPACES);
+    const parsed = parseWebhook(row.payload, labelCatalog(labelRows, spec.id), stampForWorkspace(spec));
     await applyChangeSet(sql, parsed.change);
     await sql`UPDATE webhook_receipts SET applied = true WHERE id = ${id}`;
     console.log(JSON.stringify({ route: "/api/linear/webhook", deliveryId: id, type: parsed.type, action: parsed.action, outcome: "applied" }));
@@ -733,14 +734,45 @@ app.post("/api/github/webhook", async (c) => {
   }
 });
 
-app.post("/api/linear/webhook", async (c) => {
+function labelCatalog(rows: Record<string, unknown>[], sourceId: string): LabelRef[] {
+  return rows
+    .filter((row) => {
+      const source = text(row.source_id);
+      return source == null || source === sourceId;
+    })
+    .map((row) => ({
+      id: String(row.id),
+      name: text(row.name) ?? "",
+      parentId: text(row.parent_id),
+      isGroup: row.is_group === true,
+    }));
+}
+
+function stampForWorkspace(spec: LinearWorkspaceSpec): LinearSourceStamp | undefined {
+  if (!spec.slug) return undefined;
+  return { sourceId: spec.id, slug: spec.slug };
+}
+
+/** Extra workspaces prefix the receipt id so a replay stays on that workspace. */
+function receiptStorageId(spec: LinearWorkspaceSpec, deliveryId: string): string {
+  if (!spec.slug) return deliveryId;
+  return `${spec.id}:${deliveryId}`;
+}
+
+function workspaceFromReceipt(id: string, payload: unknown, extraJson: string | undefined): LinearWorkspaceSpec {
+  const prefixed = /^linear:([a-z0-9][a-z0-9-]*):/.exec(id);
+  const fromId = prefixed?.[1] ? linearWorkspaceBySlug(prefixed[1], extraJson) : null;
+  return fromId ?? linearWorkspaceFromPayload(payload, extraJson) ?? PRIMARY_LINEAR_WORKSPACE;
+}
+
+async function applySignedLinearWebhook(c: Context<{ Bindings: Env }>, spec: LinearWorkspaceSpec) {
   if (limited(c.req.raw, "webhook", 120)) return c.json({ error: "rate limited" }, 429);
-  const secret = c.env.LINEAR_WEBHOOK_SECRET;
+  const secret = readEnvSecret(c.env, spec.webhookSecretEnv);
   if (!secret || !c.env.DATABASE_URL) return c.json({ error: "webhook is not configured" }, 503);
   const raw = await c.req.text();
   const signature = c.req.header("linear-signature") ?? null;
   if (!(await verifyLinearSignature(raw, signature, secret))) {
-    console.log(JSON.stringify({ route: "/api/linear/webhook", deliveryId: c.req.header("linear-delivery") ?? "", outcome: "rejected" }));
+    console.log(JSON.stringify({ route: "/api/linear/webhook", workspace: spec.id, deliveryId: c.req.header("linear-delivery") ?? "", outcome: "rejected" }));
     return c.json({ error: "invalid signature" }, 401);
   }
   let body: unknown;
@@ -752,15 +784,9 @@ app.post("/api/linear/webhook", async (c) => {
   if (!assertFreshTimestamp(readWebhookTimestamp(body), Date.now())) return c.json({ error: "stale timestamp" }, 401);
   try {
     const sql = getSql(c.env.DATABASE_URL);
-    const labelRows = await sql`SELECT id, name, parent_id, is_group FROM labels`;
-    const catalog: LabelRef[] = labelRows.map((row) => ({
-      id: String(row.id),
-      name: text(row.name) ?? "",
-      parentId: text(row.parent_id),
-      isGroup: row.is_group === true,
-    }));
-    const parsed = parseWebhook(body, catalog);
-    const receiptId = await webhookReceiptId(c.req.header("linear-delivery"), raw);
+    const labelRows = await sql`SELECT id, name, parent_id, is_group, source_id FROM labels`;
+    const parsed = parseWebhook(body, labelCatalog(labelRows, spec.id), stampForWorkspace(spec));
+    const receiptId = receiptStorageId(spec, await webhookReceiptId(c.req.header("linear-delivery"), raw));
     const inserted = await sql`INSERT INTO webhook_receipts (id, webhook_id, type, action, payload, applied)
       VALUES (${receiptId}, ${parsed.webhookId}, ${parsed.type}, ${parsed.action}, ${JSON.stringify(body)}::jsonb, false)
       ON CONFLICT (id) DO NOTHING
@@ -768,17 +794,25 @@ app.post("/api/linear/webhook", async (c) => {
     if (inserted.length === 0) {
       const existing = await sql`SELECT applied FROM webhook_receipts WHERE id = ${receiptId}`;
       if (existing[0]?.applied === true) {
-        console.log(JSON.stringify({ route: "/api/linear/webhook", deliveryId: receiptId, type: parsed.type, action: parsed.action, outcome: "duplicate" }));
+        console.log(JSON.stringify({ route: "/api/linear/webhook", workspace: spec.id, deliveryId: receiptId, type: parsed.type, action: parsed.action, outcome: "duplicate" }));
         return c.json({ ok: true, duplicate: true });
       }
     }
     await applyChangeSet(sql, parsed.change);
     await sql`UPDATE webhook_receipts SET applied = true WHERE id = ${receiptId}`;
-    console.log(JSON.stringify({ route: "/api/linear/webhook", deliveryId: receiptId, type: parsed.type, action: parsed.action, outcome: "applied" }));
+    console.log(JSON.stringify({ route: "/api/linear/webhook", workspace: spec.id, deliveryId: receiptId, type: parsed.type, action: parsed.action, outcome: "applied" }));
     return c.json({ ok: true, type: parsed.type, action: parsed.action });
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
   }
+}
+
+app.post("/api/linear/webhook", (c) => applySignedLinearWebhook(c, PRIMARY_LINEAR_WORKSPACE));
+
+app.post("/api/linear/webhook/:slug", (c) => {
+  const spec = linearWorkspaceBySlug(c.req.param("slug"), c.env.LINEAR_WORKSPACES);
+  if (!spec?.slug) return c.json({ error: "not found" }, 404);
+  return applySignedLinearWebhook(c, spec);
 });
 
 app.get("/api/digests", (c) => withDb(c, (sql) => listDigests(sql)));

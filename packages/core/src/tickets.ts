@@ -229,22 +229,26 @@ export function ticketKey(number: number): string {
 
 export type ParsedTicketRef =
   | { kind: "native"; number: number }
-  | { kind: "linear"; identifier: string }
+  | { kind: "linear"; identifier: string; workspace?: string; display?: boolean }
   | { kind: "github"; repo: string; number: number }
   | { kind: "id"; id: string };
 
 /**
  * Classify a blocked-by / blocks reference. Accepts `PRJ-1`, `MUD-12`,
- * `linear:MUD-12`, `github:Hum2a/playground#12`, `Hum2a/playground#12`, a
- * GitHub issue/pull URL, or an internal row id.
+ * `linear:MUD-12`, `linear:lifesmart:ENG-15`, `github:Hum2a/playground#12`,
+ * `Hum2a/playground#12`, a GitHub issue/pull URL, or an internal row id.
  */
 export function parseTicketRef(value: string): ParsedTicketRef | null {
   const raw = value.trim();
   if (!raw || raw.length > TICKET_LIMITS.refLength) return null;
   const native = parseTicketKey(raw);
   if (native != null) return { kind: "native", number: native };
+  const workspaceLinear = /^linear:([a-z0-9][a-z0-9-]*):([A-Za-z][A-Za-z0-9]*-\d+)$/i.exec(raw);
+  if (workspaceLinear?.[1] && workspaceLinear[2]) {
+    return { kind: "linear", identifier: workspaceLinear[2].toUpperCase(), workspace: workspaceLinear[1].toLowerCase() };
+  }
   const linear = /^linear:([A-Za-z][A-Za-z0-9]*-\d+)$/i.exec(raw);
-  if (linear?.[1]) return { kind: "linear", identifier: linear[1].toUpperCase() };
+  if (linear?.[1]) return { kind: "linear", identifier: linear[1].toUpperCase(), display: true };
   const githubUrl = /^https?:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/(?:issues|pull)\/(\d+)/i.exec(raw);
   if (githubUrl?.[1] && githubUrl[2]) return { kind: "github", repo: githubUrl[1], number: Number(githubUrl[2]) };
   const github = /^(?:github:)?([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d+)$/i.exec(raw);

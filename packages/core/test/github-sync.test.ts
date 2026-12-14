@@ -17,9 +17,12 @@ import { planMirrors } from "../src/links.ts";
 describe("display ids", () => {
   it("names the source in a stable identifier", () => {
     expect(linearDisplayId("MUD-134")).toBe("linear:MUD-134");
+    expect(linearDisplayId("ENG-15", "lifesmart")).toBe("linear:lifesmart:ENG-15");
     expect(githubDisplayId("Hum2a/kart-party", 42)).toBe("github:Hum2a/kart-party#42");
     expect(parseDisplayId("github:Hum2a/kart-party#42")).toMatchObject({ kind: "github", repo: "Hum2a/kart-party", number: 42 });
     expect(parseDisplayId("linear:mud-134")?.identifier).toBe("MUD-134");
+    expect(parseDisplayId("linear:mud-134")?.workspace).toBeUndefined();
+    expect(parseDisplayId("linear:lifesmart:ENG-15")).toMatchObject({ kind: "linear", identifier: "ENG-15", workspace: "lifesmart" });
     expect(parseDisplayId("nope")).toBeNull();
   });
 });

@@ -3,7 +3,7 @@ import { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./event
 import { githubSearchUrl, parseGithubPending } from "./github.ts";
 import { asArray, asRecord, bool, num, str, timestamp } from "./json.ts";
 import { linksFromLinearIssue } from "./links.ts";
-import { stampLinearSource } from "./source-stamp.ts";
+import { stampLinearSource, type LinearSourceStamp } from "./source-stamp.ts";
 import {
   emptyChangeSet,
   type ChangeSet,
@@ -740,6 +740,8 @@ export async function runSyncSlice(options: {
   catalog?: readonly LabelRef[];
   maxRequests?: number;
   now?: () => number;
+  /** Set for a workspace other than the original. Omit it to keep `linear:IDENT` ids. */
+  workspace?: LinearSourceStamp | null;
 }): Promise<SyncSliceResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? Date.now;
@@ -755,7 +757,7 @@ export async function runSyncSlice(options: {
   let githubStatus: SyncSliceResult["githubStatus"] = "not-run";
 
   const finish = (partial: Partial<SyncSliceResult> = {}): SyncSliceResult => {
-    for (const batch of batches) stampLinearSource(batch);
+    for (const batch of batches) stampLinearSource(batch, options.workspace);
     return {
       cursor,
       batches,

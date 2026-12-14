@@ -13,7 +13,7 @@ import {
   isPullRequestUrl,
   issueFilterSql,
   issuesToCsv,
-  pageLimit,
+  issuePageSize,
   priorityLabel,
   relationFromSide,
   KNOWN_AGENTS,
@@ -773,6 +773,8 @@ export interface IssueQuery {
   sort?: string;
   dir?: string;
   page?: string;
+  /** Preferred page size. `limit` is the older name. Capped at 100. */
+  pageSize?: string;
   limit?: string;
   source?: string;
   scope?: string;
@@ -785,7 +787,7 @@ export interface IssueQuery {
 
 export async function issueList(sql: Sql, query: IssueQuery) {
   const filter = issueFilterSql(query);
-  const limit = pageLimit(query.limit);
+  const limit = issuePageSize(query);
   const offset = (filter.page - 1) * limit;
   const listSql = `SELECT ${ISSUE_COLUMNS} ${ISSUE_FROM} ${filter.whereSql} ${filter.orderSql} LIMIT ${limit} OFFSET ${offset}`;
   const countSql = `SELECT count(*)::int AS total FROM issues i ${filter.whereSql}`;
@@ -809,7 +811,9 @@ export async function issueDetail(sql: Sql, id: string) {
      LEFT JOIN teams t ON t.id = i.team_id
      LEFT JOIN native_tickets n ON n.issue_id = i.id
      WHERE i.id = $1 OR i.identifier = $1 OR i.display_id = $1
-     ORDER BY CASE WHEN i.id = $1 THEN 0 WHEN i.display_id = $1 THEN 1 ELSE 2 END
+     ORDER BY CASE WHEN i.id = $1 THEN 0 WHEN i.display_id = $1 THEN 1 ELSE 2 END,
+              CASE WHEN coalesce(i.source_id, 'linear') = 'linear' THEN 0 ELSE 1 END,
+              i.id
      LIMIT 1`,
     [id],
   );

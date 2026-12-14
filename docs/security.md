@@ -11,7 +11,8 @@
 
 - `POST /api/sync`, `GET /api/sync/receipts`, and `POST /api/sync/receipts/:id/replay` require `Authorization: Bearer <ADMIN_TOKEN>` (or a still-valid Access JWT if one is presented). The token is a Worker secret and is not in this repo.
 - `POST /api/board` and `POST /api/board/read` require `Authorization: Bearer <agent token>`. The token is hashed with SHA-256 in `agent_board_tokens`. It can only post or mark read as its own agent. Humza mints and revokes tokens with `scripts/agent-board-token.mjs` on his machine. The raw token is printed once to that terminal and is not a Worker secret, a wrangler var, or a CI secret. See `docs/agent-board.md`.
-- `POST /api/linear/webhook` requires a valid Linear HMAC signature and a fresh timestamp. The raw body is not logged.
+- `POST /api/linear/webhook` requires a valid Linear HMAC signature (`LINEAR_WEBHOOK_SECRET`) and a fresh timestamp. The raw body is not logged.
+- `POST /api/linear/webhook/lifesmart` is the LifeSmart workspace webhook. It uses `LINEAR_WEBHOOK_SECRET_LIFESMART` and returns 503 until that secret is set. The same rate limit applies.
 
 ## Rate limits
 
@@ -19,7 +20,7 @@ Limits are enforced in the Worker before database work, per client IP (`CF-Conne
 
 | Route | Limit |
 | --- | --- |
-| `POST /api/linear/webhook` | 120 |
+| `POST /api/linear/webhook` and `POST /api/linear/webhook/:slug` | 120 |
 | `POST /api/sync` | 10 |
 | Admin receipt routes | 30 |
 | `POST /api/board` | 20 |

@@ -1,6 +1,6 @@
 # Operations runbook
 
-No secret values belong in this file. Tokens live in Worker secrets: `DATABASE_URL`, `LINEAR_API_KEY`, `LINEAR_WEBHOOK_SECRET`, `GITHUB_TOKEN`, `ADMIN_TOKEN`.
+No secret values belong in this file. Tokens live in Worker secrets: `DATABASE_URL`, `LINEAR_API_KEY`, `LINEAR_WEBHOOK_SECRET`, `LINEAR_API_KEY_LIFESMART`, `LINEAR_WEBHOOK_SECRET_LIFESMART`, `GITHUB_TOKEN`, `ADMIN_TOKEN`. The LifeSmart pair is optional. They are Worker secrets, not GitHub Actions secrets.
 
 The dashboard is public on purpose. Cloudflare Access is not in front of it.
 
@@ -27,6 +27,15 @@ The dashboard is public on purpose. Cloudflare Access is not in front of it.
 2. Confirm the URL is `https://projects.humza.website/api/linear/webhook`.
 3. If Linear disabled it after failures, turn it back on. The signing secret must match the `LINEAR_WEBHOOK_SECRET` Worker secret. Do not paste the secret into git or into this doc.
 4. Send a test delivery, or change an issue, and confirm `/sync` shows a new webhook time.
+
+## LifeSmart Linear workspace
+
+The original webhook above is unchanged. LifeSmart is a second workspace (`linear.app/lifesmart`).
+
+1. Set the Worker secrets `LINEAR_API_KEY_LIFESMART` and `LINEAR_WEBHOOK_SECRET_LIFESMART` (`npx wrangler secret put … -c apps/worker/wrangler.jsonc`). Do not put them in GitHub Actions. If `LINEAR_API_KEY_LIFESMART` is unset, sync skips that workspace and records no error.
+2. The API key is a personal API key created in the LifeSmart workspace (Settings → Account → Security & access) with Read access. Team scope can be ENG only.
+3. Webhook URL: `https://projects.humza.website/api/linear/webhook/lifesmart`. Signing secret name: `LINEAR_WEBHOOK_SECRET_LIFESMART`. Same data types as the original webhook. Create the webhook only after the secret is stored; until then the route returns 503.
+4. Issues are stored as source `linear:lifesmart` with display id `linear:lifesmart:ENG-15`.
 
 ## Reconciliation drift
 

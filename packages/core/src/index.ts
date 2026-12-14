@@ -81,6 +81,19 @@ export { LINEAR_SOURCE_ID } from "./provider.ts";
 export type { ProviderInput, ProviderPage, TicketProvider } from "./provider.ts";
 export { githubProvider, linearProvider, providerFor, registerProvider } from "./providers.ts";
 export { stampLinearSource } from "./source-stamp.ts";
+export type { LinearSourceStamp } from "./source-stamp.ts";
+export {
+  BUILTIN_LINEAR_WORKSPACES,
+  PRIMARY_LINEAR_WORKSPACE,
+  envNameForSlug,
+  linearWorkspaceBySlug,
+  linearWorkspaceFromPayload,
+  linearWorkspaceSpecs,
+  linearWorkspacesConfigIgnored,
+  planLinearSources,
+  readEnvSecret,
+} from "./linear-workspaces.ts";
+export type { LinearWorkspaceSpec, PlannedLinearSource } from "./linear-workspaces.ts";
 export { SOURCE_ISSUE_MATCH_SQL, issueMatchesSource } from "./source-stats.ts";
 export {
   CYCLES_QUERY,
@@ -159,6 +172,7 @@ export type { IssueCsvRow } from "./csv.ts";
 export {
   groupIssues,
   isIssueGroup,
+  issuePageSize,
   pageLimit,
   parseReorderIds,
   parseSavedViewBody,

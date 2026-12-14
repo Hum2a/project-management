@@ -451,11 +451,30 @@ async function resolveRefs(sql: Sql, refs: readonly string[]): Promise<ResolvedR
         [parsed.number],
       );
     } else if (parsed.kind === "linear") {
-      rows = await sql.query(
-        `SELECT id, state_type, deleted_at FROM issues
-         WHERE upper(coalesce(identifier, '')) = $1 AND coalesce(source_kind, 'linear') = 'linear'`,
-        [parsed.identifier],
-      );
+      if (parsed.workspace) {
+        rows = await sql.query(
+          `SELECT id, state_type, deleted_at FROM issues
+           WHERE display_id = $1 AND coalesce(source_kind, 'linear') = 'linear'`,
+          [`linear:${parsed.workspace}:${parsed.identifier}`],
+        );
+      } else if (parsed.display) {
+        rows = await sql.query(
+          `SELECT id, state_type, deleted_at FROM issues
+           WHERE display_id = $1
+              OR (
+                upper(coalesce(identifier, '')) = $2
+                AND coalesce(source_kind, 'linear') = 'linear'
+                AND coalesce(source_id, 'linear') = 'linear'
+              )`,
+          [`linear:${parsed.identifier}`, parsed.identifier],
+        );
+      } else {
+        rows = await sql.query(
+          `SELECT id, state_type, deleted_at FROM issues
+           WHERE upper(coalesce(identifier, '')) = $1 AND coalesce(source_kind, 'linear') = 'linear'`,
+          [parsed.identifier],
+        );
+      }
     } else if (parsed.kind === "github") {
       rows = await sql.query(
         `SELECT id, state_type, deleted_at FROM issues
@@ -1498,8 +1517,10 @@ const LINEAR_EXCLUDED = `lower(coalesce(p.name, '')) NOT LIKE '%buzzer%'
   AND lower(coalesce(p.name, '')) NOT IN ('26', 'hum2a/26')
   AND lower(coalesce(p.slug, '')) NOT IN ('26', 'hum2a-26')`;
 
+/** Original Linear workspace only. A second workspace stays on its own linear rows. */
 function linearScope(includeClosed: boolean): string {
   return `coalesce(i.source_kind, 'linear') = 'linear'
+    AND coalesce(i.source_id, 'linear') = 'linear'
     AND coalesce(i.kind, 'issue') = 'issue'
     AND i.deleted_at IS NULL AND i.archived_at IS NULL
     AND i.identifier IS NOT NULL AND i.identifier <> ''

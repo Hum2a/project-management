@@ -35,6 +35,18 @@ export function pageLimit(raw: string | undefined, fallback = 40, max = 200): nu
   return value;
 }
 
+/**
+ * Page size for `GET /api/issues`. `pageSize` is the query the clients send;
+ * `limit` is the older name. Default 40. Values above 100 are clamped to 100.
+ */
+export function issuePageSize(query: { pageSize?: string; limit?: string }): number {
+  const raw = query.pageSize != null && query.pageSize !== "" ? query.pageSize : query.limit;
+  if (raw == null || raw === "" || !/^\d+$/.test(raw)) return 40;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 1) return 40;
+  return Math.min(value, 100);
+}
+
 export function parseSavedViewBody(
   body: Record<string, unknown>,
   mode: "create" | "patch",

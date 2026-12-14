@@ -194,4 +194,29 @@ describe("webhook parsing", () => {
     expect(receiptReplayAction(false)).toBe("apply");
     expect(receiptReplayAction(true)).toBe("noop");
   });
+
+  it("keeps a second workspace's identifier off the original display id", () => {
+    const parsed = parseWebhook(
+      envelope({
+        type: "Issue",
+        action: "update",
+        data: {
+          id: "issue-eng-15",
+          identifier: "ENG-15",
+          title: "Junior task",
+          url: "https://linear.app/lifesmart/issue/ENG-15/junior-task",
+          updatedAt: "2026-05-02T12:00:00.000Z",
+          labels: [{ id: "ls-label", name: "agent:lifesmart-junior", parent: { id: "ls-group" } }],
+        },
+      }),
+      [{ id: "ls-group", name: "Agent", parentId: null, isGroup: true }, { id: "ls-label", name: "agent:lifesmart-junior", parentId: "ls-group", isGroup: false }],
+      { sourceId: "linear:lifesmart", slug: "lifesmart" },
+    );
+    const issue = parsed.change.issues[0];
+    expect(issue?.displayId).toBe("linear:lifesmart:ENG-15");
+    expect(issue?.sourceId).toBe("linear:lifesmart");
+    expect(issue?.sourceKind).toBe("linear");
+    expect(issue?.agentKey).toBe("lifesmart-junior");
+    expect(issue?.identifier).toBe("ENG-15");
+  });
 });
