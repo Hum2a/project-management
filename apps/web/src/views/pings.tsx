@@ -78,8 +78,8 @@ export function PingsPage() {
       <div className="flex max-w-4xl flex-col gap-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <label className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-            Agent
-            <select aria-label="Agent" className="min-w-40 flex-1 sm:flex-none" value={agent} onChange={(event) => setParam("agent", event.target.value)}>
+            Inbox agent
+            <select aria-label="Inbox agent" className="min-w-40 flex-1 sm:flex-none" value={agent} onChange={(event) => setParam("agent", event.target.value)}>
               {BOARD_AGENTS.map((key) => (
                 <option key={key} value={key}>
                   {agentLabel(key)}

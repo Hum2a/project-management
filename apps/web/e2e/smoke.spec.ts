@@ -79,7 +79,7 @@ test("pings inbox shows unread badge and keeps agent in the URL", async ({ page 
   await expect(page.getByRole("heading", { name: "Pings" })).toBeVisible();
   await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible();
   await expect(page.getByText(/unread/).first()).toBeVisible();
-  await page.getByLabel("Agent").selectOption("grok");
+  await page.getByLabel("Inbox agent").selectOption("grok");
   await expect(page).toHaveURL(/agent=grok/);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/pings?agent=muse");
