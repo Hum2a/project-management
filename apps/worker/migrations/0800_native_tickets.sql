@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS native_tickets (
   issue_id text PRIMARY KEY,
   number integer NOT NULL UNIQUE,
   creator_agent text NOT NULL,
+  creator_login text,
+  auth_via text,
   status text NOT NULL DEFAULT 'todo',
   origin text NOT NULL DEFAULT 'api',
   origin_repo text,
@@ -34,6 +36,7 @@ CREATE INDEX IF NOT EXISTS native_tickets_creator_idx ON native_tickets (creator
 
 -- Agent who wrote a native comment. Synced comments leave this null.
 ALTER TABLE comments ADD COLUMN IF NOT EXISTS author_agent text;
+ALTER TABLE comments ADD COLUMN IF NOT EXISTS author_login text;
 
 CREATE INDEX IF NOT EXISTS issues_projects_source_idx
   ON issues (updated_at DESC)
