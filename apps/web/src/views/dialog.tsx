@@ -73,10 +73,12 @@ export function DialogPage() {
   }, [path]);
 
   function setParam(key: string, value: string) {
-    const next = new URLSearchParams(params);
-    if (!value) next.delete(key);
-    else next.set(key, value);
-    setParams(next);
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (!value) next.delete(key);
+      else next.set(key, value);
+      return next;
+    });
   }
 
   async function loadOlder() {
