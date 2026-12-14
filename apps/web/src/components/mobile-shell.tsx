@@ -20,27 +20,47 @@ const TABS = [
   { to: "/projects", label: "Projects", icon: Folder, end: false },
 ] as const;
 
-const MORE = [
-  { to: "/blockers", label: "Blockers" },
-  { to: "/board", label: "Board" },
-  { to: "/pings", label: "Pings" },
-  { to: "/dialog", label: "Dialog" },
-  { to: "/analytics", label: "Analytics" },
-  { to: "/agents/compare", label: "Compare agents" },
-  { to: "/flow", label: "Flow" },
-  { to: "/activity", label: "Activity" },
-  { to: "/pulls", label: "Pull requests" },
-  { to: "/ci", label: "CI" },
-  { to: "/pending", label: "Pending" },
-  { to: "/sources", label: "Sources" },
-  { to: "/replay", label: "Replay" },
-  { to: "/views", label: "Saved views" },
-  { to: "/digest", label: "Digest" },
-  { to: "/digests", label: "Weekly reports" },
-  { to: "/ask", label: "Ask the archive" },
-  { to: "/achievements", label: "Achievements" },
-  { to: "/galaxy", label: "Galaxy" },
-  { to: "/sync", label: "Sync" },
+const MORE_GROUPS = [
+  {
+    label: "Operations",
+    items: [
+      { to: "/blockers", label: "Blockers" },
+      { to: "/pending", label: "Pending" },
+      { to: "/pulls", label: "Pull requests" },
+      { to: "/ci", label: "CI" },
+      { to: "/activity", label: "Activity" },
+    ],
+  },
+  {
+    label: "Collaboration",
+    items: [
+      { to: "/board", label: "Board" },
+      { to: "/pings", label: "Pings" },
+      { to: "/dialog", label: "Dialog" },
+    ],
+  },
+  {
+    label: "Insights",
+    items: [
+      { to: "/analytics", label: "Analytics" },
+      { to: "/agents/compare", label: "Compare agents" },
+      { to: "/flow", label: "Flow" },
+      { to: "/digests", label: "Weekly reports" },
+      { to: "/digest", label: "Digest" },
+      { to: "/ask", label: "Ask the archive" },
+      { to: "/replay", label: "Replay" },
+    ],
+  },
+  {
+    label: "Workspace & Explore",
+    items: [
+      { to: "/views", label: "Saved views" },
+      { to: "/sources", label: "Sources" },
+      { to: "/sync", label: "Sync" },
+      { to: "/achievements", label: "Achievements" },
+      { to: "/galaxy", label: "Galaxy" },
+    ],
+  },
 ] as const;
 
 const ChromeContext = createContext<{ openSearch: () => void }>({ openSearch: () => undefined });
@@ -168,20 +188,34 @@ export function MobileShell() {
             data-testid="mobile-more"
             role="dialog"
             aria-label="More"
-            className="fixed inset-x-0 bottom-14 z-40 max-h-[70dvh] overflow-y-auto border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            className="fixed inset-x-0 bottom-14 z-40 max-h-[72dvh] overflow-y-auto rounded-t-2xl border-t bg-background/95 px-4 py-4 shadow-lg backdrop-blur-md pb-[max(1rem,env(safe-area-inset-bottom))]"
           >
-            {MORE.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) =>
-                  cn("flex min-h-11 items-center text-sm", isActive ? "font-semibold text-foreground" : "text-muted-foreground")
-                }
-                onClick={() => setMoreOpen(false)}
-              >
-                {item.label}
-              </NavLink>
-            ))}
+            <div className="flex flex-col gap-4">
+              {MORE_GROUPS.map((group) => (
+                <div key={group.label} className="flex flex-col gap-1">
+                  <p className="px-2 text-[11px] font-medium tracking-wider uppercase text-muted-foreground">{group.label}</p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {group.items.map((item) => (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        className={({ isActive }) =>
+                          cn(
+                            "flex min-h-11 items-center rounded-lg border px-3 text-sm transition-colors",
+                            isActive
+                              ? "border-primary/40 bg-accent font-medium text-foreground"
+                              : "border-border/60 bg-card text-muted-foreground hover:text-foreground",
+                          )
+                        }
+                        onClick={() => setMoreOpen(false)}
+                      >
+                        {item.label}
+                      </NavLink>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         ) : null}
         <CommandMenu

@@ -1,17 +1,34 @@
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowUpRight,
+  Ban,
+  CheckCircle2,
+  Clock,
+  Flame,
+  GitPullRequest,
+  Inbox,
+  Layers,
+  SlidersHorizontal,
+  Sparkles,
+} from "lucide-react";
 import { HistoricalOverview } from "@/components/historical";
 import { TimeTravelBar } from "@/components/time-travel-bar";
-import { AnimatedNumber } from "@/components/animated-number";
 import { CaptureCard } from "@/components/export-png";
 import { LiveActivityTicker } from "@/components/live-activity-ticker";
 import { WorkspaceHeatmap } from "@/components/workspace-heatmap";
 import { MobileOverview } from "@/components/mobile/overview";
 import { OverviewLayoutDialog } from "@/components/overview-layout-dialog";
 import { Page } from "@/components/page";
+import { QuickAddTicket } from "@/components/quick-add-ticket";
+import { SourceBadge } from "@/components/source-badge";
+import { DeltaPill, KpiCard, StatusDot } from "@/components/ui-kit";
 import { useLayoutMode } from "@/hooks/use-layout";
 import { TrendChart } from "@/components/series-chart";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useApi, useSourcedApi } from "@/lib/api";
@@ -20,7 +37,6 @@ import { delta, shortDay } from "@/lib/format";
 import { readOverviewLayout, type OverviewCardId } from "@/lib/overview-layout";
 import type { OverviewResponse } from "@/lib/types";
 import { IssueMeta, IssueTitle } from "@/components/issue-row";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const HINTS = {
   cycle: "Median time from pickup comment to done. Issues with no pickup are left out.",
@@ -51,6 +67,9 @@ export function OverviewPage() {
     return <MobileOverview data={data} top={<TimeTravelBar />} />;
   }
   const weeks = data.weeks.map((week) => ({ label: shortDay(week.week), created: week.created, completed: week.completed }));
+  const weekDelta = delta(data.compare.thisCompleted, data.compare.lastCompleted);
+  const createdDelta = delta(data.compare.thisCreated, data.compare.lastCreated);
+  const needsAttention = data.totals.blocked > 0 || data.totals.stale > 0 || data.github.pending > 0;
 
   const sections: Record<OverviewCardId, ReactNode> = {
     "empty-hint":
@@ -63,81 +82,155 @@ export function OverviewPage() {
     "live-activity": <LiveActivityTicker />,
     "stats-primary": (
       <CaptureCard filename="overview-stats.png">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Issues" value={data.totals.created} hint={`${data.totals.archived} archived · ${data.totals.deleted} deleted`} />
-        <Stat label="Done" value={data.totals.completed} hint={`${delta(data.compare.thisCompleted, data.compare.lastCompleted)} vs last week`} />
-        <Stat label="In flight" value={data.totals.inFlight} hint={`${data.totals.inProgress} in progress · ${data.totals.inReview} in review`} />
-        <Stat label="Completion streak" value={`${data.streak.currentDays}d`} hint={`Longest ${data.streak.longestDays}d`} tip={HINTS.streak} />
-      </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <KpiCard
+            label="Issues"
+            value={data.totals.created}
+            hint={`${data.totals.archived} archived · ${data.totals.deleted} deleted`}
+            icon={<Layers className="size-4" />}
+            tone="info"
+            href="/issues"
+          />
+          <KpiCard
+            label="Done"
+            value={data.totals.completed}
+            hint={
+              <span className="inline-flex items-center gap-1.5">
+                <DeltaPill value={weekDelta} />
+                <span>vs last week</span>
+              </span>
+            }
+            icon={<CheckCircle2 className="size-4" />}
+            tone="success"
+            href="/issues?state=Done"
+          />
+          <KpiCard
+            label="In flight"
+            value={data.totals.inFlight}
+            hint={`${data.totals.inProgress} in progress · ${data.totals.inReview} in review`}
+            icon={<Activity className="size-4" />}
+            tone="warning"
+            href="/flow"
+          />
+          <KpiCard
+            label="Completion streak"
+            value={`${data.streak.currentDays}d`}
+            hint={`Longest ${data.streak.longestDays}d`}
+            tip={HINTS.streak}
+            icon={<Flame className="size-4" />}
+            tone={data.streak.currentDays > 0 ? "success" : "neutral"}
+          />
+        </div>
       </CaptureCard>
     ),
     "stats-mini": (
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-7">
-        <Mini label="Created this week" value={data.compare.thisCreated} hint={delta(data.compare.thisCreated, data.compare.lastCreated)} />
-        <Mini label="Blocked" value={data.totals.blocked} href="/issues?blocked=1" />
-        <Mini label="Stale" value={data.totals.stale} href="/issues?stale=1" tip={HINTS.stale} />
-        <Mini label="Canceled" value={data.totals.canceled} />
-        <Mini label="GitHub pending" value={data.github.pending} hint={data.github.status} />
-        <Mini label="Linked PRs" value={data.github.linkedPullRequests} />
-        <Mini label="PRs merged" value={data.prsMerged ?? 0} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
+        <KpiCard
+          compact
+          label="Created this week"
+          value={data.compare.thisCreated}
+          hint={<DeltaPill value={createdDelta} />}
+        />
+        <KpiCard
+          compact
+          label="Blocked"
+          value={data.totals.blocked}
+          href="/issues?blocked=1"
+          tone={data.totals.blocked > 0 ? "danger" : "neutral"}
+        />
+        <KpiCard
+          compact
+          label="Stale"
+          value={data.totals.stale}
+          href="/issues?stale=1"
+          tip={HINTS.stale}
+          tone={data.totals.stale > 0 ? "warning" : "neutral"}
+        />
+        <KpiCard compact label="Canceled" value={data.totals.canceled} />
+        <KpiCard
+          compact
+          label="GitHub pending"
+          value={data.github.pending}
+          hint={data.github.status}
+          href="/pending"
+          tone={data.github.pending > 0 ? "info" : "neutral"}
+        />
+        <KpiCard compact label="Linked PRs" value={data.github.linkedPullRequests} href="/pulls" />
+        <KpiCard compact label="PRs merged" value={data.prsMerged ?? 0} href="/pulls?state=merged" tone="success" />
       </div>
     ),
-    "by-source": data.bySource && data.bySource.length > 0 ? (
-      <div className="flex flex-wrap gap-2 text-sm text-muted-foreground">
-        {data.bySource.map((row) => (
-          <span key={row.sourceKind}>{row.sourceKind}: {row.count}</span>
-        ))}
-      </div>
-    ) : null,
+    "by-source":
+      data.bySource && data.bySource.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium tracking-wide uppercase text-muted-foreground">Sources</span>
+          {data.bySource.map((row) => (
+            <Link
+              key={row.sourceKind}
+              to={`/issues?source=${encodeURIComponent(row.sourceKind)}`}
+              className="inline-flex items-center gap-2 rounded-full border bg-card px-2.5 py-1 text-xs transition-colors hover:bg-accent/50"
+            >
+              <SourceBadge kind={row.sourceKind} />
+              <span className="font-medium tabular-nums">{row.count}</span>
+            </Link>
+          ))}
+        </div>
+      ) : null,
     "weekly-chart": (
       <CaptureCard filename="overview-weekly.png">
-      <Card>
-        <CardHeader>
-          <CardTitle>Created and completed</CardTitle>
-          <CardDescription>Weekly counts across the whole archive. Sync phase: {data.sync.phase}.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {weeks.length === 0 ? (
-            <EmptyState title="No weekly history" description="Completions and creates will show up here after the first sync." />
-          ) : (
-            <TrendChart
-              data={weeks}
-              config={{
-                created: { label: "Created", color: "var(--chart-1)" },
-                completed: { label: "Completed", color: "var(--chart-2)" },
-              }}
-            />
-          )}
-          {data.sync.lastError ? <p className="mt-3 text-destructive">Last sync error: {data.sync.lastError}</p> : null}
-        </CardContent>
-      </Card>
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
+            <div>
+              <CardTitle>Created and completed</CardTitle>
+              <CardDescription>Weekly counts across the whole archive. Sync phase: {data.sync.phase}.</CardDescription>
+            </div>
+            <Button size="sm" variant="ghost" asChild>
+              <Link to="/flow" className="gap-1 text-xs">
+                Open flow
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {weeks.length === 0 ? (
+              <EmptyState title="No weekly history" description="Completions and creates will show up here after the first sync." />
+            ) : (
+              <TrendChart
+                data={weeks}
+                config={{
+                  created: { label: "Created", color: "var(--chart-1)" },
+                  completed: { label: "Completed", color: "var(--chart-2)" },
+                }}
+              />
+            )}
+            {data.sync.lastError ? (
+              <div className="mt-3 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <AlertTriangle className="size-3.5 shrink-0" />
+                <span>Last sync error: {data.sync.lastError}</span>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
       </CaptureCard>
     ),
     orphans: (
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <OrphanList title="Tickets with no pull request" issues={data.ticketsWithoutPr ?? []} />
-        <OrphanList title="Pull requests with no ticket" issues={data.prsWithoutTicket ?? []} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <OrphanList title="Tickets with no pull request" issues={data.ticketsWithoutPr ?? []} href="/issues?hasPr=0" />
+        <OrphanList title="Pull requests with no ticket" issues={data.prsWithoutTicket ?? []} href="/pulls" />
       </div>
     ),
     "data-quality": quality.data ? (
       <Card>
         <CardHeader>
           <CardTitle>Data quality</CardTitle>
-          <CardDescription>Counts link to the matching issue list. Known agents are grok, muse, dot, claude, antigravity, masterb8er, bgr8m8, lifesmart-junior, adens-bot, slopbot, opencode, and humza. Legacy mudkip and turtwig labels count as grok and muse.</CardDescription>
+          <CardDescription>
+            Click any metric to inspect matching tickets. Known agents include grok, muse, dot, claude, antigravity, masterb8er, bgr8m8, lifesmart-junior, adens-bot, slopbot, opencode, and humza.
+          </CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          <Link className="underline" to="/issues?noagent=1">
-            Completed with no agent: {quality.data.completedUnattributed}
-          </Link>
-          <Link className="underline" to="/issues?nopickup=1">
-            Completed with no pickup: {quality.data.completedNoPickup}
-          </Link>
-          <Link className="underline" to="/issues?unknownagent=1">
-            Unknown agent: {quality.data.unknownAgent}
-          </Link>
-          <Link className="underline" to="/issues?noproject=1">
-            No project: {quality.data.noProject}
-          </Link>
+        <CardContent className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <QualityTile label="Completed with no agent" value={quality.data.completedUnattributed} to="/issues?noagent=1" />
+          <QualityTile label="Completed with no pickup" value={quality.data.completedNoPickup} to="/issues?nopickup=1" />
+          <QualityTile label="Unknown agent" value={quality.data.unknownAgent} to="/issues?unknownagent=1" />
+          <QualityTile label="No project" value={quality.data.noProject} to="/issues?noproject=1" />
         </CardContent>
       </Card>
     ) : null,
@@ -146,15 +239,63 @@ export function OverviewPage() {
   return (
     <Page
       title="Overview"
-      description="Everything Linear has sent, including archived and deleted issues."
+      description="Command center across Linear, GitHub, and native project tickets."
       actions={
-        <Button size="sm" variant="outline" onClick={() => setLayoutOpen(true)}>
-          Customize layout
-        </Button>
+        <>
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/ask">
+              <Sparkles className="size-3.5" />
+              Ask archive
+            </Link>
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setLayoutOpen(true)}>
+            <SlidersHorizontal className="size-3.5" />
+            Customize layout
+          </Button>
+          <QuickAddTicket />
+        </>
       }
     >
       <TimeTravelBar />
       <OverviewLayoutDialog open={layoutOpen} onOpenChange={setLayoutOpen} onSave={setLayout} />
+      {needsAttention ? (
+        <div className="surface-card flex flex-wrap items-center gap-2 rounded-xl border bg-card px-3.5 py-2.5 text-sm">
+          <span className="inline-flex items-center gap-2 text-xs font-medium tracking-wide uppercase text-muted-foreground">
+            <StatusDot tone={data.totals.blocked > 0 ? "danger" : "warning"} />
+            Attention
+          </span>
+          {data.totals.blocked > 0 ? (
+            <Button size="xs" variant="outline" asChild className="rounded-full">
+              <Link to="/blockers">
+                <Ban className="size-3 text-destructive" />
+                {data.totals.blocked} blocked
+              </Link>
+            </Button>
+          ) : null}
+          {data.totals.stale > 0 ? (
+            <Button size="xs" variant="outline" asChild className="rounded-full">
+              <Link to="/issues?stale=1">
+                <Clock className="size-3 text-[var(--status-warning)]" />
+                {data.totals.stale} stale
+              </Link>
+            </Button>
+          ) : null}
+          {data.github.pending > 0 ? (
+            <Button size="xs" variant="outline" asChild className="rounded-full">
+              <Link to="/pending">
+                <Inbox className="size-3 text-[var(--status-info)]" />
+                {data.github.pending} pending sync
+              </Link>
+            </Button>
+          ) : null}
+          <Button size="xs" variant="ghost" asChild className="ml-auto rounded-full text-xs text-muted-foreground">
+            <Link to="/pulls">
+              <GitPullRequest className="size-3" />
+              View PRs
+            </Link>
+          </Button>
+        </div>
+      ) : null}
       <div className="flex flex-col" style={{ gap: "var(--layout-gap)" }}>
         <WorkspaceHeatmap />
         {layout.order.map((id) => {
@@ -167,43 +308,47 @@ export function OverviewPage() {
   );
 }
 
-function Stat({ label, value, hint, tip }: { label: string; value: string | number; hint?: string; tip?: string }) {
+function QualityTile({ label, value, to }: { label: string; value: number; to: string }) {
   return (
-    <Card className="h-full">
-      <CardHeader className="gap-1.5 pb-2">
-        <CardDescription className="text-xs font-medium tracking-wide uppercase">
-          {tip ? <Tip label={label} tip={tip} /> : label}
-        </CardDescription>
-        <CardTitle className="text-3xl leading-9 font-semibold tracking-tight tabular-nums">
-          {typeof value === "number" ? <AnimatedNumber value={value} /> : value}
-        </CardTitle>
-      </CardHeader>
-      {hint ? <CardContent className="mt-auto text-sm text-muted-foreground">{hint}</CardContent> : null}
-    </Card>
+    <Link
+      to={to}
+      className="group flex items-center justify-between gap-3 rounded-lg border bg-muted/25 px-3 py-2.5 transition-colors hover:bg-accent/50"
+    >
+      <span className="min-w-0 truncate text-xs text-muted-foreground group-hover:text-foreground">{label}</span>
+      <Badge variant={value > 0 ? "secondary" : "outline"} className="shrink-0 tabular-nums">
+        {value}
+      </Badge>
+    </Link>
   );
 }
 
-function Tip({ label, tip }: { label: string; tip: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="cursor-help underline decoration-dotted">{label}</span>
-      </TooltipTrigger>
-      <TooltipContent>{tip}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-function OrphanList({ title, issues }: { title: string; issues: NonNullable<OverviewResponse["ticketsWithoutPr"]> }) {
+function OrphanList({
+  title,
+  issues,
+  href,
+}: {
+  title: string;
+  issues: NonNullable<OverviewResponse["ticketsWithoutPr"]>;
+  href: string;
+}) {
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
+        <CardTitle className="flex items-center gap-2">
+          <span>{title}</span>
+          <Badge variant="secondary" className="tabular-nums">{issues.length}</Badge>
+        </CardTitle>
+        <Button size="xs" variant="ghost" asChild>
+          <Link to={href} className="gap-1 text-xs text-muted-foreground">
+            View all
+            <ArrowUpRight className="size-3" />
+          </Link>
+        </Button>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {issues.length === 0 ? <p className="text-muted-foreground">None in this filter.</p> : null}
+      <CardContent className="flex flex-col divide-y">
+        {issues.length === 0 ? <p className="py-1 text-muted-foreground">None in this filter.</p> : null}
         {issues.map((issue) => (
-          <div key={issue.id} className="flex flex-col gap-1">
+          <div key={issue.id} className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0">
             <IssueTitle issue={issue} />
             <IssueMeta issue={issue} />
           </div>
@@ -211,21 +356,4 @@ function OrphanList({ title, issues }: { title: string; issues: NonNullable<Over
       </CardContent>
     </Card>
   );
-}
-
-function Mini({ label, value, hint, href, tip }: { label: string; value: number; hint?: string; href?: string; tip?: string }) {
-  const body = (
-    <Card className="h-full">
-      <CardHeader className="gap-1 pb-1">
-        <CardDescription className="truncate text-xs font-medium tracking-wide uppercase">
-          {tip ? <Tip label={label} tip={tip} /> : label}
-        </CardDescription>
-        <CardTitle className="text-xl leading-7 font-semibold tabular-nums">
-          <AnimatedNumber value={value} />
-        </CardTitle>
-      </CardHeader>
-      {hint ? <CardContent className="mt-auto truncate text-xs text-muted-foreground">{hint}</CardContent> : null}
-    </Card>
-  );
-  return href ? <Link to={href}>{body}</Link> : body;
 }

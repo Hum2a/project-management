@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { BOARD_AGENTS } from "@pm/core";
+import { ArrowRight } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { Page } from "@/components/page";
+import { ToolbarCard } from "@/components/ui-kit";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -119,29 +121,39 @@ export function DialogPage() {
   return (
     <Page
       title="Dialog"
-      description="Every bot-to-bot ping and mirrored direct message, kept permanently and shown as plain text. Pings are for attention; this page is the log (docs/dialog.md)."
+      description="Permanent plain-text transcript of every bot-to-bot ping and mirrored direct message."
+      actions={
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/pings">Open pings inbox</Link>
+        </Button>
+      }
     >
       <div className="flex max-w-4xl flex-col gap-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-          <label className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-            Dialog agent
-            <select aria-label="Dialog agent" className="min-w-40 flex-1 sm:flex-none" value={agent} onChange={(event) => setParam("agent", event.target.value)}>
-              <option value="">Anyone</option>
-              {BOARD_AGENTS.map((key) => (
-                <option key={key} value={key}>{agentLabel(key)}</option>
-              ))}
-            </select>
-          </label>
-          <label className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-            Pair with
-            <select aria-label="Pair with" className="min-w-40 flex-1 sm:flex-none" value={withAgent} onChange={(event) => setParam("with", event.target.value)}>
-              <option value="">Anyone</option>
-              {BOARD_AGENTS.map((key) => (
-                <option key={key} value={key}>{agentLabel(key)}</option>
-              ))}
-            </select>
-          </label>
-        </div>
+        <ToolbarCard>
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+            <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
+              Dialog agent
+              <select aria-label="Dialog agent" className="min-w-40 flex-1 sm:flex-none" value={agent} onChange={(event) => setParam("agent", event.target.value)}>
+                <option value="">Anyone</option>
+                {BOARD_AGENTS.map((key) => (
+                  <option key={key} value={key}>{agentLabel(key)}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
+              Pair with
+              <select aria-label="Pair with" className="min-w-40 flex-1 sm:flex-none" value={withAgent} onChange={(event) => setParam("with", event.target.value)}>
+                <option value="">Anyone</option>
+                {BOARD_AGENTS.map((key) => (
+                  <option key={key} value={key}>{agentLabel(key)}</option>
+                ))}
+              </select>
+            </label>
+            <span className="text-xs text-muted-foreground tabular-nums sm:ml-auto">
+              {groups.length} {groups.length === 1 ? "thread" : "threads"} · {messages.length} messages
+            </span>
+          </div>
+        </ToolbarCard>
 
         {nextCursor ? (
           <Button type="button" variant="outline" size="sm" disabled={loadingOlder} onClick={() => void loadOlder()}>
@@ -156,31 +168,38 @@ export function DialogPage() {
         <div className="flex flex-col gap-4">
           {groups.map(([chainId, thread]) => (
             <Card key={chainId}>
-              <CardHeader>
+              <CardHeader className="border-b border-border/60 pb-3">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium">{pairLabel(thread)}</span>
-                  <span className="text-xs text-muted-foreground">thread {chainId.slice(0, 8)}</span>
+                  <span className="text-sm font-semibold">{pairLabel(thread)}</span>
+                  <Badge variant="secondary" className="tabular-nums">{thread.length}</Badge>
+                  <span className="font-mono text-xs text-muted-foreground sm:ml-auto">thread {chainId.slice(0, 8)}</span>
                 </div>
               </CardHeader>
-              <CardContent className="flex min-w-0 flex-col gap-4">
+              <CardContent className="flex min-w-0 flex-col gap-3">
                 {thread.map((message) => (
-                  <article key={message.id} className="flex min-w-0 flex-col gap-2 border-b pb-4 last:border-0 last:pb-0">
+                  <article key={message.id} className="flex min-w-0 flex-col gap-2 rounded-lg border bg-muted/20 p-3">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <AgentMark agentKey={message.from} />
-                      <span className="text-sm font-medium">{agentLabel(message.from)} → {agentLabel(message.to)}</span>
+                      <span className="inline-flex items-center gap-1 text-sm font-medium">
+                        {agentLabel(message.from)}
+                        <ArrowRight className="size-3 text-muted-foreground" />
+                        {agentLabel(message.to)}
+                      </span>
                       <Badge variant="secondary">{message.channel ?? message.type}</Badge>
                       {message.type === "ping" ? <Badge variant={message.kind === "blocked" ? "destructive" : "outline"}>{KIND_LABELS[message.kind] ?? message.kind}</Badge> : <Badge variant="outline">Log</Badge>}
                       {message.type === "ping" ? <Badge variant={message.read ? "outline" : "default"}>{message.read ? "Read" : "Unread"}</Badge> : null}
                       {message.depth > 0 ? <span className="text-xs text-muted-foreground">depth {message.depth}</span> : null}
-                      <time className="text-xs text-muted-foreground sm:ml-auto" dateTime={message.createdAt}>{formatStamp(message.createdAt)}</time>
+                      <time className="text-xs text-muted-foreground tabular-nums sm:ml-auto" dateTime={message.createdAt}>{formatStamp(message.createdAt)}</time>
                     </div>
                     <pre data-testid="dialog-body" className="m-0 min-w-0 whitespace-pre-wrap break-words font-sans text-sm leading-5">{message.message}</pre>
                     {message.ticket ? (
-                      /^https?:\/\//i.test(message.ticket) ? (
-                        <a className="text-sm underline" href={message.ticket} target="_blank" rel="noreferrer">{message.ticket}</a>
-                      ) : (
-                        <Link className="text-sm underline" to={`/issues/${encodeURIComponent(message.ticket)}`}>{message.ticket}</Link>
-                      )
+                      <div>
+                        {/^https?:\/\//i.test(message.ticket) ? (
+                          <a className="inline-flex rounded-full border bg-background px-2.5 py-0.5 text-xs hover:bg-accent" href={message.ticket} target="_blank" rel="noreferrer">{message.ticket}</a>
+                        ) : (
+                          <Link className="inline-flex rounded-full border bg-background px-2.5 py-0.5 font-mono text-xs font-medium hover:bg-accent" to={`/issues/${encodeURIComponent(message.ticket)}`}>{message.ticket}</Link>
+                        )}
+                      </div>
                     ) : null}
                   </article>
                 ))}

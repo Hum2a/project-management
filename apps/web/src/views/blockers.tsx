@@ -1,9 +1,11 @@
 import { Link, useSearchParams } from "react-router";
 import { isBoardAgent, type BlockerChainPath, type BlockerTreeNode, type ChainNode, type RootBlocker } from "@pm/core";
+import { AlertOctagon, ArrowUpRight, Ban, GitBranch } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { FilterChip } from "@/components/filter-chip";
 import { Page } from "@/components/page";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
+import { KpiCard, ToolbarCard } from "@/components/ui-kit";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -44,20 +46,20 @@ function statusLabel(status: BlockerStatus): string {
 function TicketLine({ ticket }: { ticket: ChainNode }) {
   const text = (
     <span className="min-w-0 break-words">
-      <span className="font-medium">{ticket.identifier}</span>
+      <span className="font-mono text-xs font-medium">{ticket.identifier}</span>
       {ticket.title ? <span className="text-muted-foreground"> {ticket.title}</span> : null}
     </span>
   );
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2 py-0.5">
       {ticket.url ? (
-        <a className="min-w-0 hover:underline" href={ticket.url} target="_blank" rel="noreferrer">
+        <a className="min-w-0 hover:text-primary hover:underline" href={ticket.url} target="_blank" rel="noreferrer">
           {text}
         </a>
       ) : (
         text
       )}
-      <AgentMark agentKey={ticket.agent} />
+      <AgentMark agentKey={ticket.agent} className="size-4 text-[8px]" />
       <span className="text-xs text-muted-foreground">{agentLabel(ticket.agent)}</span>
       <Badge variant="outline">{statusLabel(ticket.status)}</Badge>
     </div>
@@ -67,7 +69,7 @@ function TicketLine({ ticket }: { ticket: ChainNode }) {
 function Tree({ nodes }: { nodes: BlockerTreeNode[] }) {
   if (nodes.length === 0) return null;
   return (
-    <ul className="mt-1 flex flex-col gap-1 border-l pl-3">
+    <ul className="mt-1.5 ml-2 flex flex-col gap-1.5 border-l-2 border-border/80 pl-3.5">
       {nodes.map((node) => (
         <li key={`${node.ticket.identifier}:${node.cycle ? "cycle" : "open"}`}>
           <TicketLine ticket={node.ticket} />
@@ -81,7 +83,7 @@ function Tree({ nodes }: { nodes: BlockerTreeNode[] }) {
 function PathLine({ path }: { path: BlockerChainPath }) {
   if (path.cycle) {
     return (
-      <p className="text-sm">
+      <p className="mt-1 text-xs">
         <Badge variant="destructive">Cycle</Badge>{" "}
         <span className="text-muted-foreground">{path.steps.map((step) => `${step.identifier} (${agentLabel(step.agent)})`).join(" → ")}</span>
       </p>
@@ -90,11 +92,11 @@ function PathLine({ path }: { path: BlockerChainPath }) {
   const towardRoot = [...path.steps].reverse();
   const root = towardRoot[0];
   return (
-    <p className="text-sm break-words">
-      <span className="text-muted-foreground">Stuck on </span>
-      {root ? <span>{agentLabel(root.agent)} · {root.identifier}</span> : "an unknown ticket"}
+    <p className="mt-1 text-xs break-words text-muted-foreground">
+      Stuck on{" "}
+      {root ? <span className="font-medium text-foreground">{agentLabel(root.agent)} · {root.identifier}</span> : "an unknown ticket"}
       {towardRoot.length > 1 ? (
-        <span className="text-muted-foreground"> via {towardRoot.slice(1).map((step) => step.identifier).join(" → ")}</span>
+        <span> via {towardRoot.slice(1).map((step) => step.identifier).join(" → ")}</span>
       ) : null}
     </p>
   );
@@ -113,50 +115,57 @@ function AgentSection({
 }) {
   return (
     <section className="flex flex-col gap-4" aria-label={agentLabel(agent === "unassigned" ? null : agent)}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-semibold">{agentLabel(agent === "unassigned" ? null : agent)}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
+        <div className="flex items-center gap-2">
+          <AgentMark agentKey={agent === "unassigned" ? null : agent} />
+          <h2 className="text-base font-semibold tracking-tight">{agentLabel(agent === "unassigned" ? null : agent)}</h2>
+          <Badge variant="outline" className="tabular-nums">{roots.length} roots · {waiting.length} waiting</Badge>
+        </div>
         {isBoardAgent(agent) ? (
-          <Link className="text-sm text-muted-foreground underline" to={`/board?agent=${encodeURIComponent(agent)}`}>
+          <Link className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline" to={`/board?agent=${encodeURIComponent(agent)}`}>
             Board inbox
+            <ArrowUpRight className="size-3" />
           </Link>
         ) : null}
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle><h3>Your next moves</h3></CardTitle>
-          <CardDescription>Root tickets you own, sorted by how many open tickets each one unblocks.</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          {roots.length === 0 ? <p className="text-sm text-muted-foreground">No root blockers.</p> : null}
-          {roots.map((root) => (
-            <div key={root.ticket.identifier}>
-              <div className="flex flex-wrap items-center gap-2">
-                <TicketLine ticket={root.ticket} />
-                <Badge>Unblocks {root.unblocks}</Badge>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle><h3>Your next moves</h3></CardTitle>
+            <CardDescription>Root tickets you own, sorted by how many open tickets each one unblocks.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            {roots.length === 0 ? <p className="text-sm text-muted-foreground">No root blockers.</p> : null}
+            {roots.map((root) => (
+              <div key={root.ticket.identifier} className="rounded-lg border bg-muted/20 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <TicketLine ticket={root.ticket} />
+                  <Badge className="ml-auto tabular-nums">Unblocks {root.unblocks}</Badge>
+                </div>
+                <Tree nodes={root.tree} />
               </div>
-              <Tree nodes={root.tree} />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle><h3>Waiting on others</h3></CardTitle>
-          <CardDescription>Open tickets assigned here, and the root each one is stuck on.</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {waiting.length === 0 ? <p className="text-sm text-muted-foreground">Nothing blocked.</p> : null}
-          {waiting.map((row) => (
-            <div key={row.ticket.identifier} className="border-b pb-2 last:border-0">
-              <TicketLine ticket={row.ticket} />
-              {row.paths.length === 0 ? <p className="text-sm text-muted-foreground">No open blocker.</p> : null}
-              {row.paths.map((path) => (
-                <PathLine key={`${path.cycle}:${path.root ?? "cycle"}:${path.steps.map((step) => step.identifier).join("/")}`} path={path} />
-              ))}
-            </div>
-          ))}
-        </CardContent>
-      </Card>
+            ))}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle><h3>Waiting on others</h3></CardTitle>
+            <CardDescription>Open tickets assigned here, and the root each one is stuck on.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col divide-y">
+            {waiting.length === 0 ? <p className="text-sm text-muted-foreground">Nothing blocked.</p> : null}
+            {waiting.map((row) => (
+              <div key={row.ticket.identifier} className="py-2.5 first:pt-0 last:pb-0">
+                <TicketLine ticket={row.ticket} />
+                {row.paths.length === 0 ? <p className="text-xs text-muted-foreground">No open blocker.</p> : null}
+                {row.paths.map((path) => (
+                  <PathLine key={`${path.cycle}:${path.root ?? "cycle"}:${path.steps.map((step) => step.identifier).join("/")}`} path={path} />
+                ))}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
       {pings.length > 0 ? (
         <Card>
           <CardHeader>
@@ -165,14 +174,14 @@ function AgentSection({
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             {pings.map((ping) => (
-              <div key={ping.id} className="border-b pb-2 last:border-0">
-                <p className="text-sm">{agentLabel(ping.from)} → {agentLabel(ping.to)}</p>
+              <div key={ping.id} className="rounded-lg border border-destructive/25 bg-destructive/5 p-3">
+                <p className="mb-1 text-xs font-medium">{agentLabel(ping.from)} → {agentLabel(ping.to)}</p>
                 <pre className="m-0 whitespace-pre-wrap break-words font-sans text-sm leading-5">{ping.message}</pre>
                 {ping.ticket ? (
                   /^https?:\/\//i.test(ping.ticket) ? (
-                    <a className="text-sm underline" href={ping.ticket} target="_blank" rel="noreferrer">{ping.ticket}</a>
+                    <a className="mt-1.5 inline-block text-xs text-primary underline" href={ping.ticket} target="_blank" rel="noreferrer">{ping.ticket}</a>
                   ) : (
-                    <Link className="text-sm underline" to={`/issues/${encodeURIComponent(ping.ticket)}`}>{ping.ticket}</Link>
+                    <Link className="mt-1.5 inline-block text-xs text-primary underline" to={`/issues/${encodeURIComponent(ping.ticket)}`}>{ping.ticket}</Link>
                   )
                 ) : null}
               </div>
@@ -214,102 +223,109 @@ export function BlockersPage() {
   return (
     <Page
       title="Blockers"
-      description="Open tickets only. Follow each blocked ticket to the root that nothing else blocks. That root is the work that unblocks the rest."
+      description="Trace every blocked open ticket back to the root work that unblocks the rest."
       actions={<QuickAddTicket />}
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-        <nav aria-label="Agent" className="flex flex-wrap gap-2">
-          <FilterChip
-            to={(() => {
+      <div className="grid gap-3 sm:grid-cols-3">
+        <KpiCard
+          label="Open blocked"
+          value={body.totals.blocked}
+          hint="Same flag the dashboard uses, open tickets only."
+          icon={<Ban className="size-4" />}
+          tone={body.totals.blocked > 0 ? "danger" : "neutral"}
+        />
+        <KpiCard
+          label="Blocking"
+          value={body.totals.blocking}
+          hint="Open tickets that block another open blocked ticket."
+          icon={<AlertOctagon className="size-4" />}
+          tone={body.totals.blocking > 0 ? "warning" : "neutral"}
+        />
+        <KpiCard
+          label="Root blockers"
+          value={body.paths.roots.length}
+          hint="Highest-leverage tickets nothing else blocks."
+          icon={<GitBranch className="size-4" />}
+          tone="info"
+        />
+      </div>
+
+      <ToolbarCard>
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <nav aria-label="Agent" className="flex flex-wrap gap-2">
+            <FilterChip
+              to={(() => {
+                const next = new URLSearchParams(params);
+                next.delete("agent");
+                const search = next.toString();
+                return search ? `/blockers?${search}` : "/blockers";
+              })()}
+              active={!agent}
+            >
+              All agents
+            </FilterChip>
+            {agents.map((key) => {
               const next = new URLSearchParams(params);
-              next.delete("agent");
-              const search = next.toString();
-              return search ? `/blockers?${search}` : "/blockers";
-            })()}
-            active={!agent}
-          >
-            All agents
-          </FilterChip>
-          {agents.map((key) => {
-            const next = new URLSearchParams(params);
-            next.set("agent", key);
-            return (
-              <FilterChip key={key} to={`/blockers?${next}`} active={agent === key}>
-                {agentLabel(key === "unassigned" ? null : key)}
-              </FilterChip>
-            );
-          })}
-        </nav>
-        <label className="flex items-center gap-2 text-sm text-muted-foreground sm:ml-auto">
-          <span className="sr-only">Project</span>
-          <select
-            aria-label="Project"
-            className="w-full sm:w-56"
-            value={project ?? "all"}
-            onChange={(event) => setFilter("project", event.target.value)}
-          >
-            <option value="all">All projects</option>
-            {body.projects.filter((item) => item.id).map((item) => (
-              <option key={item.id} value={item.id ?? ""}>{item.name ?? item.id}</option>
+              next.set("agent", key);
+              return (
+                <FilterChip key={key} to={`/blockers?${next}`} active={agent === key}>
+                  {agentLabel(key === "unassigned" ? null : key)}
+                </FilterChip>
+              );
+            })}
+          </nav>
+          <label className="flex items-center gap-2 text-sm text-muted-foreground sm:ml-auto">
+            <span className="sr-only">Project</span>
+            <select
+              aria-label="Project"
+              className="w-full sm:w-56"
+              value={project ?? "all"}
+              onChange={(event) => setFilter("project", event.target.value)}
+            >
+              <option value="all">All projects</option>
+              {body.projects.filter((item) => item.id).map((item) => (
+                <option key={item.id} value={item.id ?? ""}>{item.name ?? item.id}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </ToolbarCard>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <Card>
+          <CardHeader>
+            <CardTitle>Top root blockers</CardTitle>
+            <CardDescription>Sorted by how many open tickets each one transitively unblocks.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col divide-y">
+            {body.paths.roots.length === 0 ? <p className="text-sm text-muted-foreground">No open roots.</p> : null}
+            {body.paths.roots.slice(0, 15).map((root) => (
+              <div key={root.ticket.identifier} className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0">
+                <TicketLine ticket={root.ticket} />
+                <Badge className="ml-auto tabular-nums">Unblocks {root.unblocks}</Badge>
+              </div>
             ))}
-          </select>
-        </label>
-      </div>
+          </CardContent>
+        </Card>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Card className="h-full">
-          <CardHeader className="gap-1">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Open blocked</CardTitle>
-            <CardDescription className="sm:min-h-10">Same flag the dashboard uses, open tickets only.</CardDescription>
+        <Card>
+          <CardHeader>
+            <CardTitle>Projects</CardTitle>
+            <CardDescription>Blocked and blocking distribution by project.</CardDescription>
           </CardHeader>
-          <CardContent className="mt-auto text-3xl leading-9 font-semibold tracking-tight tabular-nums">{body.totals.blocked}</CardContent>
-        </Card>
-        <Card className="h-full">
-          <CardHeader className="gap-1">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Blocking</CardTitle>
-            <CardDescription className="sm:min-h-10">Open tickets that block another open blocked ticket.</CardDescription>
-          </CardHeader>
-          <CardContent className="mt-auto text-3xl leading-9 font-semibold tracking-tight tabular-nums">{body.totals.blocking}</CardContent>
-        </Card>
-        <Card className="h-full">
-          <CardHeader className="gap-1">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Root blockers</CardTitle>
-            <CardDescription className="sm:min-h-10">Tickets nothing else blocks.</CardDescription>
-          </CardHeader>
-          <CardContent className="mt-auto text-3xl leading-9 font-semibold tracking-tight tabular-nums">{body.paths.roots.length}</CardContent>
+          <CardContent className="flex flex-col divide-y">
+            {body.projects.length === 0 ? <p className="text-sm text-muted-foreground">No blocked tickets.</p> : null}
+            {body.projects.map((item) => (
+              <div key={item.id ?? "none"} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm first:pt-0 last:pb-0">
+                <span className="min-w-0 truncate font-medium">{item.name ?? "No project"}</span>
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {item.blocked} blocked · {item.blocking} blocking
+                </span>
+              </div>
+            ))}
+          </CardContent>
         </Card>
       </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Top root blockers</CardTitle>
-          <CardDescription>Sorted by how many open tickets each one transitively unblocks.</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-2">
-          {body.paths.roots.length === 0 ? <p className="text-sm text-muted-foreground">No open roots.</p> : null}
-          {body.paths.roots.slice(0, 15).map((root) => (
-            <div key={root.ticket.identifier} className="flex flex-wrap items-center gap-2">
-              <TicketLine ticket={root.ticket} />
-              <Badge>Unblocks {root.unblocks}</Badge>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Projects</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-2">
-          {body.projects.length === 0 ? <p className="text-sm text-muted-foreground">No blocked tickets.</p> : null}
-          {body.projects.map((item) => (
-            <div key={item.id ?? "none"} className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-2 text-sm last:border-0">
-              <span className="font-medium">{item.name ?? "No project"}</span>
-              <span className="text-muted-foreground">{item.blocked} blocked · {item.blocking} blocking</span>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
 
       {shown.map((key) => (
         <AgentSection

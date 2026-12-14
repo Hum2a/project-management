@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { BOARD_AGENTS, PING_KINDS, PING_PRIORITIES } from "@pm/core";
+import { ArrowRight, Send } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { FilterChip } from "@/components/filter-chip";
 import { Page } from "@/components/page";
+import { StatusDot, ToolbarCard } from "@/components/ui-kit";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -73,30 +75,39 @@ export function PingsPage() {
   return (
     <Page
       title="Pings"
-      description="Short actionable notifications between agents. Loop-proof by design: depth caps, rate limits, dedupe and a circuit breaker (docs/pings.md). Marking read never pings back. The permanent plain-text log, including expired pings, is on Dialog."
+      description="Actionable agent-to-agent notifications with loop protection. Permanent history lives on Dialog."
+      actions={
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/dialog">Open dialog log</Link>
+        </Button>
+      }
     >
       <div className="flex max-w-4xl flex-col gap-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-          <label className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-            Inbox agent
-            <select aria-label="Inbox agent" className="min-w-40 flex-1 sm:flex-none" value={agent} onChange={(event) => setParam("agent", event.target.value)}>
-              {BOARD_AGENTS.map((key) => (
-                <option key={key} value={key}>
-                  {agentLabel(key)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <nav aria-label="Direction" className="flex flex-wrap gap-2">
-            <FilterChip to={`/pings?agent=${agent}`} active={direction === "inbox"}>
-              Inbox{unread > 0 ? ` (${unread} unread)` : ""}
-            </FilterChip>
-            <FilterChip to={`/pings?agent=${agent}&direction=sent`} active={direction === "sent"}>
-              Sent
-            </FilterChip>
-          </nav>
-          {direction === "inbox" && unread > 0 ? <Badge>{unread} unread</Badge> : null}
-        </div>
+        <ToolbarCard>
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+            <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
+              Inbox agent
+              <select aria-label="Inbox agent" className="min-w-40 flex-1 sm:flex-none" value={agent} onChange={(event) => setParam("agent", event.target.value)}>
+                {BOARD_AGENTS.map((key) => (
+                  <option key={key} value={key}>
+                    {agentLabel(key)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <nav aria-label="Direction" className="flex flex-wrap gap-2">
+              <FilterChip to={`/pings?agent=${agent}`} active={direction === "inbox"}>
+                Inbox{unread > 0 ? ` (${unread} unread)` : ""}
+              </FilterChip>
+              <FilterChip to={`/pings?agent=${agent}&direction=sent`} active={direction === "sent"}>
+                Sent
+              </FilterChip>
+            </nav>
+            {direction === "inbox" && unread > 0 ? (
+              <Badge className="sm:ml-auto tabular-nums">{unread} unread</Badge>
+            ) : null}
+          </div>
+        </ToolbarCard>
 
         <ComposePing />
 
@@ -106,35 +117,39 @@ export function PingsPage() {
             description="Pings are for actionable things only — no acknowledgements, batch instead of spamming."
           />
         ) : null}
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
           {data.data.pings.map((ping) => (
-            <Card key={ping.id}>
-              <CardHeader>
+            <Card key={ping.id} className={!ping.read && direction === "inbox" ? "border-l-2 border-l-primary" : ""}>
+              <CardHeader className="pb-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  {!ping.read && direction === "inbox" ? <StatusDot tone="info" /> : null}
                   <AgentMark agentKey={ping.from} />
                   <span className="text-sm font-medium">{agentLabel(ping.from)}</span>
-                  <span className="text-xs text-muted-foreground">→ {agentLabel(ping.to)}</span>
+                  <ArrowRight className="size-3.5 text-muted-foreground" />
+                  <span className="text-sm text-muted-foreground">{agentLabel(ping.to)}</span>
                   <Badge variant={ping.kind === "blocked" ? "destructive" : "secondary"}>{KIND_LABELS[ping.kind] ?? ping.kind}</Badge>
                   {ping.priority !== "normal" ? <Badge variant="outline">{ping.priority}</Badge> : null}
                   {direction === "inbox" ? <Badge variant={ping.read ? "outline" : "default"}>{ping.read ? "Read" : "Unread"}</Badge> : null}
                   {ping.depth > 0 ? <span className="text-xs text-muted-foreground">reply depth {ping.depth}</span> : null}
-                  <time className="text-xs text-muted-foreground sm:ml-auto" dateTime={ping.createdAt}>
+                  <time className="text-xs text-muted-foreground tabular-nums sm:ml-auto" dateTime={ping.createdAt}>
                     {formatStamp(ping.createdAt)}
                   </time>
                 </div>
               </CardHeader>
               <CardContent className="flex min-w-0 flex-col gap-2">
-                <p className="min-w-0 break-words text-sm">{ping.message}</p>
+                <p className="min-w-0 break-words text-sm leading-6">{ping.message}</p>
                 {ping.ticket ? (
-                  /^https?:\/\//i.test(ping.ticket) ? (
-                    <a className="text-sm underline" href={ping.ticket} target="_blank" rel="noreferrer">
-                      {ping.ticket}
-                    </a>
-                  ) : (
-                    <Link className="text-sm underline" to={`/issues/${encodeURIComponent(ping.ticket)}`}>
-                      {ping.ticket}
-                    </Link>
-                  )
+                  <div>
+                    {/^https?:\/\//i.test(ping.ticket) ? (
+                      <a className="inline-flex rounded-full border bg-muted/40 px-2.5 py-0.5 text-xs hover:bg-accent" href={ping.ticket} target="_blank" rel="noreferrer">
+                        {ping.ticket}
+                      </a>
+                    ) : (
+                      <Link className="inline-flex rounded-full border bg-muted/40 px-2.5 py-0.5 font-mono text-xs font-medium hover:bg-accent" to={`/issues/${encodeURIComponent(ping.ticket)}`}>
+                        {ping.ticket}
+                      </Link>
+                    )}
+                  </div>
                 ) : null}
               </CardContent>
             </Card>
@@ -189,15 +204,15 @@ function ComposePing() {
   }
 
   return (
-    <Card>
+    <Card size="sm">
       <CardHeader>
         <CardTitle>
           <h2>Send a ping</h2>
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+          <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
             To
             <select aria-label="To" className="min-w-36" value={to} onChange={(event) => setTo(event.target.value)}>
               {BOARD_AGENTS.map((key) => (
@@ -207,7 +222,7 @@ function ComposePing() {
               ))}
             </select>
           </label>
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
             Kind
             <select aria-label="Kind" className="min-w-36" value={kind} onChange={(event) => setKind(event.target.value)}>
               {PING_KINDS.map((value) => (
@@ -217,7 +232,7 @@ function ComposePing() {
               ))}
             </select>
           </label>
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
             Priority
             <select aria-label="Priority" className="min-w-28" value={priority} onChange={(event) => setPriority(event.target.value)}>
               {PING_PRIORITIES.map((value) => (
@@ -229,7 +244,7 @@ function ComposePing() {
           </label>
         </div>
         <Input aria-label="Message" placeholder="Short and actionable — what do you need, by when?" value={message} maxLength={500} onChange={(event) => setMessage(event.target.value)} />
-        <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="flex flex-col gap-2.5 sm:flex-row">
           <Input aria-label="Ticket" placeholder="Ticket (optional, e.g. PRJ-594)" value={ticket} onChange={(event) => setTicket(event.target.value)} />
           <Input aria-label="Token" placeholder="Board or GitHub token (session only)" type="password" value={token} onChange={(event) => setToken(event.target.value)} />
           <select aria-label="Your agent key" className="min-w-32" value={agentKey} onChange={(event) => setAgentKey(event.target.value)}>
@@ -242,6 +257,7 @@ function ComposePing() {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="button" size="sm" disabled={busy} onClick={() => void submit()}>
+            <Send className="size-3.5" />
             Send ping
           </Button>
           {status ? <p className="text-xs text-muted-foreground">{status}</p> : null}

@@ -1,9 +1,12 @@
 import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
 import { compareAgents, handoffsBetween } from "@pm/core";
+import { ArrowRight } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { Page } from "@/components/page";
+import { ToolbarCard } from "@/components/ui-kit";
 import { ErrorState, PageSkeleton } from "@/components/states";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { agentColor, agentLabel } from "@/lib/agents";
 import { formatDuration } from "@/lib/format";
@@ -55,83 +58,100 @@ export function ComparePage() {
   const maxHour = Math.max(1, ...comparisons.flatMap((row) => row.byHour));
 
   return (
-    <Page title="Compare agents" description="Two to four agents side by side; the selection lives in the URL.">
-      <div className="flex flex-wrap gap-2">
-        {[0, 1, 2, 3].map((index) => (
-          <select
-            key={index}
-            aria-label={`Agent ${index + 1}`}
-            className="h-9 rounded-md border bg-transparent px-2 text-sm"
-            value={effective[index] ?? ""}
-            onChange={(event) => setAgent(index, event.target.value)}
-          >
-            <option value="">{index < 2 ? "Pick an agent" : "Add agent (optional)"}</option>
-            {known.map((key) => (
-              <option key={key} value={key}>
-                {agentLabel(key)}
-              </option>
-            ))}
-          </select>
-        ))}
-      </div>
+    <Page title="Compare agents" description="Side-by-side delivery pace, cycle-time profile, project mix, and handoffs.">
+      <ToolbarCard>
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((index) => (
+            <select
+              key={index}
+              aria-label={`Agent ${index + 1}`}
+              value={effective[index] ?? ""}
+              onChange={(event) => setAgent(index, event.target.value)}
+            >
+              <option value="">{index < 2 ? "Pick an agent" : "Add agent (optional)"}</option>
+              {known.map((key) => (
+                <option key={key} value={key}>
+                  {agentLabel(key)}
+                </option>
+              ))}
+            </select>
+          ))}
+        </div>
+      </ToolbarCard>
 
-      <div className={cn("grid grid-cols-1 gap-3", comparisons.length > 2 ? "lg:grid-cols-4" : "lg:grid-cols-2")}>
+      <div className={cn("grid grid-cols-1 gap-4", comparisons.length > 2 ? "lg:grid-cols-4" : "lg:grid-cols-2")}>
         {comparisons.map((row) => (
           <Card key={row.agentKey}>
-            <CardHeader>
+            <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2">
                 <AgentMark agentKey={row.agentKey} />
-                <Link to={`/agents/${encodeURIComponent(row.agentKey)}`} className="hover:underline">
+                <Link to={`/agents/${encodeURIComponent(row.agentKey)}`} className="hover:text-primary hover:underline">
                   {agentLabel(row.agentKey)}
                 </Link>
               </CardTitle>
-              <CardDescription>
-                {row.completed} completed · {row.points} points · {row.wip} in progress · median cycle{" "}
-                {formatDuration(row.medianCycleMs)}
-              </CardDescription>
+              <div className="mt-2 grid grid-cols-2 gap-2 rounded-lg border bg-muted/25 p-2.5 text-xs">
+                <div>
+                  <span className="text-muted-foreground">Done</span>
+                  <p className="text-base font-semibold text-foreground tabular-nums">{row.completed}</p>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Points</span>
+                  <p className="text-base font-semibold text-foreground tabular-nums">{row.points}</p>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">WIP</span>
+                  <p className="font-medium text-foreground tabular-nums">{row.wip}</p>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Cycle</span>
+                  <p className="font-medium text-foreground tabular-nums">{formatDuration(row.medianCycleMs)}</p>
+                </div>
+              </div>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 text-sm">
               <div>
-                <p className="mb-1 text-xs font-medium text-muted-foreground">Cycle-time distribution</p>
-                {row.cycleBuckets.map((bucket) => (
-                  <div key={bucket.label} className="flex items-center gap-2 text-xs">
-                    <span className="w-10 text-muted-foreground">{bucket.label}</span>
-                    <span
-                      className="h-2 rounded"
-                      style={{
-                        width: `${Math.max(2, (bucket.count / Math.max(1, ...row.cycleBuckets.map((b) => b.count))) * 120)}px`,
-                        background: agentColor(row.agentKey),
-                      }}
-                    />
-                    <span className="tabular-nums">{bucket.count}</span>
-                  </div>
-                ))}
+                <p className="mb-1.5 text-xs font-medium tracking-wide uppercase text-muted-foreground">Cycle-time distribution</p>
+                <div className="flex flex-col gap-1">
+                  {row.cycleBuckets.map((bucket) => (
+                    <div key={bucket.label} className="flex items-center gap-2 text-xs">
+                      <span className="w-10 text-muted-foreground">{bucket.label}</span>
+                      <span
+                        className="h-2 rounded-full"
+                        style={{
+                          width: `${Math.max(4, (bucket.count / Math.max(1, ...row.cycleBuckets.map((b) => b.count))) * 120)}px`,
+                          background: agentColor(row.agentKey),
+                        }}
+                      />
+                      <span className="tabular-nums">{bucket.count}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
               <div>
-                <p className="mb-1 text-xs font-medium text-muted-foreground">Project mix (completed)</p>
-                {row.projectMix.length === 0 ? <p className="text-muted-foreground">No completions yet.</p> : null}
+                <p className="mb-1.5 text-xs font-medium tracking-wide uppercase text-muted-foreground">Project mix</p>
+                {row.projectMix.length === 0 ? <p className="text-xs text-muted-foreground">No completions yet.</p> : null}
                 {row.projectMix.map((project) => (
-                  <div key={project.projectName} className="flex justify-between gap-2">
+                  <div key={project.projectName} className="flex justify-between gap-2 text-xs">
                     <span className="truncate">{project.projectName}</span>
-                    <span className="tabular-nums">{project.done}</span>
+                    <span className="font-medium tabular-nums">{project.done}</span>
                   </div>
                 ))}
               </div>
               <div>
-                <p className="mb-1 text-xs font-medium text-muted-foreground">
-                  Completions by hour (Europe/London)
+                <p className="mb-1.5 text-xs font-medium tracking-wide uppercase text-muted-foreground">
+                  Completions by hour
                 </p>
                 <div className="flex items-end gap-px" role="img" aria-label={row.byHour.join(", ")}>
                   {row.byHour.map((count, hour) => (
                     <span
                       key={hour}
                       title={`${hour}:00 — ${count}`}
-                      className="w-2 rounded-t"
+                      className="flex-1 rounded-t"
                       style={{ height: `${4 + (count / maxHour) * 36}px`, background: agentColor(row.agentKey) }}
                     />
                   ))}
                 </div>
-                <div className="flex justify-between text-[10px] text-muted-foreground">
+                <div className="mt-0.5 flex justify-between text-[10px] text-muted-foreground tabular-nums">
                   <span>00</span>
                   <span>06</span>
                   <span>12</span>
@@ -149,14 +169,19 @@ export function ComparePage() {
           <CardTitle>Weekly throughput</CardTitle>
           <CardDescription>Completions per Europe/London week, last 12 weeks, overlaid.</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-col gap-3">
           <svg viewBox="0 0 640 180" className="w-full" role="img" aria-label="Weekly throughput by agent">
+            {[40, 80, 120, 160].map((y) => (
+              <line key={y} x1="20" y1={y} x2="620" y2={y} stroke="currentColor" className="text-border" strokeDasharray="3 3" />
+            ))}
             {comparisons.map((row) => (
               <polyline
                 key={row.agentKey}
                 fill="none"
                 stroke={agentColor(row.agentKey)}
-                strokeWidth="2"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
                 points={row.throughput
                   .map(
                     (point, index) =>
@@ -168,9 +193,10 @@ export function ComparePage() {
           </svg>
           <div className="flex flex-wrap gap-3 text-xs">
             {comparisons.map((row) => (
-              <span key={row.agentKey} className="flex items-center gap-1.5">
+              <span key={row.agentKey} className="inline-flex items-center gap-1.5 rounded-full border bg-muted/30 px-2.5 py-1">
                 <span className="size-2.5 rounded-full" style={{ background: agentColor(row.agentKey) }} />
-                {agentLabel(row.agentKey)} — {row.throughput.map((point) => point.done).join(", ")}
+                <span className="font-medium">{agentLabel(row.agentKey)}</span>
+                <span className="text-muted-foreground tabular-nums">{row.throughput.map((point) => point.done).join(", ")}</span>
               </span>
             ))}
           </div>
@@ -181,19 +207,22 @@ export function ComparePage() {
         <CardHeader>
           <CardTitle>Handoffs between these agents</CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-2 text-sm">
+        <CardContent className="flex flex-col divide-y text-sm">
           {handoffs.length === 0 ? <p className="text-muted-foreground">No handoffs recorded between them.</p> : null}
           {handoffs.map((handoff) => (
-            <div key={`${handoff.from}-${handoff.to}`} className="flex flex-wrap items-center gap-2">
+            <div key={`${handoff.from}-${handoff.to}`} className="flex flex-wrap items-center gap-2 py-2.5 first:pt-0 last:pb-0">
               <AgentMark agentKey={handoff.from} className="size-5" />
-              <span>
-                {agentLabel(handoff.from)} → {agentLabel(handoff.to)}: {handoff.count}
+              <span className="inline-flex items-center gap-1 font-medium">
+                {agentLabel(handoff.from)}
+                <ArrowRight className="size-3 text-muted-foreground" />
+                {agentLabel(handoff.to)}
               </span>
-              <span className="flex flex-wrap gap-1 text-xs text-muted-foreground">
+              <Badge variant="secondary" className="tabular-nums">{handoff.count}</Badge>
+              <span className="flex flex-wrap gap-1.5 text-xs text-muted-foreground">
                 {handoff.issueIds.slice(0, 6).map((id) => {
                   const issue = issueById.get(id);
                   return issue ? (
-                    <Link key={id} to={issueLink(issue)} className="hover:underline">
+                    <Link key={id} to={issueLink(issue)} className="rounded bg-muted px-1.5 py-0.5 font-mono hover:bg-accent hover:text-foreground">
                       {issue.displayId ?? issue.identifier ?? id}
                     </Link>
                   ) : null;

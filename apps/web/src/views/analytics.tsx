@@ -1,6 +1,9 @@
 import { Link } from "react-router";
+import { GitCompareArrows } from "lucide-react";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useInsights } from "@/lib/insights";
 import { HealthSection } from "@/views/analytics/health";
 import { HandoffsSection } from "@/views/analytics/handoffs";
@@ -25,19 +28,67 @@ export function AnalyticsPage() {
     );
   }
   return (
-    <Page title="Analytics" description="Leaderboards, comparisons and project health computed from the archive.">
-      <p className="text-sm"><Link className="text-primary hover:underline" to="/agents/compare">Compare agents side by side →</Link></p>
-      <LeaderboardSection data={data} />
-      <HealthSection data={data} />
-      <HandoffsSection data={data} />
-      <ReworkSection data={data} />
-      <EffortSection data={data} />
-      <MilestonesSection data={data} />
-      <ComparePeriodsSection data={data} />
-      <SpecialisationSection data={data} />
-      <WorkloadSection data={data} />
-      <LabelsSection data={data} />
-      <CyclesSection data={data} />
+    <Page
+      title="Analytics"
+      description="Leaderboards, project health, delivery velocity, and team dynamics computed from the archive."
+      actions={
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/agents/compare">
+            <GitCompareArrows className="size-3.5" />
+            Compare agents
+          </Link>
+        </Button>
+      }
+    >
+      <Tabs defaultValue="overview" className="flex flex-col gap-4">
+        <div className="overflow-x-auto pb-1">
+          <TabsList>
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="delivery">Delivery</TabsTrigger>
+            <TabsTrigger value="team">Team</TabsTrigger>
+            <TabsTrigger value="quality">Quality & Labels</TabsTrigger>
+            <TabsTrigger value="all">All sections</TabsTrigger>
+          </TabsList>
+        </div>
+
+        <TabsContent value="overview" className="flex flex-col gap-4">
+          <LeaderboardSection data={data} />
+          <HealthSection data={data} />
+          <ComparePeriodsSection data={data} />
+        </TabsContent>
+
+        <TabsContent value="delivery" className="flex flex-col gap-4">
+          <MilestonesSection data={data} />
+          <CyclesSection data={data} />
+          <ComparePeriodsSection data={data} />
+        </TabsContent>
+
+        <TabsContent value="team" className="flex flex-col gap-4">
+          <WorkloadSection data={data} />
+          <SpecialisationSection data={data} />
+          <HandoffsSection data={data} />
+        </TabsContent>
+
+        <TabsContent value="quality" className="flex flex-col gap-4">
+          <ReworkSection data={data} />
+          <EffortSection data={data} />
+          <LabelsSection data={data} />
+        </TabsContent>
+
+        <TabsContent value="all" className="flex flex-col gap-4">
+          <LeaderboardSection data={data} />
+          <HealthSection data={data} />
+          <HandoffsSection data={data} />
+          <ReworkSection data={data} />
+          <EffortSection data={data} />
+          <MilestonesSection data={data} />
+          <ComparePeriodsSection data={data} />
+          <SpecialisationSection data={data} />
+          <WorkloadSection data={data} />
+          <LabelsSection data={data} />
+          <CyclesSection data={data} />
+        </TabsContent>
+      </Tabs>
     </Page>
   );
 }

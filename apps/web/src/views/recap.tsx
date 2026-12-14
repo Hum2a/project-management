@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toPng } from "html-to-image";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { AnimatedNumber } from "@/components/animated-number";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -28,10 +29,20 @@ export function RecapPage() {
   const captureRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
 
+  const slides = data ? buildSlides(data) : [];
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "ArrowRight") setSlide((index) => Math.min(Math.max(0, slides.length - 1), index + 1));
+      if (event.key === "ArrowLeft") setSlide((index) => Math.max(0, index - 1));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [slides.length]);
+
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Recap"><ErrorState message={error ?? "No recap data"} /></Page>;
 
-  const slides = buildSlides(data);
   const current = slides[slide] ?? slides[0];
 
   async function exportSlide() {
@@ -46,47 +57,69 @@ export function RecapPage() {
   return (
     <Page
       title={`${data.year} recap`}
-      description="Step through highlights from your synced archive."
+      description="Step through highlights from your synced archive. Use arrow keys or buttons to navigate."
       actions={
         <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={() => navigate(`/recap/${data.year - 1}`)}>
+          <Button size="sm" variant="outline" onClick={() => { setSlide(0); navigate(`/recap/${data.year - 1}`); }}>
             {data.year - 1}
           </Button>
           <Button size="sm" variant="outline" onClick={() => void exportSlide()}>
+            <Download className="size-3.5" />
             Export slide
           </Button>
         </div>
       }
     >
-      <div ref={captureRef} className="rounded-xl border bg-gradient-to-br from-primary/10 via-card to-chart-2/10 p-8">
+      <div
+        ref={captureRef}
+        className="surface-card relative overflow-hidden rounded-2xl border bg-gradient-to-br from-primary/12 via-card to-chart-2/12 p-8 sm:p-10"
+      >
         <AnimatePresence mode="wait">
           <motion.div
             key={current?.title}
             initial={reduced ? false : { opacity: 0, x: 24 }}
             animate={{ opacity: 1, x: 0 }}
             exit={reduced ? undefined : { opacity: 0, x: -24 }}
-            className="flex min-h-48 flex-col justify-center gap-3"
+            className="flex min-h-56 flex-col justify-center gap-3"
           >
-            <p className="text-sm text-muted-foreground">
+            <p className="text-xs font-medium tracking-wider uppercase text-muted-foreground tabular-nums">
               Slide {slide + 1} of {slides.length}
             </p>
-            <h2 className="text-3xl font-semibold tracking-tight">{current?.title}</h2>
-            <p className="max-w-xl text-lg text-muted-foreground">{current?.body}</p>
+            <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">{current?.title}</h2>
+            <p className="max-w-xl text-base text-muted-foreground sm:text-lg">{current?.body}</p>
             {typeof current?.value === "number" ? (
-              <p className="text-5xl font-semibold tabular-nums">
+              <p className="mt-2 text-5xl font-semibold tracking-tight tabular-nums sm:text-6xl">
                 <AnimatedNumber value={current.value} />
               </p>
             ) : null}
           </motion.div>
         </AnimatePresence>
       </div>
-      <div className="flex gap-2">
-        <Button variant="outline" disabled={slide <= 0} onClick={() => setSlide((index) => Math.max(0, index - 1))}>
-          Previous
-        </Button>
-        <Button disabled={slide >= slides.length - 1} onClick={() => setSlide((index) => Math.min(slides.length - 1, index + 1))}>
-          Next
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" disabled={slide <= 0} onClick={() => setSlide((index) => Math.max(0, index - 1))}>
+            <ChevronLeft className="size-4" />
+            Previous
+          </Button>
+          <Button size="sm" disabled={slide >= slides.length - 1} onClick={() => setSlide((index) => Math.min(slides.length - 1, index + 1))}>
+            Next
+            <ChevronRight className="size-4" />
+          </Button>
+        </div>
+        <div className="flex items-center gap-1.5" role="tablist" aria-label="Recap slides">
+          {slides.map((item, index) => (
+            <button
+              key={item.title}
+              type="button"
+              aria-label={`Slide ${index + 1}: ${item.title}`}
+              aria-selected={index === slide}
+              onClick={() => setSlide(index)}
+              className={`h-2 rounded-full transition-all ${
+                index === slide ? "w-6 bg-primary" : "w-2 bg-muted-foreground/30 hover:bg-muted-foreground/60"
+              }`}
+            />
+          ))}
+        </div>
       </div>
     </Page>
   );

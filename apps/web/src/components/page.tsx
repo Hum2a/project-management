@@ -35,7 +35,7 @@ export function Page({
         className="relative mx-auto flex w-full max-w-[var(--page-max-width)] flex-col p-4 md:p-[var(--page-padding)]"
         style={{ gap: "var(--layout-gap)" }}
       >
-        <header data-slot="page-header" className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <header data-slot="page-header" className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-border/60 pb-4">
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="text-xl leading-7 font-semibold tracking-tight text-balance">{title}</h1>
             {description ? (

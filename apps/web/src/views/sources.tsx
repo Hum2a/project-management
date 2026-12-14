@@ -1,10 +1,13 @@
 import { useState } from "react";
+import { Database, GitPullRequest, Layers, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Page } from "@/components/page";
 import { SourceBadge } from "@/components/source-badge";
+import { KpiCard, StatusDot } from "@/components/ui-kit";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, useApi } from "@/lib/api";
 import { formatWhenTime } from "@/lib/format";
@@ -47,9 +50,20 @@ export function SourcesPage() {
     }
   }
 
+  const totalIssues = data.sources.reduce((sum, s) => sum + s.issues, 0);
+  const totalPrs = data.sources.reduce((sum, s) => sum + s.pullRequests, 0);
+  const errored = data.sources.filter((s) => Boolean(s.lastError)).length;
+
   return (
-    <Page title="Sources" description="Each tracker syncs on its own cursor. Re-sync uses the admin token.">
-      <div className="overflow-hidden rounded-xl border">
+    <Page title="Sources" description="Connected trackers and repository mappings. Each source syncs on its own cursor.">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <KpiCard compact label="Sources" value={data.sources.length} icon={<Database className="size-4" />} tone="info" />
+        <KpiCard compact label="Synced issues" value={totalIssues} icon={<Layers className="size-4" />} />
+        <KpiCard compact label="Synced PRs" value={totalPrs} icon={<GitPullRequest className="size-4" />} tone="success" />
+        <KpiCard compact label="Errors" value={errored} icon={<RefreshCw className="size-4" />} tone={errored > 0 ? "danger" : "neutral"} />
+      </div>
+
+      <div className="surface-card overflow-hidden rounded-xl border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
@@ -63,21 +77,25 @@ export function SourcesPage() {
           </TableHeader>
           <TableBody>
             {data.sources.map((source) => (
-              <TableRow key={source.id}>
+              <TableRow key={source.id} className="hover:bg-muted/40">
                 <TableCell>
                   <div className="flex items-center gap-2">
+                    <StatusDot tone={source.lastError ? "danger" : "success"} />
                     <SourceBadge kind={source.kind} />
                     <span className="font-medium">{source.name}</span>
                     {source.config.archived ? <Badge variant="outline">Archived</Badge> : null}
                   </div>
                   {source.lastError ? <p className="mt-1 text-xs text-destructive">{source.lastError}</p> : null}
                 </TableCell>
-                <TableCell className="text-muted-foreground">{source.phase}</TableCell>
+                <TableCell>
+                  <Badge variant="outline">{source.phase}</Badge>
+                </TableCell>
                 <TableCell className="text-right tabular-nums">{source.issues}</TableCell>
                 <TableCell className="text-right tabular-nums">{source.pullRequests}</TableCell>
-                <TableCell className="text-muted-foreground">{formatWhenTime(source.lastSyncAt)}</TableCell>
+                <TableCell className="text-muted-foreground tabular-nums">{formatWhenTime(source.lastSyncAt)}</TableCell>
                 <TableCell className="text-right">
                   <Button size="sm" variant="outline" disabled={busy === source.id} onClick={() => void resync(source.id)}>
+                    <RefreshCw className={`size-3.5 ${busy === source.id ? "animate-spin" : ""}`} />
                     {busy === source.id ? "Syncing…" : "Re-sync"}
                   </Button>
                 </TableCell>
@@ -105,20 +123,31 @@ function RepoMap() {
   }
   const unmapped = maps.data.maps.filter((row) => row.unmapped);
   return (
-    <div className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium">Repository to project</h2>
-      {unmapped.length > 0 ? <p className="text-sm text-muted-foreground">{unmapped.length} unmapped {unmapped.length === 1 ? "repository needs" : "repositories need"} a project.</p> : null}
-      {maps.data.maps.map((row) => (
-        <div key={row.repo} className="flex flex-wrap items-center gap-2">
-          <span className="min-w-48">{row.repo}</span>
-          <select  value={row.projectId ?? ""} onChange={(event) => void assign(row.repo, event.target.value)}>
-            <option value="">Unmapped</option>
-            {(meta.data?.projects ?? []).map((project) => (
-              <option key={project.id} value={project.id}>{project.name}</option>
-            ))}
-          </select>
-        </div>
-      ))}
-    </div>
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <span>Repository to project mapping</span>
+          {unmapped.length > 0 ? <Badge variant="secondary">{unmapped.length} unmapped</Badge> : null}
+        </CardTitle>
+        <CardDescription>
+          {unmapped.length > 0
+            ? `${unmapped.length} unmapped ${unmapped.length === 1 ? "repository needs" : "repositories need"} a project.`
+            : "All discovered repositories are mapped to a project."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col divide-y">
+        {maps.data.maps.map((row) => (
+          <div key={row.repo} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
+            <span className="min-w-48 font-mono text-xs font-medium">{row.repo}</span>
+            <select aria-label={`Project for ${row.repo}`} value={row.projectId ?? ""} onChange={(event) => void assign(row.repo, event.target.value)}>
+              <option value="">Unmapped</option>
+              {(meta.data?.projects ?? []).map((project) => (
+                <option key={project.id} value={project.id}>{project.name}</option>
+              ))}
+            </select>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }

@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router";
+import { Calendar, ExternalLink, Flag, Gauge, Kanban, ShieldAlert } from "lucide-react";
 import { NarrativeCard } from "@/components/narrative-card";
 import { ProjectBurndown } from "@/components/project-burndown";
 import { ProjectForecast } from "@/components/project-forecast";
@@ -10,14 +11,16 @@ import { Page } from "@/components/page";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { BucketChart, TrendChart } from "@/components/series-chart";
 import { ErrorState, PageSkeleton } from "@/components/states";
+import { KpiCard } from "@/components/ui-kit";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { agentLabel } from "@/lib/agents";
+import { agentColor, agentLabel } from "@/lib/agents";
 import { useLayoutMode } from "@/hooks/use-layout";
 import { useApi, useSourcedApi } from "@/lib/api";
 import { projectHealth } from "@pm/core";
 import { useInsights } from "@/lib/insights";
-
 import { healthBadge } from "@/views/analytics/health";
 import { formatWhen, percent, shortDay } from "@/lib/format";
 import type { ProjectDetail } from "@/lib/types";
@@ -40,61 +43,89 @@ export function ProjectPage() {
     : data.eta.remaining === 0
       ? "Complete"
       : "No recent velocity";
+  const maxContrib = Math.max(1, ...data.contributors.map((person) => person.done + person.inProgress));
+
   return (
     <Page
       title={data.name ?? "Project"}
       description={data.description ?? undefined}
       actions={
-        <div className="flex items-center gap-3">
-          <Link className="text-sm text-primary hover:underline" to={`/issues?project=${encodeURIComponent(data.id)}`}>
-            All tickets
-          </Link>
-          {data.url ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in Linear</a> : null}
+        <>
+          <Button size="sm" variant="outline" asChild>
+            <Link to={`/issues?project=${encodeURIComponent(data.id)}`}>
+              <Kanban className="size-3.5" />
+              All tickets
+            </Link>
+          </Button>
+          {data.url ? (
+            <Button size="sm" variant="outline" asChild>
+              <a href={data.url} target="_blank" rel="noreferrer">
+                <ExternalLink className="size-3.5" />
+                Open in Linear
+              </a>
+            </Button>
+          ) : null}
           <QuickAddTicket projectId={data.id} projectName={data.name} />
-        </div>
+        </>
       }
     >
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiCard
+          compact
+          label="Projected ETA"
+          value={eta}
+          hint={`${data.eta.remaining} remaining · ${data.eta.weeklyVelocity.toFixed(1)}/wk`}
+          icon={<Gauge className="size-4" />}
+          tone="info"
+        />
+        <KpiCard
+          compact
+          label="Target date"
+          value={formatWhen(data.targetDate)}
+          icon={<Calendar className="size-4" />}
+        />
+        <KpiCard
+          compact
+          label="State"
+          value={data.state ?? "—"}
+          icon={<Flag className="size-4" />}
+          tone="success"
+        />
+        <KpiCard
+          compact
+          label="Blocked"
+          value={data.blocked.length}
+          hint={data.blocked.length === 0 ? "Clear path" : "Needs unblocking"}
+          icon={<ShieldAlert className="size-4" />}
+          tone={data.blocked.length > 0 ? "danger" : "neutral"}
+        />
+      </div>
+
       {insights.data ? (() => {
         const project = insights.data.projects.find((row) => row.id === data.id);
         if (!project) return null;
         const health = projectHealth(project, insights.data.issues, insights.data.projectUpdates, new Date());
         return (
-          <Card>
+          <Card size="sm">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">Health {healthBadge(health.level, health.score)}</CardTitle>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <span>Health assessment</span>
+                {healthBadge(health.level, health.score)}
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              <ul className="list-inside list-disc text-sm text-muted-foreground">
+              <ul className="flex flex-wrap gap-2 text-xs text-muted-foreground">
                 {health.reasons.map((reason) => (
-                  <li key={reason}>{reason}</li>
+                  <li key={reason} className="rounded-md border bg-muted/35 px-2.5 py-1">
+                    {reason}
+                  </li>
                 ))}
               </ul>
             </CardContent>
           </Card>
         );
       })() : null}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">ETA</CardTitle>
-          </CardHeader>
-          <CardContent className="text-muted-foreground">
-            {data.eta.remaining} remaining · {data.eta.weeklyVelocity.toFixed(1)} / week · {eta}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Target</CardTitle>
-          </CardHeader>
-          <CardContent>{formatWhen(data.targetDate)}</CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">State</CardTitle>
-          </CardHeader>
-          <CardContent>{data.state ?? "—"}</CardContent>
-        </Card>
-      </div>
+
       {summary.data?.structured ? (
         <NarrativeCard
           title="Project summary"
@@ -104,27 +135,37 @@ export function ProjectPage() {
           citations={summary.data.citations}
         />
       ) : null}
+
       <Card>
         <CardHeader>
-          <CardTitle>Milestones</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            <span>Milestones</span>
+            <Badge variant="secondary" className="tabular-nums">{data.milestones.length}</Badge>
+          </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {data.milestones.length === 0 ? <p className="text-muted-foreground">No milestones.</p> : null}
-          {data.milestones.map((milestone) => (
-            <div key={milestone.id} className="flex flex-col gap-1">
-              <div className="flex justify-between gap-3">
-                <Link to={`/issues?milestone=${milestone.id}`} className="hover:underline">{milestone.name}</Link>
-                <span className="text-muted-foreground tabular-nums">
-                  {milestone.completedCount}/{milestone.issueCount}
-                  {milestone.targetDate ? ` · ${formatWhen(milestone.targetDate)}` : ""}
-                </span>
+          {data.milestones.map((milestone) => {
+            const pct = percent(milestone.completedCount, milestone.issueCount);
+            return (
+              <div key={milestone.id} className="flex flex-col gap-1.5 rounded-lg border bg-muted/20 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Link to={`/issues?milestone=${milestone.id}`} className="font-medium hover:text-primary hover:underline">
+                    {milestone.name}
+                  </Link>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {milestone.completedCount}/{milestone.issueCount} ({pct}%)
+                    {milestone.targetDate ? ` · ${formatWhen(milestone.targetDate)}` : ""}
+                  </span>
+                </div>
+                <Progress value={pct} />
               </div>
-              <Progress value={percent(milestone.completedCount, milestone.issueCount)} />
-            </div>
-          ))}
+            );
+          })}
         </CardContent>
       </Card>
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Burn-up</CardTitle>
@@ -168,7 +209,7 @@ export function ProjectPage() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>Status</CardTitle>
+            <CardTitle>Status distribution</CardTitle>
           </CardHeader>
           <CardContent>
             <BucketChart
@@ -179,35 +220,75 @@ export function ProjectPage() {
           </CardContent>
         </Card>
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Who worked</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-2">
-          {data.contributors.map((person) => (
-            <div key={person.agentKey} className="flex items-center justify-between gap-3">
-              <Link to={person.agentKey === "unassigned" ? "/issues" : `/agents/${encodeURIComponent(person.agentKey)}`} className="flex items-center gap-2 hover:underline">
-                <AgentMark agentKey={person.agentKey === "unassigned" ? null : person.agentKey} />
-                {agentLabel(person.agentKey === "unassigned" ? null : person.agentKey)}
-              </Link>
-              <span className="text-muted-foreground tabular-nums">{person.done} done · {person.inProgress} active</span>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Contributors</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {data.contributors.map((person) => {
+              const share = Math.max(4, Math.round(((person.done + person.inProgress) / maxContrib) * 100));
+              return (
+                <div key={person.agentKey} className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <Link to={person.agentKey === "unassigned" ? "/issues" : `/agents/${encodeURIComponent(person.agentKey)}`} className="flex items-center gap-2 font-medium hover:underline">
+                      <AgentMark agentKey={person.agentKey === "unassigned" ? null : person.agentKey} />
+                      {agentLabel(person.agentKey === "unassigned" ? null : person.agentKey)}
+                    </Link>
+                    <span className="text-xs text-muted-foreground tabular-nums">{person.done} done · {person.inProgress} active</span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${share}%`,
+                        background: person.agentKey === "unassigned" ? "var(--muted-foreground)" : agentColor(person.agentKey),
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <span>Blocked</span>
+              <Badge variant={data.blocked.length > 0 ? "destructive" : "secondary"} className="tabular-nums">
+                {data.blocked.length}
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col divide-y">
+            {data.blocked.length === 0 ? <p className="text-muted-foreground">Nothing blocked.</p> : null}
+            {data.blocked.map((issue) => (
+              <div key={issue.id} className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0">
+                <IssueTitle issue={issue} />
+                <IssueMeta issue={issue} />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+
       <Card>
         <CardHeader>
           <CardTitle>Activity</CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+        <CardContent className="flex flex-col gap-3">
           {(data.activity ?? []).length === 0 ? <p className="text-muted-foreground">No project updates, documents, or completions yet.</p> : null}
           {(data.activity ?? []).map((item) => (
-            <article key={`${item.kind}-${item.id}`} className="border-b pb-3">
-              <p className="text-xs text-muted-foreground">
-                {item.kind === "document" ? "Document" : item.kind === "milestone" ? "Milestone complete" : item.kind === "issue" ? "Completed" : "Update"}
-                {item.health ? ` · ${item.health}` : ""}
-                {item.at ? ` · ${formatWhen(item.at)}` : ""}
-              </p>
+            <article key={`${item.kind}-${item.id}`} className="rounded-lg border bg-muted/20 p-3">
+              <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <Badge variant="outline" className="capitalize">
+                  {item.kind === "document" ? "Document" : item.kind === "milestone" ? "Milestone" : item.kind === "issue" ? "Completed" : "Update"}
+                </Badge>
+                {item.health ? <Badge variant="secondary">{item.health}</Badge> : null}
+                {item.at ? <span className="tabular-nums">{formatWhen(item.at)}</span> : null}
+              </div>
               {item.kind === "document" ? (
                 <Link className="font-medium hover:underline" to={`/documents/${item.id}`}>{item.title ?? "Document"}</Link>
               ) : item.kind === "milestone" ? (
@@ -218,20 +299,6 @@ export function ProjectPage() {
                 <Markdown value={item.body} />
               ) : null}
             </article>
-          ))}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Blocked</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {data.blocked.length === 0 ? <p className="text-muted-foreground">Nothing blocked.</p> : null}
-          {data.blocked.map((issue) => (
-            <div key={issue.id} className="flex flex-col gap-1">
-              <IssueTitle issue={issue} />
-              <IssueMeta issue={issue} />
-            </div>
           ))}
         </CardContent>
       </Card>

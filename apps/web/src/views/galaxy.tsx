@@ -1,7 +1,10 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
+import { Orbit, Users, FolderKanban } from "lucide-react";
 import { Galaxy2D } from "@/components/galaxy/galaxy-2d";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useApi } from "@/lib/api";
@@ -14,6 +17,7 @@ const GalaxyScene = lazy(() =>
 export function GalaxyPage() {
   const mobile = useIsMobile();
   const reducedMotion = useReducedMotion();
+  const [prefer2d, setPrefer2d] = useState(false);
   const agents = useApi<{ agents: AgentRow[] }>("/api/agents");
   const projects = useApi<{ projects: ProjectRow[] }>("/api/projects");
 
@@ -22,17 +26,41 @@ export function GalaxyPage() {
     return <Page title="Galaxy"><ErrorState message={agents.error ?? projects.error ?? "No data"} /></Page>;
   }
 
-  const use2d = mobile || reducedMotion || typeof WebGLRenderingContext === "undefined";
+  const can3d = !mobile && !reducedMotion && typeof WebGLRenderingContext !== "undefined";
+  const use2d = !can3d || prefer2d;
 
   return (
-    <Page title="Project galaxy" description="Agents and projects sized by completed work. Click a node to drill in.">
-      {use2d ? (
-        <Galaxy2D agents={agents.data.agents} projects={projects.data.projects} />
-      ) : (
-        <Suspense fallback={<PageSkeleton />}>
-          <GalaxyScene agents={agents.data.agents} projects={projects.data.projects} />
-        </Suspense>
-      )}
+    <Page
+      title="Project galaxy"
+      description="Interactive map of agents and projects sized by completed work. Click any node to drill in."
+      actions={
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="gap-1 tabular-nums">
+            <Users className="size-3" />
+            {agents.data.agents.length} agents
+          </Badge>
+          <Badge variant="outline" className="gap-1 tabular-nums">
+            <FolderKanban className="size-3" />
+            {projects.data.projects.length} projects
+          </Badge>
+          {can3d ? (
+            <Button size="sm" variant="outline" onClick={() => setPrefer2d((value) => !value)}>
+              <Orbit className="size-3.5" />
+              {use2d ? "Switch to 3D" : "Switch to 2D"}
+            </Button>
+          ) : null}
+        </div>
+      }
+    >
+      <div className="surface-card overflow-hidden rounded-xl border bg-card">
+        {use2d ? (
+          <Galaxy2D agents={agents.data.agents} projects={projects.data.projects} />
+        ) : (
+          <Suspense fallback={<PageSkeleton />}>
+            <GalaxyScene agents={agents.data.agents} projects={projects.data.projects} />
+          </Suspense>
+        )}
+      </div>
     </Page>
   );
 }

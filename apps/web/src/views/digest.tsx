@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
+import { Copy } from "lucide-react";
+import { toast } from "sonner";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
 
 interface DigestPreview {
@@ -43,9 +47,32 @@ export function DigestPage() {
     );
   }
   return (
-    <Page title="Digest" description={`Weekly London digest for ${preview.date}.`}>
-      <h2 className="text-base font-medium">{preview.subject}</h2>
-      <pre className="whitespace-pre-wrap text-sm text-muted-foreground">{preview.text}</pre>
+    <Page
+      title="Digest"
+      description={`Weekly London digest preview for ${preview.date}.`}
+      actions={
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            void navigator.clipboard.writeText(`${preview.subject}\n\n${preview.text}`);
+            toast.success("Digest copied to clipboard");
+          }}
+        >
+          <Copy className="size-3.5" />
+          Copy text
+        </Button>
+      }
+    >
+      <Card className="max-w-4xl">
+        <CardHeader className="border-b border-border/60 pb-3">
+          <CardTitle><h2>{preview.subject}</h2></CardTitle>
+          <CardDescription>{preview.date}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <pre className="whitespace-pre-wrap font-sans text-sm leading-6 text-muted-foreground">{preview.text}</pre>
+        </CardContent>
+      </Card>
     </Page>
   );
 }

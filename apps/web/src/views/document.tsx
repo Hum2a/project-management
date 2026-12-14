@@ -1,7 +1,10 @@
 import { Link, useParams } from "react-router";
+import { ExternalLink, FolderKanban } from "lucide-react";
 import { Markdown } from "@/components/markdown";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { useApi } from "@/lib/api";
 import { formatWhenTime } from "@/lib/format";
 
@@ -25,13 +28,33 @@ export function DocumentPage() {
       title={data.title ?? "Document"}
       description={data.updatedAt ? `Updated ${formatWhenTime(data.updatedAt)}` : undefined}
       actions={
-        <span className="flex gap-3 text-sm">
-          {data.projectId ? <Link className="text-primary hover:underline" to={`/projects/${data.projectId}`}>{data.projectName ?? "Project"}</Link> : null}
-          {data.url ? <a className="text-primary hover:underline" href={data.url}>Open in Linear</a> : null}
-        </span>
+        <>
+          {data.projectId ? (
+            <Button size="sm" variant="outline" asChild>
+              <Link to={`/projects/${data.projectId}`}>
+                <FolderKanban className="size-3.5" />
+                {data.projectName ?? "Project"}
+              </Link>
+            </Button>
+          ) : null}
+          {data.url ? (
+            <Button size="sm" variant="outline" asChild>
+              <a href={data.url} target="_blank" rel="noreferrer">
+                <ExternalLink className="size-3.5" />
+                Open in Linear
+              </a>
+            </Button>
+          ) : null}
+        </>
       }
     >
-      <article className="max-w-3xl">{data.content ? <Markdown value={data.content} /> : "This document has no body."}</article>
+      <Card className="max-w-4xl">
+        <CardContent className="pt-2">
+          <article className="max-w-3xl">
+            {data.content ? <Markdown value={data.content} /> : <p className="text-muted-foreground">This document has no body.</p>}
+          </article>
+        </CardContent>
+      </Card>
     </Page>
   );
 }

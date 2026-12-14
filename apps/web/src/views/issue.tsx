@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { describeEvent } from "@pm/core";
+import { Download, ExternalLink, Link2, Paperclip } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { Link, useLocation } from "react-router";
 import { Markdown } from "@/components/markdown";
@@ -27,172 +28,274 @@ export function IssuePage() {
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Issue"><ErrorState message={error ?? "Not found"} /></Page>;
   const cycle = data.pickedUpAt && data.completedAt ? new Date(data.completedAt).getTime() - new Date(data.pickedUpAt).getTime() : null;
+
   return (
     <Page
       title={`${data.identifier ?? ""} ${data.title ?? ""}`.trim()}
       actions={
-        <div className="flex items-center gap-3">
+        <>
           <Button size="sm" variant="outline" asChild>
-            <a href={issueJsonHref(data.displayId ?? data.identifier ?? data.id)}>Export JSON</a>
+            <a href={issueJsonHref(data.displayId ?? data.identifier ?? data.id)}>
+              <Download className="size-3.5" />
+              Export JSON
+            </a>
           </Button>
-          {data.url && data.sourceKind !== "projects" ? <a className="text-sm text-primary hover:underline" href={data.url}>Open in {data.sourceKind === "github" ? "GitHub" : "Linear"}</a> : null}
-        </div>
+          {data.url && data.sourceKind !== "projects" ? (
+            <Button size="sm" variant="outline" asChild>
+              <a href={data.url} target="_blank" rel="noreferrer">
+                <ExternalLink className="size-3.5" />
+                Open in {data.sourceKind === "github" ? "GitHub" : "Linear"}
+              </a>
+            </Button>
+          ) : null}
+        </>
       }
     >
-      <div className="flex max-w-4xl flex-col" style={{ gap: "var(--layout-gap)" }}>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <SourceBadge kind={data.sourceKind} />
-        <Badge variant="outline">{data.displayId ?? data.identifier}</Badge>
-        {data.prStatus ? <Badge>{data.prStatus}</Badge> : null}
-        {data.draft ? <Badge variant="outline">Draft</Badge> : null}
-        {data.reviewState ? <Badge variant="secondary">{data.reviewState}</Badge> : null}
-        {data.ciStatus ? <Badge variant="outline">CI {data.ciStatus}</Badge> : null}
-        <Badge variant={stateVariant(data.stateType)}>{data.stateName ?? data.stateType}</Badge>
-        {data.agentKey ? <Badge variant="secondary">{agentLabel(data.agentKey)}</Badge> : null}
-        {data.projectId ? <Badge variant="outline" asChild><Link to={`/projects/${data.projectId}`}>{data.projectName}</Link></Badge> : null}
-        {data.milestoneName ? <Badge variant="outline">{data.milestoneName}</Badge> : null}
-        {data.blocked ? <Badge variant="destructive">Blocked</Badge> : null}
-        {data.archivedAt ? <Badge variant="secondary">Archived</Badge> : null}
-        {data.deletedAt ? <Badge variant="destructive">Deleted</Badge> : null}
-        {data.labels.map((label) => (
-          <Badge key={label.id ?? label.name} variant="outline">{label.name}</Badge>
-        ))}
-      </div>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground tabular-nums lg:grid-cols-4">
-        <span>Created {formatWhenTime(data.createdAt)}</span>
-        <span>Picked up {formatWhenTime(data.pickedUpAt)}</span>
-        <span>Completed {formatWhenTime(data.completedAt)}</span>
-        <span>Cycle {formatDuration(cycle)}</span>
-        {data.dueDate ? <span>Due {data.dueDate}</span> : null}
-        {data.estimate != null ? <span>Estimate {data.estimate}</span> : null}
-        {data.native?.parent ? (
-          <span>
-            Parent{" "}
-            <Link className="text-primary hover:underline" to={`/issues/${encodeURIComponent(data.native.parent.key)}`}>
-              {data.native.parent.key}
-            </Link>
-          </span>
-        ) : null}
-        {(data.native?.children?.length ?? 0) > 0 ? (
-          <span>
-            Sub-tickets{" "}
-            {data.native!.children!.map((child, index) => (
-              <span key={child.id}>
-                {index > 0 ? ", " : ""}
-                <Link className="text-primary hover:underline" to={`/issues/${encodeURIComponent(child.key)}`}>
-                  {child.key}
-                </Link>
-              </span>
-            ))}
-          </span>
-        ) : null}
-      </div>
-      {data.description ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Description</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Markdown value={data.description} />
-            {descriptionHistoryNote(data.events) ? (
-              <p className="mt-3 text-sm text-muted-foreground">{descriptionHistoryNote(data.events)}</p>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
-      <Relations relations={data.relations ?? []} />
-      {data.native ? <NativeTicketActions issue={data} /> : null}
-      <Card data-testid="issue-timeline">
-        <CardHeader>
-          <CardTitle>{data.kind === "pull_request" ? "Tickets this pull request touches" : "Linked pull requests and issues"}</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-2">
-          {(data.links ?? []).length === 0 ? <p className="text-muted-foreground">No links yet.</p> : null}
-          {(data.links ?? []).map((link) => (
-            <div key={`${link.id}-${link.linkType}-${link.detectedBy}`} className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">{link.linkType}</Badge>
-              {link.detectedBy === "pr_title" || link.detectedBy === "pr_branch" || link.detectedBy === "pr_body" || link.detectedBy === "commit_message" ? <Badge variant="secondary">inferred</Badge> : null}
-              {link.ciStatus ? <Badge variant="outline">CI {link.ciStatus}</Badge> : null}
-              <Link to={issueHref(link)} className="hover:underline">{link.displayId ?? link.identifier}</Link>
-              <span className="truncate">{link.title}</span>
-              <span className="text-xs text-muted-foreground">{link.stateName}{link.mergedAt ? " · merged" : ""}</span>
-            </div>
-          ))}
-          {data.kind === "pull_request" ? (
-            <p className="text-xs text-muted-foreground">
-              {data.additions ?? 0} additions · {data.deletions ?? 0} deletions
-              {data.mergedBy ? ` · merged by ${data.mergedBy}` : ""}
-              {data.mergedAt && data.createdAt ? ` · ${formatDuration(new Date(data.mergedAt).getTime() - new Date(data.createdAt).getTime())} to merge` : ""}
-            </p>
-          ) : null}
-          <LinkForm issueId={data.id} />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Timeline</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {data.events.length === 0 ? <p className="text-muted-foreground">No events recorded.</p> : null}
-          {data.events.map((event) => {
-            const described = describeEvent(event.eventType, event.payload);
-            return (
-              <div key={event.id} className="flex flex-col gap-0.5 border-b pb-2">
-                <span className="flex flex-wrap items-center gap-1.5">
-                  {described.agentKeys.map((key) => (
-                    <AgentMark key={key} agentKey={key} className="size-5" />
-                  ))}
-                  <span>{described.text}</span>
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {formatWhenTime(event.occurredAt)}{event.actorName ? ` · ${event.actorName}` : ""}
-                </span>
-                <details className="text-xs text-muted-foreground">
-                  <summary className="cursor-pointer">details</summary>
-                  <pre className="mt-1 max-h-48 overflow-auto">{JSON.stringify(event.payload ?? {}, null, 2)}</pre>
-                </details>
-              </div>
-            );
-          })}
-        </CardContent>
-      </Card>
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Comments</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            {data.comments.length === 0 ? <p className="text-muted-foreground">No comments.</p> : null}
-            {data.comments.map((comment) => (
-              <div key={comment.id} className={comment.deletedAt ? "text-muted-foreground line-through" : ""}>
-                <div className="text-xs text-muted-foreground">{comment.userName} · {formatWhenTime(comment.createdAt)}</div>
-                {comment.body ? <Markdown value={comment.body} /> : null}
-                {data.native && !comment.deletedAt && comment.authorAgent &&
-                (comment.authorAgent === storedAgentKey() || storedAgentKey() === "humza") ? (
-                  <NativeCommentActions ticketKey={data.native.key} commentId={comment.id} body={comment.body ?? ""} />
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {data.description ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Description</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Markdown value={data.description} />
+                {descriptionHistoryNote(data.events) ? (
+                  <p className="mt-3 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                    {descriptionHistoryNote(data.events)}
+                  </p>
                 ) : null}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          <Relations relations={data.relations ?? []} />
+          {data.native ? <NativeTicketActions issue={data} /> : null}
+
+          <Card data-testid="issue-timeline">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Link2 className="size-4 text-muted-foreground" />
+                {data.kind === "pull_request" ? "Tickets this pull request touches" : "Linked pull requests and issues"}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-2.5">
+              {(data.links ?? []).length === 0 ? <p className="text-muted-foreground">No links yet.</p> : null}
+              {(data.links ?? []).map((link) => (
+                <div key={`${link.id}-${link.linkType}-${link.detectedBy}`} className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2">
+                  <Badge variant="outline">{link.linkType}</Badge>
+                  {link.detectedBy === "pr_title" || link.detectedBy === "pr_branch" || link.detectedBy === "pr_body" || link.detectedBy === "commit_message" ? <Badge variant="secondary">inferred</Badge> : null}
+                  {link.ciStatus ? <Badge variant="outline">CI {link.ciStatus}</Badge> : null}
+                  <Link to={issueHref(link)} className="font-medium hover:underline">{link.displayId ?? link.identifier}</Link>
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground">{link.title}</span>
+                  <span className="text-xs text-muted-foreground">{link.stateName}{link.mergedAt ? " · merged" : ""}</span>
+                </div>
+              ))}
+              {data.kind === "pull_request" ? (
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  +{data.additions ?? 0} / -{data.deletions ?? 0} lines
+                  {data.mergedBy ? ` · merged by ${data.mergedBy}` : ""}
+                  {data.mergedAt && data.createdAt ? ` · ${formatDuration(new Date(data.mergedAt).getTime() - new Date(data.createdAt).getTime())} to merge` : ""}
+                </p>
+              ) : null}
+              <LinkForm issueId={data.id} />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <span>Comments</span>
+                <Badge variant="secondary" className="tabular-nums">{data.comments.length}</Badge>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {data.comments.length === 0 ? <p className="text-muted-foreground">No comments.</p> : null}
+              {data.comments.map((comment) => (
+                <div
+                  key={comment.id}
+                  className={`rounded-lg border bg-muted/20 p-3 ${comment.deletedAt ? "text-muted-foreground line-through opacity-75" : ""}`}
+                >
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span className="font-medium text-foreground">{comment.userName ?? "Unknown"}</span>
+                    <span className="tabular-nums">{formatWhenTime(comment.createdAt)}</span>
+                  </div>
+                  {comment.body ? <Markdown value={comment.body} /> : null}
+                  {data.native && !comment.deletedAt && comment.authorAgent &&
+                  (comment.authorAgent === storedAgentKey() || storedAgentKey() === "humza") ? (
+                    <NativeCommentActions ticketKey={data.native.key} commentId={comment.id} body={comment.body ?? ""} />
+                  ) : null}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <span>Timeline</span>
+                <Badge variant="secondary" className="tabular-nums">{data.events.length}</Badge>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-0">
+              {data.events.length === 0 ? <p className="text-muted-foreground">No events recorded.</p> : null}
+              {data.events.map((event) => {
+                const described = describeEvent(event.eventType, event.payload);
+                return (
+                  <div key={event.id} className="relative flex flex-col gap-0.5 border-l border-border/80 pb-3.5 pl-4 last:pb-0">
+                    <span className="absolute top-1.5 -left-[4.5px] size-2 rounded-full border border-background bg-muted-foreground/60" aria-hidden="true" />
+                    <span className="flex flex-wrap items-center gap-1.5 text-sm">
+                      {described.agentKeys.map((key) => (
+                        <AgentMark key={key} agentKey={key} className="size-5" />
+                      ))}
+                      <span>{described.text}</span>
+                    </span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {formatWhenTime(event.occurredAt)}{event.actorName ? ` · ${event.actorName}` : ""}
+                    </span>
+                    <details className="text-xs text-muted-foreground">
+                      <summary className="cursor-pointer hover:text-foreground">details</summary>
+                      <pre className="mt-1 max-h-48 overflow-auto rounded-lg bg-muted p-2">{JSON.stringify(event.payload ?? {}, null, 2)}</pre>
+                    </details>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-16">
+          <Card size="sm">
+            <CardHeader>
+              <CardTitle>Properties</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3 text-sm">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <SourceBadge kind={data.sourceKind} />
+                <Badge variant="outline" className="font-mono">{data.displayId ?? data.identifier}</Badge>
+                <Badge variant={stateVariant(data.stateType)}>{data.stateName ?? data.stateType}</Badge>
+                {data.prStatus ? <Badge>{data.prStatus}</Badge> : null}
+                {data.draft ? <Badge variant="outline">Draft</Badge> : null}
+                {data.reviewState ? <Badge variant="secondary">{data.reviewState}</Badge> : null}
+                {data.ciStatus ? <Badge variant="outline">CI {data.ciStatus}</Badge> : null}
+                {data.blocked ? <Badge variant="destructive">Blocked</Badge> : null}
+                {data.archivedAt ? <Badge variant="secondary">Archived</Badge> : null}
+                {data.deletedAt ? <Badge variant="destructive">Deleted</Badge> : null}
               </div>
-            ))}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Attachments</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            {data.attachments.length === 0 ? <p className="text-muted-foreground">No attachments.</p> : null}
-            {data.attachments.map((attachment) => (
-              <a key={attachment.id} href={attachment.url ?? undefined} className="hover:underline" target="_blank" rel="noreferrer">
-                {attachment.pullRequest ? "PR · " : ""}{attachment.title ?? attachment.url}
-              </a>
-            ))}
-          </CardContent>
-        </Card>
-      </div>
-      <details className="rounded-xl border bg-card p-4">
-        <summary className="cursor-pointer text-sm font-medium">Raw payload</summary>
-        <pre className="mt-3 max-h-96 overflow-auto text-xs">{JSON.stringify(data.raw ?? {}, null, 2)}</pre>
-      </details>
+
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 border-t pt-3 text-xs">
+                <dt className="text-muted-foreground">Agent</dt>
+                <dd className="flex items-center justify-end gap-1.5 font-medium">
+                  {data.agentKey ? (
+                    <>
+                      <AgentMark agentKey={data.agentKey} className="size-4 text-[8px]" />
+                      <Link className="hover:underline" to={`/agents/${encodeURIComponent(data.agentKey)}`}>
+                        {agentLabel(data.agentKey)}
+                      </Link>
+                    </>
+                  ) : "Unassigned"}
+                </dd>
+                {data.projectId ? (
+                  <>
+                    <dt className="text-muted-foreground">Project</dt>
+                    <dd className="truncate text-right font-medium">
+                      <Link className="text-primary hover:underline" to={`/projects/${data.projectId}`}>
+                        {data.projectName}
+                      </Link>
+                    </dd>
+                  </>
+                ) : null}
+                {data.milestoneName ? (
+                  <>
+                    <dt className="text-muted-foreground">Milestone</dt>
+                    <dd className="truncate text-right">{data.milestoneName}</dd>
+                  </>
+                ) : null}
+                {data.estimate != null ? (
+                  <>
+                    <dt className="text-muted-foreground">Estimate</dt>
+                    <dd className="text-right tabular-nums">{data.estimate}</dd>
+                  </>
+                ) : null}
+                {data.dueDate ? (
+                  <>
+                    <dt className="text-muted-foreground">Due</dt>
+                    <dd className="text-right font-medium tabular-nums">Due {data.dueDate}</dd>
+                  </>
+                ) : null}
+                <dt className="text-muted-foreground">Created</dt>
+                <dd className="text-right tabular-nums">{formatWhenTime(data.createdAt)}</dd>
+                <dt className="text-muted-foreground">Picked up</dt>
+                <dd className="text-right tabular-nums">{formatWhenTime(data.pickedUpAt)}</dd>
+                <dt className="text-muted-foreground">Completed</dt>
+                <dd className="text-right tabular-nums">{formatWhenTime(data.completedAt)}</dd>
+                <dt className="text-muted-foreground">Cycle</dt>
+                <dd className="text-right font-medium tabular-nums">{formatDuration(cycle)}</dd>
+                {data.native?.parent ? (
+                  <>
+                    <dt className="text-muted-foreground">Parent</dt>
+                    <dd className="text-right">
+                      <Link className="text-primary hover:underline" to={`/issues/${encodeURIComponent(data.native.parent.key)}`}>
+                        {data.native.parent.key}
+                      </Link>
+                    </dd>
+                  </>
+                ) : null}
+                {(data.native?.children?.length ?? 0) > 0 ? (
+                  <>
+                    <dt className="text-muted-foreground">Sub-tickets</dt>
+                    <dd className="text-right">
+                      {data.native!.children!.map((child, index) => (
+                        <span key={child.id}>
+                          {index > 0 ? ", " : ""}
+                          <Link className="text-primary hover:underline" to={`/issues/${encodeURIComponent(child.key)}`}>
+                            {child.key}
+                          </Link>
+                        </span>
+                      ))}
+                    </dd>
+                  </>
+                ) : null}
+              </dl>
+
+              {data.labels.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 border-t pt-3">
+                  {data.labels.map((label) => (
+                    <Badge key={label.id ?? label.name} variant="outline">{label.name}</Badge>
+                  ))}
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+
+          <Card size="sm">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Paperclip className="size-3.5 text-muted-foreground" />
+                Attachments
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-2 text-xs">
+              {data.attachments.length === 0 ? <p className="text-muted-foreground">No attachments.</p> : null}
+              {data.attachments.map((attachment) => (
+                <a
+                  key={attachment.id}
+                  href={attachment.url ?? undefined}
+                  className="truncate rounded-md border bg-muted/20 px-2.5 py-1.5 hover:bg-muted/50 hover:underline"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {attachment.pullRequest ? "PR · " : ""}{attachment.title ?? attachment.url}
+                </a>
+              ))}
+            </CardContent>
+          </Card>
+
+          <details className="surface-card rounded-xl border bg-card p-3">
+            <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">Raw payload</summary>
+            <pre className="mt-2 max-h-80 overflow-auto rounded-lg bg-muted p-2 text-[11px]">{JSON.stringify(data.raw ?? {}, null, 2)}</pre>
+          </details>
+        </aside>
       </div>
     </Page>
   );
@@ -235,13 +338,13 @@ function Relations({ relations }: { relations: NonNullable<IssueDetail["relation
 function RelationList({ title, rows }: { title: string; rows: NonNullable<IssueDetail["relations"]> }) {
   if (rows.length === 0) return <p className="text-sm text-muted-foreground">{title}: none</p>;
   return (
-    <div>
-      <h3 className="mb-1 text-sm font-medium">{title}</h3>
-      <ul className="flex flex-col gap-1 text-sm">
+    <div className="rounded-lg border bg-muted/20 p-3">
+      <h3 className="mb-1.5 text-xs font-medium tracking-wide uppercase text-muted-foreground">{title}</h3>
+      <ul className="flex flex-col gap-1.5 text-sm">
         {rows.map((row) => (
-          <li key={row.id}>
+          <li key={row.id} className="truncate">
             {row.otherId ? (
-              <Link to={`/issues/${encodeURIComponent(row.otherIdentifier ?? row.otherId)}`} className="hover:underline">
+              <Link to={`/issues/${encodeURIComponent(row.otherIdentifier ?? row.otherId)}`} className="font-medium hover:underline">
                 {row.otherIdentifier ?? row.otherId}
               </Link>
             ) : (
@@ -265,7 +368,7 @@ function LinkForm({ issueId }: { issueId: string }) {
     await api("/api/links", { method, headers, body: JSON.stringify({ fromTicket: issueId, toTicket: to, linkType }) });
   }
   return (
-    <form className="mt-2 flex flex-wrap items-center gap-2 border-t pt-3" onSubmit={(event) => { event.preventDefault(); void send("POST"); }}>
+    <form className="mt-1 flex flex-wrap items-center gap-2 border-t pt-3" onSubmit={(event) => { event.preventDefault(); void send("POST"); }}>
       <Input className="w-48" aria-label="Ticket id to link" placeholder="Ticket id to link" value={to} onChange={(event) => setTo(event.target.value)} />
       <select aria-label="Link type" value={linkType} onChange={(event) => setLinkType(event.target.value)}>
         <option value="closes">closes</option>
@@ -278,4 +381,3 @@ function LinkForm({ issueId }: { issueId: string }) {
     </form>
   );
 }
-
