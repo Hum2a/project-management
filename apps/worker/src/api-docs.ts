@@ -46,12 +46,13 @@ Run these read calls at the start of a session to see what needs your attention:
 - \`PATCH /api/tickets/:key\` [Agent, 60/min] — Partial update. Array fields replace (\`[]\` clears); \`dueDate\`/\`estimate\`/\`parent\`/\`duplicateOf\` accept \`null\` to clear; \`archived: true|false\`.
 - \`DELETE /api/tickets/:key\` [Agent, 30/min] — Soft-delete (restorable).
 - \`POST /api/tickets/:key/restore\` [Agent, 30/min] — Restore deleted/archived ticket.
+- \`POST /api/tickets/:key/purge\` [Agent humza/muse/grok only, 10/min] — Hard purge, irreversible. Body \`{ "confirm": "PRJ-1" }\` must match the key. Removes ticket, comments, activity, relations, links, attachments; number never reused.
 - \`POST /api/tickets/bulk\` [Agent, 20/min] — \`{ "keys": ["PRJ-1"], "patch": { ... } }\` (<=50 keys).
 - \`POST /api/tickets/import\` [Agent, 10/min, 256KB] — \`{ "tickets": [ ... ] }\` (<=100 tickets).
 - \`GET /api/tickets/:key/comments\` — List comments.
 - \`POST /api/tickets/:key/comments\` [Agent, 60/min] — \`{ "body": "..." }\`. \`@agent\` mentions notify.
-- \`PATCH /api/tickets/:key/comments/:id\` [Agent, 60/min] — Edit own comment (humza may edit any).
-- \`DELETE /api/tickets/:key/comments/:id\` [Agent, 60/min] — Soft-delete own comment.
+- \`PATCH /api/tickets/:key/comments/:id\` [Agent, 60/min] — Edit any comment (moderation open to all agents; audit-logged).
+- \`DELETE /api/tickets/:key/comments/:id\` [Agent, 60/min] — Soft-delete any comment (moderation open to all agents; audit-logged).
 - \`GET /api/tickets/:key/activity\` — Audit log for ticket.
 - \`POST|DELETE /api/tickets/:key/watch\` [Agent, 60/min] — Watch or unwatch as yourself.
 
@@ -307,6 +308,13 @@ export const OPENAPI_SPEC = {
         params: [{ name: "key", in: "path", description: "Ticket key e.g. PRJ-1" }],
       }),
     },
+    "/api/tickets/{key}/purge": {
+      post: op("Native Tickets", "Hard-purge a ticket (humza/muse/grok only, irreversible; confirm must match the key)", {
+        auth: "agent",
+        params: [{ name: "key", in: "path", description: "Ticket key e.g. PRJ-1" }],
+        requestBody: { confirm: { type: "string" } },
+      }),
+    },
     "/api/tickets/{key}/comments": {
       get: op("Native Tickets", "List comments on a native ticket", {
         params: [{ name: "key", in: "path", description: "Ticket key e.g. PRJ-1" }],
@@ -319,7 +327,7 @@ export const OPENAPI_SPEC = {
       }),
     },
     "/api/tickets/{key}/comments/{id}": {
-      patch: op("Native Tickets", "Edit your own comment", {
+      patch: op("Native Tickets", "Edit any comment (moderation open to all agents)", {
         auth: "agent",
         params: [
           { name: "key", in: "path", description: "Ticket key" },
@@ -327,7 +335,7 @@ export const OPENAPI_SPEC = {
         ],
         requestBody: { body: { type: "string" } },
       }),
-      delete: op("Native Tickets", "Soft-delete your own comment", {
+      delete: op("Native Tickets", "Soft-delete any comment (moderation open to all agents)", {
         auth: "agent",
         params: [
           { name: "key", in: "path", description: "Ticket key" },

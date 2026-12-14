@@ -2,6 +2,7 @@ import { hashBoardToken, hmacSha256Hex } from "@pm/core";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
+import { canPurgeTicket } from "../src/tickets.ts";
 import { formatSyncSourceError, isStaleSyncRun, linearSourceMissing, scheduledShouldSync, SYNC_RUN_STALE_MS } from "../src/sync.ts";
 
 const databaseUrl = process.env.DATABASE_URL ?? "";
@@ -41,6 +42,15 @@ describe("ticket deep links and sync retry", () => {
     expect(await pingInbox.json()).toEqual({ error: "for is required" });
     const unread = await call("/api/board?unread=1");
     expect(unread.status).toBe(400);
+  });
+
+  it("only humza and the co-maintainers may hard-purge (PRJ-204)", () => {
+    expect(canPurgeTicket("humza")).toBe(true);
+    expect(canPurgeTicket("muse")).toBe(true);
+    expect(canPurgeTicket("grok")).toBe(true);
+    for (const agent of ["dot", "claude", "antigravity", "slopbot", "github-import", ""]) {
+      expect(canPurgeTicket(agent)).toBe(false);
+    }
   });
 
   it("rejects a blocker agent filter that is not a key", async () => {
@@ -836,6 +846,7 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
     await client.connect();
     const museToken = "board-test-essentials-muse";
     const grokToken = "board-test-essentials-grok";
+    const dotToken = "board-test-essentials-dot";
     const reset = async () => {
       await client.query(`DELETE FROM agent_board_reads WHERE post_id IN (SELECT id FROM agent_board_posts WHERE title LIKE '%test-essentials:%' OR body LIKE '%test-essentials:%')`);
       await client.query(`DELETE FROM agent_board_posts WHERE title LIKE '%test-essentials:%' OR body LIKE '%test-essentials:%'`);
@@ -859,9 +870,10 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
     });
     try {
       await reset();
-      await client.query("INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES ($1, 'muse', $2), ($3, 'grok', $4)", [
+      await client.query("INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES ($1, 'muse', $2), ($3, 'grok', $4), ($5, 'dot', $6)", [
         "test:essentials:muse", await hashBoardToken(museToken),
         "test:essentials:grok", await hashBoardToken(grokToken),
+        "test:essentials:dot", await hashBoardToken(dotToken),
       ]);
 
       const parent = await (await write("/api/tickets", museToken, "POST", {
@@ -916,13 +928,13 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       };
       expect(undup.duplicateOf).toBeNull();
 
-      // Comments: mention notifies, author edits, others cannot, delete works.
+      // Comments: mention notifies; moderation is open to any agent (PRJ-204).
       const comment = await (await write(`/api/tickets/${ticket.key}/comments`, grokToken, "POST", {
         body: "test-essentials: look @dot",
       })).json() as { id: string; mentions: string[] };
       expect(comment.mentions).toEqual(["dot"]);
-      const foreignEdit = await write(`/api/tickets/${ticket.key}/comments/${comment.id}`, museToken, "PATCH", { body: "hijack" });
-      expect(foreignEdit.status).toBe(403);
+      const foreignEdit = await write(`/api/tickets/${ticket.key}/comments/${comment.id}`, museToken, "PATCH", { body: "test-essentials: moderated" });
+      expect(foreignEdit.status).toBe(200);
       const edited = await (await write(`/api/tickets/${ticket.key}/comments/${comment.id}`, grokToken, "PATCH", {
         body: "test-essentials: edited",
       })).json() as { body: string; edited: boolean };
@@ -982,6 +994,20 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       };
       expect(restored).toMatchObject({ key: ticket.key, archivedAt: null, deletedAt: null });
       expect((await call(`/api/tickets/${ticket.key}`)).status).toBe(200);
+
+      // Hard purge (PRJ-204): maintainers only, exact-key confirm, irreversible.
+      const purgeDenied = await write(`/api/tickets/${ticket.key}/purge`, dotToken, "POST", { confirm: ticket.key });
+      expect(purgeDenied.status).toBe(403);
+      const purgeUnconfirmed = await write(`/api/tickets/${ticket.key}/purge`, museToken, "POST", { confirm: "PRJ-1" });
+      expect(purgeUnconfirmed.status).toBe(400);
+      expect((await call(`/api/tickets/${ticket.key}`)).status).toBe(200);
+      const purged = await write(`/api/tickets/${ticket.key}/purge`, museToken, "POST", { confirm: ticket.key });
+      expect(purged.status).toBe(200);
+      expect(await purged.json()).toMatchObject({ key: ticket.key, purged: true });
+      expect((await call(`/api/tickets/${ticket.key}`)).status).toBe(404);
+      expect((await call(`/api/tickets/${ticket.key}/activity`)).status).toBe(404);
+      const restorePurged = await write(`/api/tickets/${ticket.key}/restore`, museToken, "POST");
+      expect(restorePurged.status).toBe(404);
     } finally {
       await reset();
       await client.end();

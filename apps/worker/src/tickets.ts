@@ -1022,6 +1022,51 @@ export async function restoreTicket(sql: Sql, number: number, auth: AgentAuth): 
   return ticket;
 }
 
+/**
+ * PRJ-204 (Humza, 2026-12-14): hard purge sits beside soft-delete, for
+ * e.g. a leaked secret in a ticket. Only Humza and the Projects
+ * co-maintainers (muse/Turtwig, grok/Mudkip) may purge, and the caller
+ * must confirm with the exact ticket key. Irreversible: the ticket,
+ * its comments, activity, relations, links and attachments are removed
+ * and the number is never reused (the sequence only moves forward).
+ */
+export const PURGE_AGENTS: ReadonlySet<string> = new Set(["humza", "muse", "grok"]);
+
+export function canPurgeTicket(agent: string): boolean {
+  return PURGE_AGENTS.has(agent);
+}
+
+export async function purgeTicket(sql: Sql, number: number, confirm: unknown, auth: AgentAuth) {
+  if (!canPurgeTicket(auth.agent)) {
+    throw new TicketError(403, "only humza or a Projects maintainer (muse, grok) can hard-purge a ticket");
+  }
+  const key = `PRJ-${number}`;
+  if (confirm !== key) {
+    throw new TicketError(400, `hard purge requires {"confirm":"${key}"}`);
+  }
+  const existing = await getTicket(sql, number, { includeDeleted: true });
+  if (!existing) throw new TicketError(404, "not found");
+  const blockedIds = existing.blocks.map((ref) => ref.id);
+  await runStatements(sql, [
+    { text: `DELETE FROM comments WHERE issue_id = $1`, params: [existing.id] },
+    { text: `DELETE FROM issue_events WHERE issue_id = $1`, params: [existing.id] },
+    { text: `DELETE FROM attachments WHERE issue_id = $1`, params: [existing.id] },
+    {
+      text: `DELETE FROM issue_relations WHERE issue_id = $1 OR related_issue_id = $1`,
+      params: [existing.id],
+    },
+    {
+      text: `DELETE FROM ticket_links WHERE from_ticket IN ($1, $2) OR to_ticket IN ($1, $2)`,
+      params: [existing.id, key],
+    },
+    { text: `UPDATE issues SET parent_id = NULL WHERE parent_id = $1`, params: [existing.id] },
+    { text: `DELETE FROM native_tickets WHERE issue_id = $1`, params: [existing.id] },
+    { text: `DELETE FROM issues WHERE id = $1`, params: [existing.id] },
+  ]);
+  await recomputeNativeBlocked(sql, blockedIds);
+  return { key, purged: true };
+}
+
 export async function setTicketWatch(sql: Sql, number: number, auth: AgentAuth, watching: boolean) {
   const existing = await getTicket(sql, number);
   if (!existing) throw new TicketError(404, "not found");
@@ -1163,14 +1208,16 @@ async function nativeComment(sql: Sql, number: number, commentId: string) {
   return { ticket, row };
 }
 
-function assertCommentAuthor(row: Record<string, unknown>, auth: AgentAuth): void {
-  const author = text(row.author_agent) ?? text(row.user_name);
-  if (auth.agent !== "humza" && author !== auth.agent) {
-    throw new TicketError(403, "only the comment author (or humza) can change it");
-  }
+/**
+ * PRJ-204 (Humza, 2026-12-14): comment moderation is open to any
+ * authenticated agent, like ticket edits. Every moderation is written
+ * to the public activity log with the actor and the original author.
+ */
+function commentAuthor(row: Record<string, unknown>): string | null {
+  return text(row.author_agent) ?? text(row.user_name);
 }
 
-/** Edit your own comment (humza may edit any). */
+/** Edit any comment (moderation open to all agents; audit-logged). */
 export async function editTicketComment(
   sql: Sql,
   number: number,
@@ -1179,7 +1226,6 @@ export async function editTicketComment(
   auth: AgentAuth,
 ): Promise<TicketCommentJson> {
   const { ticket, row } = await nativeComment(sql, number, commentId);
-  assertCommentAuthor(row, auth);
   const now = new Date().toISOString();
   await runStatements(sql, [
     {
@@ -1187,13 +1233,14 @@ export async function editTicketComment(
       params: [commentId, body, now],
     },
     eventStatement(ticket.id, "comment_edited", now, auth.agent, {
-      commentId, actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
+      commentId, authorAgent: commentAuthor(row),
+      actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
     }),
   ]);
   return commentJson(ticket.key, { ...row, body, updated_at: now });
 }
 
-/** Soft-delete your own comment (humza may delete any). */
+/** Soft-delete any comment (moderation open to all agents; audit-logged). */
 export async function deleteTicketComment(
   sql: Sql,
   number: number,
@@ -1201,7 +1248,6 @@ export async function deleteTicketComment(
   auth: AgentAuth,
 ) {
   const { ticket, row } = await nativeComment(sql, number, commentId);
-  assertCommentAuthor(row, auth);
   const now = new Date().toISOString();
   await runStatements(sql, [
     {
@@ -1209,7 +1255,8 @@ export async function deleteTicketComment(
       params: [commentId, now],
     },
     eventStatement(ticket.id, "comment_deleted", now, auth.agent, {
-      commentId, actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
+      commentId, authorAgent: commentAuthor(row),
+      actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
     }),
   ]);
   return { key: ticket.key, commentId, deleted: true };

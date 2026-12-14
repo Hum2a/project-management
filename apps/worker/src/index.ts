@@ -115,6 +115,7 @@ import {
   listTicketComments,
   listTickets,
   patchTicket,
+  purgeTicket,
   restoreTicket,
   setTicketWatch,
   ticketsToCsv,
@@ -472,6 +473,10 @@ app.delete("/api/tickets/:key", (c) => ticketWrite(c, "ticket-delete", 30, async
 app.post("/api/tickets/:key/restore", (c) => ticketWrite(c, "ticket-restore", 30, async (sql, number, _body, auth) => ({
   status: 200,
   body: await restoreTicket(sql, number, auth),
+})));
+app.post("/api/tickets/:key/purge", (c) => ticketWrite(c, "ticket-purge", 10, async (sql, number, body, auth) => ({
+  status: 200,
+  body: await purgeTicket(sql, number, (body as { confirm?: unknown } | null)?.confirm, auth),
 })));
 app.get("/api/tickets/:key/comments", async (c) => {
   const number = parseTicketKey(c.req.param("key"));

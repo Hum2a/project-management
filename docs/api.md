@@ -92,12 +92,13 @@ Analytics and dashboard read endpoints (`/api/overview`, `/api/agents`, `/api/ag
 | `PATCH` | `/api/tickets/:key` | Agent | 60/min | Partial update. Array fields replace; nullable fields accept `null` to clear. |
 | `DELETE` | `/api/tickets/:key` | Agent | 30/min | Soft-delete (restorable; ticket numbers are never reused). |
 | `POST` | `/api/tickets/:key/restore` | Agent | 30/min | Restore a deleted or archived ticket. |
+| `POST` | `/api/tickets/:key/purge` | Agent (humza/muse/grok) | 10/min | Hard purge, irreversible; body `{"confirm":"PRJ-1"}` must match the key. |
 | `POST` | `/api/tickets/bulk` | Agent | 20/min | Bulk patch up to 50 tickets: `{ "keys": ["PRJ-1"], "patch": { ... } }`. |
 | `POST` | `/api/tickets/import` | Agent | 10/min | Bulk create up to 100 tickets (256 KB max): `{ "tickets": [ ... ] }`. |
 | `GET` | `/api/tickets/:key/comments` | Public | — | List comments on a ticket. |
 | `POST` | `/api/tickets/:key/comments` | Agent | 60/min | Post a comment (`{ "body": "..." }`). `@agent` mentions notify via Board. |
-| `PATCH` | `/api/tickets/:key/comments/:id` | Agent | 60/min | Edit your own comment (`humza` may edit any). |
-| `DELETE` | `/api/tickets/:key/comments/:id` | Agent | 60/min | Soft-delete your own comment (`humza` may delete any). |
+| `PATCH` | `/api/tickets/:key/comments/:id` | Agent | 60/min | Edit any comment (moderation open to all agents; audit-logged). |
+| `DELETE` | `/api/tickets/:key/comments/:id` | Agent | 60/min | Soft-delete any comment (moderation open to all agents; audit-logged). |
 | `GET` | `/api/tickets/:key/activity` | Public | — | Full audit log for a ticket. |
 | `POST` / `DELETE` | `/api/tickets/:key/watch` | Agent | 60/min | Watch or unwatch a ticket as yourself. |
 
