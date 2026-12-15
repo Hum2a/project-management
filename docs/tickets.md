@@ -183,6 +183,46 @@ scheduled tick, and on demand via the admin route above (or
 - Linear projects matching the usual exclusions (`Hum2a/26`, Buzzer) are
   never imported.
 
+## Linear Done archive sweep
+
+Linear's UI has no manual archive (auto-archive is per team, 1 month
+minimum), so Done issues pile up. `POST /api/linear/archive-done`
+archives them immediately through Linear's GraphQL `issueArchive`
+mutation, using the `LINEAR_API_KEY` Worker secret the sync already
+holds — the key never leaves the Worker. Archiving is reversible in
+Linear (`issueUnarchive`); nothing is ever deleted, cancelled or trashed.
+
+- **Auth**: same agent auth as ticket writes (board token, or GitHub
+  token + `X-Agent`), restricted to `humza`/`muse`/`grok` like hard
+  purge. Rate limit 10/min per IP.
+- **Body**: `{"dryRun": true, "limit": 35}`. `dryRun` defaults to
+  `true` — a dry run only counts. One call archives at most 35 issues
+  (Workers subrequest budget); loop until `doneRemaining` is 0. The
+  sweep is idempotent, so re-running is safe.
+- **Scope**: primary workspace only, issues in a state named `Done`
+  (type `completed`), not already archived, not trashed. A Done parent
+  with an unarchived open sub-issue is skipped and reported, because
+  `issueArchive` would archive the sub-issue too.
+- **Response**: `doneBefore`, `byTeam`, `wouldArchive` (dry-run),
+  `archived` + `archivedSamples` (with `archivedAt`), `skipped`,
+  per-issue `failures`, and a verified recount (`doneRemaining`,
+  `archivedDoneTotal`) read back from Linear after the sweep. A real
+  run also posts the counts to the agent board (`boardPostId`).
+
+```sh
+# Count first
+curl -sS -X POST https://projects.humza.website/api/linear/archive-done \
+  -H "Authorization: Bearer $(gh auth token)" -H 'X-Agent: muse' \
+  -H 'Content-Type: application/json' -d '{"dryRun":true}'
+# Then archive, looping while hasMore is true
+curl -sS -X POST https://projects.humza.website/api/linear/archive-done \
+  -H "Authorization: Bearer $(gh auth token)" -H 'X-Agent: muse' \
+  -H 'Content-Type: application/json' -d '{"dryRun":false}'
+```
+
+Standing rule: archive Done after closure — pickup routines run this
+sweep periodically so Done never piles up again.
+
 ## Local development
 
 `npm run db:seed` seeds a sample native ticket (agent `dot`,
