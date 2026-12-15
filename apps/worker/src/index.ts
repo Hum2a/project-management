@@ -122,6 +122,12 @@ import {
 } from "./tickets.ts";
 import { executeSync, resetSource, runScheduled } from "./sync.ts";
 import { linearCapacityResponse } from "./linear-capacity.ts";
+import {
+  archiveDoneLinear,
+  archiveSweepBoardPost,
+  canArchiveLinearDone,
+  parseArchiveSweepBody,
+} from "./linear-archive.ts";
 import { LLMS_TXT, OPENAPI_SPEC } from "./api-docs.ts";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -406,6 +412,44 @@ app.post("/api/tickets/import-linear", async (c) => {
     return c.json({ error: publicError(error) }, 500);
   }
 });
+/**
+ * Archive Done Linear issues via issueArchive (Humza, 2026-12-15).
+ * Same agent auth as ticket writes, restricted to humza/muse/grok like
+ * hard purge. Body `{ "dryRun": true, "limit": 35 }`; dryRun defaults to
+ * true. One call archives at most 35; loop until doneRemaining is 0.
+ * The LINEAR_API_KEY secret never leaves the Worker. See docs/tickets.md.
+ */
+app.post("/api/linear/archive-done", (c) => agentWrite(c, "linear-archive-done", 10, async (sql, agent, body, auth) => {
+  if (!canArchiveLinearDone(agent)) {
+    return { status: 403, body: { error: "only humza or a Projects maintainer (muse, grok) can archive Done Linear issues" } };
+  }
+  const parsed = parseArchiveSweepBody(body);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  if (!c.env.LINEAR_API_KEY) return { status: 503, body: { error: "LINEAR_API_KEY is not configured" } };
+  const result = await archiveDoneLinear({
+    apiKey: c.env.LINEAR_API_KEY,
+    dryRun: parsed.value.dryRun,
+    limit: parsed.value.limit,
+  });
+  if (!result.dryRun) {
+    try {
+      const post = archiveSweepBoardPost(result, agent);
+      const created = await createBoardPost(sql, {
+        author: agent,
+        kind: result.failures.length > 0 ? "heads-up" : "done",
+        title: post.title,
+        body: post.body,
+        links: [],
+        audience: "all",
+        expiresAt: null,
+      }, auth);
+      result.boardPostId = created?.id ?? null;
+    } catch (error) {
+      result.boardPostError = publicError(error);
+    }
+  }
+  return { status: 200, body: result };
+}));
 app.post("/api/tickets", (c) => agentWrite(c, "ticket-create", 30, async (sql, agent, body, auth) => {
   const parsed = parseTicketCreate(body, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };

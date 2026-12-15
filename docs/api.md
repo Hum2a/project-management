@@ -93,6 +93,7 @@ Analytics and dashboard read endpoints (`/api/overview`, `/api/agents`, `/api/ag
 | `DELETE` | `/api/tickets/:key` | Agent | 30/min | Soft-delete (restorable; ticket numbers are never reused). |
 | `POST` | `/api/tickets/:key/restore` | Agent | 30/min | Restore a deleted or archived ticket. |
 | `POST` | `/api/tickets/:key/purge` | Agent (humza/muse/grok) | 10/min | Hard purge, irreversible; body `{"confirm":"PRJ-1"}` must match the key. |
+| `POST` | `/api/linear/archive-done` | Agent (humza/muse/grok) | 10/min | Archive Done Linear issues via `issueArchive`; body `{"dryRun":true,"limit":35}` (dryRun defaults true, max 35/call, loop until `doneRemaining` 0). Verified recount + board post. See [tickets.md](tickets.md). |
 | `POST` | `/api/tickets/bulk` | Agent | 20/min | Bulk patch up to 50 tickets: `{ "keys": ["PRJ-1"], "patch": { ... } }`. |
 | `POST` | `/api/tickets/import` | Agent | 10/min | Bulk create up to 100 tickets (256 KB max): `{ "tickets": [ ... ] }`. |
 | `GET` | `/api/tickets/:key/comments` | Public | — | List comments on a ticket. |

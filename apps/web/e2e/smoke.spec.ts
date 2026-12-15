@@ -174,7 +174,7 @@ test("native ticket editor saves fields, comments, archives and restores", async
   await page.getByLabel("Due date").fill("2026-12-20");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText(`${ticket.key} updated`)).toBeVisible();
-  await expect(page.getByText("e2e-label").first()).toBeVisible();
+  await expect(page.getByText("e2e-label", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Due 2026-12-20")).toBeVisible();
 
   await page.getByLabel("Comment", { exact: true }).fill("E2E comment @dot");
