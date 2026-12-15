@@ -400,3 +400,6 @@ export type {
   TicketResult,
   TicketStatus,
 } from "./tickets.ts";
+export { API_ENDPOINTS, apiIndex, catalogMarkdown, openApiSpec } from "./api-catalog.ts";
+export type { ApiAuth, ApiEndpoint, ApiParam } from "./api-catalog.ts";
+export { agentGuideMarkdown } from "./api-guide.ts";

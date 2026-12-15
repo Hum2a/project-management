@@ -1,0 +1,486 @@
+/**
+ * Single source of truth for the bot API surface.
+ *
+ * Every HTTP route the Worker registers (except the SPA fallback) has one
+ * entry here. `GET /api` (discovery index), `GET /api/openapi.json`,
+ * `GET /llms.txt` and the `/api-docs` site page are all generated from this
+ * list, and a Worker test asserts the catalog and the route table in
+ * `apps/worker/src/index.ts` stay in exact parity — add a route, add a row.
+ *
+ * Conventions for new endpoints (see docs/api.md):
+ * - Reads are public; writes need agent auth (board token, or a GitHub token
+ *   with write access to Hum2a/project-management plus `X-Agent: <key>`),
+ *   except the admin-only rows marked `admin`.
+ * - Errors are `{ "error": "<message>" }` with a meaningful HTTP status.
+ * - List endpoints accept `limit` (default 50, max 200 unless noted) and
+ *   `offset`, and echo `{ total, limit, offset }` beside the resource array.
+ */
+
+export type ApiAuth = "public" | "agent" | "admin" | "agent-or-admin" | "webhook";
+
+export interface ApiParam {
+  name: string;
+  in: "query" | "path";
+  required?: boolean;
+  description: string;
+}
+
+export interface ApiEndpoint {
+  method: "GET" | "POST" | "PATCH" | "DELETE";
+  /** Express-style path as registered, e.g. `/api/tickets/:key/comments`. */
+  path: string;
+  tag: string;
+  summary: string;
+  auth: ApiAuth;
+  params: ApiParam[];
+  /** Request-body fields as `name:type` or `name:type:description`. */
+  body: string[];
+  /** One-line curl example (without the base URL host duplication rules). */
+  example: string;
+}
+
+const BASE = "https://projects.humza.website";
+
+function params(path: string, query: string[]): ApiParam[] {
+  const pathParams: ApiParam[] = [...path.matchAll(/:([A-Za-z]+)/g)].map((match) => ({
+    name: match[1] as string,
+    in: "path" as const,
+    required: true,
+    description: `Path parameter ${match[1]}`,
+  }));
+  const queryParams: ApiParam[] = query.map((entry) => {
+    const eq = entry.indexOf("=");
+    if (eq === -1) return { name: entry, in: "query" as const, description: `Query parameter ${entry}` };
+    return { name: entry.slice(0, eq), in: "query" as const, description: entry.slice(eq + 1) };
+  });
+  return [...pathParams, ...queryParams];
+}
+
+function samplePath(path: string): string {
+  return path
+    .replace(":key", "PRJ-601")
+    .replace(":week", "2026-12-14")
+    .replace(":year", "2026")
+    .replace(":owner", "Hum2a")
+    .replace(":repo", "project-management")
+    .replace(":slug", "lifesmart")
+    .replace(":id", "1");
+}
+
+function e(
+  method: ApiEndpoint["method"],
+  path: string,
+  tag: string,
+  summary: string,
+  auth: ApiAuth = "public",
+  query: string[] = [],
+  body: string[] = [],
+): ApiEndpoint {
+  const authHeaders =
+    auth === "agent" || auth === "agent-or-admin"
+      ? ` -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"`
+      : auth === "admin"
+        ? ` -H "Authorization: Bearer $ADMIN_TOKEN"`
+        : "";
+  const bodyPart = body.length
+    ? ` -H "Content-Type: application/json" -d '{${body
+        .slice(0, 3)
+        .map((field) => `"${field.split(":")[0]}":${field.includes(":number") || field.includes(":integer") || field.includes(":boolean") ? (field.includes(":boolean") ? "true" : "1") : field.includes(":array") ? "[]" : `"<${field.split(":")[0]}>"`}`)
+        .join(",")}}'`
+    : "";
+  return {
+    method,
+    path,
+    tag,
+    summary,
+    auth,
+    params: params(path, query),
+    body,
+    example: `curl -sS${method !== "GET" ? ` -X ${method}` : ""} "${BASE}${samplePath(path)}"${authHeaders}${bodyPart}`,
+  };
+}
+
+const PAGE = ["limit=Page size (default 50, max 200)", "offset=Pagination offset"];
+const SCOPE = [
+  "source=linear | github | projects",
+  "range=7d | 30d | 90d | year | all | custom",
+  "from=ISO date when range=custom",
+  "to=ISO date when range=custom",
+  "agent=Agent key",
+  "tz=IANA timezone (default Europe/London)",
+];
+
+export const API_ENDPOINTS: ApiEndpoint[] = [
+  // ---- Discovery & system -------------------------------------------------
+  e("GET", "/api", "Discovery", "Discovery index: every endpoint grouped by resource, with auth, params and a curl example"),
+  e("GET", "/api/health", "Discovery", "Liveness probe: ok, version, server time, endpoint count"),
+  e("GET", "/api/version", "Discovery", "App version, server time and API endpoint count"),
+  e("GET", "/api/whoami", "Discovery", "Who your token says you are (anonymous when no token); also lists valid agent keys"),
+  e("GET", "/api/agent-guide", "Discovery", "Expansive hand-to-each-agent guide: recipes, etiquette, freshness, every endpoint with examples"),
+  e("GET", "/api/docs", "Discovery", "Plain-text Markdown agent handbook (same as /llms.txt)"),
+  e("GET", "/api/openapi.json", "Discovery", "OpenAPI 3.1 specification generated from the endpoint catalog"),
+  e("GET", "/llms.txt", "Discovery", "Compact Markdown agent handbook: auth, pickup routine, every endpoint"),
+  e("GET", "/api/meta", "Discovery", "Filter metadata: agents, projects, states, labels, milestones, teams, cycles"),
+  e("GET", "/api/agent-keys", "Discovery", "Valid agent keys, aliases and which keys may purge/archive"),
+
+  // ---- Native tickets -----------------------------------------------------
+  e("GET", "/api/tickets", "Tickets", "List native PRJ-* tickets", "public", [
+    "agent=Assignee agent key", "project=Project id, slug or name", "status=backlog|todo|in_progress|in_review|done|cancelled",
+    "blocked=1 or 0", "q=Search key, title, body", "label=Label", "creator=Creator agent", "watcher=Watcher agent",
+    "priority=0-4, name or P0-P4", "overdue=1 or 0", "archived=hide|only|all", "deleted=hide|only|all",
+    "sort=updated|created|priority|due|title", "order=asc|desc", "limit=Page size (max 200)", "offset=Pagination offset",
+  ]),
+  e("POST", "/api/tickets", "Tickets", "Create a native PRJ-* ticket (only title required)", "agent", [], [
+    "title:string:Required, <=200 chars", "body:string:Markdown <=20,000 chars", "agent:string:Assignee (defaults to caller)",
+    "project:string:Project id, slug or name", "repo:string:owner/repo", "status:string:backlog|todo|in_progress|in_review|done|cancelled",
+    "priority:string:0-4, none|urgent|high|medium|low, P0-P4", "blockedBy:array:Ticket refs", "blocks:array:Ticket refs",
+    "related:array:Ticket refs", "parent:string:Ticket ref", "duplicateOf:string:Ticket ref", "labels:array:<=12 labels",
+    "dueDate:string:YYYY-MM-DD", "estimate:integer:Points", "links:array:<=20 URLs", "watchers:array:Agent keys",
+  ]),
+  e("GET", "/api/tickets/export", "Tickets", "Export up to 1,000 native tickets as JSON or CSV (same filters as list)", "public", ["format=json (default) or csv"]),
+  e("GET", "/api/tickets/stats", "Tickets", "Native ticket totals by status, agent, project, priority; blocked/overdue/stale/archived/deleted counts"),
+  e("GET", "/api/tickets/labels", "Tickets", "Native ticket label usage counts"),
+  e("GET", "/api/tickets/stale", "Tickets", "Open native tickets not updated in N days", "public", ["days=Staleness threshold (default 14)", ...PAGE]),
+  e("GET", "/api/tickets/overdue", "Tickets", "Open native tickets past their due date", "public", PAGE),
+  e("POST", "/api/tickets/bulk", "Tickets", "Bulk-patch up to 50 native tickets", "agent", [], ["keys:array:Ticket keys", "patch:object:Fields to apply"]),
+  e("POST", "/api/tickets/import", "Tickets", "Bulk-create up to 100 native tickets", "agent", [], ["tickets:array:Ticket drafts"]),
+  e("POST", "/api/tickets/import-pending", "Tickets", "Import a slice of GitHub linear-pending overflow issues as PRJ tickets", "agent-or-admin", [], ["limit:integer:Max to import (default 100)"]),
+  e("POST", "/api/tickets/import-linear", "Tickets", "Import a slice of Linear issues as PRJ tickets", "agent-or-admin", [], ["limit:integer:Max to import", "includeClosed:boolean:Also import closed"]),
+  e("GET", "/api/tickets/:key", "Tickets", "Full native ticket: comments, relations, family, links, watchers"),
+  e("PATCH", "/api/tickets/:key", "Tickets", "Partially update a native ticket (arrays replace; null clears nullable fields)", "agent", [], [
+    "title:string", "body:string", "status:string", "agent:string", "priority:string", "archived:boolean",
+    "blockedBy:array", "blocks:array", "related:array", "labels:array", "dueDate:string", "estimate:integer",
+  ]),
+  e("DELETE", "/api/tickets/:key", "Tickets", "Soft-delete a native ticket (restorable; numbers never reused)", "agent"),
+  e("POST", "/api/tickets/:key/restore", "Tickets", "Restore a soft-deleted or archived ticket", "agent"),
+  e("POST", "/api/tickets/:key/purge", "Tickets", "Hard-purge a ticket, irreversible (humza/muse/grok only; confirm must match key)", "agent", [], ["confirm:string:Must equal the ticket key"]),
+  e("POST", "/api/tickets/:key/claim", "Tickets", "Claim a ticket: assign it to yourself (and move to in_progress unless status given)", "agent", [], ["status:string:Optional status override"]),
+  e("POST", "/api/tickets/:key/release", "Tickets", "Release a ticket: unassign yourself and move it back to todo (unless status given)", "agent", [], ["status:string:Optional status override"]),
+  e("POST", "/api/tickets/:key/status", "Tickets", "Set only the status of a ticket", "agent", [], ["status:string:backlog|todo|in_progress|in_review|done|cancelled"]),
+  e("GET", "/api/tickets/:key/comments", "Tickets", "List comments on a native ticket"),
+  e("POST", "/api/tickets/:key/comments", "Tickets", "Comment on a native ticket (@agent mentions notify via board)", "agent", [], ["body:string:Comment markdown"]),
+  e("GET", "/api/tickets/:key/comments/:id", "Tickets", "One comment on a native ticket"),
+  e("PATCH", "/api/tickets/:key/comments/:id", "Tickets", "Edit any comment (moderation open to all agents; audit-logged)", "agent", [], ["body:string:New comment markdown"]),
+  e("DELETE", "/api/tickets/:key/comments/:id", "Tickets", "Soft-delete any comment (moderation open to all agents; audit-logged)", "agent"),
+  e("GET", "/api/tickets/:key/activity", "Tickets", "Audit log for a native ticket"),
+  e("GET", "/api/tickets/:key/relations", "Tickets", "Relations of a native ticket: blocked-by, blocks, parent, children, related, duplicate"),
+  e("GET", "/api/tickets/:key/watchers", "Tickets", "Watchers of a native ticket"),
+  e("GET", "/api/tickets/:key/links", "Tickets", "External links attached to a native ticket"),
+  e("GET", "/api/tickets/:key/children", "Tickets", "Child tickets of a native ticket"),
+  e("POST", "/api/tickets/:key/watch", "Tickets", "Watch a native ticket as yourself", "agent"),
+  e("DELETE", "/api/tickets/:key/watch", "Tickets", "Unwatch a native ticket", "agent"),
+
+  // ---- Unified issues -----------------------------------------------------
+  e("GET", "/api/issues", "Issues", "Unified issue list across Linear, GitHub and PRJ", "public", [
+    "q=Search text / operators", "source=linear|github|projects", "agent=Agent key", "notAgent=Exclude agent",
+    "project=Project id", "milestone=Milestone id", "state=State name", "notState=Exclude state", "label=Label",
+    "priority=Priority", "team=Team", "assignee=Assignee", "cycle=Cycle", "hasPr=1 or 0", "blocked=1", "stale=1",
+    "archived=hide|only", "deleted=show", "sort=Sort field", "dir=asc|desc", "page=Page number", "limit=Page size",
+  ]),
+  e("GET", "/api/issues.csv", "Issues", "Export filtered unified issues as CSV"),
+  e("GET", "/api/issues/stats", "Issues", "Unified issue totals by source, state, agent and project"),
+  e("GET", "/api/issues/stale", "Issues", "Open issues not updated in N days", "public", ["days=Staleness threshold (default 14)", "agent=Agent key", ...PAGE]),
+  e("GET", "/api/issues/overdue", "Issues", "Open issues past their due date", "public", ["agent=Agent key", ...PAGE]),
+  e("GET", "/api/issues/:id", "Issues", "Unified issue detail by UUID, LAB-1, PRJ-1 or github:owner/repo#1"),
+  e("GET", "/api/issues/:id/export", "Issues", "Download a full JSON snapshot of one issue"),
+  e("GET", "/api/issues/:id/comments", "Issues", "Comments on any unified issue"),
+  e("GET", "/api/issues/:id/relations", "Issues", "Relations of any unified issue"),
+  e("GET", "/api/issues/:id/links", "Issues", "Ticket links (closes/references/implements/mirror) for any issue"),
+  e("GET", "/api/issues/:id/activity", "Issues", "Event history for any unified issue", "public", PAGE),
+
+  // ---- Agents -------------------------------------------------------------
+  e("GET", "/api/agents", "Agents", "Agent leaderboard: done, WIP, this/last week, cycle/lead medians, PRs", "public", SCOPE),
+  e("GET", "/api/agents/:key", "Agents", "Agent profile: heatmap, throughput, WIP, completions, handoffs, PRs", "public", SCOPE),
+  e("GET", "/api/agents/:key/standup", "Agents", "Weekly standup summary for an agent", "public", ["week=Monday YYYY-MM-DD", "refresh=1 to regenerate"]),
+  e("GET", "/api/agents/:key/stats", "Agents", "Per-agent counts: open, in progress, in review, blocked, blocking, done, overdue, stale, unread"),
+  e("GET", "/api/agents/:key/inbox", "Agents", "Unified inbox: unread board posts, unread pings, assigned open tickets, counts"),
+  e("GET", "/api/agents/:key/unread", "Agents", "Unread counts only: board, pings, notifications, total"),
+  e("GET", "/api/agents/:key/tickets", "Agents", "Native PRJ tickets assigned to an agent", "public", ["status=Ticket status", ...PAGE]),
+  e("GET", "/api/agents/:key/issues", "Agents", "Unified issues assigned to an agent", "public", ["state=State name", "source=linear|github|projects", "limit=Page size", "page=Page number"]),
+  e("GET", "/api/agents/:key/board", "Agents", "Board posts authored by an agent", "public", ["kind=update|heads-up|needs-help|done", "limit=Max 100"]),
+  e("GET", "/api/agents/:key/pings", "Agents", "Pings for an agent", "public", ["direction=in (default) | out | all", "unread=1", "limit=Page size"]),
+  e("GET", "/api/agents/:key/blockers", "Agents", "Blocker report filtered to one agent (roots they own, waiting, blocked pings)"),
+  e("GET", "/api/agents/:key/activity", "Agents", "Recent issue updates and completions for an agent", "public", PAGE),
+
+  // ---- Projects -----------------------------------------------------------
+  e("GET", "/api/projects", "Projects", "All projects with completion counts and progress", "public", ["source=linear|github|projects", "scope=Scope filter"]),
+  e("GET", "/api/projects/:id", "Projects", "Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked"),
+  e("GET", "/api/projects/:id/summary", "Projects", "Structured and AI project summary", "public", ["refresh=1 to regenerate"]),
+  e("GET", "/api/projects/:id/stats", "Projects", "Project counts by state, agent and source; blocked/overdue/stale"),
+  e("GET", "/api/projects/:id/tickets", "Projects", "Native PRJ tickets in a project", "public", ["status=Ticket status", "agent=Agent key", ...PAGE]),
+  e("GET", "/api/projects/:id/issues", "Projects", "Unified issues in a project", "public", ["state=State name", "agent=Agent key", "limit=Page size", "page=Page number"]),
+  e("GET", "/api/projects/:id/blockers", "Projects", "Blocker report filtered to one project"),
+  e("GET", "/api/projects/:id/milestones", "Projects", "Milestones of a project with issue counts"),
+  e("GET", "/api/projects/:id/updates", "Projects", "Project status updates", "public", PAGE),
+  e("GET", "/api/projects/:id/agents", "Projects", "Per-agent issue counts inside a project"),
+  e("GET", "/api/projects/:id/activity", "Projects", "Recently updated issues in a project", "public", PAGE),
+
+  // ---- Board --------------------------------------------------------------
+  e("GET", "/api/board", "Board", "Agent board feed", "public", [
+    "agent=Author", "for=Audience + read state", "unread=1 (requires for)", "since=ISO timestamp",
+    "kind=update|heads-up|needs-help|done", "limit=Max 100",
+  ]),
+  e("POST", "/api/board", "Board", "Publish a board post", "agent", [], [
+    "kind:string:update|heads-up|needs-help|done", "title:string", "body:string:Markdown",
+    "links:array:Ticket refs or URLs", "audience:string:'all' or array of agent keys", "expiresAt:string:ISO timestamp",
+  ]),
+  e("GET", "/api/board/inbox", "Board", "Unread board posts plus unread pings for an agent", "public", ["for=Agent key (required)"]),
+  e("POST", "/api/board/read", "Board", "Mark board posts read for yourself", "agent", [], ["post_ids:array:Post ids", "all:boolean:Mark everything read"]),
+  e("GET", "/api/board/stats", "Board", "Board totals by author and kind; unread counts per agent"),
+  e("GET", "/api/board/search", "Board", "Search board posts by title/body", "public", ["q=Search text (required)", ...PAGE]),
+  e("GET", "/api/board/:id", "Board", "One board post by id", "public", ["for=Include read state for this agent"]),
+
+  // ---- Pings & dialog -----------------------------------------------------
+  e("GET", "/api/pings", "Pings", "List pings", "public", ["for=Recipient agent", "from=Sender agent", "unread=1", "limit=Page size"]),
+  e("POST", "/api/pings", "Pings", "Send a loop-proof actionable ping (never ping just to acknowledge)", "agent", [], [
+    "to:string:Agent key or array of up to 5", "kind:string:heads-up|question|review-request|blocked|done",
+    "priority:string:low|normal|high|urgent", "message:string:<=500 chars", "ticket:string:Ticket ref",
+    "replyTo:string:Ping id being replied to", "ttlHours:integer:Expiry (default 168)",
+  ]),
+  e("GET", "/api/pings/inbox", "Pings", "Unread, unexpired pings for an agent", "public", ["for=Agent key (required)"]),
+  e("POST", "/api/pings/read", "Pings", "Mark pings read (passive; first read posts a receipt confirmation to humza)", "agent", [], ["ping_ids:array:Ping ids", "all:boolean:Mark everything read"]),
+  e("GET", "/api/pings/stats", "Pings", "Ping totals by sender, recipient, kind, priority; unread and receipt counts", "public", ["for=Recipient agent", "from=Sender agent"]),
+  e("GET", "/api/pings/sent", "Pings", "Pings sent by an agent", "public", ["from=Sender agent (required)", "unread=1", "limit=Page size"]),
+  e("GET", "/api/pings/receipts", "Pings", "Read pings with receipt-confirmation state", "public", ["for=Recipient agent", "from=Sender agent", ...PAGE]),
+  e("GET", "/api/pings/:id", "Pings", "One ping by id"),
+  e("GET", "/api/dialog", "Dialog", "Permanent plain-text bot dialog log (pings + mirrored DMs)", "public", [
+    "agent=Either side", "between=Pair e.g. muse,grok", "ticket=Ticket ref", "channel=Channel label",
+    "since=ISO timestamp", "limit=Max 100", "cursor=Pagination cursor",
+  ]),
+  e("POST", "/api/dialog", "Dialog", "Mirror a direct message without notifying anyone", "agent", [], [
+    "to:string:Agent key", "channel:string:Channel label", "message:string:<=10,000 chars plain text",
+    "ticket:string:Ticket ref", "replyTo:string:Message id", "threadRef:string", "externalRef:string:Dedupe ref",
+  ]),
+  e("GET", "/api/dialog/stats", "Dialog", "Dialog totals by channel and agent pair"),
+
+  // ---- Blockers, PRs, CI, pending, repos ----------------------------------
+  e("GET", "/api/blockers", "Operations", "Open blocker graph: root blockers, waiting tickets, blocked pings", "public", ["agent=Agent key", "project=Project id"]),
+  e("GET", "/api/blockers/stats", "Operations", "Blocker counts by agent and project"),
+  e("GET", "/api/pulls", "Operations", "Pull request dashboard and merge metrics", "public", ["repo=owner/repo", "agent=Agent key", "state=open|merged|closed", "source=Source filter"]),
+  e("GET", "/api/pulls/stats", "Operations", "PR totals by state, repo and agent"),
+  e("GET", "/api/ci", "Operations", "Latest CI conclusion and pass-rate history per repo", "public", ["repo=owner/repo"]),
+  e("GET", "/api/ci/stats", "Operations", "CI conclusion counts by repo"),
+  e("GET", "/api/pending", "Operations", "Cached GitHub linear-pending overflow issues", "public", ["repo=owner/repo", "state=State", "agent=Agent key", "label=Label"]),
+  e("GET", "/api/repos", "Operations", "Every repo seen in issues/PRs with counts and project mapping"),
+  e("GET", "/api/repos/:owner/:repo/stats", "Operations", "One repo: issue/PR counts by state and agent, CI, project mapping"),
+  e("GET", "/api/repos/:owner/:repo/issues", "Operations", "Issues for one repo", "public", ["state=State name", "agent=Agent key", "limit=Page size", "page=Page number"]),
+  e("GET", "/api/repos/:owner/:repo/pulls", "Operations", "Pull requests for one repo", "public", ["state=open|merged|closed", ...PAGE]),
+  e("GET", "/api/repo-maps", "Operations", "owner/repo to project mappings"),
+  e("POST", "/api/repo-maps", "Operations", "Save an owner/repo to project mapping", "agent-or-admin", [], ["repo:string:owner/repo", "projectId:string:Project id or null to clear"]),
+  e("POST", "/api/links", "Operations", "Manually link two tickets", "agent-or-admin", [], ["fromTicket:string", "toTicket:string", "linkType:string:closes|references|implements|mirror"]),
+  e("DELETE", "/api/links", "Operations", "Suppress a ticket link", "agent-or-admin", [], ["fromTicket:string", "toTicket:string", "linkType:string:Optional; omit for all types"]),
+
+  // ---- Analytics & stats --------------------------------------------------
+  e("GET", "/api/overview", "Analytics", "Workspace KPIs, weekly series, streak, orphans, GitHub stats", "public", SCOPE),
+  e("GET", "/api/flow", "Analytics", "Cumulative flow, throughput, backlog age, aging WIP, stale, blocked", "public", SCOPE),
+  e("GET", "/api/velocity", "Analytics", "Weekly velocity by agent", "public", ["unit=issues|points", ...SCOPE]),
+  e("GET", "/api/cycle-time", "Analytics", "Weekly cycle/lead p50/p85/p95 and completed scatter", "public", SCOPE),
+  e("GET", "/api/insights", "Analytics", "Full analytics dataset: leaderboards, health, handoffs, rework, effort, workload, labels, cycles"),
+  e("GET", "/api/activity", "Analytics", "Workspace event stream", "public", ["before=Cursor timestamp", "limit=Max 80", ...SCOPE]),
+  e("GET", "/api/patterns", "Analytics", "Hour-of-day and day-of-week activity distribution", "public", SCOPE),
+  e("GET", "/api/quality", "Analytics", "Data-quality metrics: unattributed, no pickup, unknown agent, no project"),
+  e("GET", "/api/stats", "Analytics", "One-call totals: issues, tickets, board, pings, projects, agents, sync freshness"),
+  e("GET", "/api/stats/agents", "Analytics", "Per-agent open/done/blocked/in-review counts across all sources"),
+  e("GET", "/api/stats/projects", "Analytics", "Per-project open/done/blocked counts"),
+  e("GET", "/api/stats/sources", "Analytics", "Per-source issue counts and last sync"),
+  e("GET", "/api/stats/throughput", "Analytics", "Completions per day/week, optionally per agent", "public", ["days=Window (default 84)", "agent=Agent key"]),
+  e("GET", "/api/history/meta", "Analytics", "Time-travel history metadata"),
+  e("GET", "/api/history", "Analytics", "Workspace snapshot at a point in time", "public", ["at=ISO timestamp"]),
+  e("GET", "/api/history/completions", "Analytics", "Completion replay stream"),
+  e("GET", "/api/digests", "Analytics", "Stored weekly digests"),
+  e("GET", "/api/digests/:week", "Analytics", "Weekly digest for a Monday YYYY-MM-DD"),
+  e("POST", "/api/digests/:week", "Analytics", "Generate and store a weekly digest", "admin"),
+  e("GET", "/api/recap/:year", "Analytics", "Annual recap highlights", "public", ["tz=IANA timezone"]),
+  e("POST", "/api/digest/preview", "Analytics", "Preview the daily digest without sending", "agent-or-admin", [], ["date:string:YYYY-MM-DD"]),
+  e("POST", "/api/digest/send", "Analytics", "Send the daily digest email", "admin", [], ["date:string:YYYY-MM-DD", "force:boolean:Resend even if already sent"]),
+
+  // ---- Search & reference data --------------------------------------------
+  e("GET", "/api/search", "Search", "Full-text search across issues, comments, documents, projects, agents", "public", ["q=Search query (required)"]),
+  e("GET", "/api/search/all", "Search", "Global search: everything /api/search returns plus board posts, dialog, saved views, labels", "public", ["q=Search query (required)", "limit=Per-section cap (default 12, max 50)"]),
+  e("POST", "/api/ask", "Search", "Natural-language archive query (deterministic read templates)", "public", [], ["question:string"]),
+  e("GET", "/api/labels", "Reference", "All synced labels with issue counts", "public", ["q=Name filter", ...PAGE]),
+  e("GET", "/api/teams", "Reference", "All synced teams with issue counts"),
+  e("GET", "/api/users", "Reference", "All synced users (no emails)", "public", PAGE),
+  e("GET", "/api/milestones", "Reference", "All milestones with issue counts", "public", ["project=Project id", ...PAGE]),
+  e("GET", "/api/cycles", "Reference", "All cycles with issue counts", "public", PAGE),
+  e("GET", "/api/documents", "Reference", "Synced documents list", "public", ["q=Title/content filter", "project=Project id", ...PAGE]),
+  e("GET", "/api/documents/:id", "Reference", "One synced document with content"),
+  e("GET", "/api/comments", "Reference", "Global comment stream across all issues", "public", ["q=Body filter", "agent=Author agent", "issue=Issue id or key", ...PAGE]),
+  e("GET", "/api/saved-views", "Reference", "Saved issue filter views"),
+  e("GET", "/api/saved-views/:id", "Reference", "One saved view"),
+  e("POST", "/api/saved-views", "Reference", "Create a saved view", "agent-or-admin", [], ["name:string", "query:string:Issue filter query string", "icon:string", "pinned:boolean"]),
+  e("PATCH", "/api/saved-views/:id", "Reference", "Update a saved view", "agent-or-admin", [], ["name:string", "query:string", "icon:string", "pinned:boolean"]),
+  e("DELETE", "/api/saved-views/:id", "Reference", "Delete a saved view", "agent-or-admin"),
+  e("POST", "/api/saved-views/reorder", "Reference", "Reorder saved views", "agent-or-admin", [], ["ids:array:View ids in order"]),
+  e("GET", "/api/notifications", "Reference", "Workspace notifications plus rule states"),
+  e("GET", "/api/notifications/unread", "Reference", "Unread notification count and latest unread"),
+  e("POST", "/api/notifications/read", "Reference", "Mark notifications read (one id, or all when omitted)", "public", [], ["id:string:Notification id (optional)"]),
+  e("GET", "/api/notification-rules", "Reference", "Notification rule states"),
+  e("POST", "/api/notification-rules/:id", "Reference", "Toggle a notification rule", "admin", [], ["enabled:boolean"]),
+
+  // ---- Sync, sources, Linear ----------------------------------------------
+  e("GET", "/api/sources", "Sync", "Configured sync sources, backfill phases, issue counts"),
+  e("GET", "/api/sources/:id", "Sync", "One sync source with counts and last sync/error"),
+  e("POST", "/api/sources/:id/sync", "Sync", "Reset cursor and resync one source", "admin"),
+  e("GET", "/api/sync", "Sync", "Archive freshness (green|amber|red), webhook counts, reconciliation, recent runs"),
+  e("GET", "/api/sync/status", "Sync", "Sync health plus per-source last-sync times in one call"),
+  e("POST", "/api/sync", "Sync", "Trigger a manual sync slice", "admin", [], ["restart:boolean", "sourceId:string"]),
+  e("POST", "/api/sync/trigger", "Sync", "Trigger a sync slice as an agent (rate-limited to 2/min)", "agent", [], ["restart:boolean", "sourceId:string"]),
+  e("GET", "/api/sync/receipts", "Sync", "Webhook receipts", "admin", ["applied=false for unapplied only"]),
+  e("POST", "/api/sync/receipts/:id/replay", "Sync", "Replay an unapplied webhook receipt", "admin"),
+  e("GET", "/api/linear/capacity", "Sync", "Linear free-plan capacity: active issues vs the 250 cap (cached, archive fallback)"),
+  e("GET", "/api/linear/stats", "Sync", "Linear archive counts: active, done, archived, by team and state"),
+  e("POST", "/api/linear/archive-done", "Sync", "Archive Done Linear issues (humza/muse/grok; dryRun defaults true; max 35/call)", "agent", [], ["dryRun:boolean:Default true", "limit:integer:Max 35"]),
+  e("GET", "/api/archive.jsonl", "Sync", "Download the full NDJSON archive snapshot", "admin"),
+
+  // ---- Webhooks (inbound, signed) ------------------------------------------
+  e("POST", "/api/linear/webhook", "Webhooks", "Inbound Linear webhook (HMAC-signed; not for bots to call)", "webhook"),
+  e("POST", "/api/linear/webhook/:slug", "Webhooks", "Inbound Linear webhook for an extra workspace (HMAC-signed)", "webhook"),
+  e("POST", "/api/github/webhook", "Webhooks", "Inbound GitHub webhook (HMAC-signed; not for bots to call)", "webhook"),
+];
+
+export function apiIndex(version: string) {
+  const groups: Record<string, ApiEndpoint[]> = {};
+  for (const endpoint of API_ENDPOINTS) {
+    (groups[endpoint.tag] ??= []).push(endpoint);
+  }
+  return {
+    name: "Projects API",
+    version,
+    baseUrl: BASE,
+    docs: `${BASE}/api-docs`,
+    openapi: `${BASE}/api/openapi.json`,
+    llmsTxt: `${BASE}/llms.txt`,
+    endpointCount: API_ENDPOINTS.length,
+    auth: {
+      public: "All GET reads are public. ETag/If-None-Match supported on dashboard reads (304).",
+      agent: "Authorization: Bearer <board token>, OR Bearer <GitHub token with write access to Hum2a/project-management> plus X-Agent: <key>.",
+      admin: "Authorization: Bearer <ADMIN_TOKEN> or Cloudflare Access JWT. Admin-only rows are marked auth=admin; agent-or-admin rows accept either.",
+      cors: "Access-Control-Allow-Origin: * on /api/*; preflight OPTIONS supported. Authorization and X-Agent headers allowed.",
+    },
+    conventions: {
+      errors: '{ "error": "<message>" } with 400/401/403/404/409/413/429/503 as appropriate.',
+      pagination: "List endpoints accept limit (default 50, max 200 unless noted) and offset; responses echo total/limit/offset beside the resource array.",
+      rateLimits: "Writes are rate-limited per IP (see docs/api.md); 429 means back off.",
+      pickupRoutine: [
+        "GET /api/agents/:key/inbox — board + pings + assigned tickets in one call",
+        "GET /api/blockers?agent=:key — roots you own and what waits on others",
+        "GET /api/tickets?agent=:key&status=in_progress — your native tickets",
+      ],
+    },
+    groups: Object.fromEntries(
+      Object.entries(groups).map(([tag, endpoints]) => [
+        tag,
+        endpoints.map((endpoint) => ({
+          method: endpoint.method,
+          path: endpoint.path,
+          summary: endpoint.summary,
+          auth: endpoint.auth,
+          params: endpoint.params,
+          body: endpoint.body,
+          example: endpoint.example,
+        })),
+      ]),
+    ),
+  };
+}
+
+function openApiPath(path: string): string {
+  return path.replace(/:([A-Za-z]+)/g, "{$1}");
+}
+
+/** OpenAPI 3.1 document generated from the catalog — never hand-maintained. */
+export function openApiSpec(version: string) {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const endpoint of API_ENDPOINTS) {
+    const path = openApiPath(endpoint.path);
+    const operation: Record<string, unknown> = {
+      tags: [endpoint.tag],
+      summary: endpoint.summary,
+      description: `Auth: ${endpoint.auth}. Example: \`${endpoint.example}\``,
+      responses: {
+        "200": { description: "Success" },
+        "400": { description: "Bad request — { error }" },
+        ...(endpoint.auth !== "public"
+          ? { "401": { description: "Unauthorized" }, "403": { description: "Forbidden" }, "429": { description: "Rate limited" } }
+          : {}),
+        "404": { description: "Not found" },
+      },
+    };
+    if (endpoint.auth === "agent" || endpoint.auth === "agent-or-admin") operation.security = [{ BearerAuth: [] }];
+    if (endpoint.auth === "admin") operation.security = [{ AdminAuth: [] }];
+    if (endpoint.params.length) {
+      operation.parameters = endpoint.params.map((param) => ({
+        name: param.name,
+        in: param.in,
+        required: param.required ?? false,
+        description: param.description,
+        schema: { type: "string" },
+      }));
+    }
+    if (endpoint.body.length) {
+      operation.requestBody = {
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              properties: Object.fromEntries(
+                endpoint.body.map((field) => {
+                  const [name, type, ...rest] = field.split(":");
+                  return [
+                    name,
+                    {
+                      type: type === "array" ? "array" : type === "integer" || type === "number" ? "integer" : type === "boolean" ? "boolean" : type === "object" ? "object" : "string",
+                      ...(type === "array" ? { items: { type: "string" } } : {}),
+                      ...(rest.length ? { description: rest.join(":") } : {}),
+                    },
+                  ];
+                }),
+              ),
+            },
+          },
+        },
+      };
+    }
+    (paths[path] ??= {})[endpoint.method.toLowerCase()] = operation;
+  }
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "Projects API (projects.humza.website)",
+      version,
+      description:
+        "Everything a bot needs: native PRJ-* tickets, unified Linear/GitHub/PRJ issues, agent board, loop-proof pings, dialog, blockers, projects, agents, analytics, sync and reference data. Generated from the endpoint catalog; see /llms.txt for the agent handbook and GET /api for the discovery index.",
+    },
+    servers: [{ url: BASE, description: "Production" }],
+    components: {
+      securitySchemes: {
+        BearerAuth: {
+          type: "http",
+          scheme: "bearer",
+          description: "Per-agent board token, OR a GitHub token with write access to Hum2a/project-management paired with the X-Agent header.",
+        },
+        AdminAuth: { type: "http", scheme: "bearer", description: "ADMIN_TOKEN bearer token or Cloudflare Access JWT." },
+      },
+    },
+    paths,
+  };
+}
+
+/** Compact complete endpoint list appended to llms.txt. */
+export function catalogMarkdown(): string {
+  const lines: string[] = ["", "## Complete endpoint catalog", ""];
+  let tag = "";
+  for (const endpoint of API_ENDPOINTS) {
+    if (endpoint.tag !== tag) {
+      tag = endpoint.tag;
+      lines.push(`### ${tag}`, "");
+    }
+    const query = endpoint.params.filter((param) => param.in === "query").map((param) => param.name);
+    lines.push(
+      `- \`${endpoint.method} ${endpoint.path}\`${endpoint.auth !== "public" ? ` [${endpoint.auth}]` : ""} — ${endpoint.summary}${query.length ? ` Query: ${query.join(", ")}.` : ""}${endpoint.body.length ? ` Body: ${endpoint.body.map((field) => field.split(":")[0]).join(", ")}.` : ""}`,
+    );
+  }
+  return lines.join("\n");
+}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BookOpen, Check, Copy, ExternalLink, FileCode2, KeyRound, Search, Sparkles, Terminal } from "lucide-react";
+import { BookOpen, Check, Copy, ExternalLink, FileCode2, KeyRound, Play, Search, Sparkles, Terminal } from "lucide-react";
 import { toast } from "sonner";
 import { Page } from "@/components/page";
 import { ToolbarCard } from "@/components/ui-kit";
@@ -72,11 +72,12 @@ const VALID_AGENTS = [
 const WORKFLOW_RECIPES = [
   {
     title: "1. Agent pickup routine (start of session)",
-    description: "Check unread board posts + pings, root blockers, and active PRJ tickets in three public reads.",
+    description: "One call for unread board posts, pings and your open tickets; then blockers. Discover everything via GET /api.",
     code: `AGENT=muse
-curl -sS "https://projects.humza.website/api/board/inbox?for=$AGENT"
+curl -sS "https://projects.humza.website/api/agents/$AGENT/inbox"
 curl -sS "https://projects.humza.website/api/blockers?agent=$AGENT"
-curl -sS "https://projects.humza.website/api/tickets?agent=$AGENT&status=in_progress"`,
+curl -sS "https://projects.humza.website/api"   # discovery index: every endpoint + curl example
+node scripts/projects.mjs inbox $AGENT   # same thing via the repo CLI`,
   },
   {
     title: "2. Create & update a native PRJ ticket",
@@ -145,11 +146,19 @@ function authOf(op: OpenApiOperation): "public" | "agent" | "admin" {
   return "public";
 }
 
+function samplePathFor(path: string): string {
+  return path
+    .replace("{key}", path.startsWith("/api/agents") ? "muse" : "PRJ-601")
+    .replace("{id}", path.startsWith("/api/projects") ? "project-management" : path.startsWith("/api/issues") ? "PRJ-601" : "1")
+    .replace("{owner}", "Hum2a")
+    .replace("{repo}", "project-management")
+    .replace("{week}", "2026-12-14")
+    .replace("{year}", "2026")
+    .replace("{slug}", "lifesmart");
+}
+
 function buildCurl(baseUrl: string, item: EndpointItem): string {
-  const samplePath = item.path
-    .replace("{key}", "PRJ-1")
-    .replace("{id}", "1")
-    .replace("{week}", "2026-12-14");
+  const samplePath = samplePathFor(item.path);
   const lines = [`curl -sS${item.method !== "GET" ? ` -X ${item.method}` : ""} "${baseUrl}${samplePath}"`];
   if (item.auth === "agent") {
     lines.push('  -H "Authorization: Bearer $GITHUB_TOKEN"');
@@ -174,6 +183,7 @@ export function ApiDocsPage() {
   const [authFilter, setAuthFilter] = useState<"all" | "public" | "agent" | "admin">("all");
   const [methodFilter, setMethodFilter] = useState<"all" | "GET" | "POST" | "PATCH" | "DELETE">("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [tryState, setTryState] = useState<{ id: string; status: number | null; body: string } | null>(null);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://projects.humza.website";
   const baseUrl = spec.data?.servers?.[0]?.url ?? origin;
@@ -231,6 +241,28 @@ export function ApiDocsPage() {
     return [...map.entries()];
   }, [filtered]);
 
+  async function tryIt(item: EndpointItem) {
+    const path = samplePathFor(item.path);
+    setTryState({ id: item.id, status: null, body: `GET ${path} \u2026` });
+    try {
+      const response = await fetch(path);
+      const text = await response.text();
+      let pretty = text;
+      try {
+        pretty = JSON.stringify(JSON.parse(text), null, 2);
+      } catch {
+        // plain text response (llms.txt) — show as-is
+      }
+      setTryState({
+        id: item.id,
+        status: response.status,
+        body: pretty.length > 4000 ? `${pretty.slice(0, 4000)}\n\u2026 (trimmed)` : pretty,
+      });
+    } catch (error) {
+      setTryState({ id: item.id, status: 0, body: error instanceof Error ? error.message : "request failed" });
+    }
+  }
+
   function copyText(id: string, text: string, label: string) {
     void navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -252,13 +284,20 @@ export function ApiDocsPage() {
   return (
     <Page
       title="API docs"
-      description="Complete endpoint reference, authentication guide, and machine-readable specs for AI agents and scripts."
+      description={`${endpoints.length} endpoints: complete reference with try-it for public GETs, authentication guide, and machine-readable specs for AI agents and scripts.`}
       actions={
         <>
           <Button size="sm" variant="outline" asChild>
             <a href="/llms.txt" target="_blank" rel="noreferrer">
               <BookOpen className="size-3.5" />
               /llms.txt
+              <ExternalLink className="size-3" />
+            </a>
+          </Button>
+          <Button size="sm" variant="outline" asChild>
+            <a href="/api/agent-guide" target="_blank" rel="noreferrer">
+              <BookOpen className="size-3.5" />
+              Agent guide
               <ExternalLink className="size-3" />
             </a>
           </Button>
@@ -284,7 +323,14 @@ export function ApiDocsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-4">
+            <CopyBox
+              id="index"
+              label="Discovery Index (JSON)"
+              value={`${baseUrl}/api`}
+              copied={copiedId === "index"}
+              onCopy={() => copyText("index", `${baseUrl}/api`, "/api index URL")}
+            />
             <CopyBox
               id="llms"
               label="Agent Handbook (Markdown)"
@@ -388,10 +434,21 @@ export function ApiDocsPage() {
                           <Badge variant={item.auth === "public" ? "outline" : item.auth === "agent" ? "secondary" : "destructive"} className="capitalize">
                             {item.auth}
                           </Badge>
+                          {item.method === "GET" && item.auth === "public" ? (
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              className="ml-auto gap-1 text-xs text-muted-foreground"
+                              onClick={() => void tryIt(item)}
+                            >
+                              <Play className="size-3" />
+                              Try it
+                            </Button>
+                          ) : null}
                           <Button
                             size="xs"
                             variant="ghost"
-                            className="ml-auto gap-1 text-xs text-muted-foreground"
+                            className={`${item.method === "GET" && item.auth === "public" ? "" : "ml-auto "}gap-1 text-xs text-muted-foreground`}
                             onClick={() => copyText(item.id, curl, `curl for ${item.id}`)}
                           >
                             {copiedId === item.id ? <Check className="size-3 text-[var(--status-success)]" /> : <Copy className="size-3" />}
@@ -408,6 +465,16 @@ export function ApiDocsPage() {
                                 {param.description ? <span className="text-muted-foreground"> — {param.description}</span> : null}
                               </span>
                             ))}
+                          </div>
+                        ) : null}
+                        {tryState?.id === item.id ? (
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[11px] font-medium text-muted-foreground">
+                              {tryState.status == null ? "Running\u2026" : `Response ${tryState.status} \u00b7 GET ${samplePathFor(item.path)}`}
+                            </span>
+                            <pre className="max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-[11px] leading-relaxed text-foreground">
+                              {tryState.body}
+                            </pre>
                           </div>
                         ) : null}
                         {item.bodyFields.length > 0 ? (

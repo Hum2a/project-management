@@ -843,7 +843,7 @@ export async function patchTicket(
   const now = new Date().toISOString();
   const status = patch.status ?? existing.status;
   const state = TICKET_STATE[status];
-  const agent = patch.agent ?? existing.agent ?? auth.agent;
+  const agent = patch.agent === undefined ? (existing.agent ?? auth.agent) : patch.agent;
   const labels = patch.labels ?? existing.labels;
   const watchers = watcherUnion(
     [existing.creatorAgent, agent],
@@ -944,7 +944,7 @@ export async function patchTicket(
       actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
     }));
   }
-  if (patch.agent && patch.agent !== existing.agent) {
+  if (patch.agent !== undefined && patch.agent !== existing.agent) {
     statements.push(eventStatement(existing.id, "agent_changed", now, auth.agent, {
       from: existing.agent, to: patch.agent, actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
     }));

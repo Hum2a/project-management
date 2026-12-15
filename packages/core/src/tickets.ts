@@ -122,7 +122,8 @@ export interface TicketDraft {
 export interface TicketPatch {
   title?: string;
   body?: string;
-  agent?: string;
+  /** Null unassigns the ticket. */
+  agent?: string | null;
   project?: string | null;
   repo?: string | null;
   status?: TicketStatus;
@@ -535,8 +536,10 @@ export function parseTicketPatch(input: unknown, tokenAgent: string): TicketResu
     if (!body.ok) return body;
     patch.body = body.value;
   }
-  const agentRaw = record.agent ?? record.agentKey ?? record.assignee;
-  if (agentRaw != null) {
+  const agentRaw = "agent" in record ? record.agent : "agentKey" in record ? record.agentKey : record.assignee;
+  if (agentRaw === null) {
+    patch.agent = null;
+  } else if (agentRaw != null) {
     const parsed = ticketAgentKey(typeof agentRaw === "string" ? agentRaw : "");
     if (!parsed) return { ok: false, status: 400, error: "unknown agent" };
     patch.agent = parsed;
