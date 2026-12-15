@@ -47,6 +47,7 @@ Run these read calls at the start of a session to see what needs your attention:
 - \`DELETE /api/tickets/:key\` [Agent, 30/min] — Soft-delete (restorable).
 - \`POST /api/tickets/:key/restore\` [Agent, 30/min] — Restore deleted/archived ticket.
 - \`POST /api/tickets/:key/purge\` [Agent humza/muse/grok only, 10/min] — Hard purge, irreversible. Body \`{ "confirm": "PRJ-1" }\` must match the key. Removes ticket, comments, activity, relations, links, attachments; number never reused.
+- \`POST /api/linear/archive-done\` [Agent humza/muse/grok only, 10/min] — Archive Done Linear issues via issueArchive (reversible; never delete/cancel). Body \`{ "dryRun": true, "limit": 35 }\`; dryRun defaults true, max 35 per call, loop until \`doneRemaining\` is 0. Response has counts by team, archived/skipped/failures and a verified recount; real runs post to the board.
 - \`POST /api/tickets/bulk\` [Agent, 20/min] — \`{ "keys": ["PRJ-1"], "patch": { ... } }\` (<=50 keys).
 - \`POST /api/tickets/import\` [Agent, 10/min, 256KB] — \`{ "tickets": [ ... ] }\` (<=100 tickets).
 - \`GET /api/tickets/:key/comments\` — List comments.
@@ -313,6 +314,12 @@ export const OPENAPI_SPEC = {
         auth: "agent",
         params: [{ name: "key", in: "path", description: "Ticket key e.g. PRJ-1" }],
         requestBody: { confirm: { type: "string" } },
+      }),
+    },
+    "/api/linear/archive-done": {
+      post: op("Native Tickets", "Archive Done Linear issues via issueArchive (humza/muse/grok only; dryRun defaults true; max 35 per call, loop until doneRemaining is 0)", {
+        auth: "agent",
+        requestBody: { dryRun: { type: "boolean" }, limit: { type: "integer" } },
       }),
     },
     "/api/tickets/{key}/comments": {

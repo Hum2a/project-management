@@ -238,7 +238,7 @@ test("mobile projects card truncates a long unbroken name inside the screen", as
   await expect(card).toBeVisible();
   const box = await card.boundingBox();
   expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(360);
-  await expect(page.getByText("backlog")).toBeVisible();
+  await expect(card.getByText("backlog", { exact: true })).toBeVisible();
   await expectNoOverflow(page);
 });
 
