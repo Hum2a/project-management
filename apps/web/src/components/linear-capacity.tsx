@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router";
-import { StatusDot, type StatusTone } from "@/components/ui-kit";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -20,11 +18,13 @@ export interface LinearCapacityBody {
   error: string | null;
 }
 
-const TONE: Record<LinearCapacityBody["level"], StatusTone> = {
-  ok: "success",
-  warning: "warning",
-  critical: "danger",
-  over: "danger",
+// Inline dot classes (not ui-kit's StatusDot) so the always-mounted header
+// pill does not pull the tooltip/radix chunk into the mobile shell bundle.
+const TONE: Record<LinearCapacityBody["level"], string> = {
+  ok: "bg-[var(--status-success)]",
+  warning: "bg-[var(--status-warning)]",
+  critical: "bg-[var(--status-danger)]",
+  over: "bg-[var(--status-danger)]",
 };
 
 function stamp(iso: string | null): string | null {
@@ -77,11 +77,10 @@ export function LinearCapacityIndicator({ compact = false }: { compact?: boolean
         ].join(" ");
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <NavLink
+    <NavLink
           to="/sync"
           data-testid="linear-capacity"
+          title={detail}
           aria-label={`Linear capacity: ${label}. ${detail}`}
           className={cn(
             "flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border/80 bg-muted/35 px-2 text-xs whitespace-nowrap tabular-nums transition-colors hover:bg-muted/60",
@@ -92,13 +91,10 @@ export function LinearCapacityIndicator({ compact = false }: { compact?: boolean
                 : "text-muted-foreground",
           )}
         >
-          <StatusDot tone={data ? TONE[data.level] : "neutral"} />
+          <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", data ? TONE[data.level] : "bg-muted-foreground/60")} />
           <span className={cn("font-medium", compact ? "sr-only" : "hidden xl:inline")}>Linear</span>
           <span>{capacity.loading && !data ? "… / 250" : label}</span>
           {data?.stale && data.active != null ? <span className="text-muted-foreground">(stale)</span> : null}
-        </NavLink>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-xs">{detail}</TooltipContent>
-    </Tooltip>
+    </NavLink>
   );
 }
