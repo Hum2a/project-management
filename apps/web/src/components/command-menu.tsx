@@ -21,6 +21,7 @@ import {
 
 const PAGES = [
   { to: "/", label: "Overview" },
+  { to: "/ops", label: "Mission control" },
   { to: "/agents", label: "Agents" },
   { to: "/projects", label: "Projects" },
   { to: "/flow", label: "Flow" },
@@ -46,7 +47,17 @@ const PAGES = [
 
 const ISSUE_PRESETS_KEY = "pm-issue-presets";
 
-const EMPTY_RESULTS: SearchResponse = { issues: [], projects: [], agents: [], comments: [], documents: [] };
+const EMPTY_RESULTS: SearchResponse = {
+  issues: [],
+  projects: [],
+  agents: [],
+  comments: [],
+  documents: [],
+  board: [],
+  dialog: [],
+  savedViews: [],
+  labels: [],
+};
 
 function readSavedViews(): { name: string; search: string }[] {
   try {
@@ -97,7 +108,9 @@ export function CommandMenu({
       return;
     }
     const handle = window.setTimeout(() => {
-      api<SearchResponse>(`/api/search?q=${encodeURIComponent(query.trim())}`)
+      const encoded = encodeURIComponent(query.trim());
+      api<SearchResponse>(`/api/search/all?q=${encoded}&limit=8`)
+        .catch(() => api<SearchResponse>(`/api/search?q=${encoded}`))
         .then((data) =>
           setResults({
             issues: data.issues ?? [],
@@ -105,6 +118,10 @@ export function CommandMenu({
             agents: data.agents ?? [],
             comments: data.comments ?? [],
             documents: data.documents ?? [],
+            board: data.board ?? [],
+            dialog: data.dialog ?? [],
+            savedViews: data.savedViews ?? [],
+            labels: data.labels ?? [],
             mode: data.mode,
           }),
         )
@@ -311,6 +328,75 @@ export function CommandMenu({
               >
                 <span className="text-muted-foreground">{comment.issueIdentifier}</span>
                 <span className="truncate">{comment.snippet ? <SearchSnippet value={comment.snippet} /> : snippet(comment.body)}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+
+        {(results.board ?? []).length > 0 ? (
+          <CommandGroup heading="Board posts">
+            {(results.board ?? []).map((post) => (
+              <CommandItem
+                key={post.id}
+                onSelect={() => go(`/board?author=${encodeURIComponent(post.author)}`, post.title, "Board")}
+              >
+                <span className="text-muted-foreground">{agentLabel(post.author)}</span>
+                <span className="truncate">{post.title}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+
+        {(results.dialog ?? []).length > 0 ? (
+          <CommandGroup heading="Dialog & pings">
+            {(results.dialog ?? []).map((entry) => (
+              <CommandItem
+                key={entry.id}
+                onSelect={() =>
+                  go(
+                    entry.ticket ? `/issues/${encodeURIComponent(entry.ticket)}` : `/dialog?agent=${encodeURIComponent(entry.from)}`,
+                    entry.ticket ?? `${agentLabel(entry.from)} → ${agentLabel(entry.to)}`,
+                    "Dialog",
+                  )
+                }
+              >
+                <span className="text-muted-foreground">
+                  {agentLabel(entry.from)} → {agentLabel(entry.to)}
+                </span>
+                <span className="truncate">{snippet(entry.message)}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+
+        {(results.savedViews ?? []).length > 0 ? (
+          <CommandGroup heading="Saved views">
+            {(results.savedViews ?? []).map((view) => (
+              <CommandItem
+                key={view.id}
+                onSelect={() => go(view.query ? `/issues?${view.query}` : "/issues", view.name, "Saved view")}
+              >
+                <span className="truncate">{view.name}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ) : null}
+
+        {(results.labels ?? []).length > 0 ? (
+          <CommandGroup heading="Labels">
+            {(results.labels ?? []).map((label) => (
+              <CommandItem
+                key={label.id}
+                onSelect={() => go(`/issues?label=${encodeURIComponent(label.name)}`, label.name, "Label")}
+              >
+                {label.color ? (
+                  <span
+                    className="size-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: label.color }}
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <span className="truncate">{label.name}</span>
               </CommandItem>
             ))}
           </CommandGroup>
