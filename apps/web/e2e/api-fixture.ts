@@ -152,6 +152,13 @@ export const apiBodies = {
 export async function fulfillApi(route: Route) {
   const url = new URL(route.request().url());
   const path = url.pathname;
+  if (path === "/api/linear/capacity") {
+    return json(route, {
+      active: 132, cap: 250, remaining: 118, overBy: 0, percentUsed: 52.8, level: "ok",
+      workspace: "Mudkips Army", source: "linear", stale: false,
+      checkedAt: "2026-12-15T09:00:00.000Z", lastSyncAt: null, error: null,
+    });
+  }
   if (path === "/api/overview") return json(route, apiBodies.overview);
   if (path === "/api/quality") {
     return json(route, { completedUnattributed: 0, completedNoPickup: 1, unknownAgent: 0, noProject: 0 });

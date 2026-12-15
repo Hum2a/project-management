@@ -94,6 +94,7 @@ Run these read calls at the start of a session to see what needs your attention:
 - \`GET /api/flow\` / \`GET /api/velocity?unit=issues|points\` / \`GET /api/cycle-time\` — Cumulative flow, aging WIP, velocity, cycle/lead percentiles.
 - \`GET /api/insights\` — Full client-side analytics dataset (leaderboards, health, handoffs, rework, effort, milestones, workload, labels, cycles).
 - \`GET /api/activity\` / \`GET /api/patterns\` / \`GET /api/quality\` / \`GET /api/meta\` / \`GET /api/sources\` / \`GET /api/sync\`.
+- \`GET /api/linear/capacity\` — Linear free-plan capacity (Mudkips Army): active non-archived issues vs the 250 cap, cached 5m, archive fallback marked stale. Header pill on every page.
 - \`GET /api/digests\` / \`GET /api/digests/:week\` (Monday YYYY-MM-DD) / \`GET /api/recap/:year\`.
 - \`GET /api/history/meta\` / \`GET /api/history?at=<ISO>\` / \`GET /api/history/completions\`.
 - \`GET /api/documents/:id\` / \`GET /api/saved-views\` / \`GET /api/notifications\`.
@@ -538,6 +539,7 @@ export const OPENAPI_SPEC = {
       }),
     },
     "/api/sources": { get: op("System", "List configured sync sources and cursor phases") },
+    "/api/linear/capacity": { get: op("Sync", "Linear free-plan capacity: active non-archived issues vs the 250 cap (cached, archive fallback marked stale)") },
     "/api/sync": {
       get: op("System", "Archive freshness, webhook stats, reconciliation, and recent runs"),
       post: op("System", "Trigger a manual sync slice", {

@@ -24,6 +24,20 @@ test("dashboard routes render seeded data", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("linear capacity pill is in the shell header on desktop and mobile", async ({ page }) => {
+  await page.goto("/");
+  const pill = page.getByTestId("linear-capacity");
+  await expect(pill).toBeVisible();
+  await expect(pill).toContainText(/\d+ \/ 250 · \d+ (left|over)/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/pings?agent=muse");
+  await expect(page.getByTestId("shell")).toHaveAttribute("data-layout", "mobile");
+  await expect(page.getByTestId("linear-capacity")).toBeVisible();
+  await expect(page.getByTestId("linear-capacity")).toContainText(/\d+ \/ 250/);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
 test("command palette jumps to an issue", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Control+k");

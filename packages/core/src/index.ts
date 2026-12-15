@@ -118,6 +118,13 @@ export {
   readRateLimit,
   runSyncSlice,
 } from "./linear.ts";
+export {
+  LINEAR_CAPACITY_QUERY,
+  LINEAR_FREE_ISSUE_CAP,
+  linearCapacity,
+  parseLinearCapacityPage,
+} from "./linear-capacity.ts";
+export type { LinearCapacity, LinearCapacityLevel, LinearCapacityPage } from "./linear-capacity.ts";
 export { classifySearch, headlineOptions, likePattern, splitMarks } from "./search-text.ts";
 export { buildBlockerPaths, buildBlockersReport, isOpenDashboardTicket, parseBlockerFilters } from "./blockers.ts";
 export {

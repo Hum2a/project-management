@@ -65,6 +65,8 @@ import {
   Workflow,
 } from "lucide-react";
 import { NotificationBell } from "@/components/notification-bell";
+import { LinearCapacityIndicator } from "@/components/linear-capacity";
+import { useRefresh } from "@/lib/refresh";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
 
 type NavIcon = React.ComponentType<{ className?: string }>;
@@ -148,6 +150,7 @@ function DesktopShell() {
   const [themeSettingsOpen, setThemeSettingsOpen] = useState(false);
   const [viewTick, setViewTick] = useState(0);
   const reducedMotion = useReducedMotion();
+  const { refresh } = useRefresh();
   const health = useApi<{ freshness?: string; lastError?: string | null; alerts?: { message: string }[] }>("/api/sync");
   const saved = useApi<{ views: SavedView[] }>(viewTick ? `/api/saved-views?t=${viewTick}` : "/api/saved-views");
   const meta = useApi<MetaResponse>("/api/meta");
@@ -182,6 +185,7 @@ function DesktopShell() {
         body: "{}",
       });
       toast.success(result.done ? "Sync is up to date" : `Sync paused at ${result.phase}`);
+      refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Sync failed");
     } finally {
@@ -412,7 +416,8 @@ function DesktopShell() {
                 </Tooltip>
               ) : null}
             </div>
-            <div className="ml-auto flex items-center gap-0.5">
+            <div className="ml-auto flex items-center gap-1.5">
+              <LinearCapacityIndicator />
               <NotificationBell />
               <Tooltip>
                 <TooltipTrigger asChild>

@@ -222,6 +222,7 @@ flowchart TD
 | `GET` | `/api/openapi.json` | Public | OpenAPI 3.1 JSON specification. |
 | `GET` | `/api/sources` | Public | Configured sync sources and backfill phases. |
 | `GET` | `/api/sync` | Public | Archive freshness (`green`\|`amber`\|`red`), webhook counts, reconciliation, recent runs. |
+| `GET` | `/api/linear/capacity` | Public | Linear free-plan capacity for Mudkips Army: active (non-archived) issues vs the 250 cap (`active`, `cap`, `remaining`, `overBy`, `level`). Counted from Linear GraphQL with the Worker key, cached 5 minutes; falls back to the synced archive count with `stale: true` / `source: "archive"` when Linear is unreachable. Shown in the dashboard header at all times. |
 | `POST` | `/api/sync` | Admin | Trigger a manual sync slice (`{ "restart": false, "sourceId": "..." }`). |
 | `POST` | `/api/sources/:id/sync` | Admin | Reset cursor and resync one source. |
 | `GET` / `POST` | `/api/sync/receipts` · `/api/sync/receipts/:id/replay` | Admin | Inspect and replay webhook receipts. |
