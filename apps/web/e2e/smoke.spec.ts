@@ -100,6 +100,7 @@ test("dialog page renders bot messages as plain text", async ({ page }) => {
   await expect(body).toHaveCSS("white-space", "pre-wrap");
   await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible();
   await page.getByLabel("Dialog agent").selectOption("muse");
+  await expect(page).toHaveURL(/agent=muse/);
   await page.getByLabel("Pair with").selectOption("grok");
   await expect(page).toHaveURL(/agent=muse/);
   await expect(page).toHaveURL(/with=grok/);
