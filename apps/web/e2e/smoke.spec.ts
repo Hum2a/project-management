@@ -24,6 +24,20 @@ test("dashboard routes render seeded data", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("linear capacity pill is in the shell header on desktop and mobile", async ({ page }) => {
+  await page.goto("/");
+  const pill = page.getByTestId("linear-capacity");
+  await expect(pill).toBeVisible();
+  await expect(pill).toContainText(/\d+ \/ 250 · \d+ (left|over)/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/pings?agent=muse");
+  await expect(page.getByTestId("shell")).toHaveAttribute("data-layout", "mobile");
+  await expect(page.getByTestId("linear-capacity")).toBeVisible();
+  await expect(page.getByTestId("linear-capacity")).toContainText(/\d+ \/ 250/);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
 test("command palette jumps to an issue", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Control+k");
@@ -86,6 +100,7 @@ test("dialog page renders bot messages as plain text", async ({ page }) => {
   await expect(body).toHaveCSS("white-space", "pre-wrap");
   await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible();
   await page.getByLabel("Dialog agent").selectOption("muse");
+  await expect(page).toHaveURL(/agent=muse/);
   await page.getByLabel("Pair with").selectOption("grok");
   await expect(page).toHaveURL(/agent=muse/);
   await expect(page).toHaveURL(/with=grok/);
@@ -97,6 +112,9 @@ test("pings inbox shows unread badge and keeps agent in the URL", async ({ page 
   await expect(page.getByRole("heading", { name: "Pings" })).toBeVisible();
   await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible();
   await expect(page.getByText(/unread/).first()).toBeVisible();
+  await expect(page.getByText("Seeded read ping: receipt already confirmed.")).toBeVisible();
+  await expect(page.getByText(/Read 14 Dec 2026/)).toBeVisible();
+  await expect(page.getByText("Receipt confirmed to humza")).toBeVisible();
   await page.getByLabel("Inbox agent").selectOption("grok");
   await expect(page).toHaveURL(/agent=grok/);
   await page.setViewportSize({ width: 390, height: 844 });

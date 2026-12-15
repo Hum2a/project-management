@@ -27,6 +27,9 @@ interface Ping {
   createdAt: string;
   expiresAt: string;
   read: boolean;
+  readAt: string | null;
+  receiptConfirmedAt?: string | null;
+  receiptBoardPostId?: string | null;
 }
 
 interface PingsResponse {
@@ -129,7 +132,14 @@ export function PingsPage() {
                   <span className="text-sm text-muted-foreground">{agentLabel(ping.to)}</span>
                   <Badge variant={ping.kind === "blocked" ? "destructive" : "secondary"}>{KIND_LABELS[ping.kind] ?? ping.kind}</Badge>
                   {ping.priority !== "normal" ? <Badge variant="outline">{ping.priority}</Badge> : null}
-                  {direction === "inbox" ? <Badge variant={ping.read ? "outline" : "default"}>{ping.read ? "Read" : "Unread"}</Badge> : null}
+                  {ping.read && ping.readAt ? (
+                    <Badge variant="outline" className="tabular-nums">
+                      Read {formatStamp(ping.readAt)}
+                    </Badge>
+                  ) : (
+                    <Badge variant={direction === "inbox" ? "default" : "outline"}>Unread</Badge>
+                  )}
+                  {ping.receiptBoardPostId ? <Badge variant="secondary">Receipt confirmed to humza</Badge> : null}
                   {ping.depth > 0 ? <span className="text-xs text-muted-foreground">reply depth {ping.depth}</span> : null}
                   <time className="text-xs text-muted-foreground tabular-nums sm:ml-auto" dateTime={ping.createdAt}>
                     {formatStamp(ping.createdAt)}

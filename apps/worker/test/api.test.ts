@@ -365,7 +365,7 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
     const reset = async () => {
       await client.query("DELETE FROM agent_pings WHERE message LIKE 'test-ping:%'");
       await client.query("DELETE FROM agent_ping_breakers WHERE pair_key = 'grok:muse'");
-      await client.query("DELETE FROM agent_board_posts WHERE title LIKE 'Ping circuit breaker%'");
+      await client.query("DELETE FROM agent_board_posts WHERE title LIKE 'Ping circuit breaker%' OR body LIKE '%test-ping:%'");
       await client.query("DELETE FROM agent_board_tokens WHERE id LIKE 'test:ping:%'");
     };
     let ip = 40;
@@ -486,6 +486,122 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       expect(alert.rows.length).toBe(1);
       const paused = await ping(museToken, { to: "grok", message: "test-ping: while paused" });
       expect(paused.status).toBe(429);
+    } finally {
+      await reset();
+      await client.end();
+    }
+  });
+
+  it("receipt confirmations: first read posts to humza once, burst coalesces, no ping generated", async () => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    const dotToken = "receipt-test-dot-token";
+    const claudeToken = "receipt-test-claude-token";
+    const humzaToken = "receipt-test-humza-token";
+    const reset = async () => {
+      await client.query("DELETE FROM agent_board_posts WHERE body LIKE '%test-receipt:%'");
+      await client.query("DELETE FROM agent_pings WHERE message LIKE 'test-receipt:%'");
+      await client.query("DELETE FROM agent_ping_breakers WHERE pair_key IN ('claude:dot', 'dot:humza')");
+      await client.query("DELETE FROM agent_board_tokens WHERE id LIKE 'test:receipt:%'");
+    };
+    let ip = 120;
+    const post = (path: string, token: string, body: Record<string, unknown>) => call(path, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ip++}` },
+      body: JSON.stringify(body),
+    });
+    try {
+      await reset();
+      await client.query("INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES ($1, 'dot', $2), ($3, 'claude', $4), ($5, 'humza', $6)", [
+        "test:receipt:dot", await hashBoardToken(dotToken),
+        "test:receipt:claude", await hashBoardToken(claudeToken),
+        "test:receipt:humza", await hashBoardToken(humzaToken),
+      ]);
+
+      const created = await post("/api/pings", claudeToken, {
+        to: "dot", kind: "review-request", message: "test-receipt: please review", ticket: "PRJ-9",
+      });
+      expect(created.status).toBe(201);
+      const pingId = ((await created.json()) as { pings: { id: string }[] }).pings[0].id;
+
+      // Another agent cannot mark dot's ping read, and that confirms nothing.
+      const wrongScope = await post("/api/pings/read", claudeToken, { ping_ids: [pingId] });
+      expect(((await wrongScope.json()) as { marked: number; confirmations: unknown[] })).toMatchObject({
+        marked: 0, confirmations: [],
+      });
+
+      const pingCountBefore = Number((await client.query("SELECT count(*)::int AS count FROM agent_pings")).rows[0].count);
+      const read = await post("/api/pings/read", dotToken, { ping_ids: [pingId] });
+      expect(read.status).toBe(200);
+      const readBody = await read.json() as {
+        marked: number;
+        confirmations: { pingIds: string[]; boardPostId: string; title: string }[];
+      };
+      expect(readBody.marked).toBe(1);
+      expect(readBody.confirmations).toHaveLength(1);
+      expect(readBody.confirmations[0].pingIds).toEqual([pingId]);
+      expect(readBody.confirmations[0].title).toContain("dot received claude's review-request ping");
+      // Confirmation is a board post only: it generated no ping.
+      const pingCountAfter = Number((await client.query("SELECT count(*)::int AS count FROM agent_pings")).rows[0].count);
+      expect(pingCountAfter).toBe(pingCountBefore);
+
+      const humzaInbox = await call("/api/board/inbox?for=humza");
+      const humzaBody = await humzaInbox.json() as { posts: { id: string; title: string; body: string; audience: string[] }[] };
+      const confirmation = humzaBody.posts.find((item) => item.id === readBody.confirmations[0].boardPostId);
+      expect(confirmation?.audience).toEqual(["humza"]);
+      expect(confirmation?.body).toContain("ticket PRJ-9");
+
+      // Sender sees readAt + receipt state in the API.
+      const sent = await call("/api/pings?from=claude");
+      const sentBody = await sent.json() as { pings: { id: string; read: boolean; readAt: string | null; receiptBoardPostId: string | null }[] };
+      const sentPing = sentBody.pings.find((item) => item.id === pingId);
+      expect(sentPing?.read).toBe(true);
+      expect(sentPing?.readAt).toBeTruthy();
+      expect(sentPing?.receiptBoardPostId).toBe(readBody.confirmations[0].boardPostId);
+
+      // Re-read dedupes: no second confirmation.
+      const reread = await post("/api/pings/read", dotToken, { ping_ids: [pingId] });
+      expect(((await reread.json()) as { marked: number; confirmations: unknown[] })).toMatchObject({
+        marked: 0, confirmations: [],
+      });
+      const postsForPing = await client.query(
+        "SELECT count(*)::int AS count FROM agent_board_posts WHERE body LIKE $1",
+        [`%ping ${pingId}%`],
+      );
+      expect(Number(postsForPing.rows[0].count)).toBe(1);
+
+      // Burst: two pings first read in one mark-all coalesce into one post
+      // listing both, so every message is still confirmed.
+      const burstIds: string[] = [];
+      for (const label of ["one", "two"]) {
+        const burst = await post("/api/pings", claudeToken, {
+          to: "dot", kind: "heads-up", message: `test-receipt: burst ${label}`,
+        });
+        expect(burst.status).toBe(201);
+        burstIds.push(((await burst.json()) as { pings: { id: string }[] }).pings[0].id);
+      }
+      const readAll = await post("/api/pings/read", dotToken, { all: true });
+      const readAllBody = await readAll.json() as {
+        confirmations: { pingIds: string[]; boardPostId: string }[];
+      };
+      expect(readAllBody.confirmations).toHaveLength(1);
+      expect(readAllBody.confirmations[0].pingIds.sort()).toEqual([...burstIds].sort());
+      const burstPost = await client.query("SELECT body FROM agent_board_posts WHERE id = $1", [
+        readAllBody.confirmations[0].boardPostId,
+      ]);
+      expect(String(burstPost.rows[0].body)).toContain("test-receipt: burst one");
+      expect(String(burstPost.rows[0].body)).toContain("test-receipt: burst two");
+
+      // Humza-sent pings are not confirmed back to humza.
+      const fromHumza = await post("/api/pings", humzaToken, {
+        to: "dot", kind: "heads-up", message: "test-receipt: from humza",
+      });
+      expect(fromHumza.status).toBe(201);
+      const humzaPingId = ((await fromHumza.json()) as { pings: { id: string }[] }).pings[0].id;
+      const humzaRead = await post("/api/pings/read", dotToken, { ping_ids: [humzaPingId] });
+      expect(((await humzaRead.json()) as { marked: number; confirmations: unknown[] })).toMatchObject({
+        marked: 1, confirmations: [],
+      });
     } finally {
       await reset();
       await client.end();

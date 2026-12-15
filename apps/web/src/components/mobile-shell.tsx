@@ -8,6 +8,8 @@ import { Users } from "@/components/animate-ui/icons/users";
 import { CommandMenu } from "@/components/command-menu";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
+import { LinearCapacityIndicator } from "@/components/linear-capacity";
+import { useRefresh } from "@/lib/refresh";
 import { api, useApi } from "@/lib/api";
 import { withScope } from "@/lib/scope";
 import type { SavedView } from "@/lib/types";
@@ -110,6 +112,7 @@ export function MobileShell() {
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const detail = isDetail(pathname);
+  const { refresh } = useRefresh();
 
   async function runSync() {
     try {
@@ -122,6 +125,7 @@ export function MobileShell() {
         body: "{}",
       });
       toast.success(result.done ? "Sync is up to date" : `Sync paused at ${result.phase}`);
+      refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Sync failed");
     }
@@ -144,6 +148,10 @@ export function MobileShell() {
         {/* Keep the height chain intact: the routed page must be able to
             shrink (min-h-0) so its own scroller works and the tab bar
             stays pinned at the bottom instead of being pushed off-screen. */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]">
+          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Linear capacity</span>
+          <LinearCapacityIndicator compact />
+        </div>
         <div className="flex min-h-0 flex-1 flex-col [&>*]:min-h-0">
           <Outlet />
         </div>

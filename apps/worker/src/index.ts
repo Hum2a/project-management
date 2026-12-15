@@ -121,6 +121,7 @@ import {
   ticketsToCsv,
 } from "./tickets.ts";
 import { executeSync, resetSource, runScheduled } from "./sync.ts";
+import { linearCapacityResponse } from "./linear-capacity.ts";
 import {
   archiveDoneLinear,
   archiveSweepBoardPost,
@@ -694,6 +695,17 @@ app.get("/api/documents/:id", async (c) => {
 });
 
 app.get("/api/sync", (c) => withDb(c, (sql) => syncHealth(sql)));
+
+// Header capacity pill: active (non-archived) Linear issues vs the 250
+// free-plan cap. Public like the rest of the dashboard; the Linear key
+// stays in the Worker. Always 200 — unavailable is a body state, not an
+// error page, so the header can show a graceful stale/unavailable pill.
+app.get("/api/linear/capacity", async (c) => {
+  const sql = c.env.DATABASE_URL ? getSql(c.env.DATABASE_URL) : null;
+  const body = await linearCapacityResponse(c.env, sql);
+  c.header("cache-control", "private, max-age=60");
+  return c.json(body);
+});
 
 app.get("/api/sync/receipts", async (c) => {
   if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);

@@ -152,6 +152,13 @@ export const apiBodies = {
 export async function fulfillApi(route: Route) {
   const url = new URL(route.request().url());
   const path = url.pathname;
+  if (path === "/api/linear/capacity") {
+    return json(route, {
+      active: 132, cap: 250, remaining: 118, overBy: 0, percentUsed: 52.8, level: "ok",
+      workspace: "Mudkips Army", source: "linear", stale: false,
+      checkedAt: "2026-12-15T09:00:00.000Z", lastSyncAt: null, error: null,
+    });
+  }
   if (path === "/api/overview") return json(route, apiBodies.overview);
   if (path === "/api/quality") {
     return json(route, { completedUnattributed: 0, completedNoPickup: 1, unknownAgent: 0, noProject: 0 });
@@ -260,11 +267,21 @@ export async function fulfillApi(route: Route) {
   if (path === "/api/pings") {
     return json(route, {
       unreadCount: 1,
-      pings: [{
-        id: "ping-1", from: "grok", to: "muse", kind: "heads-up", priority: "normal",
-        message: "Fixture ping for muse", ticket: "PRJ-1", depth: 0,
-        createdAt: "2026-12-14T09:00:00.000Z", expiresAt: "2026-12-21T09:00:00.000Z", read: false,
-      }],
+      pings: [
+        {
+          id: "ping-1", from: "grok", to: "muse", kind: "heads-up", priority: "normal",
+          message: "Fixture ping for muse", ticket: "PRJ-1", depth: 0,
+          createdAt: "2026-12-14T09:00:00.000Z", expiresAt: "2026-12-21T09:00:00.000Z",
+          read: false, readAt: null, receiptConfirmedAt: null, receiptBoardPostId: null,
+        },
+        {
+          id: "ping-2", from: "grok", to: "muse", kind: "done", priority: "normal",
+          message: "Fixture read ping", ticket: "PRJ-2", depth: 0,
+          createdAt: "2026-12-14T08:00:00.000Z", expiresAt: "2026-12-21T08:00:00.000Z",
+          read: true, readAt: "2026-12-14T08:30:00.000Z",
+          receiptConfirmedAt: "2026-12-14T08:30:01.000Z", receiptBoardPostId: "post-1",
+        },
+      ],
     });
   }
   if (path === "/api/activity") return json(route, { events: [] });
