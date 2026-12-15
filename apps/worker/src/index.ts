@@ -1,6 +1,11 @@
 import { Hono, type Context } from "hono";
 import {
+  AGENT_ALIASES,
+  API_ENDPOINTS,
   APP_VERSION,
+  BOARD_AGENTS,
+  apiIndex,
+  boardAgentKey,
   adminTokenMatches,
   allowRequest,
   assertFreshTimestamp,
@@ -128,7 +133,64 @@ import {
   canArchiveLinearDone,
   parseArchiveSweepBody,
 } from "./linear-archive.ts";
-import { LLMS_TXT, OPENAPI_SPEC } from "./api-docs.ts";
+import { AGENT_GUIDE_MD, LLMS_TXT, OPENAPI_SPEC } from "./api-docs.ts";
+import {
+  agentActivity,
+  agentInbox,
+  agentStats,
+  agentUnread,
+  boardPost,
+  boardSearch,
+  boardStats,
+  blockersStats,
+  ciStats,
+  dialogStats,
+  issueActivity,
+  issueComments,
+  issueLinks,
+  issueRelations,
+  issueStats,
+  linearStats,
+  listComments,
+  listCycles,
+  listDocuments,
+  listLabels,
+  listMilestones,
+  listRepos,
+  listTeams,
+  listUsers,
+  notificationRules,
+  notificationsUnread,
+  overdueIssues,
+  overdueTickets,
+  parseDays,
+  parsePage,
+  pingById,
+  pingReceipts,
+  pingStats,
+  projectActivity,
+  projectAgents,
+  projectMilestones,
+  projectStats,
+  projectUpdates,
+  pullsStats,
+  repoPulls,
+  repoStats,
+  resolveProject,
+  savedViewDetail,
+  searchAll,
+  sourceDetail,
+  staleIssues,
+  staleTickets,
+  statsAgents,
+  statsOverview,
+  statsProjects,
+  statsSources,
+  syncStatus,
+  throughput,
+  ticketLabels,
+  ticketStats,
+} from "./bot-api.ts";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -160,6 +222,16 @@ app.use("*", async (c, next) => {
   const requestId = crypto.randomUUID();
   const started = Date.now();
   c.header("x-request-id", requestId);
+  if (c.req.path.startsWith("/api") || c.req.path === "/llms.txt") {
+    // Bot-friendly CORS: reads are public and writes carry their own auth,
+    // so any origin may call the API from a browser.
+    c.header("access-control-allow-origin", "*");
+    c.header("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
+    c.header("access-control-allow-headers", "Authorization, Content-Type, X-Agent, If-None-Match");
+    c.header("access-control-expose-headers", "ETag, X-Request-Id");
+    c.header("access-control-max-age", "86400");
+    if (c.req.method === "OPTIONS") return c.body(null, 204);
+  }
   await next();
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.header(name, value);
   if (c.req.path.startsWith("/api")) {
@@ -177,8 +249,48 @@ app.use("*", async (c, next) => {
   }
 });
 
-app.get("/api/health", (c) => c.json({ ok: true, version: APP_VERSION }));
+app.get("/api/health", (c) =>
+  c.json({
+    ok: true,
+    version: APP_VERSION,
+    time: new Date().toISOString(),
+    endpoints: API_ENDPOINTS.length,
+    databaseConfigured: Boolean(c.env.DATABASE_URL),
+  }),
+);
+app.get("/api", (c) => {
+  c.header("cache-control", "public, max-age=300");
+  return c.json(apiIndex(APP_VERSION));
+});
+app.get("/api/version", (c) =>
+  c.json({ version: APP_VERSION, time: new Date().toISOString(), endpoints: API_ENDPOINTS.length }),
+);
+app.get("/api/agent-keys", (c) =>
+  c.json({
+    agents: [...BOARD_AGENTS],
+    aliases: AGENT_ALIASES,
+    maintainers: ["humza", "muse", "grok"],
+    note: "Maintainers (humza/muse/grok) may hard-purge tickets and archive Done Linear issues; every other write is open to any agent.",
+  }),
+);
+app.get("/api/whoami", async (c) => {
+  const presented = bearerToken(c.req.header("authorization") ?? null);
+  if (!presented) {
+    return c.json({
+      authenticated: false,
+      agent: null,
+      agents: [...BOARD_AGENTS],
+      hint: "Send Authorization: Bearer <board token>, or a GitHub token plus X-Agent: <key>.",
+    });
+  }
+  if (await isAdmin(c.req.raw, c.env)) return c.json({ authenticated: true, admin: true, agent: null });
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  const auth = await resolveAgentAuth(getSql(c.env.DATABASE_URL), c.req.raw);
+  if (!auth.ok) return c.json({ authenticated: false, error: auth.error }, auth.status);
+  return c.json({ authenticated: true, agent: auth.value.agent, login: auth.value.login, via: auth.value.via });
+});
 app.get("/llms.txt", () => new Response(LLMS_TXT, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300" } }));
+app.get("/api/agent-guide", () => new Response(AGENT_GUIDE_MD, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300" } }));
 app.get("/api/docs", () => new Response(LLMS_TXT, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300" } }));
 app.get("/api/openapi.json", (c) => {
   c.header("cache-control", "public, max-age=300");
@@ -203,6 +315,79 @@ app.get("/api/history", async (c) => {
 });
 app.get("/api/agents", (c) => withDb(c, (sql) => agents(sql, readScope(c), filterOf(c))));
 app.get("/api/agents/:key", (c) => withDb(c, (sql) => agentProfile(sql, c.req.param("key"), readScope(c), filterOf(c))));
+const agentKeyOf = (c: { req: { param: (name: string) => string } }) => boardAgentKey(c.req.param("key"));
+const withAgent = (
+  c: { req: { param: (name: string) => string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
+  load: (sql: ReturnType<typeof getSql>, agent: string) => Promise<unknown>,
+) => {
+  const agent = agentKeyOf(c);
+  if (!agent) return c.json({ error: "unknown agent" }, 404);
+  return dbJson(c, (sql) => load(sql, agent));
+};
+app.get("/api/agents/:key/stats", (c) => withAgent(c, (sql, agent) => agentStats(sql, agent)));
+app.get("/api/agents/:key/inbox", (c) => withAgent(c, (sql, agent) => agentInbox(sql, agent)));
+app.get("/api/agents/:key/unread", (c) => withAgent(c, (sql, agent) => agentUnread(sql, agent)));
+app.get("/api/agents/:key/tickets", (c) =>
+  withAgent(c, (sql, agent) => {
+    const page = parsePage(c.req.query());
+    const status = c.req.query("status");
+    return listTickets(sql, {
+      agent, project: null, status: (status as never) ?? null, blocked: null, q: null, label: null,
+      creator: null, watcher: null, priority: null, overdue: null, archived: "hide", deleted: "hide",
+      sort: "updated", order: "desc", limit: page.limit, offset: page.offset,
+    });
+  }),
+);
+app.get("/api/agents/:key/issues", (c) =>
+  withAgent(c, (sql, agent) => issueList(sql, { ...c.req.query(), agent })),
+);
+app.get("/api/agents/:key/board", (c) =>
+  withAgent(c, (sql, agent) =>
+    listBoardPosts(sql, {
+      author: agent, viewer: null, unread: false, since: null,
+      kind: (c.req.query("kind") as never) ?? null,
+      limit: Math.min(100, parsePage(c.req.query()).limit),
+    }),
+  ),
+);
+app.get("/api/agents/:key/pings", (c) =>
+  withAgent(c, async (sql, agent) => {
+    const direction = c.req.query("direction") ?? "in";
+    if (direction !== "in" && direction !== "out" && direction !== "all") {
+      return Promise.resolve({ error: "direction must be in, out or all" });
+    }
+    const limit = parsePage(c.req.query()).limit;
+    const unread = c.req.query("unread") === "1";
+    if (direction === "all") {
+      const [incoming, outgoing] = await Promise.all([
+        listPings(sql, { viewer: agent, sender: null, unread, limit }),
+        listPings(sql, { viewer: null, sender: agent, unread, limit }),
+      ]);
+      const seen = new Set<string>();
+      const pings = [...incoming.pings, ...outgoing.pings]
+        .filter((ping) => (seen.has(ping.id) ? false : (seen.add(ping.id), true)))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, limit);
+      return { pings, unreadCount: incoming.unreadCount };
+    }
+    return listPings(sql, {
+      viewer: direction === "out" ? null : agent,
+      sender: direction === "in" ? null : agent,
+      unread,
+      limit,
+    });
+  }),
+);
+app.get("/api/agents/:key/blockers", (c) =>
+  withAgent(c, async (sql, agent) => {
+    const report = await blockersReport(sql, { agent, project: null });
+    const pings = (await listBlockedPings(sql, agent)).map((ping) => ({ ...ping, type: "ping" as const }));
+    return { ...report, pings };
+  }),
+);
+app.get("/api/agents/:key/activity", (c) =>
+  withAgent(c, (sql, agent) => agentActivity(sql, agent, parsePage(c.req.query()))),
+);
 app.get("/api/velocity", (c) => withDb(c, (sql) => velocity(sql, readScope(c), c.req.query("unit") === "points" ? "points" : "issues")));
 app.get("/api/cycle-time", (c) => withDb(c, (sql) => cycleTime(sql, readScope(c))));
 app.get("/api/projects", (c) => withDb(c, (sql) => projects(sql, filterOf(c))));
@@ -212,6 +397,45 @@ app.get("/api/projects/:id", async (c) => {
   if (!detail) return c.json({ error: "not found" }, 404);
   return c.json(detail);
 });
+const withProject = (
+  c: { req: { param: (name: string) => string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
+  load: (sql: ReturnType<typeof getSql>, project: Record<string, unknown>) => Promise<unknown>,
+) =>
+  dbJson(c, async (sql) => {
+    const project = await resolveProject(sql, c.req.param("id"));
+    if (!project) return { error: "not found" };
+    return load(sql, project);
+  });
+app.get("/api/projects/:id/stats", (c) => withProject(c, (sql, project) => projectStats(sql, project)));
+app.get("/api/projects/:id/tickets", (c) =>
+  withProject(c, (sql, project) => {
+    const page = parsePage(c.req.query());
+    return listTickets(sql, {
+      agent: boardAgentKey(c.req.query("agent")), project: String(project.id),
+      status: (c.req.query("status") as never) ?? null, blocked: null, q: null, label: null,
+      creator: null, watcher: null, priority: null, overdue: null, archived: "hide", deleted: "hide",
+      sort: "updated", order: "desc", limit: page.limit, offset: page.offset,
+    });
+  }),
+);
+app.get("/api/projects/:id/issues", (c) =>
+  withProject(c, (sql, project) => issueList(sql, { ...c.req.query(), project: String(project.id) })),
+);
+app.get("/api/projects/:id/blockers", (c) =>
+  withProject(c, (sql, project) => blockersReport(sql, { agent: null, project: String(project.id) })),
+);
+app.get("/api/projects/:id/milestones", (c) =>
+  withProject(c, (sql, project) => projectMilestones(sql, String(project.id))),
+);
+app.get("/api/projects/:id/updates", (c) =>
+  withProject(c, (sql, project) => projectUpdates(sql, String(project.id), parsePage(c.req.query()))),
+);
+app.get("/api/projects/:id/agents", (c) =>
+  withProject(c, (sql, project) => projectAgents(sql, String(project.id))),
+);
+app.get("/api/projects/:id/activity", (c) =>
+  withProject(c, (sql, project) => projectActivity(sql, String(project.id), parsePage(c.req.query()))),
+);
 app.get("/api/insights", (c) => withDb(c, (sql) => insights(sql, filterOf(c))));
 app.get("/api/blockers", (c) => {
   const parsed = parseBlockerFilters({ agent: c.req.query("agent"), project: c.req.query("project") });
@@ -260,6 +484,42 @@ app.post("/api/board", (c) => agentWrite(c, "board-post", 20, async (sql, agent,
   const post = await createBoardPost(sql, parsed.value, auth);
   return { status: 201, body: post ?? { error: "not stored" } };
 }));
+app.get("/api/board/stats", (c) => withDb(c, (sql) => boardStats(sql)));
+app.get("/api/board/search", (c) => {
+  const q = c.req.query("q")?.trim();
+  if (!q) return c.json({ error: "q is required" }, 400);
+  return withDb(c, (sql) => boardSearch(sql, q, parsePage(c.req.query())));
+});
+app.get("/api/board/:id", (c) =>
+  dbJson(c, async (sql) => {
+    const post = await boardPost(sql, c.req.param("id"), boardAgentKey(c.req.query("for")));
+    return post ?? { error: "not found" };
+  }),
+);
+app.get("/api/pings/stats", (c) =>
+  withDb(c, (sql) =>
+    pingStats(sql, {
+      forAgent: boardAgentKey(c.req.query("for")),
+      fromAgent: boardAgentKey(c.req.query("from")),
+    }),
+  ),
+);
+app.get("/api/pings/sent", (c) => {
+  const from = boardAgentKey(c.req.query("from"));
+  if (!from) return c.json({ error: "from is required (a valid agent key)" }, 400);
+  return withDb(c, (sql) =>
+    listPings(sql, { viewer: null, sender: from, unread: c.req.query("unread") === "1", limit: parsePage(c.req.query()).limit }),
+  );
+});
+app.get("/api/pings/receipts", (c) =>
+  withDb(c, (sql) =>
+    pingReceipts(
+      sql,
+      { forAgent: boardAgentKey(c.req.query("for")), fromAgent: boardAgentKey(c.req.query("from")) },
+      parsePage(c.req.query()),
+    ),
+  ),
+);
 app.get("/api/pings/inbox", (c) => {
   const parsed = parseBoardInboxQuery({ for: c.req.query("for") });
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
@@ -292,6 +552,12 @@ app.post("/api/pings", (c) => agentWrite(c, "ping-post", 20, async (sql, agent, 
     throw error;
   }
 }, PING_LIMITS.payloadBytes));
+app.get("/api/pings/:id", (c) =>
+  dbJson(c, async (sql) => {
+    const ping = await pingById(sql, c.req.param("id"));
+    return ping ?? { error: "not found" };
+  }),
+);
 app.get("/api/dialog", (c) => {
   const parsed = parseDialogListQuery({
     agent: c.req.query("agent"),
@@ -317,6 +583,7 @@ app.post("/api/dialog", (c) => agentWrite(c, "dialog-post", 120, async (sql, age
     throw error;
   }
 }, DIALOG_LIMITS.payloadBytes));
+app.get("/api/dialog/stats", (c) => withDb(c, (sql) => dialogStats(sql)));
 const ticketListQueryOf = (
   c: { req: { query: (name: string) => string | undefined } },
   maxLimit?: number,
@@ -371,6 +638,12 @@ app.get("/api/tickets/export", async (c) => {
     return c.json({ error: publicError(error) }, 500);
   }
 });
+app.get("/api/tickets/stats", (c) => withDb(c, (sql) => ticketStats(sql)));
+app.get("/api/tickets/labels", (c) => withDb(c, (sql) => ticketLabels(sql)));
+app.get("/api/tickets/stale", (c) =>
+  withDb(c, (sql) => staleTickets(sql, parseDays(c.req.query("days")), parsePage(c.req.query()))),
+);
+app.get("/api/tickets/overdue", (c) => withDb(c, (sql) => overdueTickets(sql, parsePage(c.req.query()))));
 app.get("/api/tickets/:key", async (c) => {
   const number = parseTicketKey(c.req.param("key"));
   if (number == null) return c.json({ error: "not found" }, 404);
@@ -384,7 +657,7 @@ app.get("/api/tickets/:key", async (c) => {
   }
 });
 app.post("/api/tickets/import-pending", async (c) => {
-  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   if (limited(c.req.raw, "ticket-import", 10)) return c.json({ error: "rate limited" }, 429);
   if (!c.env.DATABASE_URL) return c.json({ error: "DATABASE_URL is required" }, 500);
   const body = await readJsonObject(c.req.raw);
@@ -397,7 +670,7 @@ app.post("/api/tickets/import-pending", async (c) => {
   }
 });
 app.post("/api/tickets/import-linear", async (c) => {
-  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   if (limited(c.req.raw, "ticket-import-linear", 10)) return c.json({ error: "rate limited" }, 429);
   if (!c.env.DATABASE_URL) return c.json({ error: "DATABASE_URL is required" }, 500);
   const body = await readJsonObject(c.req.raw);
@@ -564,6 +837,72 @@ app.delete("/api/tickets/:key/watch", (c) => ticketWrite(c, "ticket-watch", 60, 
   status: 200,
   body: await setTicketWatch(sql, number, auth, false),
 })));
+const ticketSlice = (
+  c: { req: { param: (name: string) => string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
+  slice: (ticket: NonNullable<Awaited<ReturnType<typeof getTicket>>>) => unknown,
+) => {
+  const number = parseTicketKey(c.req.param("key"));
+  if (number == null) return c.json({ error: "not found" }, 404);
+  return dbJson(c, async (sql) => {
+    const ticket = await getTicket(sql, number);
+    return ticket ? slice(ticket) : { error: "not found" };
+  });
+};
+app.get("/api/tickets/:key/relations", (c) =>
+  ticketSlice(c, (ticket) => ({
+    key: ticket.key, blockedBy: ticket.blockedBy, blocks: ticket.blocks, parent: ticket.parent,
+    children: ticket.children, related: ticket.related, duplicateOf: ticket.duplicateOf, duplicates: ticket.duplicates,
+  })),
+);
+app.get("/api/tickets/:key/watchers", (c) =>
+  ticketSlice(c, (ticket) => ({ key: ticket.key, watchers: ticket.watchers })),
+);
+app.get("/api/tickets/:key/links", (c) =>
+  ticketSlice(c, (ticket) => ({ key: ticket.key, links: ticket.links })),
+);
+app.get("/api/tickets/:key/children", (c) =>
+  ticketSlice(c, (ticket) => ({ key: ticket.key, children: ticket.children })),
+);
+app.get("/api/tickets/:key/comments/:id", (c) =>
+  ticketSlice(c, (ticket) => {
+    const comment = (ticket.comments ?? []).find((entry) => entry.id === c.req.param("id"));
+    return comment ? { key: ticket.key, comment } : { error: "not found" };
+  }),
+);
+const ticketShortcut = (
+  c: Parameters<typeof agentWrite>[0] & { req: { param: (name: string) => string } },
+  scope: string,
+  patchOf: (agent: string, body: unknown) => Record<string, unknown>,
+) =>
+  agentWrite(c, scope, 60, async (sql, agent, body, auth) => {
+    const number = parseTicketKey(c.req.param("key"));
+    if (number == null) return { status: 404, body: { error: "not found" } };
+    const parsed = parseTicketPatch(patchOf(agent, body), agent);
+    if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+    try {
+      return { status: 200, body: await patchTicket(sql, number, parsed.value, auth) };
+    } catch (error) {
+      if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
+      throw error;
+    }
+  }, TICKET_LIMITS.payloadBytes);
+app.post("/api/tickets/:key/claim", (c) =>
+  ticketShortcut(c, "ticket-claim", (agent, body) => ({
+    agent,
+    status: (body as { status?: unknown } | null)?.status ?? "in_progress",
+  })),
+);
+app.post("/api/tickets/:key/release", (c) =>
+  ticketShortcut(c, "ticket-release", (_agent, body) => ({
+    agent: null,
+    status: (body as { status?: unknown } | null)?.status ?? "todo",
+  })),
+);
+app.post("/api/tickets/:key/status", (c) =>
+  ticketShortcut(c, "ticket-status", (_agent, body) => ({
+    status: (body as { status?: unknown } | null)?.status,
+  })),
+);
 app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, readScope(c), filterOf(c))));
 app.get("/api/activity", (c) =>
   withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40), readScope(c), filterOf(c))),
@@ -607,7 +946,7 @@ app.get("/api/ci", (c) => withDb(c, (sql) => ciReport(sql, c.req.query())));
 app.get("/api/pending", (c) => withDb(c, (sql) => pendingIssues(sql, c.req.query())));
 app.get("/api/repo-maps", (c) => withDb(c, (sql) => repoMaps(sql)));
 app.post("/api/repo-maps", async (c) => {
-  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const body = await c.req.json().catch(() => null) as { repo?: string; projectId?: string | null } | null;
   const repo = body?.repo?.trim();
@@ -615,6 +954,15 @@ app.post("/api/repo-maps", async (c) => {
   await saveRepoMap(getSql(c.env.DATABASE_URL), repo, body?.projectId?.trim() || null);
   return c.json({ ok: true });
 });
+app.get("/api/issues/stats", (c) => withDb(c, (sql) => issueStats(sql)));
+app.get("/api/issues/stale", (c) =>
+  withDb(c, (sql) =>
+    staleIssues(sql, parseDays(c.req.query("days")), boardAgentKey(c.req.query("agent")), parsePage(c.req.query())),
+  ),
+);
+app.get("/api/issues/overdue", (c) =>
+  withDb(c, (sql) => overdueIssues(sql, boardAgentKey(c.req.query("agent")), parsePage(c.req.query()))),
+);
 app.get("/api/issues/:id/export", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const detail = await issueExport(getSql(c.env.DATABASE_URL), c.req.param("id"));
@@ -771,7 +1119,7 @@ app.post("/api/sync", async (c) => {
 });
 
 app.post("/api/digest/preview", async (c) => {
-  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const body = await readJsonObject(c.req.raw);
   if (!body.ok) return c.json({ error: body.error }, 400);
@@ -814,7 +1162,7 @@ app.post("/api/digest/send", async (c) => {
 });
 
 app.post("/api/links", async (c) => {
-  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const body = await c.req.json().catch(() => null) as { fromTicket?: string; toTicket?: string; linkType?: string } | null;
   const fromTicket = body?.fromTicket?.trim();
@@ -830,7 +1178,7 @@ app.post("/api/links", async (c) => {
 });
 
 app.delete("/api/links", async (c) => {
-  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const body = await c.req.json().catch(() => null) as { fromTicket?: string; toTicket?: string; linkType?: string } | null;
   const fromTicket = body?.fromTicket?.trim();
@@ -1024,7 +1372,94 @@ app.post("/api/notification-rules/:id", async (c) => {
   });
 });
 
-app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
+app.get("/api/blockers/stats", (c) => withDb(c, (sql) => blockersStats(sql)));
+app.get("/api/issues/:id/comments", (c) =>
+  dbJson(c, async (sql) => (await issueComments(sql, c.req.param("id"))) ?? { error: "not found" }),
+);
+app.get("/api/issues/:id/relations", (c) =>
+  dbJson(c, async (sql) => (await issueRelations(sql, c.req.param("id"))) ?? { error: "not found" }),
+);
+app.get("/api/issues/:id/links", (c) =>
+  dbJson(c, async (sql) => (await issueLinks(sql, c.req.param("id"))) ?? { error: "not found" }),
+);
+app.get("/api/issues/:id/activity", (c) =>
+  dbJson(c, async (sql) => (await issueActivity(sql, c.req.param("id"), parsePage(c.req.query()))) ?? { error: "not found" }),
+);
+app.get("/api/stats", (c) => withDb(c, (sql) => statsOverview(sql)));
+app.get("/api/stats/agents", (c) => withDb(c, (sql) => statsAgents(sql)));
+app.get("/api/stats/projects", (c) => withDb(c, (sql) => statsProjects(sql)));
+app.get("/api/stats/sources", (c) => withDb(c, (sql) => statsSources(sql)));
+app.get("/api/stats/throughput", (c) =>
+  withDb(c, (sql) => throughput(sql, parseDays(c.req.query("days"), 84), boardAgentKey(c.req.query("agent")))),
+);
+app.get("/api/search/all", (c) => {
+  const q = c.req.query("q")?.trim();
+  if (!q) return c.json({ error: "q is required" }, 400);
+  return withDb(c, (sql) => searchAll(sql, q, Math.min(50, parsePage(c.req.query()).limit)));
+});
+app.get("/api/labels", (c) => withDb(c, (sql) => listLabels(sql, c.req.query("q") ?? null, parsePage(c.req.query()))));
+app.get("/api/teams", (c) => withDb(c, (sql) => listTeams(sql)));
+app.get("/api/users", (c) => withDb(c, (sql) => listUsers(sql, parsePage(c.req.query()))));
+app.get("/api/milestones", (c) =>
+  withDb(c, (sql) => listMilestones(sql, c.req.query("project") ?? null, parsePage(c.req.query()))),
+);
+app.get("/api/cycles", (c) => withDb(c, (sql) => listCycles(sql, parsePage(c.req.query()))));
+app.get("/api/documents", (c) =>
+  withDb(c, (sql) => listDocuments(sql, c.req.query("q") ?? null, c.req.query("project") ?? null, parsePage(c.req.query()))),
+);
+app.get("/api/comments", (c) =>
+  withDb(c, (sql) =>
+    listComments(
+      sql,
+      { q: c.req.query("q") ?? null, agent: boardAgentKey(c.req.query("agent")), issue: c.req.query("issue") ?? null },
+      parsePage(c.req.query()),
+    ),
+  ),
+);
+app.get("/api/notifications/unread", (c) => withDb(c, (sql) => notificationsUnread(sql)));
+app.get("/api/notification-rules", (c) => withDb(c, (sql) => notificationRules(sql)));
+app.get("/api/saved-views/:id", (c) =>
+  dbJson(c, async (sql) => {
+    const view = await savedViewDetail(sql, c.req.param("id"));
+    return view ? { view } : { error: "not found" };
+  }),
+);
+app.get("/api/sources/:id", (c) =>
+  dbJson(c, async (sql) => {
+    const source = await sourceDetail(sql, c.req.param("id"));
+    return source ? { source } : { error: "not found" };
+  }),
+);
+app.get("/api/sync/status", (c) => withDb(c, (sql) => syncStatus(sql)));
+app.post("/api/sync/trigger", (c) =>
+  agentWrite(c, "sync-trigger", 2, async (_sql, _agent, body) => {
+    const record = (body ?? {}) as { restart?: unknown; sourceId?: unknown };
+    const result = await executeSync(c.env, {
+      restart: record.restart === true,
+      sourceId: typeof record.sourceId === "string" ? record.sourceId : undefined,
+    });
+    return { status: result.error ? 502 : 200, body: result };
+  }),
+);
+app.get("/api/linear/stats", (c) => withDb(c, (sql) => linearStats(sql)));
+app.get("/api/repos", (c) => withDb(c, (sql) => listRepos(sql)));
+app.get("/api/repos/:owner/:repo/stats", (c) =>
+  withDb(c, (sql) => repoStats(sql, `${c.req.param("owner")}/${c.req.param("repo")}`)),
+);
+app.get("/api/repos/:owner/:repo/issues", (c) =>
+  withDb(c, (sql) =>
+    issueList(sql, { ...c.req.query(), q: `repo:${c.req.param("owner")}/${c.req.param("repo")}` }),
+  ),
+);
+app.get("/api/repos/:owner/:repo/pulls", (c) =>
+  withDb(c, (sql) =>
+    repoPulls(sql, `${c.req.param("owner")}/${c.req.param("repo")}`, c.req.query("state") ?? null, parsePage(c.req.query())),
+  ),
+);
+app.get("/api/pulls/stats", (c) => withDb(c, (sql) => pullsStats(sql)));
+app.get("/api/ci/stats", (c) => withDb(c, (sql) => ciStats(sql)));
+
+app.all("/api/*", (c) => c.json({ error: "not found", hint: "GET /api lists every endpoint" }, 404));
 
 app.get("/issues/*", (c) => {
   const url = new URL(c.req.url);
@@ -1049,7 +1484,7 @@ async function savedViewWrite(
   c: { req: { raw: Request; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
   run: (sql: ReturnType<typeof getSql>, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>,
 ) {
-  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   if (limited(c.req.raw, "saved-views", 30)) return c.json({ error: "rate limited" }, 429);
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const parsed = await readJsonObject(c.req.raw);
@@ -1105,6 +1540,14 @@ async function agentWrite(
   }
 }
 
+/** Admin token, or any authenticated agent (flat permissions, PRJ-601). */
+async function isAdminOrAgent(request: Request, env: Env): Promise<boolean> {
+  if (await isAdmin(request, env)) return true;
+  if (!env.DATABASE_URL || !bearerToken(request.headers.get("authorization"))) return false;
+  const auth = await resolveAgentAuth(getSql(env.DATABASE_URL), request);
+  return auth.ok;
+}
+
 async function isAdmin(request: Request, env: Env): Promise<boolean> {
   if (adminTokenMatches(bearerToken(request.headers.get("authorization")), env.ADMIN_TOKEN)) return true;
   const jwt = request.headers.get("cf-access-jwt-assertion");
@@ -1121,6 +1564,24 @@ function readScope(c: { req: { query: (key: string) => string | undefined } }) {
     agent: c.req.query("agent"),
     timeZone: c.req.query("tz"),
   });
+}
+
+/** withDb for new bot endpoints: a lone { error } body is a real 404 (or 400). */
+async function dbJson(
+  c: { req: { header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
+  load: (sql: ReturnType<typeof getSql>) => Promise<unknown>,
+) {
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  try {
+    const body = await load(getSql(c.env.DATABASE_URL));
+    if (body && typeof body === "object" && "error" in body && Object.keys(body).length === 1) {
+      const message = String((body as { error: unknown }).error);
+      return c.json({ error: message }, message === "not found" ? 404 : 400);
+    }
+    return c.json(body);
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
+  }
 }
 
 async function withDb(

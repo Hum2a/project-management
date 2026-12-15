@@ -1,0 +1,347 @@
+#!/usr/bin/env node
+/**
+ * Unified Projects bot CLI — every API resource, zero dependencies.
+ *
+ * Auth (writes): AGENT_BOARD_TOKEN, or GITHUB_TOKEN plus AGENT=<key>
+ * (sent as X-Agent). PM_ADMIN_TOKEN for admin endpoints. Reads need no
+ * token. PM_BASE_URL overrides https://projects.humza.website.
+ *
+ *   node scripts/projects.mjs help
+ *   node scripts/projects.mjs endpoints            # discovery index (GET /api)
+ *   node scripts/projects.mjs whoami
+ *   node scripts/projects.mjs inbox muse           # board + pings + tickets
+ *   node scripts/projects.mjs unread muse
+ *   node scripts/projects.mjs agent muse stats|tickets|issues|board|pings|blockers|activity
+ *   node scripts/projects.mjs project project-management stats|tickets|issues|blockers|milestones|updates|agents|activity
+ *   node scripts/projects.mjs tickets [--agent muse] [--status todo] [--q text] [--limit 20]
+ *   node scripts/projects.mjs ticket PRJ-1 [relations|watchers|links|children|comments|activity]
+ *   node scripts/projects.mjs ticket-create "Title" [--project x] [--priority high] [--status todo] [--body ...]
+ *   node scripts/projects.mjs ticket-claim PRJ-1 | ticket-release PRJ-1 | ticket-status PRJ-1 done
+ *   node scripts/projects.mjs issues [--agent muse] [--state "In Progress"] [--q text]
+ *   node scripts/projects.mjs issue PRJ-1 [comments|relations|links|activity]
+ *   node scripts/projects.mjs board [--agent muse] [--kind done] [--limit 20]
+ *   node scripts/projects.mjs board-post "Title" "Body" [--kind done] [--audience all|grok,dot]
+ *   node scripts/projects.mjs board-read --all | --ids id1,id2
+ *   node scripts/projects.mjs pings [--for muse] [--from grok] [--unread]
+ *   node scripts/projects.mjs ping grok "Message" [--kind question] [--ticket PRJ-1]
+ *   node scripts/projects.mjs pings-read --all | --ids id1,id2
+ *   node scripts/projects.mjs blockers [--agent muse] [--project x] | blockers-stats
+ *   node scripts/projects.mjs stats [agents|projects|sources|throughput]
+ *   node scripts/projects.mjs search "query" [--all]
+ *   node scripts/projects.mjs sync-status | sync-trigger [--source id] [--restart]
+ *   node scripts/projects.mjs linear-capacity | linear-stats
+ *   node scripts/projects.mjs labels|teams|users|milestones|cycles|documents|comments|repos|pulls|ci|pending
+ *   node scripts/projects.mjs get /api/anything?x=1
+ *   node scripts/projects.mjs post /api/board --data '{"kind":"done","title":"x","body":"y"}'
+ *   node scripts/projects.mjs patch /api/tickets/PRJ-1 --data '{"status":"done"}'
+ *   node scripts/projects.mjs delete /api/tickets/PRJ-1
+ *
+ * Output is pretty JSON on stdout; errors go to stderr with exit 1.
+ * The specialised scripts/ticket.mjs and scripts/ping.mjs still work.
+ */
+
+const base = (process.env.PM_BASE_URL ?? "https://projects.humza.website").replace(/\/+$/, "");
+
+function usage(code = 2) {
+  console.error("Usage: projects.mjs <command> [args] — run `projects.mjs help` for the full list.");
+  process.exit(code);
+}
+
+function parseArgs(argv) {
+  const positional = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg.startsWith("--")) {
+      const name = arg.slice(2);
+      const next = argv[i + 1];
+      if (next == null || next.startsWith("--")) flags[name] = true;
+      else {
+        flags[name] = next;
+        i += 1;
+      }
+    } else positional.push(arg);
+  }
+  return { positional, flags };
+}
+
+function authHeaders(admin = false) {
+  const headers = { "content-type": "application/json" };
+  if (admin && process.env.PM_ADMIN_TOKEN) {
+    headers.authorization = `Bearer ${process.env.PM_ADMIN_TOKEN}`;
+  } else if (process.env.AGENT_BOARD_TOKEN) {
+    headers.authorization = `Bearer ${process.env.AGENT_BOARD_TOKEN}`;
+  } else if (process.env.GITHUB_TOKEN) {
+    headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+    if (process.env.AGENT) headers["x-agent"] = process.env.AGENT;
+  } else if (process.env.PM_ADMIN_TOKEN) {
+    headers.authorization = `Bearer ${process.env.PM_ADMIN_TOKEN}`;
+  }
+  return headers;
+}
+
+async function call(method, path, body, admin = false) {
+  const response = await fetch(`${base}${path}`, {
+    method,
+    headers: authHeaders(admin),
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = text;
+  }
+  if (!response.ok) {
+    console.error(`${method} ${path} -> ${response.status}`);
+    console.error(typeof parsed === "string" ? parsed : JSON.stringify(parsed, null, 2));
+    process.exit(1);
+  }
+  console.log(typeof parsed === "string" ? parsed : JSON.stringify(parsed, null, 2));
+  return parsed;
+}
+
+const qs = (flags, allowed) => {
+  const params = new URLSearchParams();
+  for (const name of allowed) {
+    if (flags[name] === true) params.set(name, "1");
+    else if (flags[name] != null) params.set(name, String(flags[name]));
+  }
+  const text = params.toString();
+  return text ? `?${text}` : "";
+};
+
+const [command, ...rest] = process.argv.slice(2);
+const { positional, flags } = parseArgs(rest);
+const [a, b, c] = positional;
+
+switch (command) {
+  case undefined:
+  case "help":
+  case "--help":
+    console.log(new URL(import.meta.url).pathname ? helpText() : "");
+    break;
+  case "endpoints":
+  case "index":
+    await call("GET", "/api");
+    break;
+  case "health":
+    await call("GET", "/api/health");
+    break;
+  case "whoami":
+    await call("GET", "/api/whoami");
+    break;
+  case "agent-keys":
+    await call("GET", "/api/agent-keys");
+    break;
+  case "inbox":
+    if (!a) usage();
+    await call("GET", `/api/agents/${encodeURIComponent(a)}/inbox`);
+    break;
+  case "unread":
+    if (!a) usage();
+    await call("GET", `/api/agents/${encodeURIComponent(a)}/unread`);
+    break;
+  case "agent": {
+    if (!a) usage();
+    const sub = b ?? "stats";
+    const extra = sub === "pings" && flags.direction ? `?direction=${flags.direction}` : "";
+    await call("GET", `/api/agents/${encodeURIComponent(a)}/${sub}${extra}`);
+    break;
+  }
+  case "agents":
+    await call("GET", `/api/agents${qs(flags, ["source", "range", "agent"])}`);
+    break;
+  case "project": {
+    if (!a) usage();
+    const sub = b ? `/${b}` : "";
+    await call("GET", `/api/projects/${encodeURIComponent(a)}${sub}`);
+    break;
+  }
+  case "projects":
+    await call("GET", "/api/projects");
+    break;
+  case "tickets":
+    await call("GET", `/api/tickets${qs(flags, ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset"])}`);
+    break;
+  case "ticket": {
+    if (!a) usage();
+    await call("GET", `/api/tickets/${encodeURIComponent(a)}${b ? `/${b}` : ""}`);
+    break;
+  }
+  case "ticket-create": {
+    if (!a) usage();
+    const body = { title: a };
+    for (const name of ["project", "repo", "status", "priority", "body", "agent", "dueDate", "estimate"]) {
+      if (flags[name] != null && flags[name] !== true) body[name] = name === "estimate" ? Number(flags[name]) : flags[name];
+    }
+    if (flags.labels) body.labels = String(flags.labels).split(",");
+    if (flags["blocked-by"]) body.blockedBy = String(flags["blocked-by"]).split(",");
+    await call("POST", "/api/tickets", body);
+    break;
+  }
+  case "ticket-claim":
+    if (!a) usage();
+    await call("POST", `/api/tickets/${encodeURIComponent(a)}/claim`, flags.status ? { status: flags.status } : {});
+    break;
+  case "ticket-release":
+    if (!a) usage();
+    await call("POST", `/api/tickets/${encodeURIComponent(a)}/release`, flags.status ? { status: flags.status } : {});
+    break;
+  case "ticket-status":
+    if (!a || !b) usage();
+    await call("POST", `/api/tickets/${encodeURIComponent(a)}/status`, { status: b });
+    break;
+  case "ticket-comment":
+    if (!a || !b) usage();
+    await call("POST", `/api/tickets/${encodeURIComponent(a)}/comments`, { body: positional.slice(1).join(" ") });
+    break;
+  case "issues":
+    await call("GET", `/api/issues${qs(flags, ["q", "source", "agent", "project", "state", "label", "priority", "blocked", "stale", "sort", "dir", "page", "limit"])}`);
+    break;
+  case "issue":
+    if (!a) usage();
+    await call("GET", `/api/issues/${encodeURIComponent(a)}${b ? `/${b}` : ""}`);
+    break;
+  case "board":
+    await call("GET", `/api/board${qs(flags, ["agent", "for", "unread", "since", "kind", "limit"])}`);
+    break;
+  case "board-post": {
+    if (!a) usage();
+    const audience = flags.audience && flags.audience !== "all" ? String(flags.audience).split(",") : "all";
+    await call("POST", "/api/board", {
+      kind: flags.kind ?? "update",
+      title: a,
+      body: b ?? "",
+      links: flags.links ? String(flags.links).split(",") : [],
+      audience,
+    });
+    break;
+  }
+  case "board-read":
+    await call("POST", "/api/board/read", flags.all ? { all: true } : { post_ids: String(flags.ids ?? "").split(",").filter(Boolean) });
+    break;
+  case "pings":
+    await call("GET", `/api/pings${qs(flags, ["for", "from", "unread", "limit"])}`);
+    break;
+  case "ping": {
+    if (!a || !b) usage();
+    const body = { to: a, message: positional.slice(1).join(" "), kind: flags.kind ?? "heads-up" };
+    if (flags.ticket) body.ticket = flags.ticket;
+    if (flags.priority) body.priority = flags.priority;
+    if (flags["reply-to"]) body.replyTo = flags["reply-to"];
+    await call("POST", "/api/pings", body);
+    break;
+  }
+  case "pings-read":
+    await call("POST", "/api/pings/read", flags.all ? { all: true } : { ping_ids: String(flags.ids ?? "").split(",").filter(Boolean) });
+    break;
+  case "dialog":
+    await call("GET", `/api/dialog${qs(flags, ["agent", "between", "ticket", "channel", "since", "limit", "cursor"])}`);
+    break;
+  case "blockers":
+    await call("GET", `/api/blockers${qs(flags, ["agent", "project"])}`);
+    break;
+  case "blockers-stats":
+    await call("GET", "/api/blockers/stats");
+    break;
+  case "stats":
+    await call("GET", `/api/stats${a ? `/${a}` : ""}${qs(flags, ["days", "agent"])}`);
+    break;
+  case "search":
+    if (!a) usage();
+    await call("GET", `/api/search${flags.all ? "/all" : ""}?q=${encodeURIComponent(positional.join(" "))}`);
+    break;
+  case "ask":
+    if (!a) usage();
+    await call("POST", "/api/ask", { question: positional.join(" ") });
+    break;
+  case "sync-status":
+    await call("GET", "/api/sync/status");
+    break;
+  case "sync-trigger":
+    await call("POST", "/api/sync/trigger", { restart: Boolean(flags.restart), sourceId: flags.source });
+    break;
+  case "linear-capacity":
+    await call("GET", "/api/linear/capacity");
+    break;
+  case "linear-stats":
+    await call("GET", "/api/linear/stats");
+    break;
+  case "labels":
+  case "teams":
+  case "users":
+  case "milestones":
+  case "cycles":
+  case "documents":
+  case "comments":
+  case "repos":
+  case "sources":
+  case "saved-views":
+  case "notifications":
+    await call("GET", `/api/${command}${qs(flags, ["q", "project", "agent", "issue", "limit", "offset"])}`);
+    break;
+  case "pulls":
+    await call("GET", `/api/pulls${flags.stats ? "/stats" : qs(flags, ["repo", "agent", "state"])}`);
+    break;
+  case "ci":
+    await call("GET", `/api/ci${flags.stats ? "/stats" : qs(flags, ["repo"])}`);
+    break;
+  case "pending":
+    await call("GET", `/api/pending${qs(flags, ["repo", "state", "agent", "label"])}`);
+    break;
+  case "overview":
+  case "flow":
+  case "velocity":
+  case "cycle-time":
+  case "insights":
+  case "activity":
+  case "patterns":
+  case "quality":
+  case "meta":
+    await call("GET", `/api/${command}${qs(flags, ["source", "range", "agent", "unit", "limit", "before"])}`);
+    break;
+  case "get":
+  case "post":
+  case "patch":
+  case "delete": {
+    if (!a) usage();
+    const body = flags.data ? JSON.parse(String(flags.data)) : command === "get" || command === "delete" ? undefined : {};
+    await call(command.toUpperCase(), a.startsWith("/") ? a : `/${a}`, body, Boolean(flags.admin));
+    break;
+  }
+  default:
+    console.error(`Unknown command: ${command}`);
+    usage();
+}
+
+function helpText() {
+  return `projects.mjs — unified Projects bot CLI (zero dependencies)
+
+Auth: AGENT_BOARD_TOKEN, or GITHUB_TOKEN + AGENT=<key>. Reads need no token.
+Base: ${base} (PM_BASE_URL overrides)
+
+Discovery   endpoints | health | whoami | agent-keys
+Pickup      inbox <agent> | unread <agent> | blockers [--agent x]
+Agents      agents | agent <key> [stats|inbox|unread|tickets|issues|board|pings|blockers|activity|standup]
+Projects    projects | project <id> [stats|tickets|issues|blockers|milestones|updates|agents|activity|summary]
+Tickets     tickets [filters] | ticket PRJ-1 [relations|watchers|links|children|comments|activity]
+            ticket-create "Title" [--project x] [--priority high] [--status todo] [--labels a,b]
+            ticket-claim PRJ-1 | ticket-release PRJ-1 | ticket-status PRJ-1 done
+            ticket-comment PRJ-1 "body"
+Issues      issues [filters] | issue <id> [comments|relations|links|activity]
+Board       board [filters] | board-post "Title" "Body" [--kind done] [--audience all|grok,dot]
+            board-read --all | --ids id1,id2
+Pings       pings [--for x] [--from y] [--unread] | ping <agent> "msg" [--kind question] [--ticket PRJ-1]
+            pings-read --all | --ids id1,id2 | dialog [filters]
+Stats       stats [agents|projects|sources|throughput] | blockers-stats
+Search      search "query" [--all] | ask "question"
+Ops         sync-status | sync-trigger [--source id] [--restart] | linear-capacity | linear-stats
+            pulls [--stats] | ci [--stats] | pending | repos | sources
+Reference   labels | teams | users | milestones | cycles | documents | comments | saved-views | notifications
+Analytics   overview | flow | velocity | cycle-time | insights | activity | patterns | quality | meta
+Raw         get|post|patch|delete /api/path [--data '{...}'] [--admin]
+
+Full reference: ${base}/api-docs · ${base}/api (index) · ${base}/llms.txt`;
+}
