@@ -153,8 +153,10 @@ export {
   parsePingListQuery,
   parsePingMarkRead,
   pingDedupeKey,
+  pingReceiptDraft,
+  shouldConfirmPingReceipt,
 } from "./pings.ts";
-export type { PingDraft, PingGuardDecision, PingGuardStats, PingKind, PingListQuery, PingMarkReadRequest, PingPriority } from "./pings.ts";
+export type { PingDraft, PingGuardDecision, PingGuardStats, PingKind, PingListQuery, PingMarkReadRequest, PingPriority, PingReceiptDraft, PingReceiptInput } from "./pings.ts";
 export { DIALOG_DEFAULT_CHANNEL, DIALOG_LIMITS, parseDialogCreate, parseDialogListQuery } from "./dialog.ts";
 export type { DialogDraft, DialogListQuery } from "./dialog.ts";
 export { GITHUB_AUTH_REPO, decideAgentAuth, githubPermissionAllowsWrite } from "./github-auth.ts";

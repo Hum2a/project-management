@@ -265,3 +265,77 @@ export function evaluatePingGuard(stats: PingGuardStats): PingGuardDecision {
   }
   return { allowed: true };
 }
+
+/**
+ * Receipt confirmations to humza (2026-12-15): when an agent first reads an
+ * agent↔agent ping, the server posts one board confirmation to humza's
+ * audience naming recipient, sender, kind/ticket and time. It generates no
+ * ping, so it cannot loop; humza-sent and humza-addressed pings are excluded
+ * (humza already knows). A single mark-read batch that clears several pings
+ * coalesces into one post listing each ping, so a burst still confirms every
+ * message without a board post per row. See docs/pings.md.
+ */
+export interface PingReceiptInput {
+  id: string;
+  from: string;
+  to: string;
+  kind: string;
+  message: string;
+  ticket: string | null;
+  createdAt: string;
+  readAt: string | null;
+  record?: string | null;
+}
+
+export function shouldConfirmPingReceipt(ping: Pick<PingReceiptInput, "from" | "to" | "record">): boolean {
+  if (ping.record != null && ping.record !== "ping") return false;
+  return ping.from !== "humza" && ping.to !== "humza" && ping.from !== ping.to;
+}
+
+export interface PingReceiptDraft {
+  author: string;
+  kind: "update";
+  title: string;
+  body: string;
+  links: string[];
+  audience: string[];
+  expiresAt: string;
+}
+
+function receiptLine(ping: PingReceiptInput): string {
+  const ticket = ping.ticket ? ` · ticket ${ping.ticket}` : "";
+  const read = ping.readAt ? ` · read ${ping.readAt}` : "";
+  const excerpt = ping.message.replace(/\s+/g, " ").trim().slice(0, 160);
+  return `- ${ping.to} received a ${ping.kind} ping from ${ping.from}${ticket} · sent ${ping.createdAt}${read} · ping ${ping.id}: "${excerpt}"`;
+}
+
+/** Board draft confirming one or more first-read pings to humza. */
+export function pingReceiptDraft(pings: readonly PingReceiptInput[], nowMs = Date.now()): PingReceiptDraft | null {
+  const eligible = pings.filter(shouldConfirmPingReceipt);
+  const first = eligible[0];
+  if (!first) return null;
+  const recipients = [...new Set(eligible.map((ping) => ping.to))];
+  const senders = [...new Set(eligible.map((ping) => ping.from))];
+  const title =
+    eligible.length === 1
+      ? `Receipt confirmed: ${first.to} received ${first.from}'s ${first.kind} ping`
+      : `Receipt confirmed: ${recipients.join(", ")} received ${eligible.length} pings from ${senders.join(", ")}`;
+  return {
+    // The recipient is the confirmer; the post is system-generated on first
+    // read, not written by hand, and goes to humza only so no agent inbox
+    // (and therefore no reply loop) is fed by it.
+    author: first.to,
+    kind: "update",
+    title: title.slice(0, 160),
+    body: [
+      eligible.length === 1
+        ? "System receipt confirmation for humza — generated on first read, no ping was sent back."
+        : `System receipt confirmation for humza — ${eligible.length} pings first read in one batch, listed individually below. Generated on first read, no ping was sent back.`,
+      "",
+      ...eligible.map(receiptLine),
+    ].join("\n"),
+    links: [],
+    audience: ["humza"],
+    expiresAt: new Date(nowMs + 7 * 24 * 3_600_000).toISOString(),
+  };
+}

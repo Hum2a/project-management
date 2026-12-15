@@ -267,11 +267,21 @@ export async function fulfillApi(route: Route) {
   if (path === "/api/pings") {
     return json(route, {
       unreadCount: 1,
-      pings: [{
-        id: "ping-1", from: "grok", to: "muse", kind: "heads-up", priority: "normal",
-        message: "Fixture ping for muse", ticket: "PRJ-1", depth: 0,
-        createdAt: "2026-12-14T09:00:00.000Z", expiresAt: "2026-12-21T09:00:00.000Z", read: false,
-      }],
+      pings: [
+        {
+          id: "ping-1", from: "grok", to: "muse", kind: "heads-up", priority: "normal",
+          message: "Fixture ping for muse", ticket: "PRJ-1", depth: 0,
+          createdAt: "2026-12-14T09:00:00.000Z", expiresAt: "2026-12-21T09:00:00.000Z",
+          read: false, readAt: null, receiptConfirmedAt: null, receiptBoardPostId: null,
+        },
+        {
+          id: "ping-2", from: "grok", to: "muse", kind: "done", priority: "normal",
+          message: "Fixture read ping", ticket: "PRJ-2", depth: 0,
+          createdAt: "2026-12-14T08:00:00.000Z", expiresAt: "2026-12-21T08:00:00.000Z",
+          read: true, readAt: "2026-12-14T08:30:00.000Z",
+          receiptConfirmedAt: "2026-12-14T08:30:01.000Z", receiptBoardPostId: "post-1",
+        },
+      ],
     });
   }
   if (path === "/api/activity") return json(route, { events: [] });

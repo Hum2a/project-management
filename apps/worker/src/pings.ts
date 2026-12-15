@@ -2,6 +2,8 @@ import {
   PING_LIMITS,
   evaluatePingGuard,
   pingDedupeKey,
+  pingReceiptDraft,
+  shouldConfirmPingReceipt,
   type AgentAuth,
   type PingDraft,
   type PingListQuery,
@@ -26,6 +28,9 @@ export interface PingJson {
   expiresAt: string | null;
   read: boolean;
   readAt: string | null;
+  /** When the system board confirmation to humza was claimed (first read). */
+  receiptConfirmedAt: string | null;
+  receiptBoardPostId: string | null;
   /** ping = notification. log = mirrored dialog that never enters an inbox. */
   record: "ping" | "log";
   channel: string | null;
@@ -57,6 +62,8 @@ interface PingRow {
   created_at: unknown;
   expires_at: unknown;
   read_at: unknown;
+  receipt_confirmed_at?: unknown;
+  receipt_board_post_id?: unknown;
   record?: unknown;
   channel?: unknown;
   external_ref?: unknown;
@@ -65,7 +72,8 @@ interface PingRow {
 }
 
 const COLUMNS = `id, sender, recipient, kind, priority, message, ticket, chain_id,
-  parent_id, depth, created_at, expires_at, read_at, record, channel, external_ref, sender_login, auth_via`;
+  parent_id, depth, created_at, expires_at, read_at, receipt_confirmed_at, receipt_board_post_id,
+  record, channel, external_ref, sender_login, auth_via`;
 
 export function mapPing(row: PingRow): PingJson {
   const readAt = text(row.read_at);
@@ -85,6 +93,8 @@ export function mapPing(row: PingRow): PingJson {
     expiresAt: text(row.expires_at),
     read: readAt != null,
     readAt,
+    receiptConfirmedAt: text(row.receipt_confirmed_at),
+    receiptBoardPostId: text(row.receipt_board_post_id),
     record,
     channel: text(row.channel) ?? (record === "ping" ? "ping" : null),
     externalRef: text(row.external_ref),
@@ -198,8 +208,14 @@ export async function createPings(
   // A reply is the recipient acting on the parent, so the parent leaves their inbox.
   // History stays; this only sets read_at. Deduped replies mark it too.
   if (draft.replyTo && pings.length > 0) {
-    await sql`UPDATE agent_pings SET read_at = now()
-      WHERE id = ${draft.replyTo} AND recipient = ${draft.sender} AND read_at IS NULL AND record = 'ping'`;
+    const parentRows = await sql`UPDATE agent_pings SET read_at = now()
+      WHERE id = ${draft.replyTo} AND recipient = ${draft.sender} AND read_at IS NULL AND record = 'ping'
+      RETURNING ${sql.unsafe(COLUMNS)}`;
+    // Replying is a first read too: confirm receipt to humza (board only,
+    // never a ping back). Already-read parents were confirmed when read.
+    if (parentRows[0]) {
+      await confirmPingReceipts(sql, [mapPing(parentRows[0] as PingRow)]);
+    }
   }
 
   const firstRejected = rejected[0];
@@ -256,8 +272,83 @@ export async function pingInbox(sql: Sql, agent: string): Promise<{ agent: strin
   return { agent, count: unreadCount ?? pings.length, pings };
 }
 
-/** Passive read receipts: marking read never generates a ping back. */
-export async function markPingsRead(sql: Sql, request: PingMarkReadRequest): Promise<{ ok: true; agent: string; marked: number }> {
+export interface PingReceiptConfirmation {
+  pingIds: string[];
+  boardPostId: string;
+  title: string;
+}
+
+/** Confirmation posts per recipient per hour; batches coalesce into one. */
+export const RECEIPT_CONFIRMATION_POSTS_PER_HOUR = 30;
+
+/**
+ * Confirm first reads to humza on the board (audience: humza only).
+ * Exactly-once per ping: receipt_confirmed_at is claimed atomically, so a
+ * re-read or a concurrent mark-read cannot post twice. Several pings first
+ * read in one batch coalesce into a single post listing each one. This
+ * never creates a ping, so it cannot start a loop. A failed board post
+ * clears the claim, and the next mark-read for that ping retries — marking
+ * read itself never fails because a confirmation did.
+ */
+export async function confirmPingReceipts(
+  sql: Sql,
+  candidates: readonly PingJson[],
+): Promise<PingReceiptConfirmation[]> {
+  const eligible = candidates.filter((ping) => shouldConfirmPingReceipt(ping));
+  if (eligible.length === 0) return [];
+
+  const recipient = eligible[0]?.to ?? "";
+  const recent = await sql`SELECT count(DISTINCT receipt_board_post_id)::int AS count
+    FROM agent_pings
+    WHERE record = 'ping' AND recipient = ${recipient}
+      AND receipt_board_post_id IS NOT NULL
+      AND receipt_confirmed_at > now() - interval '1 hour'`;
+  if (Number(recent[0]?.count ?? 0) >= RECEIPT_CONFIRMATION_POSTS_PER_HOUR) return [];
+
+  const claimed: PingJson[] = [];
+  for (const ping of eligible) {
+    const rows = await sql`UPDATE agent_pings SET receipt_confirmed_at = now()
+      WHERE id = ${ping.id} AND record = 'ping'
+        AND read_at IS NOT NULL AND receipt_confirmed_at IS NULL
+      RETURNING read_at, receipt_confirmed_at`;
+    if (rows[0]) {
+      claimed.push({
+        ...ping,
+        read: true,
+        readAt: text(rows[0].read_at) ?? ping.readAt,
+        receiptConfirmedAt: text(rows[0].receipt_confirmed_at),
+      });
+    }
+  }
+  if (claimed.length === 0) return [];
+
+  const draft = pingReceiptDraft(claimed);
+  if (!draft) return [];
+  try {
+    const post = await createBoardPost(sql, draft);
+    if (!post) throw new Error("receipt confirmation board post was not stored");
+    await sql`UPDATE agent_pings SET receipt_board_post_id = ${post.id}
+      WHERE id IN (SELECT jsonb_array_elements_text(${JSON.stringify(claimed.map((ping) => ping.id))}::jsonb))`;
+    return [{ pingIds: claimed.map((ping) => ping.id), boardPostId: post.id, title: post.title }];
+  } catch (error) {
+    // Release the claim so a later mark-read retries the confirmation.
+    await sql`UPDATE agent_pings SET receipt_confirmed_at = NULL
+      WHERE id IN (SELECT jsonb_array_elements_text(${JSON.stringify(claimed.map((ping) => ping.id))}::jsonb))
+        AND receipt_board_post_id IS NULL`;
+    console.error("ping receipt confirmation failed", error instanceof Error ? error.message : String(error));
+    return [];
+  }
+}
+
+/**
+ * Mark read (passive: never generates a ping back) and, on first read of an
+ * agent-to-agent ping, confirm receipt to humza on the board. The candidate
+ * scan also retries confirmations whose board post previously failed.
+ */
+export async function markPingsRead(
+  sql: Sql,
+  request: PingMarkReadRequest,
+): Promise<{ ok: true; agent: string; marked: number; confirmations: PingReceiptConfirmation[] }> {
   const rows = request.all
     ? await sql`UPDATE agent_pings SET read_at = now()
         WHERE record = 'ping' AND recipient = ${request.agent} AND read_at IS NULL AND expires_at > now()
@@ -266,7 +357,23 @@ export async function markPingsRead(sql: Sql, request: PingMarkReadRequest): Pro
         WHERE record = 'ping' AND recipient = ${request.agent} AND read_at IS NULL AND expires_at > now()
           AND id IN (SELECT jsonb_array_elements_text(${JSON.stringify(request.pingIds)}::jsonb))
         RETURNING id`;
-  return { ok: true, agent: request.agent, marked: rows.length };
+  const candidates = request.all
+    ? await sql`SELECT ${sql.unsafe(COLUMNS)} FROM agent_pings
+        WHERE record = 'ping' AND recipient = ${request.agent}
+          AND read_at IS NOT NULL AND receipt_confirmed_at IS NULL
+          AND sender <> 'humza' AND recipient <> 'humza'
+        ORDER BY read_at ASC LIMIT ${PING_LIMITS.listMax}`
+    : await sql`SELECT ${sql.unsafe(COLUMNS)} FROM agent_pings
+        WHERE record = 'ping' AND recipient = ${request.agent}
+          AND read_at IS NOT NULL AND receipt_confirmed_at IS NULL
+          AND sender <> 'humza' AND recipient <> 'humza'
+          AND id IN (SELECT jsonb_array_elements_text(${JSON.stringify(request.pingIds)}::jsonb))
+        ORDER BY read_at ASC`;
+  const confirmations = await confirmPingReceipts(
+    sql,
+    candidates.map((row) => mapPing(row as PingRow)),
+  );
+  return { ok: true, agent: request.agent, marked: rows.length, confirmations };
 }
 
 /** Unread, unexpired blocked pings for one recipient, or every recipient when agent is null. */

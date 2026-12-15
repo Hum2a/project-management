@@ -80,6 +80,11 @@ await sql.query(`INSERT INTO agent_pings
   VALUES ('sample:ping:1', 'grok', 'muse', 'heads-up', 'normal', 'Seeded ping: sync cursor is caught up.', 'LAB-1',
     'sample:ping:chain', 0, 'sample:ping:1', '2026-12-14T09:00:00Z', now() + interval '7 days', 'ping', 'ping')`);
 await sql.query(`INSERT INTO agent_pings
+  (id, sender, recipient, kind, priority, message, ticket, chain_id, depth, dedupe_key, created_at, expires_at, read_at, receipt_confirmed_at, receipt_board_post_id, record, channel)
+  VALUES ('sample:ping:2', 'grok', 'muse', 'done', 'normal', 'Seeded read ping: receipt already confirmed.', 'LAB-2',
+    'sample:ping:chain:2', 0, 'sample:ping:2', '2026-12-14T08:00:00Z', now() + interval '7 days',
+    '2026-12-14T08:30:00Z', '2026-12-14T08:30:01Z', 'sample:board:muse', 'ping', 'ping')`);
+await sql.query(`INSERT INTO agent_pings
   (id, sender, recipient, kind, priority, message, ticket, chain_id, depth, dedupe_key, created_at, expires_at, record, channel)
   VALUES ('sample:ping:log:1', 'muse', 'grok', 'log', 'normal', $1, NULL, 'sample:dialog:chain', 0, 'sample:dialog:1',
     '2026-12-14T10:00:00Z', NULL, 'log', 'grok-bot-direct')`,

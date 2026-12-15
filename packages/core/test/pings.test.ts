@@ -190,3 +190,47 @@ describe("ping loop simulation", () => {
     expect(tripped || sent <= PING_LIMITS.pairPer10Min * 2).toBe(true);
   });
 });
+
+describe("receipt confirmations to humza", () => {
+  const base = {
+    id: "ping-1",
+    from: "grok",
+    to: "muse",
+    kind: "review-request",
+    message: "please review the capacity pill",
+    ticket: "PRJ-9",
+    createdAt: "2026-12-15T09:48:00.000Z",
+    readAt: "2026-12-15T09:52:00.000Z",
+    record: "ping",
+  };
+
+  it("only confirms agent-to-agent pings", async () => {
+    const { shouldConfirmPingReceipt } = await import("../src/pings.ts");
+    expect(shouldConfirmPingReceipt(base)).toBe(true);
+    expect(shouldConfirmPingReceipt({ ...base, from: "humza" })).toBe(false);
+    expect(shouldConfirmPingReceipt({ ...base, to: "humza" })).toBe(false);
+    expect(shouldConfirmPingReceipt({ ...base, record: "log" })).toBe(false);
+  });
+
+  it("drafts a humza-only board post naming recipient, sender, kind, ticket and time", async () => {
+    const { pingReceiptDraft } = await import("../src/pings.ts");
+    const draft = pingReceiptDraft([base], Date.parse("2026-12-15T09:52:00.000Z"));
+    expect(draft).toMatchObject({ author: "muse", kind: "update", audience: ["humza"] });
+    expect(draft?.title).toContain("muse received grok's review-request ping");
+    expect(draft?.body).toContain("ticket PRJ-9");
+    expect(draft?.body).toContain("read 2026-12-15T09:52:00.000Z");
+    expect(draft?.body).toContain("no ping was sent back");
+  });
+
+  it("coalesces a burst into one post listing every ping", async () => {
+    const { pingReceiptDraft } = await import("../src/pings.ts");
+    const draft = pingReceiptDraft(
+      [base, { ...base, id: "ping-2", kind: "done", ticket: null, message: "second" }],
+      Date.parse("2026-12-15T09:52:00.000Z"),
+    );
+    expect(draft?.title).toContain("received 2 pings from grok");
+    expect(draft?.body).toContain("ping ping-1");
+    expect(draft?.body).toContain("ping ping-2");
+    expect(pingReceiptDraft([{ ...base, from: "humza" }])).toBeNull();
+  });
+});
