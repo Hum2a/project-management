@@ -507,8 +507,13 @@ export function ticketLinkRetarget(linkIds: readonly string[]): Statement[] {
       params: [ids],
     },
     {
+      // Canonicalise id along with to_ticket: id encodes the tuple
+      // (`from|to|type|detected_by`), so leaving the display-id form behind
+      // makes the next sync's regenerated link collide on ticket_links_pkey
+      // (same id, different tuple -> the tuple ON CONFLICT never fires).
       text: `UPDATE ticket_links AS l
-        SET to_ticket = i.id
+        SET to_ticket = i.id,
+            id = l.from_ticket || '|' || i.id || '|' || l.link_type || '|' || l.detected_by
         FROM issues AS i
         WHERE ${scope}
           AND i.display_id = l.to_ticket
@@ -516,11 +521,44 @@ export function ticketLinkRetarget(linkIds: readonly string[]): Statement[] {
           AND NOT EXISTS (
             SELECT 1 FROM ticket_links AS other
             WHERE other.id <> l.id
-              AND other.from_ticket = l.from_ticket
-              AND other.to_ticket = i.id
-              AND other.link_type = l.link_type
-              AND other.detected_by = l.detected_by
+              AND (other.id = l.from_ticket || '|' || i.id || '|' || l.link_type || '|' || l.detected_by
+                OR (other.from_ticket = l.from_ticket
+                  AND other.to_ticket = i.id
+                  AND other.link_type = l.link_type
+                  AND other.detected_by = l.detected_by))
           )`,
+      params: [ids],
+    },
+  ];
+}
+
+/**
+ * Heal rows retargeted before ids were canonicalised: their id still encodes
+ * the old display-id target while to_ticket holds the real issue id. Scoped to
+ * incoming link ids (the only rows an insert can collide with on the pkey).
+ * A stale row whose canonical id is already taken is a duplicate: remove it.
+ * Otherwise rename it to the canonical id so the insert + retarget cycle is
+ * idempotent instead of aborting every sync on ticket_links_pkey.
+ */
+export function ticketLinkIdRepair(linkIds: readonly string[]): Statement[] {
+  if (linkIds.length === 0) return [];
+  const ids = JSON.stringify([...new Set(linkIds)]);
+  const scope = `l.id IN (SELECT value FROM jsonb_array_elements_text($1::jsonb))`;
+  const canonical = `l.from_ticket || '|' || l.to_ticket || '|' || l.link_type || '|' || l.detected_by`;
+  return [
+    {
+      text: `DELETE FROM ticket_links AS l
+        WHERE ${scope}
+          AND l.id <> ${canonical}
+          AND EXISTS (SELECT 1 FROM ticket_links AS other WHERE other.id = ${canonical})`,
+      params: [ids],
+    },
+    {
+      text: `UPDATE ticket_links AS l
+        SET id = ${canonical}
+        WHERE ${scope}
+          AND l.id <> ${canonical}
+          AND NOT EXISTS (SELECT 1 FROM ticket_links AS other WHERE other.id = ${canonical})`,
       params: [ids],
     },
   ];
@@ -746,10 +784,17 @@ export function statementsFor(change: ChangeSet): Statement[] {
       change.githubPending.map(githubRow),
       ["repo", "number"],
     ),
+    ...ticketLinkIdRepair(change.ticketLinks.map((link) => link.id)),
     jsonStatement(
       `INSERT INTO ticket_links (id, from_ticket, to_ticket, link_type, detected_by, confidence, manual, suppressed)
        SELECT id, from_ticket, to_ticket, link_type, detected_by, COALESCE(confidence, 1), COALESCE(manual, false), COALESCE(suppressed, false)
        FROM jsonb_to_recordset($1::jsonb) AS x(id text, from_ticket text, to_ticket text, link_type text, detected_by text, confidence double precision, manual boolean, suppressed boolean)
+       WHERE NOT EXISTS (
+         SELECT 1 FROM ticket_links AS existing
+         WHERE existing.id = x.id
+           AND (existing.from_ticket, existing.to_ticket, existing.link_type, existing.detected_by)
+             IS DISTINCT FROM (x.from_ticket, x.to_ticket, x.link_type, x.detected_by)
+       )
        ON CONFLICT (from_ticket, to_ticket, link_type, detected_by) DO UPDATE SET
          confidence = EXCLUDED.confidence
        WHERE ticket_links.manual = false AND ticket_links.suppressed = false`,

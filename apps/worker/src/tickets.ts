@@ -1434,7 +1434,7 @@ export async function importPending(sql: Sql, limit = 100): Promise<ImportPendin
          INSERT INTO ticket_links (id, from_ticket, to_ticket, link_type, detected_by, confidence, manual, suppressed)
          SELECT x.id, x.from_ticket, x.to_ticket, 'references', 'github-pending-import', 1, false, false
          FROM jsonb_to_recordset($3::jsonb) AS x(id text, from_ticket text, to_ticket text)
-         ON CONFLICT (from_ticket, to_ticket, link_type, detected_by) DO NOTHING
+         ON CONFLICT DO NOTHING -- pkey or tuple: either way the link already exists
          RETURNING id
        ),
        new_events AS (
@@ -1852,7 +1852,7 @@ export async function importLinear(sql: Sql, options: ImportLinearOptions = {}):
          INSERT INTO ticket_links (id, from_ticket, to_ticket, link_type, detected_by, confidence, manual, suppressed)
          SELECT x.id, x.from_ticket, x.to_ticket, 'references', 'linear-import', 1, false, false
          FROM jsonb_to_recordset($3::jsonb) AS x(id text, from_ticket text, to_ticket text)
-         ON CONFLICT (from_ticket, to_ticket, link_type, detected_by) DO NOTHING
+         ON CONFLICT DO NOTHING -- pkey or tuple: either way the link already exists
          RETURNING id
        ),
        new_relations AS (

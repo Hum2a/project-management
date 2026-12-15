@@ -1171,9 +1171,18 @@ app.post("/api/links", async (c) => {
   if (!fromTicket || !toTicket) return c.json({ error: "fromTicket and toTicket are required" }, 400);
   const id = `${fromTicket}|${toTicket}|${linkType}|manual`;
   const sql = getSql(c.env.DATABASE_URL);
-  await sql`INSERT INTO ticket_links (id, from_ticket, to_ticket, link_type, detected_by, confidence, manual, suppressed)
-    VALUES (${id}, ${fromTicket}, ${toTicket}, ${linkType}, 'manual', 1, true, false)
-    ON CONFLICT (from_ticket, to_ticket, link_type, detected_by) DO UPDATE SET manual = true, suppressed = false`;
+  // An existing row may carry this id with a retargeted to_ticket (or this
+  // tuple under a stale id); ON CONFLICT on one key alone would raise on the
+  // other. Update whichever form exists, else insert idempotently.
+  const updated = await sql`UPDATE ticket_links SET manual = true, suppressed = false
+    WHERE id = ${id}
+       OR (from_ticket = ${fromTicket} AND to_ticket = ${toTicket} AND link_type = ${linkType} AND detected_by = 'manual')
+    RETURNING id`;
+  if (updated.length === 0) {
+    await sql`INSERT INTO ticket_links (id, from_ticket, to_ticket, link_type, detected_by, confidence, manual, suppressed)
+      VALUES (${id}, ${fromTicket}, ${toTicket}, ${linkType}, 'manual', 1, true, false)
+      ON CONFLICT DO NOTHING`;
+  }
   return c.json({ ok: true, id });
 });
 

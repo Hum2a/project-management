@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { statementsFor } from "../src/sql.ts";
+import { statementsFor, ticketLinkIdRepair, ticketLinkRetarget } from "../src/sql.ts";
 import { emptyChangeSet } from "../src/types.ts";
 
 describe("batched upserts", () => {
@@ -104,5 +104,44 @@ describe("batched upserts", () => {
     expect(remove?.text).toContain("EXISTS");
     expect(statements.some((statement) => statement.text.includes("l.to_ticket = i.display_id OR l.to_ticket = i.id"))).toBe(false);
     expect(String(update?.params[0])).toContain("linear:MUD-134");
+  });
+
+  it("canonicalises the link id when retargeting so re-sync cannot hit ticket_links_pkey", () => {
+    const [remove, update] = ticketLinkRetarget(["from|linear:MUD-134|references|pr_body"]);
+    expect(remove?.text).toContain("DELETE FROM ticket_links");
+    // id encodes the tuple; it must move with to_ticket or the next sync
+    // regenerates the display-id id against a different tuple and the pkey
+    // conflict aborts the whole changeset (PRJ-604).
+    expect(update?.text).toContain("id = l.from_ticket || '|' || i.id");
+    expect(update?.text).toContain("other.id = l.from_ticket");
+  });
+
+  it("repairs stale retargeted ids before inserting links, and guards the insert on the pkey", () => {
+    const change = emptyChangeSet();
+    change.ticketLinks.push({
+      id: "from|linear:MUD-134|references|pr_body",
+      fromTicket: "from",
+      toTicket: "linear:MUD-134",
+      linkType: "references",
+      detectedBy: "pr_body",
+      confidence: 1,
+      manual: false,
+      suppressed: false,
+    });
+    const statements = statementsFor(change);
+    const insertAt = statements.findIndex((statement) => statement.text.includes("INSERT INTO ticket_links"));
+    const repairAt = statements.findIndex((statement) => statement.text.includes("SET id = l.from_ticket"));
+    const dedupeAt = statements.findIndex(
+      (statement) => statement.text.includes("DELETE FROM ticket_links") && statement.text.includes("l.id <>"),
+    );
+    expect(insertAt).toBeGreaterThan(-1);
+    expect(dedupeAt).toBeGreaterThan(-1);
+    expect(repairAt).toBeGreaterThan(dedupeAt);
+    expect(repairAt).toBeLessThan(insertAt);
+    // Even if a stale row slips past repair, the insert skips pkey collisions
+    // instead of aborting the sync.
+    expect(statements[insertAt]?.text).toContain("existing.id = x.id");
+    expect(statements[insertAt]?.text).toContain("IS DISTINCT FROM");
+    expect(ticketLinkIdRepair([])).toEqual([]);
   });
 });
