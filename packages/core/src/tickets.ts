@@ -536,8 +536,8 @@ export function parseTicketPatch(input: unknown, tokenAgent: string): TicketResu
     if (!body.ok) return body;
     patch.body = body.value;
   }
-  const agentRaw = record.agent ?? record.agentKey ?? record.assignee;
-  if (agentRaw === null && ("agent" in record || "agentKey" in record || "assignee" in record)) {
+  const agentRaw = "agent" in record ? record.agent : "agentKey" in record ? record.agentKey : record.assignee;
+  if (agentRaw === null) {
     patch.agent = null;
   } else if (agentRaw != null) {
     const parsed = ticketAgentKey(typeof agentRaw === "string" ? agentRaw : "");

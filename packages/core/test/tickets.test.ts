@@ -83,6 +83,7 @@ describe("ticket patch and comment validation", () => {
     expect(parseTicketPatch({ status: "in-review", blockedBy: ["MUD-12", "PRJ-1"] }, "muse"))
       .toMatchObject({ ok: true, value: { status: "in_review", blockedBy: ["MUD-12", "PRJ-1"] } });
     expect(parseTicketPatch({ blockedBy: [] }, "muse")).toMatchObject({ ok: true, value: { blockedBy: [] } });
+    expect(parseTicketPatch({ agent: null }, "muse")).toMatchObject({ ok: true, value: { agent: null } });
     expect(parseTicketPatch({}, "muse")).toMatchObject({ ok: false, status: 400 });
     expect(parseTicketPatch({ agent: "not-a-bot" }, "muse")).toMatchObject({ ok: false, status: 400 });
   });
