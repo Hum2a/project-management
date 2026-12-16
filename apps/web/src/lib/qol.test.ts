@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DECISION_TEMPLATES,
   contextAction,
   extractTicketRefs,
   filterInboxQol,
@@ -217,5 +218,18 @@ describe("parseTicketContext", () => {
 
   it("rejects error payloads", () => {
     expect(parseTicketContext({ error: "not found" }, normalizeTicketRef("ADE-66")!)).toBeNull();
+  });
+});
+
+describe("decision templates + channels (PRJ-704)", () => {
+  it("approve/reject/default/defer templates are complete", () => {
+    expect(DECISION_TEMPLATES.map((t) => t.label)).toEqual(["Approve", "Reject", "Use your default", "Defer"]);
+    for (const template of DECISION_TEMPLATES) expect(template.body.length).toBeGreaterThan(10);
+  });
+
+  it("ticket-channel items need a decision even when from yourself", () => {
+    expect(needsDecision({ id: "t1", channel: "ticket", from: "humza" } as never)).toBe(true);
+    expect(needsDecision({ id: "p1", kind: "blocked", message: "Your ticket ADE-66 is blocking 1 open ticket: ADE-70." })).toBe(true);
+    expect(needsDecision({ id: "p2", kind: "review-request" })).toBe(true);
   });
 });

@@ -11,7 +11,9 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:16
+        # ECR public mirror of the official image: Docker Hub pulls
+        # were failing unauthorized in CI on 2026-12-16 (PRJ-704).
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: pm
           POSTGRES_PASSWORD: pm

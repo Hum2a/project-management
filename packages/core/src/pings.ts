@@ -61,6 +61,8 @@ export interface PingDraft {
   ticket?: string | null;
   replyTo: string | null;
   expiresAt: string;
+  /** Sender was in the recipient list and was stripped (PRJ-704). */
+  suppressedSelf?: boolean;
 }
 
 export interface PingListQuery {
@@ -122,8 +124,15 @@ export function parsePingCreate(input: unknown, tokenAgent: string, nowMs = Date
     return { ok: false, status: 400, error: "to is required" };
   }
   // With replyTo and no explicit recipients, the worker replies to the
-  // parent ping's sender. Self-pings are never allowed either way.
-  if (recipients.includes(sender)) return { ok: false, status: 400, error: "cannot ping yourself" };
+  // parent ping's sender. Self-pings are never sent: sole-self is a
+  // 400 here (the worker records it as a ticket comment instead when a
+  // ticket ref is present, PRJ-704); self among others is stripped.
+  let suppressedSelf = false;
+  if (recipients.includes(sender)) {
+    if (recipients.length === 1) return { ok: false, status: 400, error: "cannot ping yourself" };
+    recipients = recipients.filter((recipient) => recipient !== sender);
+    suppressedSelf = true;
+  }
 
   const kind = typeof record.kind === "string" ? record.kind : "heads-up";
   if (!PING_KINDS.includes(kind as PingKind)) return { ok: false, status: 400, error: "invalid kind" };
@@ -162,7 +171,7 @@ export function parsePingCreate(input: unknown, tokenAgent: string, nowMs = Date
 
   return {
     ok: true,
-    value: { sender, recipients, broadcast, kind: kind as PingKind, priority: priority as PingPriority, message, ticket, replyTo, expiresAt },
+    value: { sender, recipients, broadcast, kind: kind as PingKind, priority: priority as PingPriority, message, ticket, replyTo, expiresAt, suppressedSelf },
   };
 }
 

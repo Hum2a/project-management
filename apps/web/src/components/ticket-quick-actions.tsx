@@ -10,6 +10,7 @@ import { TICKET_AGENTS, TICKET_PRIORITIES, TICKET_STATUSES, writeAuthError } fro
 import { agentLabel } from "@/lib/agents";
 import { ApiError, api } from "@/lib/api";
 import { useRefresh } from "@/lib/refresh";
+import { planPingPerson } from "@/lib/item-actions";
 import { ticketAgentPrompt } from "@/lib/ticket-prompt";
 import type { IssueDetail } from "@/lib/types";
 
@@ -29,7 +30,7 @@ async function copyText(text: string, done: string) {
  */
 export function TicketQuickActions({ issue }: { issue: IssueDetail }) {
   const native = issue.native;
-  const { signedIn, headers, openSignIn } = useWriteAuth();
+  const { signedIn, headers, openSignIn, identity } = useWriteAuth();
   const { refresh } = useRefresh();
   const [status, setStatus] = useState(native?.status ?? "todo");
   const [agent, setAgent] = useState(issue.agentKey ?? "muse");
@@ -68,6 +69,10 @@ export function TicketQuickActions({ issue }: { issue: IssueDetail }) {
     .map((attachment) => attachment.url as string);
 
   async function pingAssignee() {
+    if (planPingPerson(identity?.agent ?? null, agent).action === "suppress-self") {
+      toast.success("That's you — no need to ping yourself.");
+      return;
+    }
     if (!signedIn) {
       openSignIn();
       return;

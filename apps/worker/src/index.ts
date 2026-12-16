@@ -116,7 +116,7 @@ import {
   setNotificationRule,
   storeWeek,
 } from "./narratives.ts";
-import { filterInbox, filterProjects, parseInboxQuery, parseProjectListQuery, parseUnblockBody, planUnblock, ticketAgentPrompt } from "@pm/core";
+import { filterInbox, filterProjects, parseInboxQuery, parseProjectListQuery, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
 import { ANALYTICS_METRICS, ANALYTICS_QUERY, analyticsMetric, computeAchievements, isMonday, mondayOf, parsePreferencesPatch, projectCharts, widenProjectIssues } from "@pm/core";
 import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
@@ -145,6 +145,7 @@ import {
 } from "./idempotency.ts";
 import {
   TicketError,
+  addIssueComment,
   addTicketComment,
   bulkPatchTickets,
   createTicket,
@@ -725,14 +726,75 @@ app.post("/api/pings/read", (c) => agentWrite(c, "ping-read", 40, async (sql, ag
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   return { status: 200, body: await markPingsRead(sql, parsed.value) };
 }));
+
+/**
+ * PRJ-704 defence in depth: a sole-self ping/dialog carrying a ticket
+ * ref (e.g. an old/cached UI approving your own Linear ticket) records
+ * the decision as a ticket comment and marks the replied-to ping read,
+ * instead of failing with "cannot message yourself". Returns null when
+ * suppression does not apply (caller keeps the original error).
+ */
+async function recordSelfDecision(
+  sql: ReturnType<typeof getSql>,
+  agent: string,
+  auth: AgentAuth,
+  body: unknown,
+): Promise<{ status: number; body: unknown } | null> {
+  const record = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
+  const rawTo = record.to ?? record.recipients ?? record.recipient;
+  const list = rawTo == null ? [] : Array.isArray(rawTo) ? rawTo : [rawTo];
+  const recipients = list
+    .map((item) => boardAgentKey(typeof item === "string" ? item : ""))
+    .filter((item): item is string => Boolean(item));
+  const message = typeof record.message === "string" ? record.message : "";
+  let ticket = typeof (record.ticket ?? record.ticketRef) === "string"
+    ? String(record.ticket ?? record.ticketRef)
+    : null;
+  const replyTo = typeof (record.replyTo ?? record.reply_to) === "string"
+    ? String(record.replyTo ?? record.reply_to)
+    : null;
+  // Replying to your own ping with no explicit recipient/ticket: the
+  // parent ping's ticket is where the decision belongs.
+  if (!ticket && replyTo) {
+    const parent = await getPing(sql, replyTo).catch(() => null);
+    ticket = parent?.ticket ?? null;
+    if (recipients.length === 0 && parent?.from) recipients.push(parent.from);
+  }
+  const plan = planSelfMessageSuppression({ identity: agent, recipients, ticketRef: ticket, message });
+  if (plan.action !== "record-comment" || !ticket) return null;
+  try {
+    const comment = await addIssueComment(sql, ticket, plan.message, auth);
+    if (replyTo) {
+      await markPingsRead(sql, { agent, all: false, pingIds: [replyTo] }).catch(() => undefined);
+    }
+    return {
+      status: 200,
+      body: { ok: true, suppressedSelf: true, recordedOn: comment.key, comment, pings: [], messages: [], rejected: [] },
+    };
+  } catch (error) {
+    if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
+    throw error;
+  }
+}
+
 app.post("/api/pings", (c) => agentWrite(c, "ping-post", 20, async (sql, agent, body, auth) => {
   const parsed = parsePingCreate(body, agent);
-  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  if (!parsed.ok) {
+    if (parsed.error === "cannot ping yourself") {
+      const recorded = await recordSelfDecision(sql, agent, auth, body);
+      if (recorded) return recorded;
+    }
+    return { status: parsed.status, body: { error: parsed.error } };
+  }
   try {
     const result = await createPings(sql, parsed.value, auth);
     const created = result.pings.some((ping) => !ping.deduped);
-    return { status: created ? 201 : 200, body: result };
+    return { status: created ? 201 : 200, body: { ...result, suppressedSelf: parsed.value.suppressedSelf ?? false } };
   } catch (error) {
+    if (error instanceof PingError && error.message === "cannot ping yourself") {
+      const recorded = await recordSelfDecision(sql, agent, auth, body);
+      if (recorded) return recorded;
+    }
     if (error instanceof PingError) return { status: error.status, body: { error: error.message } };
     throw error;
   }
@@ -997,11 +1059,17 @@ app.get("/api/dialog", (c) => {
 });
 app.post("/api/dialog", (c) => agentWrite(c, "dialog-post", 120, async (sql, agent, body, auth) => {
   const parsed = parseDialogCreate(body, agent);
-  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  if (!parsed.ok) {
+    if (parsed.error === "cannot message yourself") {
+      const recorded = await recordSelfDecision(sql, agent, auth, body);
+      if (recorded) return recorded;
+    }
+    return { status: parsed.status, body: { error: parsed.error } };
+  }
   try {
     const result = await createDialog(sql, parsed.value, auth);
     const created = result.messages.some((message) => !message.deduped);
-    return { status: created ? 201 : 200, body: result };
+    return { status: created ? 201 : 200, body: { ...result, suppressedSelf: parsed.value.suppressedSelf ?? false } };
   } catch (error) {
     if (error instanceof PingError) return { status: error.status, body: { error: error.message } };
     throw error;
@@ -2011,6 +2079,19 @@ app.get("/api/blockers/stats", (c) => withDb(c, (sql) => blockersStats(sql)));
 app.get("/api/issues/:id/comments", (c) =>
   dbJson(c, async (sql) => (await issueComments(sql, c.req.param("id"))) ?? { error: "not found" }),
 );
+// PRJ-704: record a comment/decision on any unified issue (Linear,
+// GitHub or PRJ). Stored in Projects; does not write back upstream.
+app.post("/api/issues/:id/comments", (c) => agentWrite(c, "issue-comment", 60, async (sql, agent, body, auth) => {
+  const parsed = parseTicketComment(body, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  try {
+    const comment = await addIssueComment(sql, c.req.param("id"), parsed.value.body, auth);
+    return { status: 201, body: comment };
+  } catch (error) {
+    if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
+    throw error;
+  }
+}, TICKET_LIMITS.payloadBytes));
 app.get("/api/issues/:id/relations", (c) =>
   dbJson(c, async (sql) => (await issueRelations(sql, c.req.param("id"))) ?? { error: "not found" }),
 );

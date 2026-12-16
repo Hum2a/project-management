@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { BOARD_AGENTS, BOARD_KINDS, type BoardAudience, type BoardKind } from "@pm/core";
+import { BOARD_AGENTS, BOARD_KINDS, planPingPerson, type BoardAudience, type BoardKind } from "@pm/core";
 import { AtSign, CheckCheck, ChevronDown, ChevronUp, Link2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { AgentMark } from "@/components/agent-mark";
@@ -340,7 +340,12 @@ function BoardCard({
     }
   }
 
+  const pingPlan = planPingPerson(auth.identity?.agent ?? null, post.author);
   async function pingAuthor() {
+    if (pingPlan.action === "suppress-self") {
+      toast.success("That's your own post — no need to ping yourself.");
+      return;
+    }
     if (!auth.signedIn) {
       toast.error("Sign in to write first.");
       auth.openSignIn();
@@ -398,7 +403,7 @@ function BoardCard({
           ) : null}
           <span className="ml-auto flex flex-wrap gap-1">
             <Button size="sm" variant="ghost" disabled={pingBusy} onClick={() => void pingAuthor()}>
-              <AtSign className="size-3.5" /> Ping author
+              <AtSign className="size-3.5" /> {pingPlan.action === "suppress-self" && auth.signedIn ? "Your post" : "Ping author"}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => void copyLink()}>
               <Link2 className="size-3.5" /> Copy link
@@ -424,6 +429,7 @@ function BoardCard({
               itemId={`board:${post.id}`}
               boardId={post.id}
               from={post.author}
+              channel="board"
               ticketRef={firstTicket?.raw ?? null}
               title={post.title}
               body={post.body}

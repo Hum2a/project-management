@@ -42,7 +42,10 @@ describe("parsePingCreate", () => {
   it("rejects self-pings, including via alias", () => {
     expect(parsePingCreate({ to: "muse", message: "hi" }, "muse", NOW)).toMatchObject({ ok: false, status: 400 });
     expect(parsePingCreate({ to: "turtwig", message: "hi" }, "muse", NOW)).toMatchObject({ ok: false, status: 400 });
-    expect(parsePingCreate({ to: ["dot", "muse"], message: "hi" }, "muse", NOW)).toMatchObject({ ok: false, status: 400 });
+    // PRJ-704: self among others is stripped, others still get the ping.
+    const stripped = parsePingCreate({ to: ["dot", "muse"], message: "hi" }, "muse", NOW);
+    expect(stripped.ok && stripped.value.recipients).toEqual(["dot"]);
+    expect(stripped.ok && stripped.value.suppressedSelf).toBe(true);
   });
 
   it("caps fan-out and reserves broadcast for humza", () => {

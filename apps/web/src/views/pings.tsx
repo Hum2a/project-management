@@ -489,6 +489,7 @@ function PingCard({
             itemId={`ping:${ping.id}`}
             pingId={ping.id}
             from={ping.from}
+            channel="ping"
             ticketRef={ping.ticket}
             title={headline ?? ping.message.slice(0, 120)}
             body={ping.message}
@@ -510,6 +511,7 @@ function PingCard({
               itemId={`ping:${ping.id}`}
               pingId={ping.id}
               from={ping.from}
+              channel="ping"
               ticketRef={ping.ticket}
               title={headline ?? ping.message.slice(0, 120)}
               body={ping.message}
@@ -538,6 +540,10 @@ function ComposePing() {
   async function submit() {
     if (!message.trim()) {
       setStatus("Write a short actionable message first.");
+      return;
+    }
+    if (identity?.agent && to === identity.agent) {
+      setStatus("That's you — pings to yourself are suppressed; record it on the ticket instead.");
       return;
     }
     if (!signedIn) {

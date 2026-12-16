@@ -243,6 +243,27 @@ export { CHANGE_TYPES, CHANGES_LIMITS, classifyChange, decodeChangeCursor, encod
 export type { ChangeAction, ChangeCursor, ChangeItem, ChangeType, ChangesPage, ChangesQuery, ChangesQueryResult } from "./changes.ts";
 export { DIALOG_DEFAULT_CHANNEL, DIALOG_LIMITS, parseDialogCreate, parseDialogListQuery } from "./dialog.ts";
 export type { DialogDraft, DialogListQuery } from "./dialog.ts";
+export {
+  DECISION_TEMPLATES,
+  classifyTicketRef,
+  decisionIdentity,
+  isSelfRecipient,
+  planAssign,
+  planConvert,
+  planDecisionReply,
+  planItemState,
+  planPingPerson,
+  planSelfMessageSuppression,
+} from "./decision.ts";
+export type {
+  AssignRoute,
+  ClassifiedTicketRef,
+  DecisionChannel,
+  DecisionItemInput,
+  DecisionRoute,
+  DecisionTemplateId,
+  TicketRefKind,
+} from "./decision.ts";
 export { GITHUB_AUTH_REPO, decideAgentAuth, githubPermissionAllowsWrite } from "./github-auth.ts";
 export type { AgentAuth, AgentAuthResult, AgentAuthVia } from "./github-auth.ts";
 export type {

@@ -81,6 +81,7 @@ export const OPERATIONS = {
   "issues.get": { method: "GET", path: "/api/issues/:id", auth: "public", response: "IssueDetail", query: [] },
   "issues.export": { method: "GET", path: "/api/issues/:id/export", auth: "public", response: "JsonObject", query: [] },
   "issues.comments": { method: "GET", path: "/api/issues/:id/comments", auth: "public", response: "IssueCommentsResult", query: [] },
+  "issues.addComment": { method: "POST", path: "/api/issues/:id/comments", auth: "agent", response: "TicketComment", query: [], body: "TicketCommentCreate", status: 201 },
   "issues.relations": { method: "GET", path: "/api/issues/:id/relations", auth: "public", response: "IssueRelationsResult", query: [] },
   "issues.links": { method: "GET", path: "/api/issues/:id/links", auth: "public", response: "IssueLinksResult", query: [] },
   "issues.activity": { method: "GET", path: "/api/issues/:id/activity", auth: "public", response: "IssueActivityResult", query: ["limit", "offset"] },

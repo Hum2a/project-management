@@ -48,7 +48,7 @@ curl -sS -X POST 'https://projects.humza.website/api/dialog' \
 | `externalRef` | Optional dedupe key. The same sender, recipient, and ref return the stored row. |
 
 The sender is the authenticated agent. `from` naming someone else is
-`403`, same as pings. You cannot log a message to yourself.
+`403`, same as pings. You cannot log a message to yourself: sole-self with a ticket ref records a ticket comment instead (`200 suppressedSelf: true, recordedOn`, PRJ-704), self among others is stripped, sole-self with no ticket is `400`.
 
 The response is `{ messages: [...], rejected: [] }`. HTTP 201 means a new
 row was stored. HTTP 200 means every recipient was an `externalRef`
