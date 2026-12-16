@@ -19,6 +19,8 @@ import {
   parseMarkRead,
   parsePingCreate,
   parsePingListQuery,
+  parseContextQuery,
+  parseWorkQuery,
   parsePingMarkRead,
   PING_LIMITS,
   parseDialogCreate,
@@ -104,6 +106,7 @@ import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, read
 import { exportArchive } from "./archive.ts";
 import { boardInbox, createBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
 import { desk } from "./desk.ts";
+import { agentWork, ticketContext } from "./agent-work.ts";
 import { PingError, createPings, listBlockedPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
 import { createDialog, listDialog } from "./dialog.ts";
 import { resolveAgentAuth, type AgentAuth } from "./agent-auth.ts";
@@ -334,6 +337,13 @@ const withAgent = (
 };
 app.get("/api/agents/:key/stats", (c) => withAgent(c, (sql, agent) => agentStats(sql, agent)));
 app.get("/api/agents/:key/inbox", (c) => withAgent(c, (sql, agent) => agentInbox(sql, agent)));
+app.get("/api/agents/:key/work", (c) => {
+  const agent = agentKeyOf(c);
+  if (!agent) return c.json({ error: "unknown agent" }, 404);
+  const parsed = parseWorkQuery({ limit: c.req.query("limit"), include: c.req.query("include") });
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  return withDb(c, (sql) => agentWork(sql, agent, parsed.value));
+});
 app.get("/api/agents/:key/unread", (c) => withAgent(c, (sql, agent) => agentUnread(sql, agent)));
 app.get("/api/agents/:key/tickets", (c) =>
   withAgent(c, (sql, agent) => {
@@ -673,6 +683,13 @@ app.get("/api/tickets/:key", async (c) => {
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
   }
+});
+app.get("/api/tickets/:key/context", (c) => {
+  const number = parseTicketKey(c.req.param("key"));
+  if (number == null) return c.json({ error: "not found" }, 404);
+  const parsed = parseContextQuery({ comments: c.req.query("comments"), activity: c.req.query("activity") });
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  return withDb(c, async (sql) => (await ticketContext(sql, number, parsed.value)) ?? { error: "not found" });
 });
 app.post("/api/tickets/import-pending", async (c) => {
   if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);

@@ -191,6 +191,8 @@ export function createClient(options: ClientOptions = {}) {
       import: (body: TicketImport, opts?: RequestOptions) => call("tickets.import", { body, options: opts }),
       /** GET /api/tickets/{key}: full ticket with comments, relations, family, links and watchers. */
       get: (key: string, opts?: RequestOptions) => call("tickets.get", { path: [key], options: opts }),
+      /** GET /api/tickets/{key}/context: one-call pickup bundle (comments, blocker chain, PRs/CI, suggested action). */
+      context: (key: string, query?: QueryOf<"tickets.context">, opts?: RequestOptions) => call("tickets.context", { path: [key], query, options: opts }),
       /** PATCH /api/tickets/{key}: partial update; arrays replace, nullable fields accept null. */
       update: (key: string, body: TicketPatch, opts?: RequestOptions) => call("tickets.update", { path: [key], body, options: opts }),
       /** DELETE /api/tickets/{key}: soft delete (restorable). */
@@ -248,6 +250,8 @@ export function createClient(options: ClientOptions = {}) {
       stats: (key: string, opts?: RequestOptions) => call("agents.stats", { path: [key], options: opts }),
       /** GET /api/agents/{key}/inbox: unread board posts, unread pings, open assigned tickets and counts. */
       inbox: (key: string, opts?: RequestOptions) => call("agents.inbox", { path: [key], options: opts }),
+      /** GET /api/agents/{key}/work: prioritised next-actions queue (ranked next, blocked, unread, PRs). */
+      work: (key: string, query?: QueryOf<"agents.work">, opts?: RequestOptions) => call("agents.work", { path: [key], query, options: opts }),
       unread: (key: string, opts?: RequestOptions) => call("agents.unread", { path: [key], options: opts }),
       tickets: (key: string, query?: QueryOf<"agents.tickets">, opts?: RequestOptions) => call("agents.tickets", { path: [key], query, options: opts }),
       issues: (key: string, query?: QueryOf<"agents.issues">, opts?: RequestOptions) => call("agents.issues", { path: [key], query, options: opts }),
