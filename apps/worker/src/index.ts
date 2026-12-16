@@ -74,6 +74,7 @@ import {
   overview,
   patterns,
   pendingIssues,
+  projectBrief,
   projectDetail,
   projects,
   pullDashboard,
@@ -404,6 +405,16 @@ app.get("/api/projects/:id", async (c) => {
   if (!detail) return c.json({ error: "not found" }, 404);
   return c.json(detail);
 });
+app.get("/api/projects/:id/brief", (c) =>
+  withDb(c, async (sql) => {
+    const includeNarrative = (c.req.query("include") ?? "")
+      .split(",")
+      .map((part) => part.trim().toLowerCase())
+      .includes("narrative");
+    const brief = await projectBrief(sql, c.req.param("id"), filterOf(c), { includeNarrative });
+    return brief ?? { error: "not found" };
+  }),
+);
 const withProject = (
   c: { req: { param: (name: string) => string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
   load: (sql: ReturnType<typeof getSql>, project: Record<string, unknown>) => Promise<unknown>,
@@ -1617,6 +1628,10 @@ async function withDb(
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   try {
     const body = await load(getSql(c.env.DATABASE_URL));
+    if (body && typeof body === "object" && "error" in body && Object.keys(body).length === 1) {
+      const message = String((body as { error: unknown }).error);
+      return c.json({ error: message }, message === "not found" ? 404 : 400);
+    }
     const encoded = JSON.stringify(body);
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(encoded));
     const etag = `"${[...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}"`;

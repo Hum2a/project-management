@@ -50,6 +50,20 @@ export type {
   PeriodSummary,
 } from "./insights.ts";
 export type { EventDescription } from "./timeline.ts";
+export {
+  briefCiState,
+  briefPriorityRank,
+  compareBriefWork,
+  suggestProjectNextActions,
+} from "./project-brief.ts";
+export type {
+  BriefActionIssue,
+  BriefActionPull,
+  BriefActionRoot,
+  BriefCiState,
+  BriefWorkItem,
+  ProjectBriefActionInput,
+} from "./project-brief.ts";
 export { GITHUB_PENDING_QUERY, githubSearchUrl, isPullRequestUrl, parseGithubPending } from "./github.ts";
 export {
   asGithubCursor,

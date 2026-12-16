@@ -648,6 +648,87 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     ),
   }),
 
+  BriefIssue: obj({
+    id: str(),
+    identifier: nul(str()),
+    displayId: nul(str()),
+    key: str(),
+    sourceKind: str(),
+    kind: str(),
+    title: nul(str()),
+    stateName: nul(str()),
+    stateType: nul(str()),
+    priority: nul(int()),
+    priorityLabel: str(),
+    agentKey: nul(str()),
+    blocked: bool(),
+    dueDate: nul(str()),
+    milestoneName: nul(str()),
+    url: nul(str()),
+    createdAt: nul(str()),
+    updatedAt: nul(str()),
+    startedAt: nul(str()),
+    completedAt: nul(str()),
+  }),
+  ProjectBrief: obj({
+    lastSyncAt: nul(str()),
+    filters: obj({ source: nul(str()), scope: nul(str()) }),
+    project: obj({
+      id: str(), name: nul(str()), slug: nul(str()), description: nul(str()), state: nul(str()),
+      progress: nul(float()), startDate: nul(str()), targetDate: nul(str()), archivedAt: nul(str()),
+      updatedAt: nul(str()), url: nul(str()),
+    }),
+    health: obj({
+      projectId: str(), projectName: nul(str()), level: en(["on-track", "at-risk", "off-track"]),
+      score: int(), reasons: arr(str()), remaining: int(), stale: int(), blocked: int(), etaDate: nul(str()),
+    }),
+    eta: obj({ remaining: int(), weeklyVelocity: float(), weeks: nul(float()), projectedDate: nul(str()) }),
+    counts: obj({
+      total: int(), open: int(), inProgress: int(), inReview: int(), blocked: int(), stale: int(),
+      overdue: int(), done: int(), completedLast7: int(), completedLast28: int(),
+    }),
+    next: arr(ref("BriefIssue")),
+    blockers: obj({
+      totals: obj({ blocked: int(), blocking: int() }),
+      roots: arr(obj({
+        identifier: str(), title: nul(str()), url: nul(str()), stateName: nul(str()), stateType: nul(str()),
+        agent: nul(str()), unblocks: int(),
+      })),
+      waiting: arr(obj({
+        identifier: str(), title: nul(str()), url: nul(str()), stateName: nul(str()), stateType: nul(str()),
+        agent: nul(str()), roots: arr(str()),
+      })),
+      totalRoots: int(),
+      totalWaiting: int(),
+    }),
+    staleWip: arr(ref("BriefIssue")),
+    activeAgents: arr(obj({
+      agent: str(), open: int(), inProgress: int(), inReview: int(), blocked: int(), done: int(),
+    })),
+    recentlyCompleted: arr(ref("BriefIssue")),
+    pulls: obj({
+      counts: obj({ open: int(), draft: int(), ready: int(), failing: int(), pending: int(), unknown: int() }),
+      items: arr(obj({
+        id: str(), identifier: nul(str()), displayId: nul(str()), key: str(), title: nul(str()),
+        stateName: nul(str()), stateType: nul(str()), draft: bool(), agentKey: nul(str()),
+        ciStatus: nul(str()), ci: en(["green", "failing", "pending", "unknown"]), reviewState: nul(str()),
+        repo: nul(str()), url: nul(str()), createdAt: nul(str()), updatedAt: nul(str()),
+        additions: nul(int()), deletions: nul(int()),
+      })),
+    }),
+    links: arr(obj({
+      id: str(), title: nul(str()), url: nul(str()), issueKey: nul(str()), issueTitle: nul(str()), createdAt: nul(str()),
+    })),
+    documents: arr(obj({ id: str(), title: nul(str()), url: nul(str()), updatedAt: nul(str()) })),
+    updates: arr(obj({ id: str(), health: nul(str()), body: nul(str()), url: nul(str()), createdAt: nul(str()) })),
+    recentComments: arr(obj({
+      id: str(), issueId: nul(str()), issueKey: nul(str()), issueTitle: nul(str()), author: nul(str()),
+      body: nul(str()), createdAt: nul(str()),
+    })),
+    suggestedNextActions: arr(str()),
+    narrative: nul(obj({ text: nul(str()), model: nul(str()), generatedAt: nul(str()) })),
+  }, ["narrative"]),
+
   // ---- search
   SearchResult: obj({
     mode: en(["fulltext", "prefix", "empty"]),
@@ -1181,6 +1262,10 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "GET /api/agents/:key/activity": { ...ok("AgentActivity"), errors: { "404": "Unknown agent key" } },
 
   "GET /api/projects": etagged("ProjectList"),
+  "GET /api/projects/:id/brief": {
+    ...etagged("ProjectBrief", "Compact structured project brief for agents; no Workers AI call unless a cached narrative is requested"),
+    errors: { "404": "Project not found" },
+  },
 
   "GET /api/board": etagged("BoardList", "Live (unexpired) posts, newest first"),
   "POST /api/board": {

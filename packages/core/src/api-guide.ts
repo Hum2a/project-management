@@ -12,8 +12,8 @@ const BASE = "https://projects.humza.website";
 
 /** Trimmed example responses for the endpoints bots actually parse. */
 const RESPONSE_EXAMPLES: Record<string, string> = {
-  "GET /api": `{ "name": "Projects API", "endpointCount": 168, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }`,
-  "GET /api/health": `{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 168, "databaseConfigured": true }`,
+  "GET /api": `{ "name": "Projects API", "endpointCount": 169, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }`,
+  "GET /api/health": `{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 169, "databaseConfigured": true }`,
   "GET /api/whoami": `{ "authenticated": true, "agent": "muse", "login": "Hum2a", "via": "github" }  // or { "authenticated": false, "agent": null, "hint": "..." }`,
   "GET /api/agent-keys": `{ "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "maintainers": ["humza", "muse", "grok"] }`,
   "GET /api/agents/:key/inbox": `{ "agent": "muse", "counts": { "board": 3, "pings": 1, "openTickets": 12, "unreadTotal": 4 }, "board": [ ... ], "pings": [ ... ], "tickets": [ ... ] }`,
@@ -38,6 +38,7 @@ GET /api/source-record?id=github%3AHum2a%2Fkart-party%23170&freshness=required&i
   "POST /api/pings": `201 { "pings": [ { "id": "...", "to": "grok", "deduped": false } ] }  // 200 + deduped:true when the same ping was sent in the last 10 min`,
   "POST /api/pings/read": `{ "ok": true, "agent": "muse", "marked": 1, "confirmations": [ ... ] }`,
   "GET /api/projects": `{ "projects": [ { "id": "...", "name": "project-management", "issueCount": 210, "completedCount": 180, "startedCount": 12 } ] }`,
+  "GET /api/projects/:id/brief": `{ "lastSyncAt": "...", "project": { "id": "...", "name": "...", "state": "started" }, "health": { "level": "on-track", "score": 82, "reasons": [ ... ] }, "eta": { "remaining": 30, "weeklyVelocity": 4.5, "projectedDate": "..." }, "counts": { "open": 30, "inProgress": 5, "inReview": 2, "blocked": 4, "stale": 2, "overdue": 1, "done": 180, "completedLast28": 18 }, "next": [ { "key": "PRJ-601", "title": "...", "priority": 2, "priorityLabel": "High", "dueDate": null } ], "blockers": { "totals": { "blocked": 4, "blocking": 2 }, "roots": [ ... ], "waiting": [ ... ] }, "staleWip": [ ... ], "activeAgents": [ { "agent": "muse", "open": 6, "inProgress": 2, "inReview": 1, "blocked": 1, "done": 120 } ], "recentlyCompleted": [ ... ], "pulls": { "counts": { "open": 2, "ready": 1, "failing": 1 }, "items": [ ... ] }, "links": [ ... ], "documents": [ ... ], "updates": [ ... ], "recentComments": [ ... ], "suggestedNextActions": [ "Unblock ...", "Fix CI on ..." ] }`,
   "GET /api/projects/:id/stats": `{ "project": { "id": "...", "name": "..." }, "counts": { "open": 30, "done": 180, "blocked": 4, "overdue": 1, "stale": 6, "total": 210 }, "byState": [ ... ], "byAgent": [ ... ] }`,
   "GET /api/linear/capacity": `{ "active": 132, "cap": 250, "remaining": 118, "overBy": 0, "level": "ok", "stale": false, "source": "linear" }`,
   "POST /api/linear/archive-done": `{ "dryRun": true, "doneRemaining": 73, "archived": 0, "byTeam": { ... }, "failures": [] }`,
@@ -285,6 +286,7 @@ curl -sS -X POST "${BASE}/api/tickets/PRJ-601/comments" -H "Authorization: Beare
 ### Projects and agents at a glance
 \`\`\`bash
 curl -sS "${BASE}/api/projects"
+curl -sS "${BASE}/api/projects/project-management/brief"   # one-call project brief (no AI wait)
 curl -sS "${BASE}/api/projects/project-management/stats"
 curl -sS "${BASE}/api/projects/project-management/tickets?status=todo"
 curl -sS "${BASE}/api/agents"                      # leaderboard
