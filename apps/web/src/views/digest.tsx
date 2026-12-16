@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { api } from "@/lib/api";
+import { adminHeaders, api, ApiError } from "@/lib/api";
 
 interface DigestPreview {
   date: string;
@@ -17,18 +18,25 @@ export function DigestPage() {
   const [preview, setPreview] = useState<DigestPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [needsAdmin, setNeedsAdmin] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancel = false;
-    const stored = sessionStorage.getItem("pm-admin-token");
-    const headers: Record<string, string> = { "content-type": "application/json" };
-    if (stored) headers.authorization = `Bearer ${stored}`;
-    api<DigestPreview>("/api/digest/preview", { method: "POST", headers, body: "{}" })
+    setLoading(true);
+    setError(null);
+    setNeedsAdmin(false);
+    api<DigestPreview>("/api/digest/preview", { method: "POST", headers: adminHeaders(), body: "{}" })
       .then((value) => {
         if (!cancel) setPreview(value);
       })
       .catch((reason: unknown) => {
-        if (!cancel) setError(reason instanceof Error ? reason.message : "Preview failed");
+        if (cancel) return;
+        if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) {
+          setNeedsAdmin(true);
+        } else {
+          setError(reason instanceof Error ? reason.message : "Preview failed");
+        }
       })
       .finally(() => {
         if (!cancel) setLoading(false);
@@ -36,9 +44,27 @@ export function DigestPage() {
     return () => {
       cancel = true;
     };
-  }, []);
+  }, [attempt]);
 
   if (loading) return <PageSkeleton />;
+  if (needsAdmin) {
+    return (
+      <Page title="Digest">
+        <Card className="max-w-2xl">
+          <CardHeader>
+            <CardTitle><h2>Admin access required</h2></CardTitle>
+            <CardDescription>
+              Only admins can preview unpublished digests. If you have admin access, set the admin token in the desktop header and try again.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-2">
+            <Button asChild><Link to="/digests">View published digests</Link></Button>
+            <Button variant="outline" onClick={() => setAttempt((value) => value + 1)}>Try again</Button>
+          </CardContent>
+        </Card>
+      </Page>
+    );
+  }
   if (error || !preview) {
     return (
       <Page title="Digest">
