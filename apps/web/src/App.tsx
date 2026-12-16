@@ -32,6 +32,7 @@ const SourcesPage = lazy(() => import("@/views/sources").then((module) => ({ def
 const PullsPage = lazy(() => import("@/views/pulls").then((module) => ({ default: module.PullsPage })));
 const CiPage = lazy(() => import("@/views/ci").then((module) => ({ default: module.CiPage })));
 const ComparePage = lazy(() => import("@/views/compare").then((module) => ({ default: module.ComparePage })));
+const TrafficPage = lazy(() => import("@/views/traffic"));
 const AnalyticsPage = lazy(() => import("@/views/analytics").then((module) => ({ default: module.AnalyticsPage })));
 const PendingPage = lazy(() => import("@/views/pending").then((module) => ({ default: module.PendingPage })));
 const ReplayPage = lazy(() => import("@/views/replay").then((module) => ({ default: module.ReplayPage })));
@@ -62,6 +63,7 @@ export function App() {
           <Route path="agents/:key" element={<PageRoute><AgentPage /></PageRoute>} />
           <Route path="projects" element={<PageRoute><ProjectsPage /></PageRoute>} />
           <Route path="projects/:id" element={<PageRoute><ProjectPage /></PageRoute>} />
+          <Route path="traffic" element={<PageRoute><TrafficPage /></PageRoute>} />
           <Route path="analytics" element={<PageRoute><AnalyticsPage /></PageRoute>} />
           <Route path="flow" element={<PageRoute><FlowPage /></PageRoute>} />
           <Route path="activity" element={<PageRoute><ActivityPage /></PageRoute>} />

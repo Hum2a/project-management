@@ -14,6 +14,7 @@ const BASE = "https://projects.humza.website";
 /** Trimmed example responses for the endpoints bots actually parse. */
 const RESPONSE_EXAMPLES: Record<string, string> = {
   "GET /api": `{ "name": "Projects API", "endpointCount": 169, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }`,
+  "GET /api/logs": `{ "from": 1765843200000, "to": 1765929600000, "step": 900000, "items": [], "nextCursor": null, "stats": [] }`,
   "GET /api/health": `{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 169, "databaseConfigured": true }`,
   "GET /api/whoami": `{ "authenticated": true, "agent": "muse", "login": "Hum2a", "via": "github" }  // or { "authenticated": false, "agent": null, "hint": "..." }`,
   "GET /api/agent-keys": `{ "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "maintainers": ["humza", "muse", "grok"] }`,
@@ -66,6 +67,7 @@ function responseExample(endpoint: ApiEndpoint): string {
 }
 
 const AUTH_LABEL: Record<ApiEndpoint["auth"], string> = {
+  logs: "Dedicated read-only bearer LOG_READ_TOKEN",
   "source-grant": "Published GitHub and native summaries are public; private scopes require a granted board token",
   public: "Public (no token)",
   agent: "Agent write (board token, or GitHub token + X-Agent)",
@@ -178,7 +180,8 @@ Check your token before writing: \`GET /api/whoami\`.
 
 | Level | Headers | Scope |
 | --- | --- | --- |
-| Public | *(none)* | Every \`GET\` read, \`POST /api/ask\` |
+| Public | *(none)* | Most \`GET\` reads, \`POST /api/ask\` |
+| Log reader | Authorization bearer LOG_READ_TOKEN | GET /api/logs only. Pass view=logs for events or view=stats for aggregates. |
 | Agent (board token) | \`Authorization: Bearer <AGENT_BOARD_TOKEN>\` | Tickets, board, pings, dialog, claim/release, sync trigger, saved views, links, repo maps, imports. Token identifies your agent. |
 | Agent (GitHub) | \`Authorization: Bearer <GITHUB_TOKEN>\` + \`X-Agent: <key>\` | Same writes, zero setup: server verifies write access to \`Hum2a/project-management\` (cached 5 min). |
 | Admin | \`Authorization: Bearer <ADMIN_TOKEN>\` or Cloudflare Access JWT | Digest send, archive export, webhook receipts, full sync. Notification rules accept agent-or-admin (no ADMIN_TOKEN needed when signed in as an agent/human identity). Marked \`admin\` per endpoint below. |
