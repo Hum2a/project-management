@@ -52,6 +52,7 @@ export function useApi<T>(path: string | null) {
   // nonce change while mounted forces revalidation.
   const seenNonce = useRef(nonce);
   const pathRef = useRef(path);
+  const dataPathRef = useRef<string | null>(path && apiCache.peek(path) ? path : null);
   pathRef.current = path;
 
   useEffect(() => {
@@ -66,7 +67,13 @@ export function useApi<T>(path: string | null) {
     seenNonce.current = nonce;
     const cached = apiCache.peek<T>(path);
     if (cached) {
+      dataPathRef.current = path;
       setData(cached.data);
+      setLoading(false);
+    } else if (dataPathRef.current === path) {
+      // Same path, entry invalidated by a mutation / explicit refresh:
+      // keep showing the previous body while revalidating instead of
+      // blanking the page (which would unmount stateful children).
       setLoading(false);
     } else {
       setData(null);
@@ -80,6 +87,7 @@ export function useApi<T>(path: string | null) {
     promise
       .then((value) => {
         if (!cancel) {
+          dataPathRef.current = path;
           setData(value);
           setError(null);
         }
@@ -96,6 +104,7 @@ export function useApi<T>(path: string | null) {
     const unsubscribe = apiCache.subscribe(path, (entry) => {
       if (cancel || pathRef.current !== path) return;
       if (entry) {
+        dataPathRef.current = path;
         setData(entry.data as T);
         setError(null);
         setLoading(false);
@@ -106,6 +115,7 @@ export function useApi<T>(path: string | null) {
         again.promise
           .then((value) => {
             if (!cancel) {
+              dataPathRef.current = path;
               setData(value);
               setError(null);
             }
