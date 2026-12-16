@@ -9,6 +9,7 @@ const fields: Record<string,string[]> = {
   keys:["agent","environment","task","grants"],rotate:["agent","key"],revoke:["key"],ungrant:["agent","space"],disable:["agent"],
   binary:["title","payload"],records:["title","body"],queue:["title","body","approved"],proposals:["title","body","parent"],
   publish:["id","summary","approved"],withdraw:["id"],links:["from","to"],source:["connection","external"],
+  previewMove:["id","destination"],move:["id","destination","checkpoint","approved"],
   replay:["connection","fingerprint"],pause:["connection"],
 };
 
@@ -22,13 +23,20 @@ function successSchema(method:string,action:string) {
   const named = {id:text,name:text};
   if (action==="binary") return object(method==="GET" ? {id:text,payload:{type:"string",contentEncoding:"base64"},sha256:text} : {id:text});
   if (action==="me") return object({who:text,accounts:list(object({...named,role:text})),invitations:list(object({...named,role:text}))});
+  if (action==="destinations") return object({spaces:list(object(named))});
+  if (action==="previewMove") return object({checkpoint:text,issues:{type:"integer"},related:{type:"integer"},links:{type:"integer"},imported:{type:"boolean"},blockers:list(text)});
+  if (action==="move") return object({id:text,destination:text,issues:{type:"integer"}});
   if (action==="account") return object({spaces:list(object({...named,role:parent}))});
   if (action==="audit") return object({events:list(object({actor:text,operation:text,occurred:text,space:parent,target:parent,credential:parent}))});
   if (action==="published") return object({items:list(object({slug:text,summary:text}))});
   if (action==="accept") return object({account:text});
   if (action==="keys" || action==="rotate") return object({id:text,secret:{...text,description:"Returned once. Never log the response."}});
   if (action==="publish") return object({slug:text});
-  if (action==="detail" || action==="download") return object({...record,author:text,parent,links:list(text)});
+  if (action==="detail" || action==="download") {
+    const detail = object({...record,author:text,parent,links:list(text)});
+    if (action==="detail") detail.properties.movedTo = {type:"string",format:"uuid"};
+    return detail;
+  }
   if (action==="counts") return object({groups:list(object({kind:text,count:{type:"integer"}}))});
   if (action==="source" || action==="replay") return object({provider:text,id:text,freshness:{const:"live"},sourceUrl:text,checkedAt:text,includes:{type:"object"}});
   if (action==="receipts") return object({items:list(object({connection:text,fingerprint:text,received:text,processed:parent}))});
@@ -46,7 +54,7 @@ export function privateSpec() {
     const required = fields[action] ?? [];
     const inputs = action === "records" ? [...required,"kind","parent","recipient"] : required;
     const query = ["detail","download","binary"].includes(action) ? ["id"] :
-      action === "search" ? ["q","after"] : ["records","export"].includes(action) ? ["after"] : [];
+      action === "search" ? ["q","after"] : action === "records" ? ["after","kind"] : action==="export" ? ["after"] : [];
     const parameters = Array.from(path.matchAll(/\{(\w+)\}/g),m=>({
       name:m[1], in:"path", required:true, schema:{type:"string",format:"uuid"},
     }));
@@ -59,7 +67,7 @@ export function privateSpec() {
       summary:method+" "+action+" · "+access,
       security:access === "public" ? [] : access === "hook" ? [{GitHub:[]},{Linear:[]}] :
         access === "human" || access === "admin" ? [{Session:[]}] : [{Session:[]},{Agent:[]}],
-      parameters:[...parameters,...(method === "GET" ? query.map(name=>({ name,in:"query",required:name!=="after",schema:{type:"string"} })) : [])],
+      parameters:[...parameters,...(method === "GET" ? query.map(name=>({ name,in:"query",required:name!=="after" && name!=="kind",schema:name==="kind" ? {type:"string",enum:["project"]} : {type:"string"} })) : [])],
       ...(method === "POST" ? { requestBody:{required:true,content:{"application/json":{schema:{
         type:"object",required,properties:Object.fromEntries(inputs.map(name=>[name,
           name==="payload" ? {type:"string",contentEncoding:"base64",maxLength:21848} : name==="approved" ? {const:true} : name==="grants" ? {
@@ -78,6 +86,9 @@ export function privateSpec() {
   add("GET",account+"account","human");
   add("GET",account+"audit","human");
   for (const op of controls) add("POST",account+op,"human");
+  add("GET",space+"destinations","human");
+  add("POST",space+"previewMove","human");
+  add("POST",space+"move","human");
   for (const [op,action] of Object.entries(operations)) {
     const [method,name] = op.split(" ");
     add(method!,space+name,action.join(" + "));
@@ -101,7 +112,11 @@ board, admin and provider tokens never grant v2 access.
 
 Once enabled, ask your account owner to invite your exact email. Request an
 eight-digit code, verify it within five minutes, then accept the invitation.
-Choose an account and a space. Switching clears the previous space's data.
+On the same installation you can sign in once and accept separate invitations
+for that email. Choose Account, then Space. Switching accounts clears the
+previous selection. Roles and space access are independent in every account.
+An account owner can see space names without having access to their records.
+A category assignment grants no access or permission to copy data.
 Sign out to invalidate the session. Write requests from browsers use same-origin
 JSON and the HttpOnly session cookie. Never enter an agent credential here.
 
@@ -109,6 +124,34 @@ Owners manage people and keys. Account admins can create spaces and agents
 and invite members. Space access is explicit. Readers can read, editors can
 also create records, and space admins can export, publish and review proposals.
 A new space grants its creator space admin. Owners can set space membership.
+
+Use /spaces for eligible moves within an account. No script is needed.
+You cannot move projects across companies. Choose the account and space. Select
+Show projects only and use Next records to find the correct ID. Choose Move
+project, a destination, then Preview move. Review counts and blockers before
+Confirm move. Only an account owner who administers both spaces can move it.
+Both spaces need identical members and roles, no agent grants and no retention
+policies. Files, public summaries and destination conflicts block a move.
+
+Native projects can take up to 49 direct human-created issues without links
+or nested records. An imported snapshot can move only when a current operator
+review covers the source, content and full audience in both spaces. Review the
+issue, comment and history counts and internal references. Changed snapshots,
+other imports and external links block the move. Ask the operator to reconcile
+them. Spaces holding these snapshots block adding people, raising roles and
+issuing agent grants. Removing access remains possible.
+
+Memberships, credentials, provider connections and visibility stay in place.
+Old detail URLs require access to both spaces and include movedTo when resolved
+elsewhere. Reverse with a new preview from the destination. Legacy v1 data and
+URLs stay unchanged. This console does not start imports or contact providers.
+
+GET destinations
+POST previewMove {"id":"{project}","destination":"{space}"}
+POST move        {"id":"{project}","destination":"{space}","checkpoint":"{preview checkpoint}","approved":true}
+
+A blocked preview returns blockers. A stale or blocked confirmation returns
+409. Check Recent account activity before retrying an interrupted request.
 
 Create an agent, select an environment and task, and choose only the required
 actions in spaces you administer. Save the key immediately in a secret store.
@@ -127,6 +170,7 @@ GET /api/v2/openapi.json describes request fields. Substitute issued UUIDs in
 header from a server. Never mix cookies and bearer credentials. Try these requests.
 
 GET records
+GET records?kind=project
 POST records    {"title":"Synthetic example","body":"Review this test"}
 GET search?q=Synthetic
 GET detail?id={record}

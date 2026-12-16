@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -147,23 +147,128 @@ function Audit({ path, revision }: {path:string;revision:number}) {
   </details>;
 }
 
-function Space({ path, space }: {path:string;space:Named}) {
+const issueCount = (n:number) => n+" direct "+(n===1?"issue":"issues");
+
+type Preview = {checkpoint:string;issues:number;related:number;links:number;imported:boolean;blockers:string[]};
+function MoveProject({path,project,source,done}:{
+  path:string;project:RecordRow;source:Named;done:(message:string)=>void;
+}) {
+  const [open,setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <div className="mt-3">
+    <Button ref={trigger} variant="outline" aria-expanded={open} aria-disabled={open} onClick={()=>setOpen(true)}>Move project</Button>
+    {open && <MovePanel path={path} project={project} source={source} done={done}
+      cancel={()=>{setOpen(false);trigger.current?.focus();}}/>}
+  </div>;
+}
+
+function MovePanel({path,project,source,done,cancel}:{
+  path:string;project:RecordRow;source:Named;done:(message:string)=>void;cancel:()=>void;
+}) {
+  const {data,error} = useRead<{spaces:Named[]}>(path+"destinations",0);
+  const [destination,choose] = useState("");
+  const [preview,review] = useState<Preview>();
+  const [busy,setBusy] = useState(false);
+  const [failure,fail] = useState("");
+  const target = data?.spaces.find(s=>s.id===destination);
+  const input = {id:project.id,destination};
+  async function submit() {
+    if (!target || busy) return;
+    setBusy(true);
+    fail("");
+    try {
+      if (!preview) review(await call<Preview>(path+"previewMove",input));
+      else if (!preview.blockers.length) {
+        const result = await call<{issues:number}>(path+"move",{...input,checkpoint:preview.checkpoint,approved:true});
+        done(`Moved “${project.title}” and ${issueCount(result.issues)} to ${target.name}. Select that space to view them.`);
+      }
+    } catch (e) {
+      review(undefined);
+      fail(e instanceof Error ? e.message : "Check the current space before retrying.");
+    } finally { setBusy(false); }
+  }
+  return <section className="mt-3 space-y-3 rounded-lg border p-3" aria-label={"Move "+project.title}>
+    <p>From {source.name} · {source.id}</p>
+    <p>Only spaces you administer in this account are available.</p>
+    {error && <p role="alert">{error}</p>}
+    {data?.spaces.length===0 && <p role="status">No other eligible spaces.</p>}
+    <label className="block">Destination space
+      <select autoFocus className={select} value={destination} disabled={busy}
+        onChange={event=>{choose(event.target.value);review(undefined);fail("");}}>
+        <option value="">Choose a destination</option>
+        {data?.spaces.map(s=><option key={s.id} value={s.id}>{s.name} · {s.id}</option>)}
+      </select>
+    </label>
+    {preview && target && <div role="status" className="space-y-2">
+      {preview.blockers.length ? <>
+        <strong>Move blocked. Nothing will change.</strong>
+        <ul className="list-disc pl-5">{preview.blockers.map(reason=><li key={reason}>{reason}</li>)}</ul>
+      </> : <p>Move “{project.title}” and {issueCount(preview.issues)} to <strong>{target.name}</strong>?
+        Existing detail links still require access to both spaces.</p>}
+      {preview.imported && <p>Imported snapshot · {preview.related} comments and history entries · {preview.links} internal references.
+        Only a complete, verified snapshot can move. Source permissions stay where they are.</p>}
+      <p>Other records, memberships, keys, provider connections and public summaries stay in place.</p>
+    </div>}
+    <div className={row}>
+      {!preview?.blockers.length && <Button key={preview ? "confirm" : "preview"} disabled={!target || busy} onClick={submit}>
+        {preview ? "Confirm move" : "Preview move"}
+      </Button>}
+      <Button variant="ghost" disabled={busy} onClick={cancel}>Cancel</Button>
+    </div>
+    {failure && <p role="alert">{failure}</p>}
+  </section>;
+}
+
+function Space({ path, space, owner, onMove }: {path:string;space:Named;owner:boolean;onMove:()=>void}) {
   const [revision,refresh] = useState(0);
-  const {data,error} = useRead<{records:RecordRow[]}>(path+"records",revision);
+  const [kind,setKind] = useState("issue");
+  const [result,report] = useState("");
+  const [after,page] = useState("");
+  const [projectsOnly,filter] = useState(false);
+  const message = useRef<HTMLParagraphElement>(null);
+  useEffect(()=>{ if (result) message.current?.focus(); },[result]);
+  const {data,error} = useRead<{records:(RecordRow & {kind:string})[];next:string|null}>(
+    path+"records?"+new URLSearchParams({...(after ? {after} : {}),...(projectsOnly ? {kind:"project"} : {})}),revision);
   return <section className={card}>
     <h2 className="text-lg font-semibold">{space.name} · {space.role}</h2>
     {error && <p role="alert">{error}</p>}
-    {space.role !== "reader" && <Submit label="Create issue" run={async values=>{
-      await call(path+"records",Object.fromEntries(values));
+    {result && <p ref={message} tabIndex={-1} role="status">{result}</p>}
+    {space.role !== "reader" && <Submit label={"Create "+kind} run={async values=>{
+      await call(path+"records",{...Object.fromEntries(values),kind});
+      setKind("issue");
+      report("");
+      page("");
       refresh(n=>n+1);
     }}>
+      <label className="block">Record type<select className={select} value={kind} onChange={e=>setKind(e.target.value)}>
+        <option value="issue">Issue</option><option value="project">Project</option>
+      </select></label>
+      {kind==="issue" && data?.records.some(r=>r.kind==="project") && <label className="block">
+        Project on this page<select name="parent" className={select}>
+          <option value="">No project</option>
+          {data.records.filter(r=>r.kind==="project").map(r=><option key={r.id} value={r.id}>{r.title} · {r.id}</option>)}
+        </select>
+      </label>}
       <label className="block">Title<Input required name="title" maxLength={100}/></label>
       <label className="block">Description<textarea className={select} required name="body" maxLength={12000}/></label>
     </Submit>}
-    {data?.records.length === 0 && <p>No records in this space.</p>}
-    {data?.records.map(item=><article key={item.id} className="border-t pt-3">
+    <label className="block"><input type="checkbox" checked={projectsOnly}
+      onChange={e=>{page("");filter(e.target.checked);}}/> Show projects only</label>
+    {data?.records.length === 0 && <p>{projectsOnly ? "No projects in this space." : "No records in this space."}</p>}
+    {data?.records.map(item=><article key={item.id} className="border-t pt-3 [overflow-wrap:anywhere]" aria-label={item.title}>
+      <p className="text-xs uppercase text-muted-foreground">{item.kind}</p>
       <h3 className="font-medium">{item.title}</h3><p className="whitespace-pre-wrap text-muted-foreground">{item.body}</p>
+      {item.kind==="project" && <>
+        <p className="text-xs text-muted-foreground">{item.id}</p>
+        {owner && space.role==="admin" && <MoveProject path={path} source={space} project={item} done={text=>{
+          report(text);page("");refresh(n=>n+1);onMove();
+        }}/>}
+      </>}
     </article>)}
+    <div className={row}>
+      {after && <Button variant="outline" onClick={()=>page("")}>First records</Button>}
+      {data?.next && <Button variant="outline" onClick={()=>page(data.next!)}>Next records</Button>}
+    </div>
     <Engineering path={path} admin={space.role==="admin"}/>
   </section>;
 }
@@ -172,6 +277,7 @@ function AccountPanel({ account, who }: {account:Named;who:string}) {
   const path = "accounts/"+account.id+"/";
   const [revision,refresh] = useState(0);
   const [selected,choose] = useState("");
+  const [moves,moved] = useState(0);
   const [secret,reveal] = useState("");
   const {data,error} = useRead<Account>(path+"account",revision);
   const owner = account.role === "owner";
@@ -192,7 +298,7 @@ function AccountPanel({ account, who }: {account:Named;who:string}) {
         <option value="">Choose a space</option>
         {data.spaces.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
       </select></label>
-      {space?.role && <Space key={space.id} space={space} path={path+"spaces/"+space.id+"/"}/>}
+      {space?.role && <Space owner={owner} onMove={()=>moved(n=>n+1)} key={space.id} space={space} path={path+"spaces/"+space.id+"/"}/>}
       {data.people && <div className="grid gap-4 md:grid-cols-2">
         <section className={card}>
           <h2 className="text-lg font-semibold">Account access</h2>
@@ -255,7 +361,7 @@ function AccountPanel({ account, who }: {account:Named;who:string}) {
           </div>)}
         </section>
       </div>}
-      {owner && <Audit path={path} revision={revision}/>}
+      {owner && <Audit path={path} revision={revision+moves}/>}
     </>}
   </>;
 }

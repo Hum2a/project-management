@@ -3,6 +3,7 @@ import type { Actor } from "./auth.ts";
 import type { Input } from "./control.ts";
 import { audit, Denied, field, identifier, permissions } from "./policy.ts";
 import type { Env } from "../env.ts";
+import { moveProject } from "./moves.ts";
 import { source } from "./providers.ts";
 
 export const operations: Record<string,string[]> = {
@@ -21,6 +22,7 @@ const visible = `company=$1 and space=$2 and
 
 export async function records(db: pg.PoolClient, pool: pg.Pool, env: Env, actor: Actor, company: string, space: string,
   op: string, input: Input, query: URLSearchParams) {
+  if (["GET destinations","POST previewMove","POST move"].includes(op)) return moveProject(db,actor,company,space,op,input);
   const action = operations[op];
   if (!action) throw new Denied();
   const actions = await permissions(db,actor,company,space);
@@ -29,10 +31,10 @@ export async function records(db: pg.PoolClient, pool: pg.Pool, env: Env, actor:
   const identity = (actor.key ? "agent:" : "human:")+actor.id;
   const args = [company,space,shared,directed,identity];
   const log = (target?: string) => audit(db,actor,company,space,op,target);
-  async function detail(id: string) {
+  async function detail(id: string, location = space) {
     // Linking or attaching a child must not grant a write-only key an existence check.
     if (!actions.has("read")) throw new Denied(403);
-    const found = await db.query(`select id,title,body,kind,parent,author,created from records where ${visible} and id=$6`,[...args,id]);
+    const found = await db.query(`select id,title,body,kind,parent,author,created from records where ${visible} and id=$6`,[company,location,shared,directed,identity,id]);
     if (!found.rowCount) throw new Denied();
     return found.rows[0];
   }
@@ -64,18 +66,30 @@ export async function records(db: pg.PoolClient, pool: pg.Pool, env: Env, actor:
     return { groups:(await db.query(`select kind,count(*)::int as count from records where ${visible} group by kind`,args)).rows };
   }
   if (["GET records","GET search","GET export"].includes(op)) {
+    if (op==="GET records" && query.has("kind") && (query.getAll("kind").length!==1 || query.get("kind")!=="project"))
+      throw new Denied(400);
     const term = op === "GET search" ? field(query.get("q")) : "";
     if (op === "GET export") await log();
     const rows = await db.query(`select id,kind,title,body,created from records where ${visible}
-      and strpos(lower(title||' '||body),lower($6))>0 and id>$7 order by id limit 51`,
-      [...args,term,query.get("after") ?? ""]);
+      and strpos(lower(title||' '||body),lower($6))>0 and id>$7 and (not $8::boolean or kind='project') order by id limit 51`,
+      [...args,term,query.get("after") ?? "",op==="GET records" && query.get("kind")==="project"]);
     return { records:rows.rows.slice(0,50),next:rows.rows.length>50 ? rows.rows[49].id : null };
   }
   if (op === "GET detail" || op === "GET download") {
-    const row = await detail(field(query.get("id")));
+    const id = field(query.get("id"));
+    // Historical detail URLs are read-only. Never retarget writes or confer
+    // access through a link. Re-enter the destination policy before reading.
+    let location = space;
+    if (op==="GET detail") {
+      const current = await db.query("select space from record_locations where company=$1 and id=$2 and $3=any(previous)",
+        [company,id,space]);
+      location = current.rows[0]?.space ?? space;
+      if (location!==space && !(await permissions(db,actor,company,location)).has("read")) throw new Denied();
+    }
+    const row = await detail(id,location);
     if (op === "GET download" && row.kind !== "attachment") throw new Denied();
-    const edges = await db.query("select destination from edges where company=$1 and space=$2 and origin=$3",[...scope,row.id]);
-    return { ...row, links:edges.rows.map(edge=>edge.destination) };
+    const edges = await db.query("select destination from edges where company=$1 and space=$2 and origin=$3",[company,location,id]);
+    return { ...row, ...(location!==space ? {movedTo:location} : {}), links:edges.rows.map(edge=>edge.destination) };
   }
   if (op === "GET queue" || op === "GET proposals") {
     const kind = op === "GET queue" ? "queue" : "proposal";

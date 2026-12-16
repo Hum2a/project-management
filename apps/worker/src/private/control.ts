@@ -1,6 +1,6 @@
 import type pg from "pg";
 import type { Actor, Auth } from "./auth.ts";
-import { audit, Denied, field, identifier, permissions } from "./policy.ts";
+import { audit, Denied, field, identifier, noImport, permissions, tenant } from "./policy.ts";
 
 export const controls = ["spaces","invite","cancel","remove","membership","agents","keys","rotate","revoke","ungrant","disable"];
 export const keyActions = ["read","write","queue","propose","source","export","files","digest"];
@@ -35,6 +35,12 @@ export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, compa
   const { rows } = await db.query(`select p.role from companies c join people p on c.id=p.company
     where c.id=$1 and p.person=$2 for update of c,p`, [company,who]);
   if (!rows.length) throw new Denied();
+  async function preventExpansion(space:string) {
+    await noImport(db,company);
+    await tenant(db,company,space);
+    if ((await db.query("select 1 from import_sources where company=$1 and space=$2 and archive_root is not null limit 1",
+      [company,space])).rowCount) throw new Denied(409);
+  }
   const owner = rows[0].role === "owner";
   const manager = owner || rows[0].role === "admin";
   if (op === "GET account") {
@@ -101,6 +107,8 @@ export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, compa
       if (!owner && (role === "admin" || member.rows[0].role !== "member" || member.rows[0].access === "admin")) {
         throw new Denied(403);
       }
+      const levels = ["none","reader","editor","admin"];
+      if (levels.indexOf(role)>levels.indexOf(member.rows[0].access ?? "none")) await preventExpansion(scope);
       await db.query("delete from memberships where company=$1 and space=$2 and person=$3",[company,scope,target]);
       if (role !== "none") await db.query("insert into memberships values($1,$2,$3,$4)",[company,scope,target,role]);
       break;
@@ -149,6 +157,7 @@ export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, compa
         distinct.add(grant.space + ":" + grant.action);
         const space = identifier(grant.space);
         if (!(await permissions(db,actor,company,space)).has("admin")) throw new Denied(403);
+        await preventExpansion(space);
         await db.query("insert into agent_permissions values($1,$2,$3,$4) on conflict do nothing",[company,space,agent,field(grant.action)]);
       }
       const key = await auth.api.createApiKey({ body: { configId: "projects", userId: agent, expiresIn: 30 * 86400 } });

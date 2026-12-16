@@ -76,7 +76,8 @@ export function retain(scope:Scope,apply=false) {
   return transaction(scope,"recovery.retention",apply,async(db,ids)=>{
     const policy = await db.query(`select keep_days from recovery_policy where ${scopeWhere}
       and quarantined and not legal_hold`,ids);
-    if (!policy.rowCount) throw Error("Retention blocked");
+    if (!policy.rowCount || (await db.query(`select 1 from import_sources where ${scopeWhere}
+      and archive_root is not null limit 1`,ids)).rowCount) throw Error("Retention blocked");
     const args = [...ids,policy.rows[0].keep_days];
     await db.query(`delete from edges where ${scopeWhere} and (origin in
       (select id from records where ${scopeWhere} and created<now()-make_interval(days=>$3))
@@ -95,6 +96,11 @@ export function restore(scope:Scope,content:string,trustedHash:string) {
     if (!(await db.query(`select 1 from recovery_policy where ${scopeWhere} and quarantined`,ids)).rowCount ||
         (await db.query(`select 1 from records where ${scopeWhere} limit 1`,ids)).rowCount) {
       throw Error("Expected empty quarantined space");
+    }
+    // An older same-space capture must never recreate a relocated record.
+    if ((await db.query(`select 1 from record_locations l join jsonb_to_recordset($3::jsonb) r(id text)
+      on r.id=l.id where l.company=$1 and l.space<>$2`,[...ids,archive.rows.records])).rowCount) {
+      throw Error("A record moved after capture");
     }
     for (const table of tables) {
       const columns = table==="binary_files" ? "company,space,record,payload" : "*";
