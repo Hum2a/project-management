@@ -224,6 +224,7 @@ export function createClient(options: ClientOptions = {}) {
     // ---- unified issues (Linear, GitHub and PRJ together)
     issues: {
       /** GET /api/issues: paged with `page`/`limit` (not offset). */
+      sourceRecord: (id: string, query?: { freshness?: "cached" | "required"; include?: string }, opts?: RequestOptions) => call("issues.sourceRecord", { query: { ...query, id }, options: opts }),
       list: (query?: QueryOf<"issues.list">, opts?: RequestOptions) => call("issues.list", { query, options: opts }),
       /** GET /api/issues.csv */
       csv: (query?: QueryOf<"issues.csv">, opts?: RequestOptions) => call("issues.csv", { query, options: opts }),

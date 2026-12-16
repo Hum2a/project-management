@@ -1,3 +1,4 @@
+import { draftColumn } from "./draft.ts";
 import {
   agentKeysMatching,
   bucketDurations,
@@ -76,7 +77,7 @@ const ISSUE_COLUMNS = `i.id, i.identifier, i.display_id, i.source_kind, i.source
   i.title, i.state_name, i.state_type, i.priority, i.estimate, i.agent_key,
   i.project_id, p.name AS project_name, m.name AS milestone_name, u.name AS assignee_name,
   i.created_at, i.completed_at, i.archived_at, i.deleted_at, i.url, i.blocked, i.started_at, i.updated_at, i.picked_up_at,
-  i.merged_at, i.draft, i.review_state, i.ci_status`;
+  i.merged_at, ${draftColumn("i")} AS draft, i.review_state, i.ci_status`;
 
 function issueItem(row: Record<string, unknown>) {
   return {
@@ -107,7 +108,7 @@ function issueItem(row: Record<string, unknown>) {
     updatedAt: text(row.updated_at),
     pickedUpAt: text(row.picked_up_at),
     mergedAt: text(row.merged_at),
-    draft: row.draft === true,
+    draft: typeof row.draft === "boolean" ? row.draft : null,
     reviewState: text(row.review_state),
     ciStatus: text(row.ci_status),
   };
@@ -885,12 +886,12 @@ export async function issueDetail(sql: Sql, id: string) {
     LEFT JOIN issues o ON o.id = CASE WHEN r.issue_id = ${issueId} THEN r.related_issue_id ELSE r.issue_id END
     WHERE r.issue_id = ${issueId} OR r.related_issue_id = ${issueId}
     ORDER BY r.type, r.id`;
-  const linkRows = await sql`SELECT l.link_type, l.detected_by, l.confidence, l.from_ticket, l.to_ticket,
-      o.id, o.display_id, o.identifier, o.title, o.kind, o.state_name, o.state_type, o.merged_at, o.url, o.source_kind, o.draft, o.ci_status
+  const linkRows = await sql.query(`SELECT l.link_type, l.detected_by, l.confidence, l.from_ticket, l.to_ticket,
+      o.id, o.display_id, o.identifier, o.title, o.kind, o.state_name, o.state_type, o.merged_at, o.url, o.source_kind, ${draftColumn("o")} AS draft, o.ci_status
     FROM ticket_links l
-    JOIN issues o ON o.id = CASE WHEN l.from_ticket = ${issueId} THEN l.to_ticket ELSE l.from_ticket END
-    WHERE l.suppressed = false AND (l.from_ticket = ${issueId} OR l.to_ticket = ${issueId}) AND o.id <> ${issueId}
-    ORDER BY l.created_at DESC`;
+    JOIN issues o ON o.id = CASE WHEN l.from_ticket = $1 THEN l.to_ticket ELSE l.from_ticket END
+    WHERE l.suppressed = false AND (l.from_ticket = $1 OR l.to_ticket = $1) AND o.id <> $1
+    ORDER BY l.created_at DESC`, [issueId]);
   const links = linkRows.map((link) => ({
     linkType: text(link.link_type) ?? "references",
     detectedBy: text(link.detected_by),
@@ -906,7 +907,7 @@ export async function issueDetail(sql: Sql, id: string) {
     mergedAt: text(link.merged_at),
     url: text(link.url),
     sourceKind: text(link.source_kind),
-    draft: link.draft === true,
+    draft: typeof link.draft === "boolean" ? link.draft : null,
     ciStatus: text(link.ci_status),
   }));
   const familyRows = row.native_number == null ? [] : await sql.query(
@@ -1259,7 +1260,7 @@ export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: st
   const whereSql = where.join(" AND ");
   const [rows, weeks, sizes, medians] = await Promise.all([
     sql.query(
-      `SELECT i.id, i.display_id, i.identifier, i.title, i.state_name, i.state_type, i.draft, i.agent_key,
+      `SELECT i.id, i.display_id, i.identifier, i.title, i.state_name, i.state_type, ${draftColumn("i")} AS draft, i.agent_key,
               i.project_id, p.name AS project_name, i.created_at, i.updated_at, i.merged_at, i.additions, i.deletions,
               i.ci_status, i.scope_key, i.url, i.review_state, g.head_branch, g.author,
               lt.display_id AS linked_ticket_key, lt.title AS linked_ticket_title
@@ -1313,7 +1314,7 @@ export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: st
       title: text(row.title),
       stateName: text(row.state_name),
       stateType: text(row.state_type),
-      draft: row.draft === true,
+      draft: typeof row.draft === "boolean" ? row.draft : null,
       agentKey: text(row.agent_key),
       projectId: text(row.project_id),
       projectName: text(row.project_name),

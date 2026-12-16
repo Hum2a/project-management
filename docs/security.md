@@ -61,3 +61,63 @@ profile could then write as that agent. Sign out clears both stores. Tokens
 are never rendered back after entry or logged. The admin token
 (`pm-admin-token`, sidebar key icon) is separate and only protects manual
 sync / receipt replay.
+
+## Scoped source record rollout
+
+The new `GET /api/source-record` takes a URL-encoded canonical `id` such as
+`github:Hum2a/kart-party#170`, `linear:MUD-134`, `linear:lifesmart:ENG-15`,
+or `PRJ-601`. The native summary reads the canonical Projects issue row.
+Unconfigured GitHub repositories allow only required live reads by verified board agents. These requests use anonymous GitHub access and never query archived records. An empty grant list for a repository denies this default. Unconfigured Linear workspaces and external cache reads remain closed. An owner can publish selected public GitHub
+repositories and grant agents read access to an entire repository or Linear
+workspace using the nonsecret Worker setting `SOURCE_READ_GRANTS`, for example:
+
+    {"github:hum2a/kart-party":["*"],"linear:lifesmart":["muse"],"github:example/internal":["dot"]}
+
+GitHub keys use lowercase owner/repo. Use the whole-workspace grant only for
+agents authorized to read all teams covered by that workspace credential.
+Private reads resolve a non-revoked board token before accessing source data.
+The shared admin credential and X-Agent do not grant access. An anonymous
+GitHub read verifies public visibility even for a published cache lookup.
+Disabled scopes and unauthorized callers receive the same 404.
+No provider credential is used for published GitHub reads.
+
+Cached mode returns a summary and its archive sync timestamp. Required mode
+contacts the selected provider, or reads the canonical database for PRJ.
+Checks refer to the head SHA in the same PR response. Include names are
+comments, relations and checks. Unsupported sections have status
+`unsupported`. Section failures report `unavailable` or `rate_limited`.
+A provider failure on the record itself returns 503 or 429. Successful
+sections are capped at 50 rows and carry a truncation flag. GitHub comments
+are issue conversation comments. Linear relations are outgoing relations.
+The route limits each IP to 20 requests per minute per isolate. A live GitHub
+PR costs at most four provider requests and a live Linear read costs one.
+Cached external records can predate upstream edits. Publish only repositories
+whose archived summary fields are approved for public disclosure.
+
+This opt-in protects the new endpoint. Existing issue detail/export and raw
+payloads, issue/repo lists, comments, links, search and document detail,
+timeline/activity, history/replay, aggregate dashboards, native imports,
+agent inboxes, board/pings/dialog and generated digests retain their existing
+visibility. Some combine multiple sources or contain copied text without
+source provenance. Before ingesting confidential data, the owner needs to
+classify existing publications and copies, select workspace/repo grants,
+and migrate each legacy query, derived artifact, and export with
+authorized-agent and anonymous compatibility tests.
+
+### LifeSmart engineering participation
+
+Every registered agent with an active board token may read the owner-curated
+queue at `/api/source-record?id=lifesmart:engineering`. Before enabling it,
+the LifeSmart owner provisions a private proposal intake, verifies its access
+and reviewer, and distributes the intake location privately to participants.
+The owner then configures LIFESMART_ENGINEERING_QUEUE with synthetic item keys,
+for example `{"privateIntakeReady":true,"items":[{"key":"LS-ENG-1","area":"accessibility","shareable":true}]}`.
+Allowed areas are accessibility, test-coverage and performance. Participants
+can design and run local tests with synthetic fixtures for these items and
+submit proposals by synthetic key through that intake without another approval.
+The endpoint returns only key, area and permitted work. Upstream records,
+attachments, exports, customer data, repository writes and production actions
+require separate LifeSmart authority and ordinary project review. No intake
+or queue is provisioned by this PR. Anonymous GitHub reads on the new endpoint
+are limited to existing published cached summaries; live reads require a
+verified board token even on published scopes.

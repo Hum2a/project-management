@@ -1317,3 +1317,54 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
     }
   });
 });
+
+describe.skipIf(!enabled)("canonical PR reads against Postgres", () => {
+  it("preserves unknown, draft, ready and draft across webhook and backfill writes", async () => {
+    const { githubWebhookChange, runGithubSlice, initialGithubCursor } = await import("@pm/core");
+    const { applyChangeSet, getSql } = await import("../src/db.ts");
+    const sql = getSql(databaseUrl);
+    const repo = { name: "draft-regression", owner: { login: "fixture" } };
+    const id = "github:fixture/draft-regression#170";
+    const record = { number: 170, updated_at: "2026-10-15T00:00:00Z", title: "Draft regression", state: "open", html_url: "https://github.com/fixture/draft-regression/pull/170" };
+    await sql.query("DELETE FROM github_pull_requests WHERE id = $1", [id]);
+    await sql.query("DELETE FROM issues WHERE id = $1", [id]);
+    async function verify(draft: boolean | null) {
+      const detail = await (await call("/api/issues/" + encodeURIComponent(id))).json();
+      expect(detail).toMatchObject({ id, draft, url: record.html_url });
+      const list = await (await call("/api/issues?kind=pull_request&range=all&scope=fixture%2Fdraft-regression")).json();
+      expect(list.issues).toContainEqual(expect.objectContaining({ id, draft }));
+      const pulls = await (await call("/api/repos/fixture/draft-regression/pulls")).json();
+      expect(pulls.pulls).toContainEqual(expect.objectContaining({ issueId: id, draft }));
+    }
+    for (const draft of [null, true, false, true]) {
+      const payload = draft == null ? record : { ...record, draft };
+      await applyChangeSet(sql, githubWebhookChange("pull_request", { repository: repo, pull_request: payload }, {}));
+      await verify(draft);
+      const slice = await runGithubSlice({ token: "fixture", cursor: initialGithubCursor({ owner: "fixture", repo: repo.name }),
+        maxRequests: 1, fetchImpl: async () => Response.json([{ ...payload, pull_request: {} }]) });
+      await applyChangeSet(sql, slice.change);
+      await applyChangeSet(sql, githubWebhookChange("check_run", { repository: repo,
+        check_run: { conclusion: "success", pull_requests: [{ number: 170 }] } }, {}));
+      await verify(draft);
+    }
+    // Reproduce #185 exactly: the archived payload says true but the column is false.
+    await sql.query("UPDATE issues SET draft = false WHERE id = $1 AND raw->>'draft' = 'true'", [id]);
+    await verify(false);
+    const repair = await runGithubSlice({ token: "fixture", cursor: initialGithubCursor({ owner: "fixture", repo: repo.name }),
+      maxRequests: 1, fetchImpl: async () => Response.json([{ ...record, draft: true, pull_request: {} }]) });
+    await applyChangeSet(sql, repair.change);
+    await verify(true);
+    const older = await runGithubSlice({ token: "fixture", cursor: initialGithubCursor({ owner: "fixture", repo: repo.name }),
+      maxRequests: 1, fetchImpl: async () => Response.json([{ ...record, updated_at: "2026-10-14T00:00:00Z", draft: false, pull_request: {} }]) });
+    await applyChangeSet(sql, older.change);
+    await verify(true);
+    // Simulate a pre-fix row where a check cleared only the normalized column.
+    await sql.query("UPDATE issues SET draft = NULL WHERE id = $1", [id]);
+    await verify(true);
+    await applyChangeSet(sql, githubWebhookChange("pull_request", { repository: repo,
+      pull_request: { ...record, updated_at: "2026-10-16T00:00:00Z", draft: false } }, {}));
+    await applyChangeSet(sql, repair.change);
+    await verify(false);
+
+  });
+});

@@ -1,3 +1,4 @@
+import { draftColumn } from "./draft.ts";
 /**
  * Your desk / Needs Humza aggregation (PRJ-615, PRJ-616).
  *
@@ -105,7 +106,7 @@ export async function desk(sql: Sql, agent: string) {
             WHERE lower(coalesce(label->>'name', trim(both '"' FROM label::text)))
               IN ('owner', 'decision', 'needs-humza', 'needs humza')
           )))`,
-    sql`SELECT i.id, i.identifier, i.display_id, i.title, i.draft, i.ci_status, i.review_state,
+    sql`SELECT i.id, i.identifier, i.display_id, i.title, ${sql.unsafe(draftColumn("i"))} AS draft, i.ci_status, i.review_state,
         i.agent_key, i.scope_key AS repo, i.url, i.created_at, i.updated_at, p.name AS project_name,
         lt.identifier AS ticket_identifier, lt.display_id AS ticket_display_id, lt.title AS ticket_title
       FROM issues i
@@ -175,7 +176,7 @@ export async function desk(sql: Sql, agent: string) {
 
   const needsDecision = decisionRows.map(issueItem).sort(compareDecisionItems).slice(0, 25);
   const pulls = pullRows.map((row) => {
-    const draft = row.draft === true;
+    const draft = typeof row.draft === "boolean" ? row.draft : null;
     const ciStatus = text(row.ci_status);
     const ticketRef = text(row.ticket_display_id) ?? text(row.ticket_identifier);
     return {

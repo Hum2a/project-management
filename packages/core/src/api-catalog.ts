@@ -28,7 +28,7 @@ import {
   type SuccessResponse,
 } from "./api-schemas.ts";
 
-export type ApiAuth = "public" | "agent" | "admin" | "agent-or-admin" | "webhook";
+export type ApiAuth = "source-grant" | "public" | "agent" | "admin" | "agent-or-admin" | "webhook";
 
 export interface ApiParam {
   name: string;
@@ -69,6 +69,7 @@ function params(path: string, query: string[]): ApiParam[] {
 }
 
 function samplePath(path: string): string {
+  if (path === "/api/source-record") return path + "?id=PRJ-601";
   return path
     .replace(":key", "PRJ-601")
     .replace(":week", "2026-12-14")
@@ -183,6 +184,10 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("DELETE", "/api/tickets/:key/watch", "Tickets", "Unwatch a native ticket", "agent"),
 
   // ---- Unified issues -----------------------------------------------------
+  e("GET", "/api/source-record", "Issues", "Read one canonical source record", "source-grant", [
+    "id=Canonical GitHub or Linear display ID, or PRJ key (URL encode it)", "freshness=cached (default) or required",
+    "include=Comma-separated comments,relations,checks (up to 50 each)",
+  ]),
   e("GET", "/api/issues", "Issues", "Unified issue list across Linear, GitHub and PRJ", "public", [
     "q=Search text / operators", "source=linear|github|projects", "agent=Agent key", "notAgent=Exclude agent",
     "project=Project id", "milestone=Milestone id", "state=State name", "notState=Exclude state", "label=Label",
@@ -366,7 +371,7 @@ export function apiIndex(version: string) {
     llmsTxt: `${BASE}/llms.txt`,
     endpointCount: API_ENDPOINTS.length,
     auth: {
-      public: "All GET reads are public. ETag/If-None-Match supported on dashboard reads (304).",
+      public: "Dashboard reads are public. Source-record reads follow source grants. ETag/If-None-Match supported on dashboard reads (304).",
       agent: "Authorization: Bearer <board token>, OR Bearer <GitHub token with write access to Hum2a/project-management> plus X-Agent: <key>.",
       admin: "Authorization: Bearer <ADMIN_TOKEN> or Cloudflare Access JWT. Admin-only rows are marked auth=admin; agent-or-admin rows accept either.",
       cors: "Access-Control-Allow-Origin: * on /api/*; preflight OPTIONS supported. Authorization and X-Agent headers allowed.",
@@ -410,6 +415,7 @@ const MEDIA: Record<ResponseKind, string> = {
 };
 
 const SECURITY: Record<ApiAuth, Record<string, string[]>[]> = {
+  "source-grant": [{}, { BearerAuth: [] }],
   public: [],
   webhook: [],
   agent: [{ BearerAuth: [] }, { BearerAuth: [], AgentHeader: [] }],
@@ -486,7 +492,7 @@ function errorStatuses(endpoint: ApiEndpoint, spec: ResponseSpec | undefined): s
   const hasPath = endpoint.params.some((param) => param.in === "path");
   if (endpoint.params.length > 0 || endpoint.body.length > 0) statuses.add("400");
   if (endpoint.auth !== "public") {
-    statuses.add("401");
+    if (endpoint.auth !== "source-grant") statuses.add("401");
     statuses.add("429");
     if (endpoint.auth === "agent" || endpoint.auth === "agent-or-admin") statuses.add("403");
     if (endpoint.body.length > 0 && endpoint.auth !== "webhook") statuses.add("413");
@@ -537,7 +543,7 @@ export function openApiSpec(version: string) {
       operation.parameters = endpoint.params.map((param) => ({
         name: param.name,
         in: param.in,
-        required: param.required ?? false,
+        required: param.required ?? (endpoint.auth === "source-grant" && param.name === "id"),
         description: param.description,
         schema: { type: "string" },
       }));

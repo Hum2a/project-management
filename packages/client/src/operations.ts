@@ -12,7 +12,7 @@
  */
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
-export type AuthLevel = "public" | "agent" | "admin" | "agent-or-admin" | "webhook";
+export type AuthLevel = "source-grant" | "public" | "agent" | "admin" | "agent-or-admin" | "webhook";
 
 export interface OperationDef {
   readonly method: HttpMethod;
@@ -69,6 +69,7 @@ export const OPERATIONS = {
   "tickets.children": { method: "GET", path: "/api/tickets/:key/children", auth: "public", response: "TicketChildren", query: [] },
   "tickets.watch": { method: "POST", path: "/api/tickets/:key/watch", auth: "agent", response: "TicketWatchers", query: [] },
   "tickets.unwatch": { method: "DELETE", path: "/api/tickets/:key/watch", auth: "agent", response: "TicketWatchers", query: [] },
+  "issues.sourceRecord": { method: "GET", path: "/api/source-record", auth: "source-grant", response: "SourceRead", query: ["id", "freshness", "include"] },
   "issues.list": { method: "GET", path: "/api/issues", auth: "public", response: "IssueList", query: ["q", "source", "agent", "notAgent", "project", "milestone", "state", "notState", "label", "priority", "team", "assignee", "cycle", "hasPr", "blocked", "stale", "archived", "deleted", "sort", "dir", "page", "limit"] },
   "issues.csv": { method: "GET", path: "/api/issues.csv", auth: "public", response: "csv", query: [] },
   "issues.stats": { method: "GET", path: "/api/issues/stats", auth: "public", response: "JsonObject", query: [] },

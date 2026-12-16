@@ -1,3 +1,4 @@
+import { sourceRecord } from "./source-record.ts";
 import { Hono, type Context } from "hono";
 import {
   AGENT_ALIASES,
@@ -915,6 +916,16 @@ app.get("/api/activity", (c) =>
 );
 app.get("/api/patterns", (c) => withDb(c, (sql) => patterns(sql, readScope(c), filterOf(c))));
 app.get("/api/quality", (c) => withDb(c, (sql) => dataQuality(sql)));
+app.get("/api/source-record", async (c) => {
+  c.header("cache-control", "private, no-store");
+  if (limited(c.req.raw, "source-record", 20)) return c.json({ error: "rate_limited" }, 429);
+  const response = await sourceRecord(c.req.raw, c.env, () => {
+    if (!c.env.DATABASE_URL) throw new Error("database unavailable");
+    return getSql(c.env.DATABASE_URL);
+  });
+  response.headers.set("cache-control", "private, no-store");
+  return response;
+});
 app.get("/api/issues", (c) => withDb(c, (sql) => issueList(sql, c.req.query())));
 app.get("/api/archive.jsonl", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);

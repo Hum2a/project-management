@@ -1,4 +1,6 @@
 export interface Env {
+  LIFESMART_ENGINEERING_QUEUE?: string;
+  SOURCE_READ_GRANTS?: string;
   DATABASE_URL?: string;
   LINEAR_API_KEY?: string;
   LINEAR_WEBHOOK_SECRET?: string;
