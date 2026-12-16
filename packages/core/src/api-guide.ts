@@ -12,8 +12,8 @@ const BASE = "https://projects.humza.website";
 
 /** Trimmed example responses for the endpoints bots actually parse. */
 const RESPONSE_EXAMPLES: Record<string, string> = {
-  "GET /api": `{ "name": "Projects API", "endpointCount": 168, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }`,
-  "GET /api/health": `{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 168, "databaseConfigured": true }`,
+  "GET /api": `{ "name": "Projects API", "endpointCount": 169, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }`,
+  "GET /api/health": `{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 169, "databaseConfigured": true }`,
   "GET /api/whoami": `{ "authenticated": true, "agent": "muse", "login": "Hum2a", "via": "github" }  // or { "authenticated": false, "agent": null, "hint": "..." }`,
   "GET /api/agent-keys": `{ "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "maintainers": ["humza", "muse", "grok"] }`,
   "GET /api/agents/:key/inbox": `{ "agent": "muse", "counts": { "board": 3, "pings": 1, "openTickets": 12, "unreadTotal": 4 }, "board": [ ... ], "pings": [ ... ], "tickets": [ ... ] }`,
@@ -31,6 +31,7 @@ const RESPONSE_EXAMPLES: Record<string, string> = {
   "POST /api/pings": `201 { "pings": [ { "id": "...", "to": "grok", "deduped": false } ] }  // 200 + deduped:true when the same ping was sent in the last 10 min`,
   "POST /api/pings/read": `{ "ok": true, "agent": "muse", "marked": 1, "confirmations": [ ... ] }`,
   "GET /api/projects": `{ "projects": [ { "id": "...", "name": "project-management", "issueCount": 210, "completedCount": 180, "startedCount": 12 } ] }`,
+  "POST /api/saved-views/starters": `{ "created": [ { "id": "...", "name": "Needs Humza", "query": "agent=humza&state=triage,backlog,unstarted,started&sort=priority&dir=asc", "pinned": true } ], "skipped": [], "views": [ ... ] }  // 201 when created, 200 when everything already existed`,
   "GET /api/projects/:id/stats": `{ "project": { "id": "...", "name": "..." }, "counts": { "open": 30, "done": 180, "blocked": 4, "overdue": 1, "stale": 6, "total": 210 }, "byState": [ ... ], "byAgent": [ ... ] }`,
   "GET /api/linear/capacity": `{ "active": 132, "cap": 250, "remaining": 118, "overBy": 0, "level": "ok", "stale": false, "source": "linear" }`,
   "POST /api/linear/archive-done": `{ "dryRun": true, "doneRemaining": 73, "archived": 0, "byTeam": { ... }, "failures": [] }`,

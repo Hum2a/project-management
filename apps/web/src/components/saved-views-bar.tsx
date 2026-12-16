@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { adminHeaders, api, useApi } from "@/lib/api";
+import { api, savedViewHeaders, useApi } from "@/lib/api";
 import type { SavedView } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,7 +39,7 @@ export function SavedViewsBar({ query }: { query: string }) {
     try {
       const created = await api<SavedView>("/api/saved-views", {
         method: "POST",
-        headers: adminHeaders(),
+        headers: savedViewHeaders(),
         body: JSON.stringify({ name: trimmed, query, pinned }),
       });
       publish([...views, created]);
@@ -56,7 +56,7 @@ export function SavedViewsBar({ query }: { query: string }) {
     try {
       const updated = await api<SavedView>(`/api/saved-views/${id}`, {
         method: "PATCH",
-        headers: adminHeaders(),
+        headers: savedViewHeaders(),
         body: JSON.stringify(body),
       });
       publish(views.map((view) => (view.id === id ? updated : view)));
@@ -67,7 +67,7 @@ export function SavedViewsBar({ query }: { query: string }) {
 
   async function remove(id: string) {
     try {
-      await api(`/api/saved-views/${id}`, { method: "DELETE", headers: adminHeaders(), body: "{}" });
+      await api(`/api/saved-views/${id}`, { method: "DELETE", headers: savedViewHeaders(), body: "{}" });
       publish(views.filter((view) => view.id !== id));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not delete the view");
@@ -86,7 +86,7 @@ export function SavedViewsBar({ query }: { query: string }) {
     try {
       const result = await api<{ views: SavedView[] }>("/api/saved-views/reorder", {
         method: "POST",
-        headers: adminHeaders(),
+        headers: savedViewHeaders(),
         body: JSON.stringify({ ids: next.map((view) => view.id) }),
       });
       publish(result.views);
@@ -103,7 +103,7 @@ export function SavedViewsBar({ query }: { query: string }) {
       for (const preset of presets) {
         created.push(await api<SavedView>("/api/saved-views", {
           method: "POST",
-          headers: adminHeaders(),
+          headers: savedViewHeaders(),
           body: JSON.stringify({ name: preset.name, query: preset.search, pinned: false }),
         }));
       }
@@ -112,7 +112,7 @@ export function SavedViewsBar({ query }: { query: string }) {
       publish([...views, ...created]);
       toast.success("Imported browser presets");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Import needs the admin token");
+      toast.error(error instanceof Error ? error.message : "Import needs an admin token or an agent token");
     } finally {
       setBusy(false);
     }

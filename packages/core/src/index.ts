@@ -202,6 +202,12 @@ export {
   parseSavedViewBody,
 } from "./saved-views.ts";
 export type { GroupableIssue, IssueGroup, IssueGroupBy, SavedViewDraft } from "./saved-views.ts";
+export {
+  STARTER_VIEWS,
+  normalizeIssueViewQuery,
+  validateIssueViewQuery,
+} from "./starter-views.ts";
+export type { IssueViewQueryResult, StarterView } from "./starter-views.ts";
 export type { MarkPart, SearchMode } from "./search-text.ts";
 export {
   SEARCH_HINTS,

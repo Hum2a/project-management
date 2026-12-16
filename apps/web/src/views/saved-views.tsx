@@ -1,14 +1,53 @@
+import { useState } from "react";
 import { Link } from "react-router";
-import { ChevronRight, Kanban, Pin } from "lucide-react";
+import { ChevronRight, Kanban, Pin, Sparkles } from "lucide-react";
+import { toast } from "sonner";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useApi } from "@/lib/api";
+import { ApiError, api, savedViewHeaders, useApi } from "@/lib/api";
+import { useRefresh } from "@/lib/refresh";
 import type { SavedView } from "@/lib/types";
+
+interface StarterSeedResponse {
+  created: SavedView[];
+  skipped: { name: string; query: string; reason: string }[];
+  views: SavedView[];
+}
 
 export function SavedViewsPage() {
   const remote = useApi<{ views: SavedView[] }>("/api/saved-views");
+  const { refresh } = useRefresh();
+  const [seeding, setSeeding] = useState(false);
+
+  async function addStarters() {
+    setSeeding(true);
+    try {
+      const result = await api<StarterSeedResponse>("/api/saved-views/starters", {
+        method: "POST",
+        headers: savedViewHeaders(),
+        body: "{}",
+      });
+      window.dispatchEvent(new Event("pm-saved-views"));
+      refresh();
+      if (result.created.length > 0) {
+        const skipped = result.skipped.length ? ` ${result.skipped.length} already existed and were left unchanged.` : "";
+        toast.success(`Added ${result.created.length} starter view${result.created.length === 1 ? "" : "s"}.${skipped}`);
+      } else {
+        toast.success("Starter views already exist; existing views were left unchanged.");
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        toast.error("Sign in to add saved views: set an admin token or an agent token first.");
+      } else {
+        toast.error(error instanceof Error ? error.message : "Could not add starter views");
+      }
+    } finally {
+      setSeeding(false);
+    }
+  }
+
   if (remote.loading) return <PageSkeleton />;
   if (remote.error) {
     return (
@@ -23,16 +62,33 @@ export function SavedViewsPage() {
       title="Saved views"
       description="Reusable issue filters stored for the archive. Opening one loads its exact URL query."
       actions={
-        <Button size="sm" variant="outline" asChild>
-          <Link to="/issues">
-            <Kanban className="size-3.5" />
-            Open issues
-          </Link>
-        </Button>
+        <>
+          {views.length > 0 ? (
+            <Button size="sm" variant="outline" disabled={seeding} onClick={() => void addStarters()}>
+              <Sparkles className="size-3.5" />
+              {seeding ? "Adding..." : "Add starter views"}
+            </Button>
+          ) : null}
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/issues">
+              <Kanban className="size-3.5" />
+              Open issues
+            </Link>
+          </Button>
+        </>
       }
     >
       {views.length === 0 ? (
-        <EmptyState title="No saved views" description="On Issues, name the current filters and save them. Pinned ones also sit in the sidebar." />
+        <EmptyState
+          title="No saved views"
+          description="Start with a curated set of triage views, or save your own from Issues. Pinned views also sit in the sidebar."
+          action={
+            <Button size="sm" disabled={seeding} onClick={() => void addStarters()}>
+              <Sparkles className="size-3.5" />
+              {seeding ? "Adding..." : "Create starter views"}
+            </Button>
+          }
+        />
       ) : (
         <div className="grid max-w-4xl grid-cols-1 gap-3 sm:grid-cols-2">
           {views.map((view) => {

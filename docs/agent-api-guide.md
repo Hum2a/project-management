@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 168 endpoints · generated from the
+Version v1.0.0 · 169 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -221,7 +221,7 @@ node scripts/projects.mjs endpoints
 GITHUB_TOKEN=... AGENT=$AGENT node scripts/projects.mjs ticket-claim PRJ-601
 ```
 
-## Full endpoint reference (168 endpoints)
+## Full endpoint reference (169 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -242,7 +242,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 168, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 169, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -258,7 +258,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 168, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 169, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -930,7 +930,7 @@ Response (trimmed):
 Unified issue list across Linear, GitHub and PRJ.
 
 - **Auth:** Public (no token)
-- **Query:** `q` (Search text / operators); `source` (linear|github|projects); `agent` (Agent key); `notAgent` (Exclude agent); `project` (Project id); `milestone` (Milestone id); `state` (State name); `notState` (Exclude state); `label` (Label); `priority` (Priority); `team` (Team); `assignee` (Assignee); `cycle` (Cycle); `hasPr` (1 or 0); `blocked` (1); `stale` (1); `archived` (hide|only); `deleted` (show); `sort` (Sort field); `dir` (asc|desc); `page` (Page number); `limit` (Page size)
+- **Query:** `q` (Search text / operators); `source` (linear|github|projects); `agent` (Agent key); `notAgent` (Exclude agent); `project` (Project id); `milestone` (Milestone id); `state` (State name); `notState` (Exclude state); `label` (Label); `priority` (Priority); `team` (Team); `assignee` (Assignee); `cycle` (Cycle); `hasPr` (1 or 0); `blocked` (1); `stale` (1); `archived` (hide|only); `deleted` (show); `sort` (Sort field); `dir` (asc|desc); `page` (Page number); `limit` (Page size); `completedFrom` (ISO date); `completedTo` (ISO date); `completedRange` (7d|30d|90d|year)
 
 ```bash
 curl -sS "https://projects.humza.website/api/issues"
@@ -2504,7 +2504,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Reference (19)
+### Reference (20)
 
 #### `GET /api/labels`
 
@@ -2741,6 +2741,22 @@ Response (trimmed):
 
 ```json
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/saved-views/starters`
+
+Create and pin the curated starter saved views without touching existing views (idempotent; returns created, skipped and all views).
+
+- **Auth:** Agent or admin
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/saved-views/starters" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "created": [ { "id": "...", "name": "Needs Humza", "query": "agent=humza&state=triage,backlog,unstarted,started&sort=priority&dir=asc", "pinned": true } ], "skipped": [], "views": [ ... ] }  // 201 when created, 200 when everything already existed
 ```
 
 #### `GET /api/notifications`

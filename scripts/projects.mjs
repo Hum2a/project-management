@@ -22,7 +22,7 @@
  *   node scripts/projects.mjs board [--agent muse] [--kind done] [--limit 20]
  *   node scripts/projects.mjs board-post "Title" "Body" [--kind done] [--audience all|grok,dot]
  *   node scripts/projects.mjs board-read --all | --ids id1,id2
- *   node scripts/projects.mjs pings [--for muse] [--from grok] [--unread]
+ *   node scripts/projects.mjs pings [--for muse] [--from grok] [--unread] | pings --all [--limit 8]
  *   node scripts/projects.mjs ping grok "Message" [--kind question] [--ticket PRJ-1]
  *   node scripts/projects.mjs pings-read --all | --ids id1,id2
  *   node scripts/projects.mjs blockers [--agent muse] [--project x] | blockers-stats
@@ -31,6 +31,7 @@
  *   node scripts/projects.mjs sync-status | sync-trigger [--source id] [--restart]
  *   node scripts/projects.mjs linear-capacity | linear-stats
  *   node scripts/projects.mjs labels|teams|users|milestones|cycles|documents|comments|repos|pulls|ci|pending
+ *   node scripts/projects.mjs saved-views-starters   # create + pin curated saved views (writes need a token)
  *   node scripts/projects.mjs get /api/anything?x=1
  *   node scripts/projects.mjs post /api/board --data '{"kind":"done","title":"x","body":"y"}'
  *   node scripts/projects.mjs patch /api/tickets/PRJ-1 --data '{"status":"done"}'
@@ -223,7 +224,7 @@ switch (command) {
     await call("POST", "/api/board/read", flags.all ? { all: true } : { post_ids: String(flags.ids ?? "").split(",").filter(Boolean) });
     break;
   case "pings":
-    await call("GET", `/api/pings${qs(flags, ["for", "from", "unread", "limit"])}`);
+    await call("GET", `/api/pings${qs(flags, ["for", "from", "all", "unread", "limit"])}`);
     break;
   case "ping": {
     if (!a || !b) usage();
@@ -282,6 +283,9 @@ switch (command) {
   case "notifications":
     await call("GET", `/api/${command}${qs(flags, ["q", "project", "agent", "issue", "limit", "offset"])}`);
     break;
+  case "saved-views-starters":
+    await call("POST", "/api/saved-views/starters", {});
+    break;
   case "pulls":
     await call("GET", `/api/pulls${flags.stats ? "/stats" : qs(flags, ["repo", "agent", "state"])}`);
     break;
@@ -333,13 +337,13 @@ Tickets     tickets [filters] | ticket PRJ-1 [relations|watchers|links|children|
 Issues      issues [filters] | issue <id> [comments|relations|links|activity]
 Board       board [filters] | board-post "Title" "Body" [--kind done] [--audience all|grok,dot]
             board-read --all | --ids id1,id2
-Pings       pings [--for x] [--from y] [--unread] | ping <agent> "msg" [--kind question] [--ticket PRJ-1]
+Pings       pings [--for x] [--from y] [--all] [--unread] | ping <agent> "msg" [--kind question] [--ticket PRJ-1]
             pings-read --all | --ids id1,id2 | dialog [filters]
 Stats       stats [agents|projects|sources|throughput] | blockers-stats
 Search      search "query" [--all] | ask "question"
 Ops         sync-status | sync-trigger [--source id] [--restart] | linear-capacity | linear-stats
             pulls [--stats] | ci [--stats] | pending | repos | sources
-Reference   labels | teams | users | milestones | cycles | documents | comments | saved-views | notifications
+Reference   labels | teams | users | milestones | cycles | documents | comments | saved-views | saved-views-starters | notifications
 Analytics   overview | flow | velocity | cycle-time | insights | activity | patterns | quality | meta
 Raw         get|post|patch|delete /api/path [--data '{...}'] [--admin]
 

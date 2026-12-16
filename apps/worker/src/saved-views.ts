@@ -1,4 +1,11 @@
-import { parseReorderIds, parseSavedViewBody, type SavedViewDraft } from "@pm/core";
+import {
+  STARTER_VIEWS,
+  normalizeIssueViewQuery,
+  parseReorderIds,
+  parseSavedViewBody,
+  validateIssueViewQuery,
+  type SavedViewDraft,
+} from "@pm/core";
 import type { Sql } from "./db.ts";
 import { text } from "./db.ts";
 
@@ -57,6 +64,52 @@ export function readSavedViewBody(body: Record<string, unknown>, mode: "create" 
 
 export function readReorderBody(body: Record<string, unknown>) {
   return parseReorderIds(body);
+}
+
+export interface StarterSeedResult {
+  created: SavedViewRow[];
+  skipped: { name: string; query: string; reason: string }[];
+  views: SavedViewRow[];
+}
+
+/**
+ * Create and pin the curated starter views. Existing views are never edited:
+ * a starter is skipped when its name (case-insensitive) or normalised query
+ * already exists. Safe to call repeatedly.
+ */
+export async function seedStarterViews(sql: Sql): Promise<StarterSeedResult> {
+  const existing = (await listSavedViews(sql)).views;
+  const names = new Set(existing.map((view) => view.name.trim().toLowerCase()));
+  const queries = new Set(existing.map((view) => normalizeIssueViewQuery(view.query)));
+  const created: SavedViewRow[] = [];
+  const skipped: StarterSeedResult["skipped"] = [];
+  for (const starter of STARTER_VIEWS) {
+    const validation = validateIssueViewQuery(starter.query);
+    if (!validation.ok) {
+      skipped.push({ name: starter.name, query: starter.query, reason: `invalid query: ${validation.error}` });
+      continue;
+    }
+    const nameKey = starter.name.trim().toLowerCase();
+    const queryKey = normalizeIssueViewQuery(starter.query);
+    if (names.has(nameKey)) {
+      skipped.push({ name: starter.name, query: starter.query, reason: "name already exists" });
+      continue;
+    }
+    if (queries.has(queryKey)) {
+      skipped.push({ name: starter.name, query: starter.query, reason: "query already exists" });
+      continue;
+    }
+    const view = await createSavedView(sql, {
+      name: starter.name,
+      query: starter.query,
+      icon: starter.icon ?? null,
+      pinned: starter.pinned,
+    });
+    created.push(view);
+    names.add(nameKey);
+    queries.add(queryKey);
+  }
+  return { created, skipped, views: (await listSavedViews(sql)).views };
 }
 
 function viewRow(row: Record<string, unknown>): SavedViewRow {
