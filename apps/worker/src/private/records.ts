@@ -5,7 +5,7 @@ import { audit, Denied, field, identifier, permissions } from "./policy.ts";
 import type { Env } from "../env.ts";
 import { source } from "./providers.ts";
 
-const operations: Record<string,string> = {
+export const operations: Record<string,string> = {
   "GET records":"read", "GET detail":"read", "GET search":"read", "GET counts":"read",
   "GET download":"read", "GET export":"export", "GET queue":"queue", "POST proposals":"propose",
   "GET proposals":"admin", "POST queue":"admin", "POST publish":"admin", "POST withdraw":"admin",

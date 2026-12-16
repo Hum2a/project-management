@@ -1,3 +1,4 @@
+import { guide, privateSpec } from "./contract.ts";
 import pg from "pg";
 import type { Env } from "../env.ts";
 import { identify, makeAuth } from "./auth.ts";
@@ -111,6 +112,9 @@ async function run(request: Request, env: Env, pool: pg.Pool, db: pg.PoolClient)
 }
 
 export async function privateApi(request: Request, env: Env) {
+  const path = new URL(request.url).pathname;
+  if (request.method === "GET" && path === "/api/v2/openapi.json") return reply(privateSpec());
+  if (request.method === "GET" && path === "/api/v2/guide") return new Response(guide,{headers:{"content-type":"text/plain; charset=utf-8","x-content-type-options":"nosniff"}});
   if (!env.PRIVATE_DATABASE_URL || !env.PRIVATE_ORIGIN || (env.PRIVATE_AUTH_SECRET?.length ?? 0) < 32) {
     return reply({ error: "disabled" },503);
   }

@@ -121,3 +121,7 @@ require separate LifeSmart authority and ordinary project review. No intake
 or queue is provisioned by this PR. Anonymous GitHub reads on the new endpoint
 are limited to existing published cached summaries; live reads require a
 verified board token even on published scopes.
+
+## Isolated account spaces
+
+The public dashboard rules above describe legacy routes. The private v2 API has its own dedicated database, authentication and scope checks. See [the private access matrix and incident runbook](private-spaces.md).

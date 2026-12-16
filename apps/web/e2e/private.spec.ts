@@ -1,0 +1,75 @@
+import { expect, test } from "@playwright/test";
+import pg from "pg";
+import worker from "../../worker/src/index.ts";
+
+const runtime = process.env.PM_TEST_RUNTIME;
+const operator = process.env.PM_TEST_OPERATOR;
+const local = (url?: string) => url && ["localhost","127.0.0.1"].includes(new URL(url).hostname);
+test.skip(!local(runtime) || !local(operator),"Needs disposable private PostgreSQL");
+test.use({ viewport:{width:390,height:844},trace:"off",screenshot:"off",video:"off" });
+
+test("invited owner signs in, switches spaces and rotates and revokes scoped keys", async ({page,baseURL})=>{
+  const email = crypto.randomUUID()+"@example.invalid";
+  const db = new pg.Client(operator);
+  await db.connect();
+  try {
+    await db.query(`with c as (insert into companies(name) values('Mobile') returning id)
+      insert into invitations(company,email,role) select id,$1,'owner' from c`,[email]);
+  } finally { await db.end(); }
+  let otp = "";
+  const env = { PRIVATE_ORIGIN:baseURL, PRIVATE_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),
+    PRIVATE_DATABASE_URL:runtime, PRIVATE_MAIL:{async deliver(to:string,value:string) { if (to===email) otp=value; }} };
+  const errors:string[]=[];
+  page.on("pageerror",e=>errors.push(e.name));
+  await page.route("**/api/v2/**", async route=>{
+    const req = route.request();
+    const response = await worker.fetch(new Request(req.url(),{
+      method:req.method(),headers:await req.allHeaders(),body:req.postData(),
+    }),env as never);
+    await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+  });
+  const button = (name:string) => page.getByRole("button",{name,exact:true});
+  await page.goto("/spaces");
+  await page.getByLabel("Invited email").fill(email);
+  await page.keyboard.press("Enter");
+  const code = page.getByLabel(/Eight-digit/);
+  await expect(code).toBeVisible();
+  await code.fill(otp);
+  await button("Verify code").click();
+  await button("Accept invitation").click();
+  await page.getByRole("combobox",{name:"Account",exact:true}).selectOption({label:"Mobile"});
+  const space = page.getByRole("combobox",{name:"Space",exact:true});
+  for (const name of ["First","Second"]) {
+    await page.getByLabel("Space name").fill(name);
+    await button("Create space").click();
+    await expect(space.locator("option")).toContainText(["Choose a space","First",...(name==="Second"?["Second"]:[])]);
+  }
+  await space.selectOption({label:"First"});
+  await page.getByLabel("Title",{exact:true}).fill("First only");
+  await page.getByLabel("Description").fill("Private fixture");
+  await button("Create issue").click();
+  await expect(page.getByText("First only")).toBeVisible();
+  await space.selectOption({label:"Second"});
+  await expect(page.getByText("No records in this space.")).toBeVisible();
+  await expect(page.getByText("First only")).toHaveCount(0);
+  await page.getByLabel("Agent name").fill("Runner");
+  await button("Add agent").click();
+  await page.getByLabel("Environment").fill("local");
+  await page.getByLabel("Task").fill("demo");
+  await page.getByRole("group",{name:"Second"}).getByLabel("read",{exact:true}).check();
+  await button("Issue key").click();
+  await expect(button("Hide key")).toBeVisible();
+  const secret = await page.locator("code").innerText();
+  await button("Hide key").click();
+  await button("Rotate").click();
+  await expect(button("Hide key")).toBeVisible();
+  expect((await page.locator("code").innerText()) !== secret).toBe(true);
+  expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes("pm2_"))).toBe(false);
+  await button("Hide key").click();
+  await button("Revoke").first().click();
+  await expect(page.getByText("Revoked",{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await button("Sign out").click();
+  await expect(page.getByLabel("Invited email")).toBeVisible();
+  expect(errors).toEqual([]);
+});
