@@ -242,21 +242,20 @@ test("mobile projects card truncates a long unbroken name inside the screen", as
   await expectNoOverflow(page);
 });
 
-// Design-standard regression (docs/design.md): every route stays in frame at
-// desktop and mobile widths, and the page title keeps its type-scale size.
-const ALL_ROUTES = [
-  "/", "/desk", "/inbox", "/agents", "/agents/compare", "/projects", "/analytics", "/flow",
+// Mocked viewport checks supplement the exhaustive seeded route-contract sweep.
+const LAYOUT_ROUTES = [
+  "/", "/desk", "/inbox", "/ops", "/agents", "/agents/compare", "/projects", "/analytics", "/flow",
   "/activity", "/replay", "/issues", "/blockers", "/board", "/pings", "/dialog", "/sync",
   "/views", "/digest", "/digests", "/ask", "/achievements", "/galaxy",
   "/search", "/sources", "/pulls", "/ci", "/pending",
 ];
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-  test(`every route stays in frame at ${viewport.width}px`, async ({ page }) => {
+  test(`mocked routes stay in frame at ${viewport.width}px`, async ({ page }) => {
     test.setTimeout(120_000);
     await installApi(page);
     await page.setViewportSize(viewport);
-    for (const route of ALL_ROUTES) {
+    for (const route of LAYOUT_ROUTES) {
       await page.goto(route);
       await expect(page.locator("h1").first()).toBeVisible();
       await expectNoOverflow(page);

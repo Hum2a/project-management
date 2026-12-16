@@ -255,16 +255,22 @@ export async function fulfillApi(route: Route) {
   if (path === "/api/quality") {
     return json(route, { completedUnattributed: 0, completedNoPickup: 1, unknownAgent: 0, noProject: 0 });
   }
+  if (/^\/api\/agents\/[^/]+\/standup$/.test(path)) {
+    return json(route, { aiConfigured: false, structured: "Fixture standup", narrative: null });
+  }
   if (path === "/api/agents") return json(route, apiBodies.agents);
-  if (path.startsWith("/api/agents/")) return json(route, apiBodies.agent);
+  if (/^\/api\/agents\/[^/]+$/.test(path)) return json(route, apiBodies.agent);
   if (path === "/api/heatmap") {
     return json(route, {
       cells: heatmap,
       streaks: [{ agentKey: null, currentDays: 3, longestDays: 5, completed: 12 }],
     });
   }
+  if (/^\/api\/projects\/[^/]+\/summary$/.test(path)) {
+    return json(route, { aiConfigured: false, structured: "Fixture summary", narrative: null, citations: [] });
+  }
   if (path === "/api/projects") return json(route, apiBodies.projects);
-  if (path.startsWith("/api/projects/") && path.endsWith("/insights")) {
+  if (/^\/api\/projects\/[^/]+\/insights$/.test(path)) {
     return json(route, {
       project: {
         id: "project-ledger", name: "Ledger", state: "started", startDate: null,
@@ -281,7 +287,7 @@ export async function fulfillApi(route: Route) {
       projectUpdates: [],
     });
   }
-  if (path.startsWith("/api/projects/")) {
+  if (/^\/api\/projects\/[^/]+$/.test(path)) {
     return json(route, {
       ...apiBodies.projects.projects[0],
       description: null,
@@ -312,7 +318,7 @@ export async function fulfillApi(route: Route) {
     return json(route, { authenticated: false, agent: null });
   }
   if (path === "/api/issues") return json(route, apiBodies.issues);
-  if (path.startsWith("/api/issues/")) {
+  if (/^\/api\/issues\/[^/]+$/.test(path)) {
     if (path.includes("PRJ-")) {
       return json(route, {
         ...apiBodies.issue,
