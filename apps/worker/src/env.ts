@@ -5,6 +5,18 @@ export interface Env {
   PRIVATE_ORIGIN?: string;
   PRIVATE_SOURCES?: string;
   PRIVATE_MAIL?: { deliver(email: string, otp: string): Promise<void> };
+  /**
+   * Reviewed service binding for invited recipients (not the owner-only
+   * PRIVATE_MAIL adapter). Sends only a sign-in link or an invitation notice
+   * whose URL starts with PRIVATE_ORIGIN. See apps/private-link-mail.
+   */
+  PRIVATE_LINK_MAIL?: {
+    link(email: string, url: string): Promise<void>;
+    invite(email: string, workspace: string, url: string): Promise<void>;
+  };
+  /** Google OAuth client for "Continue with Google". Secrets, never vars. */
+  PRIVATE_GOOGLE_CLIENT_ID?: string;
+  PRIVATE_GOOGLE_CLIENT_SECRET?: string;
   LIFESMART_ENGINEERING_QUEUE?: string;
   SOURCE_READ_GRANTS?: string;
   DATABASE_URL?: string;

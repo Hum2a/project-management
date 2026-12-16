@@ -59,7 +59,7 @@ test("invited owner signs in, moves a project, switches spaces and rotates and r
   } finally { await db.end(); }
   const {button,errors} = await signIn(page,baseURL,email);
   await button("Accept invitation").click();
-  await page.getByRole("combobox",{name:"Account",exact:true}).selectOption({label:"Mobile"});
+  await page.getByRole("combobox",{name:"Workspace",exact:true}).selectOption({label:"Mobile"});
   const space = page.getByRole("combobox",{name:"Space",exact:true});
   for (const name of ["First","Second"]) {
     await page.getByLabel("Space name").fill(name);
@@ -111,7 +111,7 @@ test("invited owner signs in, moves a project, switches spaces and rotates and r
   await expect(page.getByText("No records in this space.")).toBeVisible();
   // Load a synthetic Linear snapshot through the offline role. The UI
   // cannot grant source access to itself or confirm a blocked preview.
-  const account = await page.getByRole("combobox",{name:"Account",exact:true}).inputValue();
+  const account = await page.getByRole("combobox",{name:"Workspace",exact:true}).inputValue();
   const person = await page.evaluate(async ()=>(await (await fetch("/api/v2/me")).json()).who);
   const project = fixture(account,await space.inputValue(),601);
   const reviewer = new pg.Client(operator);
@@ -163,7 +163,7 @@ test("invited owner signs in, moves a project, switches spaces and rotates and r
   await button("Issue key").click();
   await expect(button("Hide key")).toBeVisible();
   const secret = await page.locator("code").innerText();
-  const company = await page.getByRole("combobox",{name:"Account",exact:true}).inputValue();
+  const company = await page.getByRole("combobox",{name:"Workspace",exact:true}).inputValue();
   const selected = await space.inputValue();
   const read = (key:string) => page.evaluate(async ({key,company,selected})=>{
     const result = await fetch("/api/v2/accounts/"+company+"/spaces/"+selected+"/records",{
@@ -204,7 +204,7 @@ test("one sign-in switches between independent owner accounts without sharing sp
     await db.query("insert into spaces(company,id,name) values($1,$2,'No membership')",[b,restricted]);
   } finally { await db.end(); }
   const {button,errors}=await signIn(page,baseURL,email);
-  const account=page.getByRole("combobox",{name:"Account",exact:true});
+  const account=page.getByRole("combobox",{name:"Workspace",exact:true});
   const space=page.getByRole("combobox",{name:"Space",exact:true});
   await expect(button("Accept invitation")).toHaveCount(2);
   await button("Accept invitation").first().click();

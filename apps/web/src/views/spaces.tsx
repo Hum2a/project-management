@@ -2,9 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { parseMagicFragment, type SignInMethods } from "@pm/core";
 
 type Named = { id: string; name: string; role: string };
 type Profile = { accounts: Named[]; invitations: Named[]; who: string };
+type SiteInvite = { email: string; status: "invited" | "active" | "suspended"; admin: boolean; workspaces: number; expires: string };
+type Site = { canCreate: boolean; workspaces: number; used: number; admin: boolean; invites?: SiteInvite[] };
 type Account = {
   spaces: Named[];
   agents?: { id: string; name: string; active: boolean }[];
@@ -33,19 +36,20 @@ async function call<T>(path: string, body?: object, signal?: AbortSignal): Promi
     if (res.status === 503 && path === "me" && (await res.json().catch(()=>null))?.error === "disabled") {
       throw new Error("Private spaces are disabled on this site. The API guide is available for review.");
     }
-    if (res.status === 401 && path !== "me" && path !== "auth/verify") window.dispatchEvent(new Event("private-expired"));
+    if (res.status === 401 && path !== "me" && !path.startsWith("auth/")) window.dispatchEvent(new Event("private-expired"));
     throw new Error(messages[res.status] ?? "Check your input and try again.");
   }
   return res.json();
 }
 
-function useRead<T>(path: string, revision: number) {
+function useRead<T>(path: string | null, revision: number) {
   const [data,set] = useState<T>();
   const [error,fail] = useState("");
   useEffect(()=>{
     const controller = new AbortController();
     set(undefined);
     fail("");
+    if (path === null) return;
     call<T>(path,undefined,controller.signal).then(result=>{
       if (!controller.signal.aborted) set(result);
     }).catch(e=>{ if (!controller.signal.aborted) fail(e.message); });
@@ -72,24 +76,98 @@ function Submit({ children, label, run }: { children?:ReactNode; label:string; r
   </form>;
 }
 
+/** Where to return after signing in: this page, without any fragment. */
+const here = () => location.pathname + location.search.replace(/[?&]signin=failed/, "");
+
 function Login({ refresh }: { refresh:()=>void }) {
   const [email,setEmail] = useState("");
+  const [sent,setSent] = useState("");
+  const [problem,setProblem] = useState("");
+  const {data:methods,error} = useRead<SignInMethods>("auth/methods",0);
+  const failed = new URLSearchParams(location.search).get("signin") === "failed";
   return <section className={card}>
     <h2 className="text-lg font-semibold">Sign in by invitation</h2>
+    <p className="text-muted-foreground">Projects is invite-only. Use the email address your invitation was sent to.</p>
+    {failed && <p role="alert">That sign-in did not complete. The link may have expired or been used, or the address is not invited.</p>}
+    {(error || problem) && <p role="alert">{error || problem}</p>}
+    {sent && <p role="status">If {sent} is invited, a sign-in link is on its way. It works once within 15 minutes.</p>}
+    {methods?.google && <Button type="button" variant="outline" className="w-full" onClick={async()=>{
+      const {url} = await call<{url:string}>("auth/google",{next:here()});
+      location.assign(url);
+    }}>Continue with Google</Button>}
     {email ? <Submit label="Verify code" run={async form=>{
       await call("auth/verify",{email,code:form.get("code")});
       refresh();
     }}>
       <label className="block">Eight-digit code for {email}<Input required name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{8}" /></label>
       <Button type="button" variant="ghost" onClick={()=>setEmail("")}>Start over</Button>
-    </Submit> : <Submit label="Send code" run={async form=>{
-      const address = String(form.get("email"));
-      await call("auth/code",{email:address});
-      setEmail(address);
+    </Submit> : (methods?.link || methods?.code) && <form className="space-y-3" onSubmit={async event=>{
+      event.preventDefault();
+      const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+      const address = String(new FormData(event.currentTarget).get("email"));
+      const useLink = methods.link && submitter?.value !== "code";
+      setProblem("");
+      try {
+        if (useLink) { await call("auth/link",{email:address,next:here()}); setSent(address); }
+        else { await call("auth/code",{email:address}); setEmail(address); }
+      } catch (e) { setSent(""); setProblem(e instanceof Error ? e.message : "Request failed"); }
     }}>
       <label className="block">Invited email<Input required name="email" autoComplete="email" type="email" /></label>
-    </Submit>}
+      <div className={row}>
+        {methods.link && <Button type="submit" value="link">Email me a sign-in link</Button>}
+        {methods.code && <Button type="submit" value="code" variant={methods.link ? "ghost" : "default"}>Send code</Button>}
+      </div>
+    </form>}
+    {methods && !methods.link && !methods.code && !methods.google && <p>No sign-in method is configured yet.</p>}
   </section>;
+}
+
+/** Opened from an emailed link: the token is in the fragment, spent only when the person continues. */
+function MagicLink({ token, next, done }: { token:string; next:string; done:()=>void }) {
+  return <section className={card}>
+    <h2 className="text-lg font-semibold">Finish signing in</h2>
+    <p>Continue to sign in on this device. The link works once.</p>
+    <Submit label="Continue" run={async()=>{
+      try { await call("auth/magic",{token}); }
+      catch { throw new Error("This sign-in link has expired or was already used. Request a new one."); }
+      history.replaceState(null,"",next);
+      done();
+    }}/>
+  </section>;
+}
+
+/** First run for an invited friend: a workspace, its first space and first project in one step. */
+function CreateWorkspace({ first, done }: { first:boolean; done:(account:string)=>void }) {
+  return <Submit label={first ? "Create workspace and project" : "Create workspace"} run={async form=>{
+    const made = await call<{account:string;space:string}>("workspaces",{name:form.get("workspace"),space:form.get("space") || "Projects"});
+    const title = String(form.get("project") ?? "").trim();
+    if (title) await call("accounts/"+made.account+"/spaces/"+made.space+"/records",{title,body:"Created with the workspace.",kind:"project"});
+    done(made.account);
+  }}>
+    <label className="block">Workspace name<Input required name="workspace" maxLength={100} placeholder="My studio"/></label>
+    <label className="block">First space<Input name="space" maxLength={100} defaultValue="Projects"/></label>
+    {first && <label className="block">First project<Input name="project" maxLength={200} placeholder="Website relaunch"/></label>}
+  </Submit>;
+}
+
+function SiteAdmin({ site, refresh }: { site:Site; refresh:()=>void }) {
+  return <details className={card}>
+    <summary className="cursor-pointer font-semibold">Invite friends to Projects</summary>
+    <p className="text-muted-foreground">An invited friend can sign in and create their own workspaces. This never gives them access to yours.</p>
+    <Submit label="Invite friend" run={async form=>{
+      await call("site/invitations",{email:form.get("email"),workspaces:Number(form.get("workspaces"))});
+      refresh();
+    }}>
+      <label className="block">Friend's email<Input type="email" required name="email"/></label>
+      <label className="block">Workspaces they may create<Input type="number" name="workspaces" min={0} max={20} defaultValue={1}/></label>
+    </Submit>
+    {site.invites?.map(invite=><div key={invite.email} className={row}>
+      <span>{invite.email} · {invite.status}{invite.admin ? " · site admin" : ""} · {invite.workspaces} workspace{invite.workspaces===1?"":"s"}</span>
+      {invite.status==="suspended"
+        ? <Submit label="Restore" run={async()=>{ await call("site/restore",{email:invite.email}); refresh(); }}/>
+        : !invite.admin && <Submit label="Suspend and sign out" run={async()=>{ await call("site/suspend",{email:invite.email}); refresh(); }}/>}
+    </div>)}
+  </details>;
 }
 
 function Engineering({ path, admin }: {path:string;admin:boolean}) {
@@ -301,13 +379,22 @@ function AccountPanel({ account, who }: {account:Named;who:string}) {
       {space?.role && <Space owner={owner} onMove={()=>moved(n=>n+1)} key={space.id} space={space} path={path+"spaces/"+space.id+"/"}/>}
       {data.people && <div className="grid gap-4 md:grid-cols-2">
         <section className={card}>
-          <h2 className="text-lg font-semibold">Account access</h2>
+          <h2 className="text-lg font-semibold">Workspace access</h2>
           <Submit label="Create space" run={form=>change("spaces",Object.fromEntries(form))}>
             <label className="block">Space name<Input required name="name"/></label>
           </Submit>
-          <Submit label="Invite" run={form=>change("invite",Object.fromEntries(form))}>
+          <Submit label="Invite" run={form=>{
+            const input = Object.fromEntries(form) as Record<string,string>;
+            const [space,access] = (input.grant ?? "").split(":");
+            return change("invite",{email:input.email,role:input.role,...(space && access ? {space,access} : {})});
+          }}>
             <label className="block">Email<Input type="email" required name="email"/></label>
-            <label className="block">Account role<select name="role" className={select}><option>member</option>{owner && <><option>admin</option><option>owner</option></>}</select></label>
+            <label className="block">Workspace role<select name="role" className={select}><option>member</option>{owner && <><option>admin</option><option>owner</option></>}</select></label>
+            <label className="block">Space access when they accept<select name="grant" className={select} defaultValue="">
+              <option value="">None yet</option>
+              {data.spaces.filter(s=>s.role==="admin").flatMap(s=>["reader","editor",...(owner ? ["admin"] : [])].map(access=>
+                <option key={s.id+access} value={s.id+":"+access}>{s.name} · {access}</option>))}
+            </select></label>
           </Submit>
           {data.pending?.map(invite=><div key={invite.id} className={row}>{invite.email} · pending
             {owner && <Submit label="Cancel invite" run={()=>change("cancel",{invite:invite.id})}/>}
@@ -320,7 +407,7 @@ function AccountPanel({ account, who }: {account:Named;who:string}) {
                 <option>none</option><option>reader</option><option>editor</option><option>admin</option>
               </select></label>
             </Submit>}
-            {owner && p.person!==who && <Submit label="Remove from account" run={()=>change("remove",{person:p.person})}/>}
+            {owner && p.person!==who && <Submit label="Remove from workspace" run={()=>change("remove",{person:p.person})}/>}
           </div>)}
         </section>
         <section className={card}>
@@ -369,9 +456,19 @@ function AccountPanel({ account, who }: {account:Named;who:string}) {
 export default function SpacesPage() {
   const [revision,refresh] = useState(0);
   const [selected,choose] = useState("");
+  const [magic,setMagic] = useState(()=>parseMagicFragment(location.hash));
   const {data,error} = useRead<Profile>("me",revision);
+  const {data:site} = useRead<Site>(data ? "site" : null,revision);
   function reset() { choose(""); refresh(n=>n+1); }
+  function broadcast() {
+    const channel = new BroadcastChannel("pm-private");
+    channel.postMessage("logout");
+    channel.close();
+    reset();
+  }
   useEffect(()=>{
+    // Keep the one-use token out of history and away from anything else on the page.
+    if (location.hash) history.replaceState(null,"",location.pathname + location.search);
     const channel = new BroadcastChannel("pm-private");
     channel.onmessage = reset;
     window.addEventListener("private-expired",reset);
@@ -382,26 +479,37 @@ export default function SpacesPage() {
       window.removeEventListener("pageshow",reset);
     };
   },[]);
+  const workspace = site;
   return <main className="mx-auto max-w-4xl space-y-5 p-5 text-sm [overflow-wrap:anywhere]">
     <nav className={row}><Link className="underline" to="/help">Projects help</Link><a href="/api/v2/guide" className="underline">Private API guide</a></nav>
-    <h1 className="text-2xl font-semibold">Private spaces</h1>
-    {error===messages[401] ? <Login refresh={reset}/> : error && <p role="alert">{error}</p>}
+    <h1 className="text-2xl font-semibold">Workspaces</h1>
+    {magic && !data ? <MagicLink token={magic.token} next={magic.next} done={()=>{ setMagic(null); reset(); }}/>
+      : error===messages[401] ? <Login refresh={reset}/> : error && <p role="alert">{error}</p>}
     {data && <div className="space-y-4">
-      <Submit label="Sign out" run={async()=>{
-        await call("auth/logout",{});
-        const channel = new BroadcastChannel("pm-private");
-        channel.postMessage("logout");
-        channel.close();
-        reset();
-      }}/>
+      <div className={row}>
+        <Submit label="Sign out" run={async()=>{ await call("auth/logout",{}); broadcast(); }}/>
+        <Submit label="Sign out everywhere" run={async()=>{ await call("auth/logout-all",{}); broadcast(); }}/>
+      </div>
       {data.invitations.map(invite=><div className={row} key={invite.id}>
-        <span>{invite.name} · {invite.role}</span>
+        <span>Invitation to {invite.name} · {invite.role}</span>
         <Submit label="Accept invitation" run={async()=>{ await call("accept",{invite:invite.id}); reset(); }}/>
       </div>)}
-      <label className="block">Account<select className={select} value={selected} onChange={e=>choose(e.target.value)}>
-        <option value="">Choose an account</option>
+      {workspace?.admin && <SiteAdmin site={workspace} refresh={reset}/>}
+      {data.accounts.length===0 && workspace && (workspace.canCreate
+        ? <section className={card}>
+            <h2 className="text-lg font-semibold">Create your workspace</h2>
+            <p className="text-muted-foreground">Your workspace is private to you until you invite collaborators.</p>
+            <CreateWorkspace first done={account=>{ refresh(n=>n+1); choose(account); }}/>
+          </section>
+        : data.invitations.length===0 && <p role="status">No workspace yet. Ask a workspace owner to invite this email address.</p>)}
+      {data.accounts.length>0 && <label className="block">Workspace<select className={select} value={selected} onChange={e=>choose(e.target.value)}>
+        <option value="">Choose a workspace</option>
         {data.accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
-      </select></label>
+      </select></label>}
+      {data.accounts.length>0 && workspace?.canCreate && <details className={card}>
+        <summary className="cursor-pointer font-semibold">New workspace</summary>
+        <CreateWorkspace first={false} done={account=>{ refresh(n=>n+1); choose(account); }}/>
+      </details>}
       {data.accounts.filter(a=>a.id===selected).map(a=><AccountPanel key={a.id} account={a} who={data.who}/>)}
     </div>}
   </main>;
