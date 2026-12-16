@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { storedAgentToken } from "@/lib/agent-auth";
 import { agentOrAdminHeaders, api, useApi } from "@/lib/api";
 import { bellErrorMessage, hasRecommendedOff, type BellRule } from "@/lib/notification-bell";
+import { fixIssueHref } from "@/lib/qol";
 
 interface Notice {
   id: string;
@@ -86,7 +87,11 @@ export function NotificationBell() {
     <div className="relative">
       <Button variant="ghost" size="icon" aria-label={unread ? `${unread} unread notifications` : "Notifications"} onClick={() => setOpen((value) => !value)}>
         <Bell className="size-4" />
-        {unread > 0 ? <span className="absolute right-1 top-1 size-2 rounded-full bg-primary" /> : null}
+        {unread > 0 ? (
+          <span className="absolute -right-0.5 -top-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold text-primary-foreground tabular-nums">
+            {unread > 99 ? "99+" : unread}
+          </span>
+        ) : null}
       </Button>
       {open ? (
         <div className="absolute right-0 z-30 mt-1 w-80 max-w-[calc(100vw-1.5rem)] rounded-md border bg-popover p-3 text-sm shadow-md">
@@ -113,7 +118,7 @@ export function NotificationBell() {
             ) : null}
             {(inbox.data?.notifications ?? []).map((item) => (
               <li key={item.id} className={item.readAt ? "text-muted-foreground" : ""}>
-                {item.href ? <Link to={item.href} className="font-medium hover:underline" onClick={() => void mark(item.id)}>{item.title}</Link> : <span className="font-medium">{item.title}</span>}
+                {item.href ? <Link to={fixIssueHref(item.href)} className="font-medium hover:underline" onClick={() => void mark(item.id)}>{item.title}</Link> : <span className="font-medium">{item.title}</span>}
                 <p>{item.body}</p>
               </li>
             ))}

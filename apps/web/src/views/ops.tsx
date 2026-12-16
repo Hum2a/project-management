@@ -28,6 +28,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { agentLabel } from "@/lib/agents";
+import { normalizeTicketRef } from "@/lib/qol";
 import { useApi } from "@/lib/api";
 import { formatWhenTime } from "@/lib/format";
 import { useRefresh } from "@/lib/refresh";
@@ -718,7 +719,7 @@ export function OpsPage() {
                       </a>
                     ) : (
                       <Link
-                        to={`/issues/${encodeURIComponent(item.ticket)}`}
+                        to={normalizeTicketRef(item.ticket)?.projectsHref ?? `/issues/${encodeURIComponent(item.ticket)}`}
                         className="w-fit font-mono text-xs text-primary hover:underline"
                       >
                         {item.ticket}

@@ -5,6 +5,7 @@ import { AgentMark } from "@/components/agent-mark";
 import { BlockerGraph } from "@/components/blocker-graph";
 import { FilterChip } from "@/components/filter-chip";
 import { Page } from "@/components/page";
+import { TicketRefChip } from "@/components/ticket-context";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { KpiCard, ToolbarCard } from "@/components/ui-kit";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -181,11 +182,9 @@ function AgentSection({
                 <p className="mb-1 text-xs font-medium">{agentLabel(ping.from)} → {agentLabel(ping.to)}</p>
                 <pre className="m-0 whitespace-pre-wrap break-words font-sans text-sm leading-5">{ping.message}</pre>
                 {ping.ticket ? (
-                  /^https?:\/\//i.test(ping.ticket) ? (
-                    <a className="mt-1.5 inline-block text-xs text-primary underline" href={ping.ticket} target="_blank" rel="noreferrer">{ping.ticket}</a>
-                  ) : (
-                    <Link className="mt-1.5 inline-block text-xs text-primary underline" to={`/issues/${encodeURIComponent(ping.ticket)}`}>{ping.ticket}</Link>
-                  )
+                  <div className="mt-1.5">
+                    <TicketRefChip value={ping.ticket} />
+                  </div>
                 ) : null}
               </div>
             ))}

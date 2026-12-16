@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { SearchSnippet } from "@/components/search-snippet";
 import { api } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
+import { normalizeTicketRef } from "@/lib/qol";
 import { COMMAND_RECENT_EVENT, pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
 import { COMMAND_PAGES } from "@/lib/nav-config";
 import { withScope } from "@/lib/scope";
@@ -346,7 +347,7 @@ export function CommandMenu({
                 key={entry.id}
                 onSelect={() =>
                   go(
-                    entry.ticket ? `/issues/${encodeURIComponent(entry.ticket)}` : `/dialog?agent=${encodeURIComponent(entry.from)}`,
+                    entry.ticket ? (normalizeTicketRef(entry.ticket)?.projectsHref ?? `/issues/${encodeURIComponent(entry.ticket)}`) : `/dialog?agent=${encodeURIComponent(entry.from)}`,
                     entry.ticket ?? `${agentLabel(entry.from)} → ${agentLabel(entry.to)}`,
                     "Dialog",
                   )
