@@ -1,0 +1,87 @@
+import { expect, test } from "@playwright/test";
+import { fulfillApi } from "./api-fixture";
+
+const FAKE_TOKEN = "ghp_e2eFAKEtokenVALUE0123456789abcdef";
+
+test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+test("explorer sends an authenticated write without leaking the token", async ({ page }) => {
+  let seen: { method: string; authorization?: string; agent?: string; body: string } | null = null;
+  await page.route("**/api/**", (route) => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    if (pathname === "/api/openapi.json") return route.continue();
+    if (pathname === "/api/tickets" && request.method() === "POST") {
+      seen = {
+        method: request.method(),
+        authorization: request.headers().authorization,
+        agent: request.headers()["x-agent"],
+        body: request.postData() ?? "",
+      };
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        headers: { "x-explorer-test": "yes" },
+        body: JSON.stringify({ key: "PRJ-999", echo: "ok" }),
+      });
+    }
+    return fulfillApi(route);
+  });
+
+  await page.goto("/api-docs");
+  await page.getByLabel("Search endpoints").fill("Create a native PRJ-* ticket");
+  await page.getByRole("radio", { name: "Agent (board or GitHub token)" }).check();
+  await page.getByLabel("Board token or GitHub token").fill(FAKE_TOKEN);
+  await page.getByLabel(/Agent key/).fill("muse");
+
+  await page.getByRole("button", { name: "Try POST /api/tickets", exact: true }).click();
+  const form = page.getByRole("form", { name: "Try POST /api/tickets" });
+  await expect(form.getByLabel(/JSON body/)).toHaveValue(/"title"/);
+  await expect(form.getByText(/Authorization: Bearer/).first()).toBeVisible();
+
+  // Mutating requests need a confirmation step before anything is sent.
+  await form.getByRole("button", { name: "Send POST" }).click();
+  const dialog = page.getByRole("dialog", { name: "Send POST request?" });
+  await expect(dialog).toBeVisible();
+  expect(seen).toBeNull();
+  await dialog.getByRole("button", { name: "Send POST" }).click();
+
+  await expect(form.getByText("201")).toBeVisible();
+  await expect(form.getByText(/\d+ ms/)).toBeVisible();
+  await expect(form.getByRole("group", { name: /Response body/ }).or(form.getByLabel("Response body"))).toContainText("PRJ-999");
+  await form.getByText(/Response headers/).click();
+  await expect(form.getByText("x-explorer-test")).toBeVisible();
+
+  expect(seen).toMatchObject({ method: "POST", authorization: `Bearer ${FAKE_TOKEN}`, agent: "muse" });
+
+  // Copy as curl uses placeholders only.
+  await form.getByRole("button", { name: "Copy as curl" }).click();
+  const curl = await page.evaluate(() => navigator.clipboard.readText());
+  expect(curl).toContain("curl -sS -X POST");
+  expect(curl).toContain("Bearer $GITHUB_TOKEN");
+  expect(curl).not.toContain(FAKE_TOKEN);
+
+  // The token is not rendered anywhere in text, nor stored.
+  expect(await page.evaluate(() => document.body.innerText)).not.toContain(FAKE_TOKEN);
+  expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain(FAKE_TOKEN);
+  const storage = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+  expect(storage).not.toContain(FAKE_TOKEN);
+});
+
+test("public GET can be tried and stays inside a phone viewport", async ({ page }) => {
+  await page.route("**/api/**", (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === "/api/openapi.json") return route.continue();
+    if (pathname === "/api/health") return route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' });
+    return fulfillApi(route);
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/api-docs");
+  await page.getByLabel("Search endpoints").fill("/api/health");
+  await page.getByRole("button", { name: "Try GET /api/health", exact: true }).click();
+  const form = page.getByRole("form", { name: "Try GET /api/health" });
+  await form.getByRole("button", { name: "Send GET" }).click();
+  await expect(form.getByText("200")).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});

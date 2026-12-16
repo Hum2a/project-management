@@ -24,7 +24,7 @@ const types = {
 
 createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
-  if (url.pathname.startsWith("/api")) {
+  if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const request = new Request(url, { method: req.method, headers: req.headers, body: req.method === "GET" ? undefined : Buffer.concat(chunks) });
