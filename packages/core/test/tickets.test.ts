@@ -253,6 +253,11 @@ describe("ticket essentials validation", () => {
       .toMatchObject({ ok: true, value: { keys: ["PRJ-1", "PRJ-2"] } });
     expect(parseTicketBulk({ keys: ["PRJ-1"], patch: { title: "same" } }, "muse")).toMatchObject({ ok: false });
     expect(parseTicketBulk({ keys: ["MUD-1"], patch: { status: "done" } }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketBulk({ keys: ["PRJ-1"], addLabels: ["bug"], removeLabels: ["stale"] }, "muse"))
+      .toMatchObject({ ok: true, value: { patch: {}, addLabels: ["bug"], removeLabels: ["stale"] } });
+    expect(parseTicketBulk({ keys: ["PRJ-1"], patch: { labels: ["bug"] }, addLabels: ["ui"] }, "muse"))
+      .toMatchObject({ ok: false });
+    expect(parseTicketBulk({ keys: ["PRJ-1"] }, "muse")).toMatchObject({ ok: false });
     const imported = parseTicketImport({ tickets: [{ title: "One" }, { title: "" }] }, "muse");
     expect(imported.ok).toBe(true);
     if (imported.ok) {

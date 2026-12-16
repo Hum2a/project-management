@@ -1082,6 +1082,16 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       })).json() as { updated: string[]; failed: { key: string }[] };
       expect(bulk.updated.sort()).toEqual([parent.key, ticket.key].sort());
       expect(bulk.failed.map((row) => row.key)).toEqual(["PRJ-999999"]);
+      // Label add/remove merge per ticket instead of replacing (PRJ-619).
+      const labelBulk = await (await write("/api/tickets/bulk", museToken, "POST", {
+        keys: [ticket.key],
+        addLabels: ["bulk-added"],
+        removeLabels: ["triaged"],
+      })).json() as { updated: string[]; failed: { key: string }[] };
+      expect(labelBulk.updated).toEqual([ticket.key]);
+      const relabelled = await (await call(`/api/tickets/${ticket.key}`)).json() as { labels: string[] };
+      expect(relabelled.labels).toContain("bulk-added");
+      expect(relabelled.labels).not.toContain("triaged");
       const imported = await (await write("/api/tickets/import", museToken, "POST", {
         tickets: [{ title: "test-essentials: imported one" }, { title: "" }],
       })).json() as { created: string[]; failed: { index: number }[] };

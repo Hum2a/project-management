@@ -403,3 +403,5 @@ export type {
 export { API_ENDPOINTS, apiIndex, catalogMarkdown, openApiSpec } from "./api-catalog.ts";
 export type { ApiAuth, ApiEndpoint, ApiParam } from "./api-catalog.ts";
 export { agentGuideMarkdown } from "./api-guide.ts";
+export { compareDecisionItems, nativeTicketKey, projectAttentionReasons, pullBucket, PROJECT_STALE_DAYS } from "./desk.ts";
+export type { DecisionItem, ProjectSignals, PullBucket } from "./desk.ts";

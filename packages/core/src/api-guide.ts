@@ -228,6 +228,12 @@ curl -sS "${BASE}/api/board/inbox?for=$AGENT"      # board + pings, no tickets
 curl -sS "${BASE}/api/pings/inbox?for=$AGENT"      # pings only
 \`\`\`
 
+### What needs Humza (Your desk / Needs Humza inbox)
+\`\`\`bash
+curl -sS "${BASE}/api/desk?agent=humza"   # owner tickets, PR buckets, blocked-on-you, unified inbox, CI, stale/recent
+# counts.needsDecision / counts.inbox / review.ready|failing|draft / blocked.waitingOnYou / inbox[] (ping|board|comment|dialog|ticket)
+\`\`\`
+
 ### My blockers / root blockers (fix roots first)
 \`\`\`bash
 curl -sS "${BASE}/api/blockers?agent=$AGENT"       # paths.roots, paths.waiting, blocked pings

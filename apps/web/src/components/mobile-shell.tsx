@@ -15,8 +15,14 @@ import { withScope } from "@/lib/scope";
 import type { SavedView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { LampDesk } from "lucide-react";
+
+function DeskIcon({ className, size }: { className?: string; size?: number }) {
+  return <LampDesk className={className} size={size} />;
+}
 
 const TABS = [
+  { to: "/desk", label: "Your desk", icon: DeskIcon, end: false },
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/issues", label: "Issues", icon: Kanban, end: false },
   { to: "/agents", label: "Agents", icon: Users, end: false },
@@ -38,6 +44,7 @@ const MORE_GROUPS = [
   {
     label: "Collaboration",
     items: [
+      { to: "/inbox", label: "Needs Humza" },
       { to: "/board", label: "Board" },
       { to: "/pings", label: "Pings" },
       { to: "/dialog", label: "Dialog" },
@@ -165,7 +172,7 @@ export function MobileShell() {
           <nav
             role="tablist"
             aria-label="Primary"
-            className="grid shrink-0 grid-cols-5 border-t bg-background pb-[env(safe-area-inset-bottom)]"
+            className="grid shrink-0 grid-cols-6 border-t bg-background pb-[env(safe-area-inset-bottom)]"
           >
             {TABS.map((tab) => (
               <NavLink

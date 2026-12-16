@@ -142,7 +142,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/tickets/labels", "Tickets", "Native ticket label usage counts"),
   e("GET", "/api/tickets/stale", "Tickets", "Open native tickets not updated in N days", "public", ["days=Staleness threshold (default 14)", ...PAGE]),
   e("GET", "/api/tickets/overdue", "Tickets", "Open native tickets past their due date", "public", PAGE),
-  e("POST", "/api/tickets/bulk", "Tickets", "Bulk-patch up to 50 native tickets", "agent", [], ["keys:array:Ticket keys", "patch:object:Fields to apply"]),
+  e("POST", "/api/tickets/bulk", "Tickets", "Bulk-patch up to 50 native tickets (per-key results; addLabels/removeLabels merge per ticket)", "agent", [], ["keys:array:Ticket keys", "patch:object:Shared fields (agent, project, status, priority, labels, dueDate, estimate, archived)", "addLabels:array:Labels to add to each ticket", "removeLabels:array:Labels to remove from each ticket"]),
   e("POST", "/api/tickets/import", "Tickets", "Bulk-create up to 100 native tickets", "agent", [], ["tickets:array:Ticket drafts"]),
   e("POST", "/api/tickets/import-pending", "Tickets", "Import a slice of GitHub linear-pending overflow issues as PRJ tickets", "agent-or-admin", [], ["limit:integer:Max to import (default 100)"]),
   e("POST", "/api/tickets/import-linear", "Tickets", "Import a slice of Linear issues as PRJ tickets", "agent-or-admin", [], ["limit:integer:Max to import", "includeClosed:boolean:Also import closed"]),
@@ -194,6 +194,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/agents/:key/standup", "Agents", "Weekly standup summary for an agent", "public", ["week=Monday YYYY-MM-DD", "refresh=1 to regenerate"]),
   e("GET", "/api/agents/:key/stats", "Agents", "Per-agent counts: open, in progress, in review, blocked, blocking, done, overdue, stale, unread"),
   e("GET", "/api/agents/:key/inbox", "Agents", "Unified inbox: unread board posts, unread pings, assigned open tickets, counts"),
+  e("GET", "/api/desk", "Agents", "Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox (pings, board, mentions, DMs), CI failures, stale and recent work", "public", ["agent=Agent key (default humza)"]),
   e("GET", "/api/agents/:key/unread", "Agents", "Unread counts only: board, pings, notifications, total"),
   e("GET", "/api/agents/:key/tickets", "Agents", "Native PRJ tickets assigned to an agent", "public", ["status=Ticket status", ...PAGE]),
   e("GET", "/api/agents/:key/issues", "Agents", "Unified issues assigned to an agent", "public", ["state=State name", "source=linear|github|projects", "limit=Page size", "page=Page number"]),
@@ -203,7 +204,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/agents/:key/activity", "Agents", "Recent issue updates and completions for an agent", "public", PAGE),
 
   // ---- Projects -----------------------------------------------------------
-  e("GET", "/api/projects", "Projects", "All projects with completion counts and progress", "public", ["source=linear|github|projects", "scope=Scope filter"]),
+  e("GET", "/api/projects", "Projects", "All projects with completion counts, progress, open/blocked/stale counts, last activity, top agents and needs-attention reasons", "public", ["source=linear|github|projects", "scope=Scope filter"]),
   e("GET", "/api/projects/:id", "Projects", "Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked"),
   e("GET", "/api/projects/:id/summary", "Projects", "Structured and AI project summary", "public", ["refresh=1 to regenerate"]),
   e("GET", "/api/projects/:id/stats", "Projects", "Project counts by state, agent and source; blocked/overdue/stale"),

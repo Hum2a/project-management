@@ -1,0 +1,363 @@
+/**
+ * Your desk / Needs Humza aggregation (PRJ-615, PRJ-616).
+ *
+ * One public read, `GET /api/desk?agent=humza`, grouping everything that
+ * needs a person: owner/decision tickets, PRs by review bucket, blocked
+ * work waiting on them, a unified inbox (unread pings, board posts aimed
+ * at or mentioning them, ticket comments mentioning them, recent DMs and
+ * owner tickets), CI failures and stale/recent agent work. Compact items
+ * only; detail stays on the linked ticket/PR/page.
+ */
+import { canonicalAgentKey, compareDecisionItems, pullBucket } from "@pm/core";
+import type { Sql } from "./db.ts";
+import { nullableNum, num, text } from "./db.ts";
+
+type Row = Record<string, unknown>;
+
+const OPEN = `i.deleted_at IS NULL AND i.archived_at IS NULL
+  AND coalesce(i.state_type, '') NOT IN ('completed', 'canceled')
+  AND coalesce(i.kind, 'issue') <> 'pull_request'`;
+
+const ISSUE_COLS = `i.id, i.identifier, i.display_id, i.source_kind, i.title, i.state_name, i.state_type,
+  i.priority, i.agent_key, i.project_id, p.name AS project_name, i.created_at, i.updated_at,
+  i.completed_at, i.due_date, i.blocked, i.url, i.labels`;
+
+function labelNames(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((entry) =>
+      typeof entry === "string" ? entry : entry && typeof entry === "object" ? text((entry as Row).name) : null,
+    )
+    .filter((name): name is string => Boolean(name));
+}
+
+function issueItem(row: Row) {
+  const identifier = text(row.identifier);
+  const displayId = text(row.display_id);
+  return {
+    id: String(row.id),
+    identifier,
+    displayId,
+    sourceKind: text(row.source_kind) ?? "linear",
+    title: text(row.title),
+    stateName: text(row.state_name),
+    stateType: text(row.state_type),
+    priority: nullableNum(row.priority),
+    agentKey: canonicalAgentKey(text(row.agent_key)),
+    projectId: text(row.project_id),
+    projectName: text(row.project_name),
+    createdAt: text(row.created_at),
+    updatedAt: text(row.updated_at),
+    completedAt: text(row.completed_at),
+    dueDate: text(row.due_date),
+    blocked: row.blocked === true,
+    url: text(row.url),
+    labels: labelNames(row.labels),
+    href: `/issues/${encodeURIComponent(displayId ?? identifier ?? String(row.id))}`,
+  };
+}
+
+function excerpt(value: string | null, max = 280): string | null {
+  if (!value) return null;
+  const flat = value.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+export async function desk(sql: Sql, agent: string) {
+  const mention = `%@${agent}%`;
+  const audience = JSON.stringify([agent]);
+  const ownerLabels = agent === "humza";
+  const [
+    syncRows,
+    decisionRows,
+    decisionCount,
+    pullRows,
+    ciRows,
+    waitingRows,
+    yourBlockedRows,
+    blockedCount,
+    pingRows,
+    boardRows,
+    commentRows,
+    dialogRows,
+    staleRows,
+    recentRows,
+  ] = await Promise.all([
+    sql`SELECT updated_at FROM sync_state WHERE id = 1`,
+    sql`SELECT ${sql.unsafe(ISSUE_COLS)} FROM issues i LEFT JOIN projects p ON p.id = i.project_id
+      WHERE ${sql.unsafe(OPEN)}
+        AND (lower(coalesce(i.agent_key, '')) = ${agent}
+          OR (${ownerLabels} AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements(
+              CASE WHEN jsonb_typeof(i.labels) = 'array' THEN i.labels ELSE '[]'::jsonb END
+            ) AS label
+            WHERE lower(coalesce(label->>'name', trim(both '"' FROM label::text)))
+              IN ('owner', 'decision', 'needs-humza', 'needs humza')
+          )))
+      ORDER BY i.created_at ASC NULLS LAST LIMIT 100`,
+    sql`SELECT count(*)::int AS count FROM issues i
+      WHERE ${sql.unsafe(OPEN)}
+        AND (lower(coalesce(i.agent_key, '')) = ${agent}
+          OR (${ownerLabels} AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements(
+              CASE WHEN jsonb_typeof(i.labels) = 'array' THEN i.labels ELSE '[]'::jsonb END
+            ) AS label
+            WHERE lower(coalesce(label->>'name', trim(both '"' FROM label::text)))
+              IN ('owner', 'decision', 'needs-humza', 'needs humza')
+          )))`,
+    sql`SELECT i.id, i.identifier, i.display_id, i.title, i.draft, i.ci_status, i.review_state,
+        i.agent_key, i.scope_key AS repo, i.url, i.created_at, i.updated_at, p.name AS project_name,
+        lt.identifier AS ticket_identifier, lt.display_id AS ticket_display_id, lt.title AS ticket_title
+      FROM issues i
+      LEFT JOIN projects p ON p.id = i.project_id
+      LEFT JOIN LATERAL (
+        SELECT o.identifier, o.display_id, o.title
+        FROM ticket_links l
+        JOIN issues o ON o.id = CASE WHEN l.from_ticket = i.id THEN l.to_ticket ELSE l.from_ticket END
+        WHERE l.suppressed = false AND (l.from_ticket = i.id OR l.to_ticket = i.id)
+          AND o.id <> i.id AND coalesce(o.kind, 'issue') <> 'pull_request'
+        ORDER BY l.created_at DESC LIMIT 1
+      ) lt ON true
+      WHERE coalesce(i.kind, 'issue') = 'pull_request' AND i.deleted_at IS NULL
+        AND i.merged_at IS NULL AND coalesce(i.state_type, '') <> 'canceled'
+      ORDER BY i.created_at ASC NULLS LAST LIMIT 200`,
+    sql`SELECT DISTINCT ON (repo) repo, conclusion, recorded_at FROM repo_ci_checks
+      ORDER BY repo, recorded_at DESC`,
+    sql`SELECT DISTINCT ${sql.unsafe(ISSUE_COLS)} FROM issues i
+      LEFT JOIN projects p ON p.id = i.project_id
+      JOIN issue_relations r ON lower(r.type) = 'blocks' AND r.related_issue_id IS NOT NULL
+        AND i.id = CASE WHEN r.direction = 'incoming' THEN r.issue_id ELSE r.related_issue_id END
+      JOIN issues blocker
+        ON blocker.id = CASE WHEN r.direction = 'incoming' THEN r.related_issue_id ELSE r.issue_id END
+      WHERE ${sql.unsafe(OPEN)} AND i.blocked
+        AND lower(coalesce(blocker.agent_key, '')) = ${agent}
+        AND coalesce(blocker.state_type, '') NOT IN ('completed', 'canceled')
+      ORDER BY i.updated_at DESC NULLS LAST LIMIT 25`,
+    sql`SELECT ${sql.unsafe(ISSUE_COLS)} FROM issues i LEFT JOIN projects p ON p.id = i.project_id
+      WHERE ${sql.unsafe(OPEN)} AND i.blocked AND lower(coalesce(i.agent_key, '')) = ${agent}
+      ORDER BY i.updated_at DESC NULLS LAST LIMIT 25`,
+    sql`SELECT count(*)::int AS count FROM issues i WHERE ${sql.unsafe(OPEN)} AND i.blocked`,
+    sql`SELECT id, sender, kind, priority, message, ticket, created_at, read_at
+      FROM agent_pings
+      WHERE recipient = ${agent} AND record = 'ping' AND read_at IS NULL AND expires_at > now()
+      ORDER BY created_at DESC LIMIT 50`,
+    sql`SELECT p.id, p.author, p.kind, p.title, p.body, p.links, p.audience_all, p.audience, p.created_at
+      FROM agent_board_posts p
+      LEFT JOIN agent_board_reads r ON r.post_id = p.id AND r.agent = ${agent}
+      WHERE (p.expires_at IS NULL OR p.expires_at > now()) AND r.read_at IS NULL
+        AND p.author <> ${agent}
+        AND (p.audience @> ${audience}::jsonb OR p.title ILIKE ${mention} OR p.body ILIKE ${mention})
+      ORDER BY p.created_at DESC LIMIT 50`,
+    sql`SELECT c.id, c.body, c.user_name, c.author_agent, c.created_at,
+        i.id AS issue_id, i.identifier, i.display_id, i.source_kind, i.title AS issue_title,
+        pr.name AS project_name
+      FROM comments c
+      JOIN issues i ON i.id = c.issue_id
+      LEFT JOIN projects pr ON pr.id = i.project_id
+      WHERE c.deleted_at IS NULL AND c.body ILIKE ${mention}
+        AND coalesce(c.author_agent, '') <> ${agent}
+        AND c.created_at > now() - interval '30 days'
+      ORDER BY c.created_at DESC LIMIT 50`,
+    sql`SELECT id, sender, channel, message, ticket, created_at, read_at
+      FROM agent_pings
+      WHERE recipient = ${agent} AND record = 'log'
+      ORDER BY created_at DESC LIMIT 20`,
+    sql`SELECT ${sql.unsafe(ISSUE_COLS)} FROM issues i LEFT JOIN projects p ON p.id = i.project_id
+      WHERE ${sql.unsafe(OPEN)} AND i.state_type = 'started'
+        AND coalesce(i.updated_at, i.started_at, i.created_at) < now() - interval '7 days'
+      ORDER BY coalesce(i.updated_at, i.started_at, i.created_at) ASC LIMIT 20`,
+    sql`SELECT ${sql.unsafe(ISSUE_COLS)} FROM issues i LEFT JOIN projects p ON p.id = i.project_id
+      WHERE i.deleted_at IS NULL AND i.state_type = 'completed'
+        AND coalesce(i.kind, 'issue') <> 'pull_request'
+        AND i.completed_at > now() - interval '7 days'
+      ORDER BY i.completed_at DESC LIMIT 20`,
+  ]);
+
+  const needsDecision = decisionRows.map(issueItem).sort(compareDecisionItems).slice(0, 25);
+  const pulls = pullRows.map((row) => {
+    const draft = row.draft === true;
+    const ciStatus = text(row.ci_status);
+    const ticketRef = text(row.ticket_display_id) ?? text(row.ticket_identifier);
+    return {
+      id: String(row.id),
+      identifier: text(row.identifier),
+      title: text(row.title),
+      repo: text(row.repo),
+      url: text(row.url),
+      href: text(row.url) ?? "/pulls",
+      draft,
+      ciStatus,
+      reviewState: text(row.review_state),
+      bucket: pullBucket({ draft, ciStatus }),
+      agentKey: canonicalAgentKey(text(row.agent_key)),
+      projectName: text(row.project_name),
+      createdAt: text(row.created_at),
+      updatedAt: text(row.updated_at),
+      ticket: ticketRef
+        ? { ref: ticketRef, title: text(row.ticket_title), href: `/issues/${encodeURIComponent(ticketRef)}` }
+        : null,
+    };
+  });
+  const review = {
+    ready: pulls.filter((pull) => pull.bucket === "ready"),
+    failing: pulls.filter((pull) => pull.bucket === "failing"),
+    draft: pulls.filter((pull) => pull.bucket === "draft"),
+    pending: pulls.filter((pull) => pull.bucket === "pending"),
+  };
+  const ciFailing = ciRows
+    .filter((row) => !["success", "passed", "pending", "queued", "in_progress", "neutral", "skipped"].includes(text(row.conclusion) ?? ""))
+    .map((row) => ({ repo: text(row.repo) ?? "", conclusion: text(row.conclusion) ?? "unknown", recordedAt: text(row.recorded_at), href: "/ci" }));
+
+  const pings = pingRows.map((row) => ({
+    id: String(row.id),
+    from: text(row.sender),
+    kind: text(row.kind),
+    priority: text(row.priority),
+    message: excerpt(text(row.message), 500),
+    ticket: text(row.ticket),
+    createdAt: text(row.created_at),
+  }));
+  const board = boardRows.map((row) => ({
+    id: String(row.id),
+    author: text(row.author),
+    kind: text(row.kind),
+    title: text(row.title),
+    body: excerpt(text(row.body)),
+    links: Array.isArray(row.links) ? row.links.filter((link): link is string => typeof link === "string") : [],
+    targeted: Array.isArray(row.audience) && row.audience.includes(agent),
+    createdAt: text(row.created_at),
+    href: "/board",
+  }));
+  const mentions = commentRows.map((row) => {
+    const ref = text(row.display_id) ?? text(row.identifier) ?? String(row.issue_id);
+    return {
+      id: String(row.id),
+      from: text(row.author_agent) ?? text(row.user_name),
+      body: excerpt(text(row.body)),
+      createdAt: text(row.created_at),
+      ticketRef: ref,
+      ticketTitle: text(row.issue_title),
+      projectName: text(row.project_name),
+      sourceKind: text(row.source_kind) ?? "linear",
+      href: `/issues/${encodeURIComponent(ref)}`,
+    };
+  });
+  const dialog = dialogRows.map((row) => ({
+    id: String(row.id),
+    from: text(row.sender),
+    channel: text(row.channel),
+    message: excerpt(text(row.message), 500),
+    ticket: text(row.ticket),
+    createdAt: text(row.created_at),
+    unread: row.read_at == null,
+  }));
+
+  // Unified Needs-<agent> queue (PRJ-616): one list, channel-tagged, newest
+  // first. Owner tickets sort by their last update and stay until done.
+  const inbox = [
+    ...pings.map((ping) => ({
+      id: `ping:${ping.id}`,
+      channel: "ping" as const,
+      title: `${ping.kind ?? "Ping"} from ${ping.from ?? "an agent"}`,
+      body: ping.message,
+      from: ping.from,
+      createdAt: ping.createdAt,
+      unread: true,
+      ticketRef: ping.ticket,
+      projectName: null as string | null,
+      href: ping.ticket && !/^https?:\/\//i.test(ping.ticket) ? `/issues/${encodeURIComponent(ping.ticket)}` : "/pings",
+      pingId: ping.id,
+      boardId: null as string | null,
+    })),
+    ...board.map((post) => ({
+      id: `board:${post.id}`,
+      channel: "board" as const,
+      title: post.title ?? "Board post",
+      body: post.body,
+      from: post.author,
+      createdAt: post.createdAt,
+      unread: true,
+      ticketRef: post.links.map((link) => link.match(/PRJ-\d+/i)?.[0]?.toUpperCase()).find(Boolean) ?? null,
+      projectName: null as string | null,
+      href: "/board",
+      pingId: null as string | null,
+      boardId: post.id,
+    })),
+    ...mentions.map((mentionItem) => ({
+      id: `comment:${mentionItem.id}`,
+      channel: "comment" as const,
+      title: `Mentioned on ${mentionItem.ticketRef}${mentionItem.ticketTitle ? `: ${mentionItem.ticketTitle}` : ""}`,
+      body: mentionItem.body,
+      from: mentionItem.from,
+      createdAt: mentionItem.createdAt,
+      unread: true,
+      ticketRef: mentionItem.ticketRef,
+      projectName: mentionItem.projectName,
+      href: mentionItem.href,
+      pingId: null as string | null,
+      boardId: null as string | null,
+    })),
+    ...dialog.map((message) => ({
+      id: `dialog:${message.id}`,
+      channel: "dialog" as const,
+      title: `DM from ${message.from ?? "an agent"}${message.channel ? ` (${message.channel})` : ""}`,
+      body: message.message,
+      from: message.from,
+      createdAt: message.createdAt,
+      unread: message.unread,
+      ticketRef: message.ticket,
+      projectName: null as string | null,
+      href: "/dialog",
+      pingId: null as string | null,
+      boardId: null as string | null,
+    })),
+    ...needsDecision.map((issue) => ({
+      id: `ticket:${issue.id}`,
+      channel: "ticket" as const,
+      title: `${issue.displayId ?? issue.identifier ?? "Ticket"}: ${issue.title ?? "Untitled"}`,
+      body: issue.stateName ? `Awaiting you · ${issue.stateName}` : "Awaiting you",
+      from: issue.agentKey,
+      createdAt: issue.updatedAt ?? issue.createdAt,
+      unread: false,
+      ticketRef: issue.displayId ?? issue.identifier,
+      projectName: issue.projectName,
+      href: issue.href,
+      pingId: null as string | null,
+      boardId: null as string | null,
+    })),
+  ].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+
+  const waitingOnYou = waitingRows.map(issueItem);
+  const yourBlocked = yourBlockedRows.map(issueItem);
+  const stale = staleRows.map(issueItem);
+  const recentlyCompleted = recentRows.map(issueItem);
+
+  return {
+    agent,
+    generatedAt: new Date().toISOString(),
+    lastSyncAt: text(syncRows[0]?.updated_at),
+    counts: {
+      needsDecision: num(decisionCount[0]?.count),
+      reviewOpen: pulls.length,
+      reviewReady: review.ready.length,
+      reviewFailing: review.failing.length,
+      reviewDraft: review.draft.length,
+      blocked: num(blockedCount[0]?.count),
+      blockedWaitingOnYou: waitingOnYou.length,
+      unreadPings: pings.length,
+      unreadBoard: board.length,
+      mentions: mentions.length,
+      inbox: inbox.filter((item) => item.unread).length,
+      ciRepos: ciRows.length,
+      ciFailingRepos: ciFailing.length,
+      watchingStale: stale.length,
+      recentlyCompleted: recentlyCompleted.length,
+    },
+    needsDecision,
+    review,
+    ci: { failing: ciFailing.slice(0, 25), totalRepos: ciRows.length },
+    blocked: { waitingOnYou, yours: yourBlocked },
+    inbox,
+    watching: { stale, recentlyCompleted },
+  };
+}

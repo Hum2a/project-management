@@ -101,6 +101,7 @@ import { insights } from "./insights.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, updateSavedView } from "./saved-views.ts";
 import { exportArchive } from "./archive.ts";
 import { boardInbox, createBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
+import { desk } from "./desk.ts";
 import { PingError, createPings, listBlockedPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
 import { createDialog, listDialog } from "./dialog.ts";
 import { resolveAgentAuth, type AgentAuth } from "./agent-auth.ts";
@@ -301,6 +302,11 @@ const filterOf = (c: { req: { query: (name: string) => string | undefined } }) =
   readFilter({ source: c.req.query("source"), scope: c.req.query("scope") });
 
 app.get("/api/overview", (c) => withDb(c, (sql) => overview(sql, readScope(c), filterOf(c))));
+app.get("/api/desk", (c) => {
+  const agent = boardAgentKey(c.req.query("agent") ?? "humza");
+  if (!agent) return c.json({ error: "unknown agent" }, 404);
+  return withDb(c, (sql) => desk(sql, agent));
+});
 app.get("/api/history/meta", (c) => withDb(c, (sql) => historyMeta(sql)));
 app.get("/api/history/completions", (c) => withDb(c, (sql) => historyCompletions(sql, filterOf(c))));
 app.get("/api/history", async (c) => {
@@ -777,7 +783,7 @@ const ticketWrite = (
 app.post("/api/tickets/bulk", (c) => agentWrite(c, "ticket-bulk", 20, async (sql, agent, body, auth) => {
   const parsed = parseTicketBulk(body, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
-  return { status: 200, body: await bulkPatchTickets(sql, parsed.value.keys, parsed.value.patch, auth) };
+  return { status: 200, body: await bulkPatchTickets(sql, parsed.value.keys, parsed.value.patch, auth, parsed.value) };
 }, TICKET_LIMITS.payloadBytes));
 app.post("/api/tickets/import", (c) => agentWrite(c, "ticket-import-many", 10, async (sql, agent, body, auth) => {
   const parsed = parseTicketImport(body, agent);
