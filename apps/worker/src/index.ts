@@ -1,3 +1,4 @@
+import { privateApi } from "./private/index.ts";
 import { sourceRecord } from "./source-record.ts";
 import { Hono, type Context } from "hono";
 import {
@@ -225,6 +226,10 @@ function limited(request: Request, scope: string, limit: number): boolean {
 }
 
 app.use("*", async (c, next) => {
+  if (c.req.path.startsWith("/api/v2/")) {
+    if (limited(c.req.raw, "v2", 180)) return new Response(null, { status: 429, headers: { "cache-control": "no-store" } });
+    return privateApi(c.req.raw, c.env);
+  }
   const requestId = crypto.randomUUID();
   const started = Date.now();
   c.header("x-request-id", requestId);
