@@ -1,16 +1,19 @@
 import { Link, useSearchParams } from "react-router";
 import { isBoardAgent, type BlockerChainPath, type BlockerTreeNode, type ChainNode, type RootBlocker } from "@pm/core";
-import { AlertOctagon, ArrowUpRight, Ban, GitBranch } from "lucide-react";
+import { AlertOctagon, ArrowUpRight, Ban, GitBranch, List, Network } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
+import { BlockerGraph } from "@/components/blocker-graph";
 import { FilterChip } from "@/components/filter-chip";
 import { Page } from "@/components/page";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { KpiCard, ToolbarCard } from "@/components/ui-kit";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
+import { filterRootsByAgent } from "@/lib/blocker-graph-layout";
 
 interface BlockerStatus {
   name: string | null;
@@ -197,13 +200,14 @@ export function BlockersPage() {
   const [params, setParams] = useSearchParams();
   const agent = params.get("agent");
   const project = params.get("project");
+  const view = params.get("view") === "graph" ? "graph" : "list";
   const query = new URLSearchParams();
   if (project) query.set("project", project);
   const data = useApi<BlockersResponse>(query.size ? `/api/blockers?${query}` : "/api/blockers");
 
-  function setFilter(key: "agent" | "project", value: string) {
+  function setFilter(key: "agent" | "project" | "view", value: string) {
     const next = new URLSearchParams(params);
-    if (!value || value === "all") next.delete(key);
+    if (!value || value === "all" || (key === "view" && value === "list")) next.delete(key);
     else next.set(key, value);
     setParams(next);
   }
@@ -274,22 +278,58 @@ export function BlockersPage() {
               );
             })}
           </nav>
-          <label className="flex items-center gap-2 text-sm text-muted-foreground sm:ml-auto">
-            <span className="sr-only">Project</span>
-            <select
-              aria-label="Project"
-              className="w-full sm:w-56"
-              value={project ?? "all"}
-              onChange={(event) => setFilter("project", event.target.value)}
-            >
-              <option value="all">All projects</option>
-              {body.projects.filter((item) => item.id).map((item) => (
-                <option key={item.id} value={item.id ?? ""}>{item.name ?? item.id}</option>
-              ))}
-            </select>
-          </label>
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            <div className="inline-flex items-center rounded-lg border bg-muted/40 p-0.5" role="group" aria-label="View mode">
+              <Button
+                size="xs"
+                variant={view === "list" ? "secondary" : "ghost"}
+                onClick={() => setFilter("view", "list")}
+                aria-pressed={view === "list"}
+              >
+                <List className="size-3.5" />
+                List
+              </Button>
+              <Button
+                size="xs"
+                variant={view === "graph" ? "secondary" : "ghost"}
+                onClick={() => setFilter("view", "graph")}
+                aria-pressed={view === "graph"}
+              >
+                <Network className="size-3.5" />
+                Graph
+              </Button>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span className="sr-only">Project</span>
+              <select
+                aria-label="Project"
+                className="w-full sm:w-56"
+                value={project ?? "all"}
+                onChange={(event) => setFilter("project", event.target.value)}
+              >
+                <option value="all">All projects</option>
+                {body.projects.filter((item) => item.id).map((item) => (
+                  <option key={item.id} value={item.id ?? ""}>{item.name ?? item.id}</option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
       </ToolbarCard>
+
+      {view === "graph" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Dependency graph</CardTitle>
+            <CardDescription>
+              Interactive blocker DAG from root blockers on the left to downstream blocked work on the right.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <BlockerGraph roots={filterRootsByAgent(body.paths.roots, agent)} />
+          </CardContent>
+        </Card>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Card>

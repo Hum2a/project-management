@@ -4,6 +4,7 @@ import { Shell } from "@/components/shell";
 import { PageSkeleton } from "@/components/states";
 
 const OverviewPage = lazy(() => import("@/views/overview").then((module) => ({ default: module.OverviewPage })));
+const OpsPage = lazy(() => import("@/views/ops").then((module) => ({ default: module.OpsPage })));
 const AgentsPage = lazy(() => import("@/views/agents").then((module) => ({ default: module.AgentsPage })));
 const AgentPage = lazy(() => import("@/views/agent").then((module) => ({ default: module.AgentPage })));
 const ProjectsPage = lazy(() => import("@/views/projects").then((module) => ({ default: module.ProjectsPage })));
@@ -46,6 +47,7 @@ export function App() {
       <Routes>
         <Route element={<Shell />}>
           <Route index element={<PageRoute><OverviewPage /></PageRoute>} />
+          <Route path="ops" element={<PageRoute><OpsPage /></PageRoute>} />
           <Route path="agents" element={<PageRoute><AgentsPage /></PageRoute>} />
           <Route path="agents/compare" element={<PageRoute><ComparePage /></PageRoute>} />
           <Route path="agents/:key" element={<PageRoute><AgentPage /></PageRoute>} />

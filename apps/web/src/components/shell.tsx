@@ -58,6 +58,7 @@ import {
   MessagesSquare,
   Newspaper,
   Orbit,
+  Radar,
   RefreshCw,
   RotateCcw,
   ScrollText,
@@ -77,6 +78,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: "Command",
     items: [
       { to: "/", label: "Overview", icon: LayoutDashboard, end: true, scoped: true },
+      { to: "/ops", label: "Mission control", icon: Radar, end: false, scoped: true },
       { to: "/issues", label: "Issues", icon: Kanban, end: false, scoped: true },
       { to: "/projects", label: "Projects", icon: Folder, end: false, scoped: true },
       { to: "/agents", label: "Agents", icon: Users, end: false, scoped: true },

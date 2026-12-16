@@ -27,6 +27,7 @@ const MORE_GROUPS = [
   {
     label: "Operations",
     items: [
+      { to: "/ops", label: "Mission control" },
       { to: "/blockers", label: "Blockers" },
       { to: "/pending", label: "Pending" },
       { to: "/pulls", label: "Pull requests" },

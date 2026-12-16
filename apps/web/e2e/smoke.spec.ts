@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const routes = [
   ["/", "Overview"],
+  ["/ops", "Mission control"],
   ["/agents", "Agents"],
   ["/agents/grok", "grok"],
   ["/projects", "Projects"],
@@ -199,4 +200,24 @@ test("native ticket editor saves fields, comments, archives and restores", async
   await expect(page.getByText("Archived").first()).toBeVisible();
   await page.getByRole("button", { name: "Restore" }).click();
   await expect(page.getByRole("button", { name: "Archive" })).toBeVisible();
+});
+
+test("mission control and blocker dependency graph render cleanly on desktop and mobile", async ({ page }) => {
+  await page.goto("/ops");
+  await expect(page.getByRole("heading", { name: "Mission control" })).toBeVisible();
+  await expect(page.getByText("Fleet readiness")).toBeVisible();
+  await expect(page.getByText("Blocker impact graph")).toBeVisible();
+  await page.getByRole("button", { name: "Paused" }).click();
+  await expect(page.getByText("Auto-refresh paused")).toBeVisible();
+
+  await page.goto("/blockers");
+  await page.getByRole("button", { name: "Graph" }).click();
+  await expect(page).toHaveURL(/view=graph/);
+  await expect(page.getByText("Dependency graph")).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/ops");
+  await expect(page.getByRole("heading", { name: "Mission control" })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
 });

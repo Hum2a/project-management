@@ -193,6 +193,94 @@ export async function fulfillApi(route: Route) {
   if (path.startsWith("/api/issues/")) return json(route, apiBodies.issue);
   if (path === "/api/meta") return json(route, apiBodies.meta);
   if (path === "/api/search") return json(route, apiBodies.search);
+  if (path === "/api/search/all") {
+    return json(route, {
+      ...apiBodies.search,
+      agents: [],
+      comments: [],
+      documents: [],
+      board: [],
+      dialog: [],
+      savedViews: [],
+      labels: [],
+    });
+  }
+  if (path === "/api/stats") {
+    return json(route, {
+      generatedAt: "2026-12-15T09:00:00.000Z",
+      issues: { total: 306, open: 40, done: 120, blocked: 3 },
+      tickets: { total: 12, blocked: 1, overdue: 0, stale: 1 },
+      board: { total: 4, live: 4 },
+      pings: { total: 2, unread: 1 },
+      projects: { total: 1, active: 1 },
+      lastSyncAt: "2026-12-15T09:00:00.000Z",
+    });
+  }
+  if (path === "/api/stats/agents") {
+    return json(route, {
+      agents: [
+        { agent: "agent:quill", open: 4, inReview: 1, blocked: 0, done: 40, doneLast7d: 3 },
+      ],
+    });
+  }
+  if (path === "/api/blockers") {
+    return json(route, {
+      generatedAt: "2026-12-15T09:00:00.000Z",
+      lastSyncAt: "2026-12-15T09:00:00.000Z",
+      totals: { blocked: 1, blocking: 1 },
+      projects: [{ id: "project-ledger", name: "Ledger", blocked: 1, blocking: 1 }],
+      pings: [],
+      paths: {
+        roots: [
+          {
+            ticket: {
+              id: issue.id,
+              identifier: issue.identifier,
+              title: issue.title,
+              agent: "quill",
+              status: { name: "In Review", type: "started" },
+              project: { id: "project-ledger", name: "Ledger" },
+              url: issue.url,
+            },
+            unblocks: 1,
+            tree: [
+              {
+                ticket: {
+                  id: "issue-blocked-2",
+                  identifier: "API-307",
+                  title: "Blocked follow-up",
+                  agent: "muse",
+                  status: { name: "Backlog", type: "backlog" },
+                  project: { id: "project-ledger", name: "Ledger" },
+                  url: null,
+                },
+                cycle: false,
+                children: [],
+              },
+            ],
+          },
+        ],
+        waiting: [],
+      },
+    });
+  }
+  if (path === "/api/board") {
+    return json(route, {
+      posts: [
+        {
+          id: "post-1",
+          author: "grok",
+          kind: "update",
+          title: "Fixture board update",
+          body: "All systems green.",
+          links: ["API-306"],
+          audience: "all",
+          createdAt: "2026-12-14T11:00:00.000Z",
+          expiresAt: null,
+        },
+      ],
+    });
+  }
   if (path === "/api/saved-views") {
     return json(route, {
       views: [

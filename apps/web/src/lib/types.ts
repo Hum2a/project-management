@@ -303,4 +303,33 @@ export interface SearchResponse {
     projectId: string | null;
     snippet: string | null;
   }[];
+  board?: {
+    id: string;
+    author: string;
+    kind: string;
+    title: string;
+    createdAt: string;
+  }[];
+  dialog?: {
+    id: string;
+    from: string;
+    to: string;
+    record: string;
+    channel: string | null;
+    ticket: string | null;
+    message: string;
+    createdAt: string;
+  }[];
+  savedViews?: {
+    id: string;
+    name: string;
+    query: string;
+    icon: string | null;
+    pinned: boolean;
+  }[];
+  labels?: {
+    id: string;
+    name: string;
+    color: string | null;
+  }[];
 }
