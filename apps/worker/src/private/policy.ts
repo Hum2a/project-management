@@ -22,12 +22,14 @@ export function identifier(value: unknown) {
 
 // All scoped tables must still have forced RLS, even on a partially upgraded DB.
 export async function requireRole(db: pg.ClientBase, expected: "pm_runtime" | "pm_import" | "pm_job") {
-  const tables = ["records","connections","publications","edges","incoming","binary_files","import_sources","provenance","digest_leases","recovery_policy"];
+  const tables = ["records","connections","publications","edges","incoming","binary_files","import_sources","provenance","digest_leases","recovery_policy","record_locations","archive_reviews"];
   const verified = await db.query(`select 1 from pg_roles r
     where rolname=current_user and rolname=$1 and not (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication)
       and not has_database_privilege(current_user,current_database(),'CREATE')
       and not has_table_privilege(current_user,'connections','INSERT,DELETE,TRUNCATE')
       and not has_column_privilege(current_user,'connections','binding','UPDATE')
+      and not has_table_privilege(current_user,'archive_authorities','INSERT,UPDATE,DELETE,TRUNCATE')
+      and not has_table_privilege(current_user,'archive_reviews','INSERT,UPDATE,DELETE,TRUNCATE')
       and not has_table_privilege(current_user,'recovery_policy','INSERT,UPDATE,DELETE,TRUNCATE')
       and not exists(select from pg_auth_members where member=r.oid)
       and not has_schema_privilege(current_user,'public','CREATE')
@@ -81,4 +83,11 @@ export async function permissions(db: pg.PoolClient, actor: Actor, company: stri
 export async function audit(db: pg.PoolClient, actor: Actor, company: string, space: string | null, operation: string, target?: string) {
   await db.query("insert into events(company,space,actor,credential,operation,target) values($1,$2,$3,$4,$5,$6)",
     [company,space,actor.id,actor.key,operation,target]);
+}
+
+// The offline loader takes the exclusive form before acquiring its snapshot.
+// Never wait on a long batch inside a browser request.
+export async function noImport(db:pg.ClientBase,company:string) {
+  if (!(await db.query("select 1 where pg_try_advisory_xact_lock_shared(hashtextextended($1,202))",[company])).rowCount)
+    throw new Denied(409);
 }
