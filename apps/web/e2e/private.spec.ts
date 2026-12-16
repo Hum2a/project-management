@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 import pg from "pg";
+import { localMail } from "./local-mail.ts";
+import { review,fixture } from "../../worker/test/archive-fixture.ts";
+import { stage } from "../../worker/src/private/stage-projects.ts";
 import worker from "../../worker/src/index.ts";
 
 const runtime = process.env.PM_TEST_RUNTIME;
@@ -18,7 +21,7 @@ test("disabled release links to the public guide without accepting credentials",
 });
 
 test("invited owner signs in, moves a project, switches spaces and rotates and revokes scoped keys", async ({page,baseURL})=>{
-  test.skip(!local(runtime) || !local(operator),"Needs disposable private PostgreSQL");
+  test.skip(!local(runtime) || !local(operator) || !local(process.env.PM_TEST_IMPORT),"Needs disposable private PostgreSQL");
   const email = crypto.randomUUID()+"@example.invalid";
   const db = new pg.Client(operator);
   await db.connect();
@@ -26,9 +29,9 @@ test("invited owner signs in, moves a project, switches spaces and rotates and r
     await db.query(`with c as (insert into companies(name) values('Mobile') returning id)
       insert into invitations(company,email,role) select id,$1,'owner' from c`,[email]);
   } finally { await db.end(); }
-  let otp = "";
+  const mail = await localMail(email);
   const env = { PRIVATE_SPACES_ENABLED:"true", PRIVATE_ORIGIN:baseURL, PRIVATE_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),
-    PRIVATE_DATABASE_URL:runtime, PRIVATE_MAIL:{async deliver(to:string,value:string) { if (to===email) otp=value; }} };
+    PRIVATE_DATABASE_URL:runtime, PRIVATE_MAIL:mail.binding };
   const errors:string[]=[];
   page.on("pageerror",e=>errors.push(e.name));
   await page.route("**/api/v2/**", async route=>{
@@ -39,12 +42,16 @@ test("invited owner signs in, moves a project, switches spaces and rotates and r
     await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
   });
   const button = (name:string) => page.getByRole("button",{name,exact:true});
-  await page.goto("/spaces");
-  await page.getByLabel("Invited email").fill(email);
-  await page.keyboard.press("Enter");
-  const code = page.getByLabel(/Eight-digit/);
-  await expect(code).toBeVisible();
-  await code.fill(otp);
+  try {
+    await expect(mail.binding.deliver("other@example.invalid","12345678")).rejects.toThrow("Delivery rejected");
+    await page.goto("/spaces");
+    await page.getByLabel("Invited email").fill(email);
+    await page.keyboard.press("Enter");
+    const code = page.getByLabel(/Eight-digit/);
+    await expect(code).toBeVisible();
+    await code.fill(mail.take());
+    expect(()=>mail.take()).toThrow("No delivery");
+  } finally { await mail.close(); }
   await button("Verify code").click();
   await button("Accept invitation").click();
   await page.getByRole("combobox",{name:"Account",exact:true}).selectOption({label:"Mobile"});
@@ -97,6 +104,43 @@ test("invited owner signs in, moves a project, switches spaces and rotates and r
   await expect(page.getByRole("article",{name:"Direct child"})).toBeVisible();
   await space.selectOption({label:"Second"});
   await expect(page.getByText("No records in this space.")).toBeVisible();
+  // Load a synthetic Linear snapshot through the offline role. The UI
+  // cannot grant source access to itself or confirm a blocked preview.
+  const account = await page.getByRole("combobox",{name:"Account",exact:true}).inputValue();
+  const person = await page.evaluate(async ()=>(await (await fetch("/api/v2/me")).json()).who);
+  const project = fixture(account,await space.inputValue(),601);
+  const reviewer = new pg.Client(operator);
+  const loader = new pg.Client(process.env.PM_TEST_IMPORT);
+  await reviewer.connect();
+  await loader.connect();
+  try {
+    await review(reviewer,project,person);
+    const plan = await stage(loader,[project]);
+    await stage(loader,[project],plan.checkpoint);
+    await page.getByLabel("Show projects only").check();
+    await move.press("Enter");
+    await expect(picker.locator("option")).toHaveCount(2);
+    await picker.press("ArrowDown");
+    const target = await picker.inputValue();
+    await button("Preview move").press("Enter");
+    await expect(page.getByRole("status")).toContainText("current source review");
+    await expect(button("Confirm move")).toHaveCount(0);
+    await button("Cancel").press("Enter");
+    await review(reviewer,project,person,target);
+  } finally { await loader.end(); await reviewer.end(); }
+  await move.press("Enter");
+  await expect(picker.locator("option")).toHaveCount(2);
+  await picker.press("ArrowDown");
+  await button("Preview move").press("Enter");
+  await expect(page.getByRole("status")).toContainText("2 comments and history entries · 2 internal references");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await button("Confirm move").press("Enter");
+  await expect(page.getByRole("status")).toContainText("Synthetic project 601");
+  await expect(page.getByRole("status")).toBeFocused();
+  await space.selectOption({label:"First"});
+  await expect(page.getByRole("article",{name:"Synthetic project 601"})).toBeVisible();
+  await space.selectOption({label:"Second"});
+  await expect(page.getByText("No records in this space.")).toBeVisible();
   await page.getByText("Engineering queue",{exact:true}).click();
   await page.getByLabel("Queue title").fill("Synthetic task");
   await page.getByLabel("Sanitized task").fill("Test the empty state");
@@ -136,7 +180,7 @@ test("invited owner signs in, moves a project, switches spaces and rotates and r
   expect([await read(secret),await read(replacement)].sort()).toEqual([200,404]);
   await page.getByText("Recent account activity").click();
   await expect(page.getByText(/POST revoke/)).toBeVisible();
-  await expect(page.getByText(/project\.move/)).toBeVisible();
+  await expect(page.getByText(/project\.move/)).toHaveCount(2);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await button("Sign out").click();
   await expect(page.getByLabel("Invited email")).toBeVisible();

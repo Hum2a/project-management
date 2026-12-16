@@ -6,9 +6,9 @@ The code release leaves private access disabled. Private activation requires sep
 
 The public /spaces shell, /api/v2/guide and /api/v2/openapi.json are available for review. Without activation, sign-in, webhooks, summaries and scoped requests return HTTP 503 with `{"error":"disabled"}`. Legacy clients retain the v1 API. No board token, provider credential or legacy admin token grants v2 access.
 
-The normal main workflow runs the existing legacy migration runner. It does not read apps/worker/private-db. Neither the five standalone SQL files nor the private job and recovery helpers run on deployment. There is no configured private mail service, scheduled import, automatic publication, or storage bucket in this release.
+The normal main workflow runs the existing legacy migration runner. It does not read apps/worker/private-db. Neither the six standalone SQL files nor the private job and recovery helpers run on deployment. There is no configured private mail service, scheduled import, automatic publication, or storage bucket in this release.
 
-Before activating isolated staging, record approval for the origin, bootstrap owner, invitations, grant delegation, source destinations, publication review, legal holds and retention. Apply the five private schema files together to a fresh dedicated database. Confirm that pm_runtime can pause a connection but cannot change its binding or resume it. Keep the database owner and rehearsal-only pm_job and pm_import credentials out of the Worker. Stage these separate bindings with synthetic data only.
+Before activating isolated staging, record approval for the origin, bootstrap owner, invitations, grant delegation, source destinations, publication review, legal holds and retention. Apply the six private schema files together to a fresh dedicated database. Confirm that pm_runtime can pause a connection but cannot change its binding or resume it. Keep the database owner and rehearsal-only pm_job and offline pm_import credentials out of the Worker. Stage these separate bindings with synthetic data only.
 
 | Setting | Requirement |
 |---|---|
@@ -43,7 +43,7 @@ The service identity is an account-scoped agent UUID. The official API Key plugi
 
 ## Route and derived-surface inventory
 
-The legacy route catalog in packages/core/src/api-catalog.ts lists individual paths, aliases and methods. Its parity test verifies the existing Worker routes. The private contract test checks catalog groups against this matrix. Private resources use the account and space segments of /api/v2/accounts/{company}/spaces/{space}/. All mapped record kinds carry both IDs. Database RLS forces transaction-local context on records, links, connections, receipts and approvals. Account control tables use explicit predicates and separate permissions. The Worker checks forced RLS on all eleven tenant tables and rejects role memberships and elevated runtime roles. The importer uses the same check. End the transaction before releasing a connection.
+The legacy route catalog in packages/core/src/api-catalog.ts lists individual paths, aliases and methods. Its parity test verifies the existing Worker routes. The private contract test checks catalog groups against this matrix. Private resources use the account and space segments of /api/v2/accounts/{company}/spaces/{space}/. All mapped record kinds carry both IDs. Database RLS forces transaction-local context on records, links, connections, receipts and approvals. Account control tables use explicit predicates and separate permissions. The Worker checks forced RLS on all twelve tenant tables and rejects role memberships and elevated runtime roles. The importer uses the same check. End the transaction before releasing a connection.
 
 | Legacy family | Private equivalent and exclusions |
 |---|---|
@@ -63,7 +63,7 @@ POST hooks/{company}/{space}/{connection} under /api/v2 verifies the body signat
 
 ## Isolated lifecycle rehearsal
 
-From the repo root run `npm ci` and `node scripts/private-rehearsal.mjs`. Use a non-root account with Node 22.12+ and PostgreSQL server tools on PATH. Add `--browser` after installing the matching Chromium via `npx playwright install chromium`. The runner creates fresh authenticated loopback databases, applies all five private schema files, seeds the public fixture, runs the Worker tests and tears the cluster down. It accepts no external database URL. No production Worker bindings or provider accounts are needed. The ordinary workspace test command skips local integration suites without these opt-in variables. Check the runner output for the private and browser test counts.
+From the repo root run `npm ci` and `node scripts/private-rehearsal.mjs`. Use a non-root account with Node 22.12+ and PostgreSQL server tools on PATH. Add `--browser` after installing the matching Chromium via `npx playwright install chromium`. The runner creates fresh authenticated loopback databases, applies all six private schema files, seeds the public fixture, runs the Worker tests and tears the cluster down. It accepts no external database URL. No production Worker bindings or provider accounts are needed. The ordinary workspace test command skips local integration suites without these opt-in variables. Check the runner output for the private and browser test counts.
 
 ### Legacy boundary audit
 
@@ -73,7 +73,7 @@ The automated test sends a synthetic sentinel through the private API. It checks
 
 ### Owner moves in the private console
 
-In `/spaces`, choose the account and space, then find the project by title and ID. Use **Next records** for later pages. Create a synthetic project with **Record type** set to **Project**. For an issue associated with a project the existing API accepts `POST records` with `kind` set to `issue` and `parent` set to its project ID. In the issue form, choose **Project on this page** to attach a new issue by ID. Leave **No project** selected for a standalone issue.
+In `/spaces`, choose the account and space, then find the project by title and ID. Use **Show projects only** (`GET records?kind=project`) and **Next records** for later pages. Create a synthetic project with **Record type** set to **Project**. For an issue associated with a project the existing API accepts `POST records` with `kind` set to `issue` and `parent` set to its project ID. In the issue form, choose **Project on this page** to attach a new issue by ID. Leave **No project** selected for a standalone issue.
 
 1. Select **Move project**. Choose another space by name and UUID. The picker returns spaces in this account where the signed-in owner has explicit admin access. Quarantined destinations are unavailable.
 2. Choose **Preview move**. Review what stays and the direct issue count. Cancel, or choose **Confirm move**. A blocked preview lists the reasons and offers no confirmation. Check **Recent account activity** and the destination if the connection drops.
@@ -83,7 +83,64 @@ The API uses `GET destinations`, `POST previewMove` with `id` and `destination`,
 
 This moves the actual rows in one transaction, preserving IDs, text, parents, authors and timestamps. It updates protected location history and records a `project.move` event with actor, source, destination, project ID and issue count. Existing scoped detail URLs verify read permission in both the historical and current space and return `movedTo` where applicable. Writes never follow historical links. Free text is unchanged. Search, counts, lists and exports reflect the current location. Old scoped captures cannot restore a project into a former space while it resides elsewhere. Protect the location history with the full database backup.
 
-The initial slice requires identical human memberships and roles, no agent grants and no recovery policy in either space. Only a human-created native root project with at most 49 direct human-created native issues qualifies. Imported and provider records, nested children, linked records, files, approvals and destination ID or project name conflicts block the move. Unrelated records stay put. No membership, key, connection, provider permission, legacy route or publication changes. Never remove protections just to get a green preview.
+Both spaces need identical human memberships and roles, no agent grants and no recovery policy. Files, public summaries and destination ID or project name conflicts block a move. A human-created native root can carry at most 49 direct human-created issues, without nested children or links. Generic backfills and live provider records cannot move. For a verified snapshot the preview also reports comments and history, plus internal reference counts. All approved records and their provenance and internal links move together. Other projects, credentials, assignments, provider permissions, memberships and visibility stay in place. Never remove protections to clear a blocker.
+
+### Staged project snapshots
+
+This is a side-by-side copy into a private database followed by real moves within that database. It leaves legacy inventory, routes and publication unchanged. No extractor, live provider ACL probe, public alias service, ongoing synchronization or production import is installed. Use only generated data for this rehearsal. Keep mapping files, access evidence and digests outside source control and CI logs.
+
+**1. Prepare a separate environment.** Follow the [staging database and HTTPS binding instructions](../apps/worker/private-db/README.md#separately-approved-staging-setup) for a dedicated free-tier PostgreSQL database, roles, invitation, trusted origin, mailbox and last-step activation. Keep provider bindings absent. Create the synthetic spaces through the owner console and record their exact account and space UUIDs. Use a separate account per company. Keep classification-only projects on a separate private list with no reviews or import data. For a project restricted to one destination, approve only that space. Stop for ambiguous identities, excluded repositories, mixed authorities, source errors, incomplete pagination or conflicting mappings. Do not infer identity or permission from a title, slug or assignee.
+
+**2. Normalize one account per file.** See [Project and prepare](../apps/worker/src/private/stage-projects.ts) and the [generated example](../apps/worker/test/archive-fixture.ts). Use an array with one object per project. The exact keys are company, space, provider, authority, scope, project, errors, records and links. Supply an empty errors array only for a complete extraction. The authority and project IDs are strings. Each row repeats the exact upstream string `<provider>:<authority>/<project>`.
+
+| Provider | Immutable authority | Independently verified scope |
+|---|---|---|
+| github | Decimal repository ID | Canonical lowercase owner/repository, subject to the shared exclusion list |
+| linear | Lowercase organization UUID | Canonical lowercase workspace URL key |
+| native | Lowercase workspace UUID | The same UUID |
+
+Use immutable project and record IDs inside that authority. Include a project root whose id equals project, direct issues with the root as parent, and comments or history with their issue ID as parent. Each record has id, upstream, kind, title, body and created (UTC ISO with milliseconds), plus parent except at the root. Curate title and body before approval, including any embedded text links. Never include confidential references, secrets, attachments, assignments or provider payloads. There is no free-text sanitizer.
+
+Each structured link has from, to, upstream (target project identity), type and approved. Only approved directed `references` between distinct records in this same project persist. Duplicates collapse. Missing, unapproved, cross-project (even within a space), cross-space and unsupported references contribute only to counts. Inspect every omission privately. Never silently treat withheld links as migrated. The file limit is 32 MB, 2,000 projects, 2,000 records and 4,000 submitted links per project. Split larger companies at whole-project boundaries. Do not split one project across files.
+
+**3. Verify access independently.** Obtain a private review of the authoritative immutable source and current read/export entitlement for the exact record set, including restricted issues and history, and permission to keep an independent offline copy for every listed person and role. In the generated rehearsal the fixture operator supplies that evidence. Offline indexing cannot grant access. Run from the root on Node 22.12+.
+
+```sh
+node --experimental-strip-types scripts/private-stage.mjs offline index "$FILE"
+```
+
+Compare the zero-based input index, SHA-256 digest, records, links, withheld and duplicate counts to the independently reviewed artifact. A separate migration owner registers each authority once as `<provider>:<authority>` with its verified scope and company. Use private psql variables, stop on conflicts, and never replace an existing authority to resolve an error. Register one initial space per project and a separate review with initial false for each authorized move destination. Repeat the following transaction per review. Omit the first insert for a previously verified identical authority. Readers must be the independently approved JSON array of [person ID, role] pairs sorted by person ID in C collation. Verify the displayed audience against that list before committing. A null audience is ineligible. Neither loader nor Worker can write reviews.
+
+```sql
+\set ON_ERROR_STOP on
+begin;
+select set_config('pm.company', :'company_id', true), set_config('pm.space', :'space_id', true);
+insert into archive_authorities(authority,scope,company)
+values (:'authority_key', :'scope', :'company_id');
+select readers from archive_audience;
+insert into archive_reviews(company,space,authority,scope,upstream,digest,readers,verified,expires,initial,active)
+select :'company_id', :'space_id', :'authority_key', :'scope', :'upstream', :'digest',
+       :'approved_readers'::jsonb, now(), now()+interval '1 hour', :'initial'::boolean, true
+from archive_audience where readers=:'approved_readers'::jsonb;
+-- Require INSERT 0 1. Roll back on any mismatch.
+commit;
+```
+
+Reviews last at most 24 hours. To revoke, set active false in a scoped owner transaction for that upstream. Renew only after independent re-verification. Expiration or revocation blocks new imports and moves. It does not erase or revoke reads of an already approved independent copy. For lost permission to retain a copy, contain the space immediately, disable access and follow the incident process below. The app blocks membership expansion and new agent grants while snapshots remain. Removals and downgrades remain available. A changed audience requires fresh review to move.
+
+**4. Rehearse, apply and reconcile.** Use a direct TLS connection without transaction pooling. Pin PM_STAGE_HOST to the approved dedicated hostname. Supply PM_STAGE_IMPORT through an isolated operator environment as `postgresql://pm_import:<encoded-password>@<staging-postgres-host>:5432/pm_private_staging?sslmode=verify-full`. Never use a public, production or runtime URL. Back up the entire disposable environment first. Pause concurrent edits and review changes.
+
+```sh
+node --experimental-strip-types scripts/private-stage.mjs staging plan "$FILE"
+node --experimental-strip-types scripts/private-stage.mjs staging apply "$FILE" "$CHECKPOINT"
+node --experimental-strip-types scripts/private-stage.mjs staging plan "$FILE"
+```
+
+Plan executes the real writes and checks then rolls back. Review all counts and save the returned checkpoint privately. Apply requires that exact normalized file checkpoint, including even withheld references. Records and projects use groups of 100 in one serializable transaction per company file. A late error rolls back earlier chunks. Verify inserted plus matched equals projects on apply, then matched equals projects on replay. Compare records and deduplicated links against the index. Reconciliation reads each provenance checksum, parent, timestamp and the graph digest back. Missing or changed rows, unexpected edges, stale approvals and collisions stop processing. After an uncertain commit, rerun plan and inspect the result before retrying. An already moved project cannot be reimported at its old location.
+
+**5. Accept or back out.** Run `node scripts/private-rehearsal.mjs --browser` locally first. The suite checks 120 projects across eight generated spaces, 585 records including a 109-row project, 240 stored references, 360 withheld and 120 duplicate links. It tests denial across accounts, expired reviews and a failed final chunk. The mobile test sends an OTP through a separate loopback adapter, rejects the wrong mailbox, and exercises blocked and approved moves with keyboard controls. Repeat manually on separately approved HTTPS staging with the real staging delivery binding and verify no codes or cookies in logs. Confirm old private detail links, denied former readers, audit history and a reverse move. Keep original v1 URLs in place. A private crosswalk can pair `prepare(project).entries` external and id fields with the initial scoped detail path. No public redirect or v1 write occurs.
+
+Reverse a move through the owner console with both reviews current. To abandon an import, disable private access and disconnect the staging loader. Discard the disposable copy or restore the complete pre-import backup into an isolated database, including authorities, reviews, location history and audit. Invalidate restored sessions, keys and reviews before any reopening. The older scoped capture omits the review registry. Local retention refuses scopes holding snapshots. Keep the legacy system authoritative until a separately approved source export, full association and alias reconciliation, real ACL verification, retention decision, recovery drill and cutover.
 
 ### Synthetic operator onboarding and classification
 
@@ -152,7 +209,7 @@ The operator-only local-recovery.ts helpers are exercised on synthetic data. The
 1. Run the standalone SQL scripts on a fresh local database. Keep the public test database separate. Verify the runtime role has no role memberships and cannot alter tables. Check no-context reads and rollback on a reused connection. Configure the mail test binding only for synthetic addresses.
 2. Inventory each legacy table, attachment, export, cache, search document, archive object, email and agent integration. Assign an accountable owner and disposition. Treat unresolved and multiply mapped items as quarantined. Never infer a company from a display label.
 3. Run the classified historical import rehearsal above. Exclude all unapproved records and review counts and conflicts before any larger migration.
-4. Run `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle` and `npm run test:e2e`. The browser test needs Chromium, PM_TEST_OPERATOR and PM_TEST_RUNTIME. Use a separately seeded disposable DATABASE_URL for legacy integration tests. Restrict all database URLs to local test services. Private integration tests skip without the opt-in URLs.
+4. Run `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle` and `npm run test:e2e`. The browser test needs Chromium, PM_TEST_OPERATOR, PM_TEST_IMPORT and PM_TEST_RUNTIME. Use a separately seeded disposable DATABASE_URL for legacy integration tests. Restrict all database URLs to local test services. Private integration tests skip without the opt-in URLs.
 5. Before rollout, obtain owner sign-off for every mapping, account owner, retention period, publication, mail configuration and provider credential. Verify authentication, least privilege, cross-company denials, export sampling, log redaction and restore on isolated staging. Issue new keys per agent. Confirm client migration before retiring old board credentials. Old keys never gain private rights.
 6. Back out by stopping issuance and ingestion, pausing each mapping, revoking grants and unsetting PRIVATE_SPACES_ENABLED and removing the private database binding. Keep private records in the isolated database. Never feed them into legacy fallback routes or public search. Rehearse restoring to an isolated database under a migration owner, verify RLS and counts, invalidate restored sessions and keys, and obtain approval before reconnecting. Keep encrypted backups and access logs restricted. Audit events are append-only for runtime. No automated retention purge or hard-delete endpoint ships. Decide legal holds, backup expiry and account deletion policy before real data.
 7. On suspected compromise disable the principal, revoke all affected keys, invalidate sessions in the isolated database, pause provider connections, remove approved copies and review the event log. Rotate affected secrets through the operator, retest the denial matrix and reissue only approved grants. For upgrades recompile and diff the Better Auth schema, test expiry, rotation and logout, and rehearse rollback before changing pinned versions.

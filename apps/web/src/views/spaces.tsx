@@ -149,7 +149,7 @@ function Audit({ path, revision }: {path:string;revision:number}) {
 
 const issueCount = (n:number) => n+" direct "+(n===1?"issue":"issues");
 
-type Preview = {checkpoint:string;issues:number;blockers:string[]};
+type Preview = {checkpoint:string;issues:number;related:number;links:number;imported:boolean;blockers:string[]};
 function MoveProject({path,project,source,done}:{
   path:string;project:RecordRow;source:Named;done:(message:string)=>void;
 }) {
@@ -205,6 +205,8 @@ function MovePanel({path,project,source,done,cancel}:{
         <ul className="list-disc pl-5">{preview.blockers.map(reason=><li key={reason}>{reason}</li>)}</ul>
       </> : <p>Move “{project.title}” and {issueCount(preview.issues)} to <strong>{target.name}</strong>?
         Existing detail links still require access to both spaces.</p>}
+      {preview.imported && <p>Imported snapshot · {preview.related} comments and history entries · {preview.links} internal references.
+        Only a complete, verified snapshot can move. Source permissions stay where they are.</p>}
       <p>Other records, memberships, keys, provider connections and public summaries stay in place.</p>
     </div>}
     <div className={row}>
@@ -222,10 +224,11 @@ function Space({ path, space, owner, onMove }: {path:string;space:Named;owner:bo
   const [kind,setKind] = useState("issue");
   const [result,report] = useState("");
   const [after,page] = useState("");
+  const [projectsOnly,filter] = useState(false);
   const message = useRef<HTMLParagraphElement>(null);
   useEffect(()=>{ if (result) message.current?.focus(); },[result]);
   const {data,error} = useRead<{records:(RecordRow & {kind:string})[];next:string|null}>(
-    path+"records"+(after ? "?after="+encodeURIComponent(after) : ""),revision);
+    path+"records?"+new URLSearchParams({...(after ? {after} : {}),...(projectsOnly ? {kind:"project"} : {})}),revision);
   return <section className={card}>
     <h2 className="text-lg font-semibold">{space.name} · {space.role}</h2>
     {error && <p role="alert">{error}</p>}
@@ -249,8 +252,10 @@ function Space({ path, space, owner, onMove }: {path:string;space:Named;owner:bo
       <label className="block">Title<Input required name="title" maxLength={100}/></label>
       <label className="block">Description<textarea className={select} required name="body" maxLength={12000}/></label>
     </Submit>}
-    {data?.records.length === 0 && <p>No records in this space.</p>}
-    {data?.records.map(item=><article key={item.id} className="border-t pt-3" aria-label={item.title}>
+    <label className="block"><input type="checkbox" checked={projectsOnly}
+      onChange={e=>{page("");filter(e.target.checked);}}/> Show projects only</label>
+    {data?.records.length === 0 && <p>{projectsOnly ? "No projects in this space." : "No records in this space."}</p>}
+    {data?.records.map(item=><article key={item.id} className="border-t pt-3 [overflow-wrap:anywhere]" aria-label={item.title}>
       <p className="text-xs uppercase text-muted-foreground">{item.kind}</p>
       <h3 className="font-medium">{item.title}</h3><p className="whitespace-pre-wrap text-muted-foreground">{item.body}</p>
       {item.kind==="project" && <>

@@ -44,7 +44,7 @@ export async function bootstrap(db:pg.Client, seed:Seed, checkpoint:string, comm
     check(Array.isArray(space.projects), "invalid project list");
     return space.projects.map(id);
   });
-  check(projects.length <= 100, "too many mappings");
+  check(projects.length <= 2000, "too many mappings");
   unique(projects);
   unique(seed.spaces.map(space => id(space.id)));
   unique(seed.spaces.map(space => label(space.name)));

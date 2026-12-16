@@ -782,3 +782,129 @@ it.skipIf(!local(runtime) || !local(operator) || !local(process.env.PM_TEST_IMPO
       run("seed-local",seed,plan.checkpoint,true);
     } finally { rmSync(dir,{recursive:true,force:true}); }
   },60000);
+
+describe.skipIf(!local(runtime) || !local(operator) || !local(process.env.PM_TEST_IMPORT))("staged project snapshots",()=>{
+  it("plans 120 projects, applies across chunk boundaries once and rejects a damaged replay",async()=>{
+    const {spawnSync} = await import("node:child_process");
+    const {mkdtempSync,writeFileSync,rmSync} = await import("node:fs");
+    const {tmpdir} = await import("node:os");
+    const {fileURLToPath} = await import("node:url");
+    const {fixture,review} = await import("./archive-fixture.ts");
+    const a = await company();
+    const spaces = [a.space];
+    for (let i=1;i<8;i++) spaces.push((await ok(a.account+"spaces",a.owner,{name:"Space "+i})).id);
+    const batch = Array.from({length:120},(_,i)=>fixture(a.id,i<101?a.space:spaces[1+i%7]!,i,i===0 ? 106 : 1));
+    const dir = mkdtempSync(tmpdir()+"/stage-");
+    const script = fileURLToPath(new URL("../../../scripts/private-stage.mjs",import.meta.url));
+    function run(data:unknown,checkpoint?:string,fail=false,index=false) {
+      writeFileSync(dir+"/manifest.json",JSON.stringify(data),{mode:0o600});
+      const result = spawnSync(process.execPath,["--experimental-strip-types",script,index?"offline":"local",index?"index":checkpoint?"apply":"plan",
+        dir+"/manifest.json",...(checkpoint?[checkpoint]:[])],{encoding:"utf8"});
+      for (const text of [a.id,a.space,a.person,"Synthetic","fixture-org"]) expect(result.stdout+result.stderr).not.toContain(text);
+      expect(result.status).toBe(fail?1:0);
+      return fail ? null : JSON.parse(result.stdout);
+    }
+    try {
+      const grants = [];
+      for (const p of batch) grants.push(await review(sql,p,a.person));
+      const index = run(batch,undefined,false,true);
+      expect(index).toHaveLength(120);
+      expect(index[0]).toMatchObject({index:0,digest:grants[0]!.digest,records:109,links:2,withheld:3});
+      const plan = run(batch);
+      expect(plan).toMatchObject({projects:120,records:585,links:240,withheld:360,duplicates:120,matched:0,inserted:0,rolledBack:true});
+      expect(run([...batch].reverse())).toEqual(plan);
+      run(batch,"0".repeat(64),true);
+      run([{...batch[0],errors:["prior extraction failure"]}],undefined,true);
+      run([batch[0],batch[0]],undefined,true);
+      const last = grants.sort((x,y)=>x.source.localeCompare(y.source)).at(-1)!;
+      await sql.query("update archive_reviews set active=false where upstream=$1",[last.upstream]);
+      run(batch,plan.checkpoint,true);
+      expect((await sql.query("select id from records where company=$1",[a.id])).rowCount).toBe(0);
+      await sql.query("update archive_reviews set active=true where upstream=$1",[last.upstream]);
+      expect(run(batch,plan.checkpoint)).toMatchObject({matched:0,inserted:120,rolledBack:false});
+      expect(run(batch,plan.checkpoint)).toMatchObject({matched:120,inserted:0,records:585,links:240});
+      expect((await request(a.path+"records?kind=private",a.owner)).status).toBe(400);
+      const page = await ok(a.path+"records?kind=project",a.owner);
+      expect(page.records).toHaveLength(50);
+      expect(page.records.every((r:{kind:string})=>r.kind==="project")).toBe(true);
+      expect((await ok(a.path+"records?kind=project&after="+page.next,a.owner)).records).toHaveLength(50);
+      expect((await sql.query("select 1 from provenance where company=$1",[a.id])).rowCount).toBe(585);
+      expect((await sql.query("select distinct space from provenance where company=$1",[a.id])).rowCount).toBe(8);
+      await sql.query("update records set title='Changed' where company=$1 and id=$2",[a.id,last.root]);
+      run(batch,plan.checkpoint,true);
+    } finally { rmSync(dir,{recursive:true,force:true}); }
+  },90000);
+
+  it("requires immutable source and both audiences, moves history and references, reverses and denies stale paths",async()=>{
+    const {fixture,review} = await import("./archive-fixture.ts");
+    const {prepare,stage} = await import("../src/private/stage-projects.ts");
+    const a = await company(), b = await company();
+    const destination = (await ok(a.account+"spaces",a.owner,{name:"Archive"})).id;
+    const path = a.account+"spaces/"+destination+"/";
+    const p = fixture(a.id,a.space,600,105);
+    const {archive,entries} = await prepare(p);
+    const db = new pg.Client(process.env.PM_TEST_IMPORT);
+    await db.connect();
+    try {
+      await expect(stage(db,[p])).rejects.toThrow();
+      await review(sql,p,a.person);
+      await expect(stage(db,[{...p,company:b.id,space:b.space}])).rejects.toThrow();
+      await expect(stage(db,[{...p,scope:"fixture-org/different"}])).rejects.toThrow();
+      await expect(stage(db,[{...p,scope:p.scope+"/../extra"}])).rejects.toThrow();
+      await expect(stage(db,[{...p,records:p.records.map(r=>({...r,title:"Altered"}))}])).rejects.toThrow();
+      const report = await stage(db,[p]);
+      await stage(db,[p],report.checkpoint);
+      const plan = {id:archive.root,destination};
+      const preview = ()=>ok(a.path+"previewMove",a.owner,plan);
+      expect((await preview()).blockers.join(" ")).toContain("source review");
+      await review(sql,p,a.person,destination);
+      const ready = await preview();
+      expect(ready).toMatchObject({imported:true,issues:105,links:2,related:2,blockers:[]});
+      const move = ()=>request(a.path+"move",a.owner,{...plan,checkpoint:ready.checkpoint,approved:true});
+      const agent = (await ok(a.account+"agents",a.owner,{name:"Test"})).id;
+      expect((await request(a.account+"keys",a.owner,{agent,environment:"test",task:"recap",
+        grants:[{space:a.space,action:"read"}]})).status).toBe(409);
+      await sql.query("insert into people(company,person,role) values($1,$2,'member')",[a.id,b.person]);
+      const grant = (space:string,role:string)=>request(a.account+"membership",a.owner,{space,person:b.person,role});
+      expect((await grant(a.space,"reader")).status).toBe(409);
+      expect((await grant(destination,"reader")).status).toBe(200);
+      expect((await move()).status).toBe(409);
+      await db.query("select pg_advisory_lock(hashtextextended($1,202))",[a.id]);
+      try {
+        expect((await grant(destination,"none")).status).toBe(200);
+        expect((await grant(destination,"reader")).status).toBe(409);
+        expect((await move()).status).toBe(409);
+      } finally { await db.query("select pg_advisory_unlock(hashtextextended($1,202))",[a.id]); }
+      await sql.query("update archive_reviews set active=false where space=$1",[destination]);
+      expect((await move()).status).toBe(409);
+      await sql.query("update archive_reviews set active=true, verified=now()-interval '2 hours',expires=now()-interval '1 hour' where space=$1",[destination]);
+      expect((await move()).status).toBe(409);
+      await sql.query("update archive_reviews set verified=now(),expires=now()+interval '1 hour' where space=$1",[destination]);
+      const issue = entries.find(r=>r.external==="issue-0")!;
+      const history = entries.find(r=>r.external==="change")!;
+      await sql.query("insert into connections values($1,$2,gen_random_uuid(),'github',$3,$4,true)",[a.id,a.space,p.scope,crypto.randomUUID()]);
+      expect((await move()).status).toBe(200);
+      expect((await ok(a.path+"records",a.owner)).records).toHaveLength(0);
+      expect(await ok(a.path+"detail?id="+issue.id,a.owner)).toMatchObject({movedTo:destination,links:[history.id]});
+      expect(await ok(path+"detail?id="+history.id,a.owner)).toMatchObject({kind:"history",parent:issue.id});
+      expect((await request(path+"detail?id="+issue.id,b.owner)).status).toBe(404);
+      expect((await sql.query("select space from connections where company=$1",[a.id])).rows).toEqual([{space:a.space}]);
+      await expect(stage(db,[p],report.checkpoint)).rejects.toThrow();
+      const back = {id:archive.root,destination:a.space};
+      const {checkpoint} = await ok(path+"previewMove",a.owner,back);
+      await ok(path+"move",a.owner,{...back,checkpoint,approved:true});
+      expect((await stage(db,[p],report.checkpoint)).matched).toBe(1);
+      expect(await ok(path+"detail?id="+issue.id,a.owner)).toMatchObject({movedTo:a.space,links:[history.id]});
+      expect((await move()).status).toBe(409);
+      const extra = await ok(a.path+"records",a.owner,{kind:"comment",title:"Additional",body:"New",parent:issue.id});
+      await expect(stage(db,[p])).rejects.toThrow();
+      expect((await preview()).blockers.join(" ")).toContain("reconcile");
+      await sql.query("delete from records where company=$1 and space=$2 and id=$3",[a.id,a.space,extra.id]);
+      await sql.query("delete from edges where company=$1 and space=$2 and origin=$3",[a.id,a.space,issue.id]);
+      expect((await preview()).blockers.join(" ")).toContain("reconcile");
+      await expect(stage(db,[p])).rejects.toThrow();
+      await ok(a.account+"membership",a.owner,{person:a.person,space:a.space,role:"none"});
+      expect((await request(path+"detail?id="+issue.id,a.owner)).status).toBe(404);
+    } finally { await db.end(); }
+  },30000);
+});

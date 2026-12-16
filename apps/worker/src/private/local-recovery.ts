@@ -76,7 +76,8 @@ export function retain(scope:Scope,apply=false) {
   return transaction(scope,"recovery.retention",apply,async(db,ids)=>{
     const policy = await db.query(`select keep_days from recovery_policy where ${scopeWhere}
       and quarantined and not legal_hold`,ids);
-    if (!policy.rowCount) throw Error("Retention blocked");
+    if (!policy.rowCount || (await db.query(`select 1 from import_sources where ${scopeWhere}
+      and archive_root is not null limit 1`,ids)).rowCount) throw Error("Retention blocked");
     const args = [...ids,policy.rows[0].keep_days];
     await db.query(`delete from edges where ${scopeWhere} and (origin in
       (select id from records where ${scopeWhere} and created<now()-make_interval(days=>$3))

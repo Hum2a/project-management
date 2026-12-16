@@ -1,7 +1,8 @@
 import type pg from "pg";
+import { approved, inspectArchive, type Archive } from "./archive.ts";
 import type { Actor } from "./auth.ts";
 import type { Input } from "./control.ts";
-import { audit, Denied, field, identifier, permissions, tenant, uuid } from "./policy.ts";
+import { audit, Denied, field, identifier, noImport, permissions, tenant, uuid } from "./policy.ts";
 
 // Called inside the normal request transaction. Account controls take the same
 // company lock, so grants cannot change between review and the actual UPDATE.
@@ -13,6 +14,7 @@ export async function moveProject(db:pg.PoolClient, actor:Actor, company:string,
   // All ordinary record writers hold the shared form of these locks. Lock
   // before inspecting children, links, approvals and destination conflicts.
   if (op!=="GET destinations") {
+    await noImport(db,company);
     const target = identifier(input.destination);
     for (const scope of [space,target].sort()) {
       await db.query("select pg_advisory_xact_lock(hashtextextended($1::text||$2::text,0))",[company,scope]);
@@ -49,21 +51,36 @@ export async function moveProject(db:pg.PoolClient, actor:Actor, company:string,
     and kind='project' and recipient is null`,[...scope,id]);
   if (!project.rowCount) throw new Denied();
   const root = project.rows[0];
-  const children = await db.query(`select * from records where company=$1 and space=$2 and parent=$3
-    order by id limit 50`,[...scope,id]);
-  const rows = [root,...children.rows];
+  const archive = (await db.query<Archive>(`select company,space,source,scope,upstream,archive_root as root,digest
+    from import_sources where company=$1 and space=$2 and archive_root=$3 and not active`,[...scope,id])).rows[0];
+  let rows;
+  let links = 0;
+  if (archive) {
+    const snapshot = await inspectArchive(db,archive);
+    rows = snapshot.entries;
+    links = snapshot.links.length;
+    if (!snapshot.intact || !rows.some(row=>row.id===id))
+      blockers.push("The imported records or their links changed. An operator must reconcile the snapshot.");
+    if (!await approved(db,archive) || !await approved(db,{...archive,space:destination}))
+      blockers.push("Both spaces need a current source review for this snapshot and everyone with access.");
+    await tenant(db,company,space);
+  } else {
+    const children = await db.query(`select * from records where company=$1 and space=$2 and parent=$3
+      order by id limit 50`,[...scope,id]);
+    rows = [root,...children.rows];
+    if (root.parent || children.rows.length>=50 || children.rows.some(row=>row.kind!=="issue") ||
+        rows.some(row=>!uuid.test(row.id) || !row.author.startsWith("human:") || row.recipient))
+      blockers.push("Only human-created native projects with up to 49 direct issues or verified imports can move.");
+  }
   const ids:string[] = rows.map(row=>row.id);
-  if (root.parent || children.rows.length>=50 || children.rows.some(row=>row.kind!=="issue") ||
-      rows.some(row=>!uuid.test(row.id) || !row.author.startsWith("human:") || row.recipient))
-    blockers.push("Only top-level human-created private projects with up to 49 direct native issues can move.");
   const args = [...scope,ids];
   const flags = (await db.query(`select
     exists(select from records where company=$1 and space=$2 and parent=any($3) and parent<>$4) nested,
     exists(select from edges where company=$1 and space=$2 and (origin=any($3) or destination=any($3))) linked,
     exists(select from publications where company=$1 and space=$2 and record=any($3)) published,
     exists(select from binary_files where company=$1 and space=$2 and record=any($3)) attached`,[...args,id])).rows[0];
-  if (flags.nested || flags.attached) blockers.push("Nested records or files must stay together.");
-  if (flags.linked) blockers.push("Structured links prevent this move.");
+  if ((!archive && flags.nested) || flags.attached) blockers.push("Nested records or files must stay together.");
+  if (!archive && flags.linked) blockers.push("Structured links prevent this move.");
   if (flags.published) blockers.push("A record has a public summary.");
   await tenant(db,company,destination);
   if ((await db.query(`select 1 from records where company=$1 and space=$2
@@ -73,13 +90,14 @@ export async function moveProject(db:pg.PoolClient, actor:Actor, company:string,
   const history = await db.query(`select id,space,revision from record_locations where company=$1 and space=$2
     and id=any($3) order by id`,args);
   const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(
-    JSON.stringify([actor.id,company,space,destination,rows,grants.rows,history.rows,blockers])));
+    JSON.stringify([actor.id,company,space,destination,rows,archive,links,grants.rows,history.rows,blockers])));
   const checkpoint = Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
-  const issues = children.rows.filter(row=>row.kind==="issue").length;
-  if (op==="POST previewMove") return {checkpoint,issues,blockers};
+  const issues = rows.filter(row=>row.kind==="issue").length;
+  const related = rows.filter(row=>row.kind==="comment" || row.kind==="history").length;
+  if (op==="POST previewMove") return {checkpoint,issues,blockers,related,links,imported:Boolean(archive)};
   if (op!=="POST move" || input.approved!==true || input.checkpoint!==checkpoint || blockers.length) throw new Denied(409);
   await db.query(`select set_config('pm.move_actor',$1,true),set_config('pm.move_to',$2,true),
-    set_config('pm.move_ids',$3,true)`,[actor.id,destination,ids.join(",")]);
+    set_config('pm.move_ids',$3,true),set_config('pm.move_root',$4,true)`,[actor.id,destination,ids.join(","),id]);
   const moved = await db.query("update records set space=$4 where company=$1 and space=$2 and id=any($3)",
     [...args,destination]);
   if (moved.rowCount!==ids.length) throw new Denied(409);
@@ -88,6 +106,11 @@ export async function moveProject(db:pg.PoolClient, actor:Actor, company:string,
     on conflict(company,id) do update set space=excluded.space,
       revision=record_locations.revision+1,
       previous=array_append(array_remove(record_locations.previous,record_locations.space),record_locations.space)`,[...args,destination]);
-  await audit(db,actor,company,space,"project.move",JSON.stringify({id,destination,issues}));
+  if (archive) {
+    const target = {...archive,space:destination};
+    if (!await approved(db,archive) || !await approved(db,target) || !(await inspectArchive(db,target)).intact)
+      throw new Denied(409);
+  }
+  await audit(db,actor,company,space,"project.move",JSON.stringify({id,destination,issues,...(archive ? {related,links} : {})}));
   return {id,destination,issues};
 }

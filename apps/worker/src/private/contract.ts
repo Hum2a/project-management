@@ -24,7 +24,7 @@ function successSchema(method:string,action:string) {
   if (action==="binary") return object(method==="GET" ? {id:text,payload:{type:"string",contentEncoding:"base64"},sha256:text} : {id:text});
   if (action==="me") return object({who:text,accounts:list(object({...named,role:text})),invitations:list(object({...named,role:text}))});
   if (action==="destinations") return object({spaces:list(object(named))});
-  if (action==="previewMove") return object({checkpoint:text,issues:{type:"integer"},blockers:list(text)});
+  if (action==="previewMove") return object({checkpoint:text,issues:{type:"integer"},related:{type:"integer"},links:{type:"integer"},imported:{type:"boolean"},blockers:list(text)});
   if (action==="move") return object({id:text,destination:text,issues:{type:"integer"}});
   if (action==="account") return object({spaces:list(object({...named,role:parent}))});
   if (action==="audit") return object({events:list(object({actor:text,operation:text,occurred:text,space:parent,target:parent,credential:parent}))});
@@ -54,7 +54,7 @@ export function privateSpec() {
     const required = fields[action] ?? [];
     const inputs = action === "records" ? [...required,"kind","parent","recipient"] : required;
     const query = ["detail","download","binary"].includes(action) ? ["id"] :
-      action === "search" ? ["q","after"] : ["records","export"].includes(action) ? ["after"] : [];
+      action === "search" ? ["q","after"] : action === "records" ? ["after","kind"] : action==="export" ? ["after"] : [];
     const parameters = Array.from(path.matchAll(/\{(\w+)\}/g),m=>({
       name:m[1], in:"path", required:true, schema:{type:"string",format:"uuid"},
     }));
@@ -67,7 +67,7 @@ export function privateSpec() {
       summary:method+" "+action+" · "+access,
       security:access === "public" ? [] : access === "hook" ? [{GitHub:[]},{Linear:[]}] :
         access === "human" || access === "admin" ? [{Session:[]}] : [{Session:[]},{Agent:[]}],
-      parameters:[...parameters,...(method === "GET" ? query.map(name=>({ name,in:"query",required:name!=="after",schema:{type:"string"} })) : [])],
+      parameters:[...parameters,...(method === "GET" ? query.map(name=>({ name,in:"query",required:name!=="after" && name!=="kind",schema:name==="kind" ? {type:"string",enum:["project"]} : {type:"string"} })) : [])],
       ...(method === "POST" ? { requestBody:{required:true,content:{"application/json":{schema:{
         type:"object",required,properties:Object.fromEntries(inputs.map(name=>[name,
           name==="payload" ? {type:"string",contentEncoding:"base64",maxLength:21848} : name==="approved" ? {const:true} : name==="grants" ? {
@@ -121,16 +121,25 @@ and invite members. Space access is explicit. Readers can read, editors can
 also create records, and space admins can export, publish and review proposals.
 A new space grants its creator space admin. Owners can set space membership.
 
-To move a native private project in /spaces, open its account and space.
-Choose Move project, a destination, then Preview move. Check the issue count
-and blockers before Confirm move. Only an account owner who administers both
-spaces may move it. Both must have identical human access, no agent grants
-and no retention policies. Imported projects, links, files, publications,
-nested records and agent-authored rows block the move. Only up to 49 direct
-issues can accompany the project. Other records, provider connections, keys,
-memberships and public visibility stay unchanged. Old detail URLs require
-access to both spaces and include movedTo when resolved elsewhere. Reverse
-the move with a new preview from the destination. This cannot move v1 data.
+To move a private project in /spaces, choose its account and space. Select
+Show projects only and use Next records to find the correct ID. Choose Move
+project, a destination, then Preview move. Review counts and blockers before
+Confirm move. Only an account owner who administers both spaces can move it.
+Both spaces need identical members and roles, no agent grants and no retention
+policies. Files, public summaries and destination conflicts block a move.
+
+Native projects can take up to 49 direct human-created issues without links
+or nested records. An imported snapshot can move only when a current operator
+review covers the source, content and full audience in both spaces. Review the
+issue, comment and history counts and internal references. Changed snapshots,
+other imports and external links block the move. Ask the operator to reconcile
+them. Spaces holding these snapshots block adding people, raising roles and
+issuing agent grants. Removing access remains possible.
+
+Memberships, credentials, provider connections and visibility stay in place.
+Old detail URLs require access to both spaces and include movedTo when resolved
+elsewhere. Reverse with a new preview from the destination. Legacy v1 data and
+URLs stay unchanged. This console does not start imports or contact providers.
 
 GET destinations
 POST previewMove {"id":"{project}","destination":"{space}"}
@@ -156,6 +165,7 @@ GET /api/v2/openapi.json describes request fields. Substitute issued UUIDs in
 header from a server. Never mix cookies and bearer credentials. Try these requests.
 
 GET records
+GET records?kind=project
 POST records    {"title":"Synthetic example","body":"Review this test"}
 GET search?q=Synthetic
 GET detail?id={record}

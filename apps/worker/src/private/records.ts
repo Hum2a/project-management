@@ -66,11 +66,13 @@ export async function records(db: pg.PoolClient, pool: pg.Pool, env: Env, actor:
     return { groups:(await db.query(`select kind,count(*)::int as count from records where ${visible} group by kind`,args)).rows };
   }
   if (["GET records","GET search","GET export"].includes(op)) {
+    if (op==="GET records" && query.has("kind") && (query.getAll("kind").length!==1 || query.get("kind")!=="project"))
+      throw new Denied(400);
     const term = op === "GET search" ? field(query.get("q")) : "";
     if (op === "GET export") await log();
     const rows = await db.query(`select id,kind,title,body,created from records where ${visible}
-      and strpos(lower(title||' '||body),lower($6))>0 and id>$7 order by id limit 51`,
-      [...args,term,query.get("after") ?? ""]);
+      and strpos(lower(title||' '||body),lower($6))>0 and id>$7 and (not $8::boolean or kind='project') order by id limit 51`,
+      [...args,term,query.get("after") ?? "",op==="GET records" && query.get("kind")==="project"]);
     return { records:rows.rows.slice(0,50),next:rows.rows.length>50 ? rows.rows[49].id : null };
   }
   if (op === "GET detail" || op === "GET download") {

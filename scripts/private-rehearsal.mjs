@@ -11,7 +11,7 @@ const root = mkdtempSync(join(tmpdir(),"projects-rehearsal-"));
 const data = join(root,"data");
 const pass = join(root,"password");
 const env = Object.fromEntries(Object.entries(process.env).filter(([key])=>
-  !/^(PG|PM_TEST_|PRIVATE_|DATABASE_URL|NEON_|NODE_OPTIONS)/.test(key)));
+  !/^(PG|PM_TEST_|PM_STAGE_|PRIVATE_|DATABASE_URL|NEON_|NODE_OPTIONS)/.test(key)));
 const listener = createServer();
 await new Promise((resolve,reject)=>listener.once("error",reject).listen(0,"127.0.0.1",resolve));
 const {port} = listener.address();
@@ -48,7 +48,7 @@ try {
   await db.connect();
   try {
     await db.query("begin");
-    for (const file of ["001-auth","002-spaces","003-projections","004-lifecycle","005-project-moves"]) {
+    for (const file of ["001-auth","002-spaces","003-projections","004-lifecycle","005-project-moves","006-archive"]) {
       await db.query(readFileSync("apps/worker/private-db/"+file+".sql","utf8"));
     }
     await db.query("commit");

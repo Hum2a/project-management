@@ -15,7 +15,7 @@ operator creates three login roles named `pm_runtime`, `pm_job` and `pm_import` 
 role memberships, superuser, create or bypass privileges. Set their passwords
 interactively with psql's password command. Keep the migration owner separate.
 
-Apply `001-auth.sql` then `002-spaces.sql`, `003-projections.sql`, `004-lifecycle.sql` and `005-project-moves.sql` once as the database owner with
+Apply `001-auth.sql` then `002-spaces.sql`, `003-projections.sql`, `004-lifecycle.sql`, `005-project-moves.sql` and `006-archive.sql` once as the database owner with
 `psql -X -v ON_ERROR_STOP=1 -1` and all files via `-f`. The first file is the
 compiled Better Auth 1.7.30 PostgreSQL migration with email OTP and API Key
 plugins. Check upstream schema changes when updating either pinned package.
@@ -27,7 +27,7 @@ For repeatable synthetic onboarding use [the seed and dry-run commands](../../..
 The rehearsal runs them through Node, accepts a synthetic invitation via the Worker
 and verifies that explicit membership is still necessary. The optional browser run
 covers a keyboard move on a mobile viewport. The Worker checks forced RLS on
-record_locations too. An installation missing 005 fails the private role check.
+record_locations and archive_reviews too. An installation missing 006 fails the private role check.
 
 ## Separately approved staging setup
 
@@ -35,11 +35,11 @@ Use a dedicated free-tier PostgreSQL instance with no paid upgrade or shared
 legacy connection. Verify available capacity, connection limits, backup options
 and TLS certificate validation first. Stop if the free tier cannot provide
 the required isolation. Use a private migration-owner connection to
-`<staging-database>` on `<staging-postgres-host>`. Create the three distinct
+`pm_private_staging` on `<staging-postgres-host>`. Create the three distinct
 roles above without inherited memberships, ownership, schema or database CREATE,
 replication, role creation, database creation, superuser or BYPASSRLS. Restrict
 network and database access. Check effective permissions, including PUBLIC and
-provider defaults. Apply files 001 through 005 together on the fresh database.
+provider defaults. Apply files 001 through 006 together on the fresh database.
 Only the migration owner runs DDL. Never bind it or either offline role to the Worker.
 
 For a separately authorized empty staging fixture, review one account UUID and
@@ -65,11 +65,15 @@ test mailbox. Verify delivery and log redaction independently. No provider,
 job or import bindings are required. Only after staging approval enable the
 flag last, sign in at /spaces, accept the invitation, create two fixture spaces
 and verify both allowed and denied moves. Test disablement and backup recovery
-before considering production. The loopback CLI cannot run against staging.
+before considering production. The fixture bootstrap and old backfill remain loopback only.
+For generated GitHub, Linear and native snapshots, use the separate
+[operator procedure](../../../docs/private-spaces.md#staged-project-snapshots).
+Only the dedicated staging CLI accepts an explicitly pinned staging host.
 
 Leave PRIVATE_SPACES_ENABLED unset for a code-only release. Only the exact
 string `true` activates a separately approved instance. The Worker needs PRIVATE_DATABASE_URL for pm_runtime, PRIVATE_ORIGIN as an
 exact HTTPS origin (localhost HTTP is allowed), PRIVATE_AUTH_SECRET of at least
 32 high-entropy characters and a trusted PRIVATE_MAIL service binding exposing
-deliver(email, otp). The test binding captures synthetic codes in process.
+deliver(email, otp). The browser rehearsal uses a send-only HTTP adapter on a random loopback
+port with one synthetic recipient. It cannot deliver external mail.
 Use a fresh dedicated secret. Never send a code to logging or analytics.
