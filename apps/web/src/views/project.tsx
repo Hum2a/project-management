@@ -51,6 +51,8 @@ export function ProjectPage() {
     <Page
       title={data.name ?? "Project"}
       description={data.description ?? undefined}
+      breadcrumbs={[{ label: "Projects", to: "/projects" }]}
+      currentCrumb={data.name ?? id}
       actions={
         <>
           <Button size="sm" variant="outline" asChild>

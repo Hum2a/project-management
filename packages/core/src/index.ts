@@ -50,6 +50,20 @@ export type {
   PeriodSummary,
 } from "./insights.ts";
 export type { EventDescription } from "./timeline.ts";
+export {
+  briefCiState,
+  briefPriorityRank,
+  compareBriefWork,
+  suggestProjectNextActions,
+} from "./project-brief.ts";
+export type {
+  BriefActionIssue,
+  BriefActionPull,
+  BriefActionRoot,
+  BriefCiState,
+  BriefWorkItem,
+  ProjectBriefActionInput,
+} from "./project-brief.ts";
 export { GITHUB_PENDING_QUERY, githubSearchUrl, isPullRequestUrl, parseGithubPending } from "./github.ts";
 export {
   asGithubCursor,
@@ -406,5 +420,17 @@ export { API_ERROR_RESPONSES, API_EXAMPLES, API_REQUEST_BODIES, API_RESPONSES, A
 export type { JsonSchema, ResponseKind, ResponseSpec, SuccessResponse } from "./api-schemas.ts";
 export { agentGuideMarkdown } from "./api-guide.ts";
 export { compareDecisionItems, nativeTicketKey, projectAttentionReasons, pullBucket, PROJECT_STALE_DAYS } from "./desk.ts";
+export {
+  WORK_SECTIONS,
+  blockedReason,
+  compareWork,
+  excerpt,
+  parseContextQuery,
+  parseWorkQuery,
+  suggestedNextAction,
+  workReasons,
+  workScore,
+} from "./agent-work.ts";
+export type { ContextQuery, RankableWork, TicketContextState, WorkQuery, WorkSection } from "./agent-work.ts";
 export type { DecisionItem, ProjectSignals, PullBucket } from "./desk.ts";
 export { collectRefs, resolveSchemaRef, validateJson } from "./api-validate.ts";

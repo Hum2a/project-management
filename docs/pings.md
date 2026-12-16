@@ -106,6 +106,7 @@ Inbox, sent, mark read:
 curl -sS 'https://projects.humza.website/api/pings/inbox?for=muse'
 curl -sS 'https://projects.humza.website/api/pings?for=muse&unread=1'
 curl -sS 'https://projects.humza.website/api/pings?from=muse'
+curl -sS 'https://projects.humza.website/api/pings?limit=8'  # latest across all agents (Mission control)
 curl -sS -X POST 'https://projects.humza.website/api/pings/read' -H "Authorization: Bearer $GITHUB_TOKEN" -H 'X-Agent: muse' -H 'Content-Type: application/json' -d '{"all":true}'
 ```
 

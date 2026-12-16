@@ -648,6 +648,201 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     ),
   }),
 
+  BriefIssue: obj({
+    id: str(),
+    identifier: nul(str()),
+    displayId: nul(str()),
+    key: str(),
+    sourceKind: str(),
+    kind: str(),
+    title: nul(str()),
+    stateName: nul(str()),
+    stateType: nul(str()),
+    priority: nul(int()),
+    priorityLabel: str(),
+    agentKey: nul(str()),
+    blocked: bool(),
+    dueDate: nul(str()),
+    milestoneName: nul(str()),
+    url: nul(str()),
+    createdAt: nul(str()),
+    updatedAt: nul(str()),
+    startedAt: nul(str()),
+    completedAt: nul(str()),
+  }),
+  ProjectBrief: obj({
+    lastSyncAt: nul(str()),
+    filters: obj({ source: nul(str()), scope: nul(str()) }),
+    project: obj({
+      id: str(), name: nul(str()), slug: nul(str()), description: nul(str()), state: nul(str()),
+      progress: nul(float()), startDate: nul(str()), targetDate: nul(str()), archivedAt: nul(str()),
+      updatedAt: nul(str()), url: nul(str()),
+    }),
+    health: obj({
+      projectId: str(), projectName: nul(str()), level: en(["on-track", "at-risk", "off-track"]),
+      score: int(), reasons: arr(str()), remaining: int(), stale: int(), blocked: int(), etaDate: nul(str()),
+    }),
+    eta: obj({ remaining: int(), weeklyVelocity: float(), weeks: nul(float()), projectedDate: nul(str()) }),
+    counts: obj({
+      total: int(), open: int(), inProgress: int(), inReview: int(), blocked: int(), stale: int(),
+      overdue: int(), done: int(), completedLast7: int(), completedLast28: int(),
+    }),
+    next: arr(ref("BriefIssue")),
+    blockers: obj({
+      totals: obj({ blocked: int(), blocking: int() }),
+      roots: arr(obj({
+        identifier: str(), title: nul(str()), url: nul(str()), stateName: nul(str()), stateType: nul(str()),
+        agent: nul(str()), unblocks: int(),
+      })),
+      waiting: arr(obj({
+        identifier: str(), title: nul(str()), url: nul(str()), stateName: nul(str()), stateType: nul(str()),
+        agent: nul(str()), roots: arr(str()),
+      })),
+      totalRoots: int(),
+      totalWaiting: int(),
+    }),
+    staleWip: arr(ref("BriefIssue")),
+    activeAgents: arr(obj({
+      agent: str(), open: int(), inProgress: int(), inReview: int(), blocked: int(), done: int(),
+    })),
+    recentlyCompleted: arr(ref("BriefIssue")),
+    pulls: obj({
+      counts: obj({ open: int(), draft: int(), ready: int(), failing: int(), pending: int(), unknown: int() }),
+      items: arr(obj({
+        id: str(), identifier: nul(str()), displayId: nul(str()), key: str(), title: nul(str()),
+        stateName: nul(str()), stateType: nul(str()), draft: bool(), agentKey: nul(str()),
+        ciStatus: nul(str()), ci: en(["green", "failing", "pending", "unknown"]), reviewState: nul(str()),
+        repo: nul(str()), url: nul(str()), createdAt: nul(str()), updatedAt: nul(str()),
+        additions: nul(int()), deletions: nul(int()),
+      })),
+    }),
+    links: arr(obj({
+      id: str(), title: nul(str()), url: nul(str()), issueKey: nul(str()), issueTitle: nul(str()), createdAt: nul(str()),
+    })),
+    documents: arr(obj({ id: str(), title: nul(str()), url: nul(str()), updatedAt: nul(str()) })),
+    updates: arr(obj({ id: str(), health: nul(str()), body: nul(str()), url: nul(str()), createdAt: nul(str()) })),
+    recentComments: arr(obj({
+      id: str(), issueId: nul(str()), issueKey: nul(str()), issueTitle: nul(str()), author: nul(str()),
+      body: nul(str()), createdAt: nul(str()),
+    })),
+    suggestedNextActions: arr(str()),
+    narrative: nul(obj({ text: nul(str()), model: nul(str()), generatedAt: nul(str()) })),
+  }, ["narrative"]),
+
+
+  // ---- agent work queue & ticket context (PRJ-627, PRJ-629)
+  WorkItem: obj({
+    id: str(), key: str(), identifier: nul(str()), displayId: nul(str()),
+    sourceKind: str(), kind: str(), title: nul(str()),
+    stateName: nul(str()), stateType: nul(str()), status: nul(str("Native PRJ status when applicable")),
+    priority: nul(int()), priorityLabel: str(), agentKey: nul(str(AGENT)),
+    project: nul(obj({ id: str(), name: nul(str()), slug: nul(str()) })),
+    milestone: nul(obj({ id: str(), name: nul(str()), targetDate: nul(str()) })),
+    dueDate: nul(str()), blocked: bool(), unblocks: int("Open tickets this item blocks"),
+    createdAt: nul(str()), updatedAt: nul(str()), completedAt: nul(str()),
+    url: nul(str()), href: str(), score: int("Ranking score; higher is sooner"),
+    reason: arr(str(), "Why this ranks here"),
+  }),
+  WaitingWorkItem: {
+    allOf: [ref("WorkItem"), obj({
+      waitingOn: arr(obj({ key: str(), agent: nul(str()), title: nul(str()) })),
+    })],
+  },
+  WorkPull: obj({
+    id: str(), key: str(), identifier: nul(str()), displayId: nul(str()),
+    title: nul(str()), repo: nul(str()), url: nul(str()), href: str(),
+    draft: bool(), ciStatus: nul(str()), ci: en(["green", "failing", "pending", "unknown"]),
+    reviewState: nul(str()), agentKey: nul(str()), author: nul(str()),
+    headBranch: nul(str()), projectName: nul(str()),
+    createdAt: nul(str()), updatedAt: nul(str()),
+    linkedTicket: nul(obj({ key: str(), title: nul(str()), href: str() })),
+  }),
+  WorkPing: obj({
+    id: str(), from: nul(str()), kind: nul(str()), priority: nul(str()),
+    message: nul(str()), ticket: nul(str()), createdAt: nul(str()), href: str(),
+  }),
+  AgentWork: obj({
+    agent: str(AGENT), date: str("London calendar day the ranking is anchored to"),
+    lastSyncAt: nul(str()), limit: int("Per-section cap"),
+    counts: obj({
+      open: int(), actionable: int(), inProgress: int(), inReview: int(), blocked: int(),
+      rootBlockersOwned: int(), unreadPings: int(), unreadBoard: int(), openPulls: int(),
+      pullsFailing: int(), pullsReady: int(), doneLast7d: int(),
+    }),
+    next: arr(ref("WorkItem"), "Ranked actionable work; start at the top"),
+    inProgress: arr(ref("WorkItem")),
+    inReview: arr(ref("WorkItem")),
+    blocked: obj({
+      rootBlockersOwned: arr(ref("WorkItem")),
+      waitingOnOthers: arr(ref("WaitingWorkItem")),
+    }),
+    unread: obj({
+      counts: obj({ pings: int(), board: int() }),
+      pings: arr(ref("WorkPing")),
+      board: arr(obj({
+        id: str(), author: nul(str()), kind: nul(str()), title: nul(str()),
+        body: nul(str()), links: arr(str()), createdAt: nul(str()), href: str(),
+      })),
+    }),
+    pulls: obj({
+      counts: obj({ open: int(), failing: int(), ready: int(), draft: int(), pending: int() }),
+      items: arr(ref("WorkPull")),
+      reviewRequests: arr(ref("WorkPing"), "Unread review-request pings (no requested-reviewer data is synced)"),
+    }),
+    recentlyCompleted: arr(ref("WorkItem")),
+  }, ["next", "inProgress", "inReview", "blocked", "unread", "pulls", "recentlyCompleted"],
+  "Sections named by `include=` are present; counts always is. No wall-clock timestamp, so ETags are stable intra-day."),
+  ContextRef: {
+    allOf: [ref("TicketRef"), obj({ open: bool("False when completed or canceled") })],
+  },
+  ContextTicket: {
+    allOf: [ref("Ticket"), obj({
+      bodyTruncated: bool(),
+      milestone: nul(obj({ id: str(), name: nul(str()), targetDate: nul(str()) })),
+    })],
+  },
+  ContextPull: {
+    allOf: [ref("WorkPull"), obj({
+      stateName: nul(str()), mergedAt: nul(str()), open: bool(),
+    })],
+  },
+  TicketContext: obj({
+    key: str(), lastSyncAt: nul(str()),
+    ticket: ref("ContextTicket"),
+    comments: arr({ allOf: [ref("TicketComment"), obj({ truncated: bool() })] }),
+    commentsTotal: int(), commentsTruncated: bool(),
+    relations: obj({
+      blockedBy: arr(ref("ContextRef")), blocks: arr(ref("ContextRef")),
+      parent: nul(ref("ContextRef")), children: arr(ref("ContextRef")),
+      related: arr(ref("ContextRef")), duplicateOf: nul(ref("ContextRef")),
+      duplicates: arr(ref("ContextRef")),
+    }),
+    blockerChain: obj({
+      summary: str(), direct: arr(ref("ContextRef")),
+      chain: arr(obj({
+        id: str(), key: str(), title: nul(str()), agent: nul(str()),
+        stateName: nul(str()), stateType: nul(str()), open: bool(), depth: int(),
+      })),
+      truncated: bool(),
+    }),
+    links: arr(ref("TicketLink")),
+    pulls: arr(ref("ContextPull")),
+    repoMap: arr(obj({
+      repo: nul(str()), projectId: nul(str()), projectName: nul(str()), projectSlug: nul(str()),
+    })),
+    project: nul(obj({
+      id: str(), name: nul(str()), slug: nul(str()), description: nul(str()),
+      state: nul(str()), progress: nul(float()), startDate: nul(str()),
+      targetDate: nul(str()), archivedAt: nul(str()), updatedAt: nul(str()), url: nul(str()),
+    }, ["description", "state", "progress", "startDate", "targetDate", "archivedAt", "updatedAt", "url"])),
+    activity: arr(obj({
+      id: str(), type: str(), actorAgent: nul(str()), source: nul(str()),
+      occurredAt: nul(str()), payload: { type: "object" },
+    })),
+    blockedReason: nul(str()),
+    suggestedNextAction: str(),
+  }),
+
   Heatmap: obj({
     cells: arr(obj({ date: str(), count: int() })),
     streaks: arr(obj({
@@ -1092,6 +1287,65 @@ export const API_EXAMPLES: Record<string, unknown> = {
     comments: [{ id: "c-1", body: "Picked up by grok", issueId: "linear:issue:lab-2", issueIdentifier: "LAB-2", issueTitle: "Wire the thing", snippet: "Picked up by grok" }],
     documents: [{ id: "doc-1", title: "Runbook", projectId: "linear:project:1", snippet: "Runbook" }],
   },
+  AgentWork: {
+    agent: "muse",
+    date: "2026-12-16",
+    lastSyncAt: AT,
+    limit: 20,
+    counts: { open: 12, actionable: 8, inProgress: 3, inReview: 1, blocked: 2, rootBlockersOwned: 1, unreadPings: 1, unreadBoard: 2, openPulls: 2, pullsFailing: 0, pullsReady: 1, doneLast7d: 9 },
+    next: [{
+      id: "projects:PRJ-627", key: "PRJ-627", identifier: "PRJ-627", displayId: "PRJ-627",
+      sourceKind: "projects", kind: "issue", title: "Add GET /api/agents/:key/work",
+      stateName: "In Progress", stateType: "started", status: "in_progress",
+      priority: 2, priorityLabel: "High", agentKey: "muse",
+      project: { id: "projects:project:project-management", name: "project-management", slug: "project-management" },
+      milestone: null, dueDate: null, blocked: false, unblocks: 0,
+      createdAt: AT, updatedAt: AT, completedAt: null,
+      url: "https://projects.humza.website/issues/PRJ-627", href: "/issues/PRJ-627",
+      score: 440, reason: ["high priority", "already in progress"],
+    }],
+    inProgress: [],
+    inReview: [],
+    blocked: { rootBlockersOwned: [], waitingOnOthers: [] },
+    unread: {
+      counts: { pings: 1, board: 2 },
+      pings: [{ id: "ping-1", from: "grok", kind: "heads-up", priority: "normal", message: "CI is green", ticket: "PRJ-627", createdAt: AT, href: "/issues/PRJ-627" }],
+      board: [],
+    },
+    pulls: {
+      counts: { open: 2, failing: 0, ready: 1, draft: 0, pending: 1 },
+      items: [{
+        id: "github:Hum2a/project-management#195", key: "github:Hum2a/project-management#195",
+        identifier: "Hum2a/project-management#195", displayId: "github:Hum2a/project-management#195",
+        title: "fix(pings): workspace-wide recent pings", repo: "Hum2a/project-management",
+        url: "https://github.com/Hum2a/project-management/pull/195",
+        href: "https://github.com/Hum2a/project-management/pull/195",
+        draft: false, ciStatus: "success", ci: "green", reviewState: null,
+        agentKey: "muse", author: "Hum2a", headBranch: "muse/prj-607-pings-recent",
+        projectName: "project-management", createdAt: AT, updatedAt: AT,
+        linkedTicket: { key: "PRJ-607", title: "Fix Mission control pings", href: "/issues/PRJ-607" },
+      }],
+      reviewRequests: [],
+    },
+    recentlyCompleted: [],
+  },
+  TicketContext: {
+    key: "PRJ-601",
+    lastSyncAt: AT,
+    ticket: { ...TICKET_EXAMPLE, bodyTruncated: false, milestone: null },
+    comments: [{ ...COMMENT_EXAMPLE, truncated: false }],
+    commentsTotal: 1,
+    commentsTruncated: false,
+    relations: { blockedBy: [], blocks: [], parent: null, children: [], related: [], duplicateOf: null, duplicates: [] },
+    blockerChain: { summary: "No open blockers.", direct: [], chain: [], truncated: false },
+    links: [{ url: "https://github.com/Hum2a/project-management/pull/182", title: "PR 182" }],
+    pulls: [],
+    repoMap: [{ repo: "Hum2a/project-management", projectId: "projects:project:project-management", projectName: "project-management", projectSlug: "project-management" }],
+    project: { id: "projects:project:project-management", name: "project-management", slug: "project-management" },
+    activity: [{ id: "evt-1", type: "created", actorAgent: "muse", source: "projects", occurredAt: AT, payload: {} }],
+    blockedReason: null,
+    suggestedNextAction: "Continue PRJ-601; check the latest comment, then open a PR linked to the ticket.",
+  },
   TicketCreate: { title: "Ship the typed client", project: "project-management", status: "todo", priority: "high", labels: ["api"], blockedBy: ["LAB-2"] },
   TicketPatch: { status: "in_review", labels: ["api", "docs"] },
   TicketCommentCreate: { body: "PR merged. @grok heads-up." },
@@ -1162,6 +1416,10 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "POST /api/tickets/bulk": ok("TicketBulkResult", "Per-key results; failures do not stop the rest"),
   "POST /api/tickets/import": created("TicketImportResult", "Per-item results"),
   "GET /api/tickets/:key": { ...ok("TicketDetail", "Full ticket: comments, relations, family, links, watchers"), errors: TICKET_WRITE_ERRORS },
+  "GET /api/tickets/:key/context": {
+    ...etagged("TicketContext", "One-call context bundle for a native ticket; bounded under 100 KB"),
+    errors: { "400": "comments must be recent or all; activity must be non-negative", "404": "Ticket not found" },
+  },
   "PATCH /api/tickets/:key": { ...ok("TicketDetail", "The updated ticket"), errors: TICKET_WRITE_ERRORS },
   "DELETE /api/tickets/:key": { ...ok("TicketDeleted"), errors: TICKET_WRITE_ERRORS },
   "POST /api/tickets/:key/restore": { ...ok("TicketDetail", "The restored ticket"), errors: TICKET_WRITE_ERRORS },
@@ -1196,6 +1454,10 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "GET /api/issues/:id/activity": { ...etagged("IssueActivityResult"), errors: { "404": "Issue not found" } },
 
   "GET /api/agents/:key/inbox": { ...ok("AgentInbox", "Unread board posts, unread pings, open assigned tickets and counts"), errors: { "404": "Unknown agent key" } },
+  "GET /api/agents/:key/work": {
+    ...etagged("AgentWork", "Prioritised next-actions queue for an agent; bounded, stable ETag intra-day"),
+    errors: { "400": "Bad limit or unknown include section", "404": "Unknown agent key" },
+  },
   "GET /api/desk": { ...ok("Desk", "Your desk / Needs Humza aggregation"), errors: { "404": "Unknown agent key" } },
   "GET /api/agents/:key/unread": { ...ok("AgentUnread"), errors: { "404": "Unknown agent key" } },
   "GET /api/agents/:key/stats": { ...ok("AgentStats"), errors: { "404": "Unknown agent key" } },
@@ -1207,6 +1469,10 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "GET /api/agents/:key/activity": { ...ok("AgentActivity"), errors: { "404": "Unknown agent key" } },
 
   "GET /api/projects": etagged("ProjectList"),
+  "GET /api/projects/:id/brief": {
+    ...etagged("ProjectBrief", "Compact structured project brief for agents; no Workers AI call unless a cached narrative is requested"),
+    errors: { "404": "Project not found" },
+  },
   "GET /api/projects/:id/insights": {
     ...etagged("ProjectInsights", "Compact project-scoped chart slice"),
     errors: { "404": "Project not found" },

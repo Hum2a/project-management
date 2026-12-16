@@ -78,6 +78,8 @@ describe("bot API discovery and conventions", () => {
     const llms = await (await call("/llms.txt")).text();
     expect(llms).toContain("Complete endpoint catalog");
     expect(llms).toContain("GET /api/agents/:key/inbox");
+    expect(llms).toContain("GET /api/agents/:key/work");
+    expect(llms).toContain("GET /api/tickets/:key/context");
     expect(llms).toContain("POST /api/sync/trigger");
 
     const guide = await call("/api/agent-guide");
@@ -86,10 +88,17 @@ describe("bot API discovery and conventions", () => {
     const guideText = await guide.text();
     expect(guideText).toContain("Which endpoint for what I need");
     expect(guideText).toContain("#### `GET /api/agents/:key/inbox`");
+    expect(guideText).toContain("#### `GET /api/agents/:key/work`");
+    expect(guideText).toContain("#### `GET /api/tickets/:key/context`");
   });
 
   it("validates new-endpoint inputs and auth before touching the database", async () => {
     expect((await call("/api/agents/not-an-agent/stats")).status).toBe(404);
+    expect((await call("/api/agents/not-an-agent/work")).status).toBe(404);
+    expect((await call("/api/agents/muse/work?include=nope")).status).toBe(400);
+    expect((await call("/api/agents/muse/work?limit=0")).status).toBe(400);
+    expect((await call("/api/tickets/PRJ-1/context?comments=some")).status).toBe(400);
+    expect((await call("/api/tickets/not-a-key/context")).status).toBe(404);
     expect((await call("/api/desk?agent=not-an-agent")).status).toBe(404);
     expect(API_ENDPOINTS.some((endpoint) => endpoint.path === "/api/desk")).toBe(true);
     expect((await call("/api/board/search")).status).toBe(400);
@@ -132,7 +141,7 @@ async function dbCall(path: string, init: RequestInit = {}) {
 describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
   it("serves every new read endpoint", async () => {
     const paths = [
-      "/api/agents/muse/stats", "/api/agents/muse/inbox", "/api/agents/muse/unread", "/api/desk", "/api/desk?agent=muse",
+      "/api/agents/muse/stats", "/api/agents/muse/inbox", "/api/agents/muse/work", "/api/agents/muse/unread", "/api/desk", "/api/desk?agent=muse",
       "/api/agents/muse/tickets", "/api/agents/muse/issues", "/api/agents/muse/board",
       "/api/agents/muse/pings", "/api/agents/muse/pings?direction=all",
       "/api/agents/muse/blockers", "/api/agents/muse/activity",
@@ -174,7 +183,7 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
     expect(typeof projects.projects[0]?.needsAttention).toBe("boolean");
     const projectId = projects.projects[0]?.id;
     expect(projectId).toBeTruthy();
-    for (const sub of ["stats", "tickets", "issues", "blockers", "milestones", "updates", "agents", "activity", "insights"]) {
+    for (const sub of ["stats", "tickets", "issues", "blockers", "milestones", "updates", "agents", "activity", "brief", "insights"]) {
       const response = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/${sub}`);
       expect(response.status, sub).toBe(200);
     }
@@ -205,11 +214,126 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
     });
     expect(sliceAgain.status).toBe(304);
     expect((await dbCall("/api/projects/nope-not-real/insights")).status).toBe(404);
+    const brief = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/brief`);
+    const briefBody = (await brief.json()) as {
+      project: { id: string; name: string };
+      health: { level: string; score: number; reasons: string[] };
+      eta: { remaining: number };
+      counts: { open: number; blocked: number; stale: number; done: number };
+      next: unknown[];
+      blockers: { totals: { blocked: number; blocking: number }; roots: unknown[]; waiting: unknown[] };
+      staleWip: unknown[];
+      activeAgents: unknown[];
+      recentlyCompleted: unknown[];
+      pulls: { counts: { open: number; ready: number; failing: number }; items: unknown[] };
+      links: unknown[];
+      documents: unknown[];
+      updates: unknown[];
+      recentComments: unknown[];
+      suggestedNextActions: string[];
+    };
+    expect(briefBody.project.id).toBe(projectId);
+    expect(briefBody.health.score).toBeGreaterThanOrEqual(0);
+    expect(briefBody.counts.open).toBeGreaterThanOrEqual(0);
+    expect(Array.isArray(briefBody.next)).toBe(true);
+    expect(Array.isArray(briefBody.suggestedNextActions)).toBe(true);
+    expect(JSON.stringify(briefBody).length).toBeLessThan(100_000);
+    expect(brief.headers.get("etag")).toBeTruthy();
+    expect(brief.headers.get("cache-control")).toContain("private");
+    const briefAgain = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/brief`, {
+      headers: { "if-none-match": brief.headers.get("etag") ?? "" },
+    });
+    expect(briefAgain.status).toBe(304);
+    const filteredBrief = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/brief?source=linear&include=narrative`);
+    expect(filteredBrief.status).toBe(200);
+    expect((await dbCall("/api/projects/nope-not-real/brief")).status).toBe(404);
     expect((await dbCall("/api/projects/nope-not-real/stats")).status).toBe(404);
     expect((await dbCall("/api/board/nope-not-real")).status).toBe(404);
     expect((await dbCall("/api/pings/nope-not-real")).status).toBe(404);
     expect((await dbCall("/api/sources/nope-not-real")).status).toBe(404);
     expect((await dbCall("/api/saved-views/nope-not-real")).status).toBe(404);
+
+    // PRJ-627: prioritised agent work queue.
+    const work = await dbCall("/api/agents/muse/work");
+    expect(work.status).toBe(200);
+    const workBody = (await work.json()) as {
+      agent: string; date: string; limit: number;
+      counts: Record<string, number>;
+      next: { key: string; score: number; reason: string[]; href: string }[];
+      inProgress: unknown[]; inReview: unknown[];
+      blocked: { rootBlockersOwned: unknown[]; waitingOnOthers: { waitingOn: unknown[] }[] };
+      unread: { counts: { pings: number; board: number }; pings: { message: string }[]; board: unknown[] };
+      pulls: { counts: Record<string, number>; items: unknown[]; reviewRequests: unknown[] };
+      recentlyCompleted: unknown[];
+    };
+    expect(workBody.agent).toBe("muse");
+    expect(workBody.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(workBody.limit).toBe(20);
+    for (const key of ["open", "actionable", "inProgress", "inReview", "blocked", "unreadPings", "unreadBoard", "openPulls", "doneLast7d"]) {
+      expect(workBody.counts, key).toHaveProperty(key);
+    }
+    expect(Array.isArray(workBody.next)).toBe(true);
+    for (const entry of workBody.next) {
+      expect(entry.href).toContain("/issues/");
+      expect(entry.reason.length).toBeGreaterThan(0);
+    }
+    const scores = workBody.next.map((entry) => entry.score);
+    expect(scores).toEqual([...scores].sort((a, b) => b - a));
+    expect(Array.isArray(workBody.blocked.rootBlockersOwned)).toBe(true);
+    expect(Array.isArray(workBody.blocked.waitingOnOthers)).toBe(true);
+    // Seeded unread ping for muse shows in the queue.
+    expect(workBody.unread.pings.some((ping) => ping.message.includes("Seeded ping"))).toBe(true);
+    expect(Array.isArray(workBody.pulls.items)).toBe(true);
+    expect(Array.isArray(workBody.pulls.reviewRequests)).toBe(true);
+    expect(JSON.stringify(workBody).length).toBeLessThan(100_000);
+    expect(work.headers.get("etag")).toBeTruthy();
+    const workAgain = await dbCall("/api/agents/muse/work", {
+      headers: { "if-none-match": work.headers.get("etag") ?? "" },
+    });
+    expect(workAgain.status).toBe(304);
+    const workTrimmed = (await (await dbCall("/api/agents/muse/work?limit=2&include=next,pulls")).json()) as Record<string, unknown>;
+    expect(workTrimmed).toHaveProperty("next");
+    expect(workTrimmed).toHaveProperty("pulls");
+    expect(workTrimmed).not.toHaveProperty("unread");
+    expect((await dbCall("/api/agents/not-an-agent/work")).status).toBe(404);
+
+    // PRJ-629: one-call ticket context bundle.
+    const ticketList = (await (await dbCall("/api/tickets?limit=1")).json()) as { tickets: { key: string }[] };
+    const contextKey = ticketList.tickets[0]?.key;
+    expect(contextKey).toBeTruthy();
+    const context = await dbCall(`/api/tickets/${contextKey}/context`);
+    expect(context.status).toBe(200);
+    const contextBody = (await context.json()) as {
+      key: string;
+      ticket: { key: string; status: string; labels: string[]; watchers: string[] };
+      comments: unknown[]; commentsTotal: number;
+      relations: { blockedBy: { open: boolean }[]; blocks: unknown[] };
+      blockerChain: { summary: string; direct: unknown[]; chain: unknown[]; truncated: boolean };
+      links: unknown[]; pulls: unknown[]; repoMap: unknown[];
+      project: { id: string } | null;
+      activity: unknown[];
+      blockedReason: string | null;
+      suggestedNextAction: string;
+    };
+    expect(contextBody.key).toBe(contextKey);
+    expect(contextBody.ticket.key).toBe(contextKey);
+    expect(Array.isArray(contextBody.comments)).toBe(true);
+    expect(contextBody.commentsTotal).toBeGreaterThanOrEqual(contextBody.comments.length);
+    expect(Array.isArray(contextBody.relations.blockedBy)).toBe(true);
+    expect(contextBody.blockerChain.summary.length).toBeGreaterThan(0);
+    expect(Array.isArray(contextBody.pulls)).toBe(true);
+    expect(Array.isArray(contextBody.repoMap)).toBe(true);
+    expect(Array.isArray(contextBody.activity)).toBe(true);
+    expect(contextBody.suggestedNextAction.length).toBeGreaterThan(0);
+    expect(JSON.stringify(contextBody).length).toBeLessThan(100_000);
+    expect(context.headers.get("etag")).toBeTruthy();
+    const contextAgain = await dbCall(`/api/tickets/${contextKey}/context`, {
+      headers: { "if-none-match": context.headers.get("etag") ?? "" },
+    });
+    expect(contextAgain.status).toBe(304);
+    const contextAll = await dbCall(`/api/tickets/${contextKey}/context?comments=all&activity=5`);
+    expect(contextAll.status).toBe(200);
+    expect((await dbCall("/api/tickets/PRJ-999999/context")).status).toBe(404);
   });
 
   it("claim, status and release a native ticket with a board token", async () => {

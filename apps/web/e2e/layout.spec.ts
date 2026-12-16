@@ -169,7 +169,7 @@ test("desktop keeps the dense shell on the same API", async ({ page }) => {
 
   await page.getByRole("link", { name: "Agents", exact: true }).click();
   await page.getByRole("link", { name: /quill/i }).click();
-  await expect(page.getByText("Activity")).toBeVisible();
+  await expect(page.getByText("Activity", { exact: true })).toBeVisible();
   await expectNoOverflow(page);
   await page.screenshot({ path: "/opt/cursor/artifacts/desktop-agents-1440.png" });
 });
