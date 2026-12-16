@@ -90,6 +90,8 @@ describe("bot API discovery and conventions", () => {
 
   it("validates new-endpoint inputs and auth before touching the database", async () => {
     expect((await call("/api/agents/not-an-agent/stats")).status).toBe(404);
+    expect((await call("/api/desk?agent=not-an-agent")).status).toBe(404);
+    expect(API_ENDPOINTS.some((endpoint) => endpoint.path === "/api/desk")).toBe(true);
     expect((await call("/api/board/search")).status).toBe(400);
     expect((await call("/api/search/all")).status).toBe(400);
     expect((await call("/api/pings/sent")).status).toBe(400);
@@ -130,7 +132,7 @@ async function dbCall(path: string, init: RequestInit = {}) {
 describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
   it("serves every new read endpoint", async () => {
     const paths = [
-      "/api/agents/muse/stats", "/api/agents/muse/inbox", "/api/agents/muse/unread",
+      "/api/agents/muse/stats", "/api/agents/muse/inbox", "/api/agents/muse/unread", "/api/desk", "/api/desk?agent=muse",
       "/api/agents/muse/tickets", "/api/agents/muse/issues", "/api/agents/muse/board",
       "/api/agents/muse/pings", "/api/agents/muse/pings?direction=all",
       "/api/agents/muse/blockers", "/api/agents/muse/activity",
@@ -150,7 +152,25 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       const response = await dbCall(path);
       expect(response.status, path).toBe(200);
     }
-    const projects = (await (await dbCall("/api/projects")).json()) as { projects: { id: string }[] };
+    const desk = (await (await dbCall("/api/desk")).json()) as {
+      agent: string;
+      counts: Record<string, number>;
+      needsDecision: unknown[];
+      review: Record<string, unknown[]>;
+      inbox: { channel: string }[];
+    };
+    expect(desk.agent).toBe("humza");
+    expect(desk.counts).toHaveProperty("needsDecision");
+    expect(Array.isArray(desk.needsDecision)).toBe(true);
+    expect(Object.keys(desk.review).sort()).toEqual(["draft", "failing", "pending", "ready"]);
+    expect(Array.isArray(desk.inbox)).toBe(true);
+    const projects = (await (await dbCall("/api/projects")).json()) as {
+      projects: { id: string; openCount: number; blockedCount: number; topAgents: unknown[]; needsAttention: boolean }[];
+    };
+    expect(projects.projects[0]).toHaveProperty("openCount");
+    expect(projects.projects[0]).toHaveProperty("blockedCount");
+    expect(Array.isArray(projects.projects[0]?.topAgents)).toBe(true);
+    expect(typeof projects.projects[0]?.needsAttention).toBe("boolean");
     const projectId = projects.projects[0]?.id;
     expect(projectId).toBeTruthy();
     for (const sub of ["stats", "tickets", "issues", "blockers", "milestones", "updates", "agents", "activity"]) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { applySearchToParams, groupIssues, isIssueGroup, priorityLabel, SEARCH_HINTS, type IssueGroupBy } from "@pm/core";
 import { ChevronDown, ChevronUp, Columns3, Download, Kanban, LayoutList, RotateCcw, Search, SlidersHorizontal, Table2, X } from "lucide-react";
@@ -8,6 +8,8 @@ import { IssueBoard, IssueGroups } from "@/components/issue-layouts";
 import { TimeTravelBar } from "@/components/time-travel-bar";
 import { SavedViewsBar } from "@/components/saved-views-bar";
 import { IssuePeekSheet } from "@/components/issue-peek-sheet";
+import { BulkTriageBar, IssueSelectCheckbox } from "@/components/bulk-triage";
+import { toggleSelection } from "@/lib/desk";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { MobileFrame } from "@/components/mobile-frame";
 import { MobileIssues } from "@/components/mobile/issues";
@@ -105,6 +107,8 @@ export function IssuesPage() {
   const [presets, setPresets] = useState<Preset[]>(() => readPresets());
   const [columns, setColumns] = useState<ColumnKey[]>(() => readColumns());
   const [hintsOpen, setHintsOpen] = useState(false);
+  const [bulkIds, setBulkIds] = useState<ReadonlySet<string>>(new Set());
+  const [bulkAnchor, setBulkAnchor] = useState<number | null>(null);
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const queryText = params.get("q") ?? "";
   const [draft, setDraft] = useState(queryText);
@@ -138,6 +142,11 @@ export function IssuesPage() {
   useEffect(() => {
     setSelectedIndex(0);
   }, [query, list.data?.page, issues.length]);
+
+  useEffect(() => {
+    setBulkIds(new Set());
+    setBulkAnchor(null);
+  }, [query, list.data?.page]);
 
   useEffect(() => {
     rowRefs.current[selectedIndex]?.scrollIntoView({ block: "nearest" });
@@ -209,6 +218,31 @@ export function IssuesPage() {
     setHintsOpen(false);
   }
 
+  function toggleBulk(issue: IssueItem, event: MouseEvent<HTMLInputElement>) {
+    const index = issues.findIndex((row) => row.id === issue.id);
+    if (index < 0) return;
+    setBulkIds((current) => toggleSelection(current, issues, index, bulkAnchor, event.shiftKey));
+    if (!event.shiftKey) setBulkAnchor(index);
+  }
+
+  function selectAllOnPage() {
+    setBulkIds((current) =>
+      issues.length > 0 && issues.every((issue) => current.has(issue.id))
+        ? new Set<string>()
+        : new Set(issues.map((issue) => issue.id)),
+    );
+    setBulkAnchor(null);
+  }
+
+  const bulkBar = (
+    <BulkTriageBar
+      issues={issues}
+      selectedIds={bulkIds}
+      onClear={() => setBulkIds(new Set())}
+      onSelectAll={selectAllOnPage}
+    />
+  );
+
   if (params.get("at")) return <HistoricalIssues />;
   if ((meta.loading && !meta.data) || (list.loading && !list.data)) return <PageSkeleton />;
   if (meta.error || list.error || !meta.data || !list.data) {
@@ -230,11 +264,14 @@ export function IssuesPage() {
       <MobileFrame title={board ? "Board" : "Issues"} description={`${list.data.total} matching the current filters.`}>
         <TimeTravelBar />
         <SavedViewsBar query={query} />
+        {bulkBar}
         {board ? (
           <IssueBoard
             issues={issues}
             selectedId={issues[selectedIndex]?.id ?? null}
             onSelect={(issue) => setSelectedIndex(issues.findIndex((row) => row.id === issue.id))}
+            bulkIds={bulkIds}
+            onBulkToggle={toggleBulk}
           />
         ) : groupBy ? (
           <IssueGroups
@@ -243,6 +280,8 @@ export function IssuesPage() {
             selectedId={issues[selectedIndex]?.id ?? null}
             onSelect={(issue) => setSelectedIndex(issues.findIndex((row) => row.id === issue.id))}
             rowRef={() => undefined}
+            bulkIds={bulkIds}
+            onBulkToggle={toggleBulk}
           />
         ) : null}
       </MobileFrame>
@@ -259,6 +298,9 @@ export function IssuesPage() {
         total={list.data.total}
         page={page}
         pages={pages}
+        bulkBar={bulkBar}
+        bulkIds={bulkIds}
+        onBulkToggle={toggleBulk}
       />
     );
   }
@@ -519,6 +561,8 @@ export function IssuesPage() {
         <p className="text-xs text-muted-foreground">Showing the first {issues.length} of {list.data.total}.</p>
       ) : null}
 
+      {list.data.issues.length > 0 ? bulkBar : null}
+
       {list.data.issues.length === 0 ? (
         <EmptyState title="No issues match" description="Clear a filter or wait for the next sync." />
       ) : board ? (
@@ -526,6 +570,8 @@ export function IssuesPage() {
           issues={issues}
           selectedId={issues[selectedIndex]?.id ?? null}
           onSelect={(issue) => setSelectedIndex(issues.findIndex((row) => row.id === issue.id))}
+          bulkIds={bulkIds}
+          onBulkToggle={toggleBulk}
         />
       ) : groupBy ? (
         <div role="listbox" aria-label="Issues" className="outline-none">
@@ -538,11 +584,16 @@ export function IssuesPage() {
               const index = issues.findIndex((row) => row.id === issue.id);
               if (index >= 0) rowRefs.current[index] = node;
             }}
+            bulkIds={bulkIds}
+            onBulkToggle={toggleBulk}
           />
         </div>
       ) : table ? (
         <IssueTable
           issues={list.data.issues}
+          bulkIds={bulkIds}
+          onBulkToggle={toggleBulk}
+          onSelectAll={selectAllOnPage}
           columns={columns}
           sort={params.get("sort") ?? "updated"}
           dir={params.get("dir") === "asc" ? "asc" : "desc"}
@@ -585,8 +636,11 @@ export function IssuesPage() {
                 onClick={() => setSelectedIndex(index)}
                 onDoubleClick={() => navigate(issueHref(issue))}
               >
-                <div className="min-w-0 flex-1">
-                  <IssueTitle issue={issue} />
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <IssueSelectCheckbox issue={issue} checked={bulkIds.has(issue.id)} onToggle={(event) => toggleBulk(issue, event)} />
+                  <div className="min-w-0 flex-1">
+                    <IssueTitle issue={issue} />
+                  </div>
                 </div>
                 <div className="shrink-0">
                   <IssueMeta issue={issue} />
@@ -628,12 +682,18 @@ function IssueTable({
   sort,
   dir,
   onSort,
+  bulkIds,
+  onBulkToggle,
+  onSelectAll,
 }: {
   issues: IssueItem[];
   columns: ColumnKey[];
   sort: string;
   dir: "asc" | "desc";
   onSort: (key: ColumnKey) => void;
+  bulkIds: ReadonlySet<string>;
+  onBulkToggle: (issue: IssueItem, event: MouseEvent<HTMLInputElement>) => void;
+  onSelectAll: () => void;
 }) {
   const visible = COLUMNS.filter((column) => column.key === "title" || columns.includes(column.key));
   return (
@@ -641,6 +701,15 @@ function IssueTable({
       <Table>
         <TableHeader>
           <TableRow>
+            <TableHead className="w-10">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                aria-label="Select all on this page"
+                checked={issues.length > 0 && issues.every((issue) => bulkIds.has(issue.id))}
+                onChange={onSelectAll}
+              />
+            </TableHead>
             {visible.map((column) => (
               <TableHead key={column.key}>
                 <button type="button" className="inline-flex items-center gap-1 hover:text-foreground hover:underline" onClick={() => onSort(column.key)}>
@@ -654,6 +723,9 @@ function IssueTable({
         <TableBody>
           {issues.map((issue) => (
             <TableRow key={issue.id} className="hover:bg-muted/40">
+              <TableCell>
+                <IssueSelectCheckbox issue={issue} checked={bulkIds.has(issue.id)} onToggle={(event) => onBulkToggle(issue, event)} />
+              </TableCell>
               {visible.map((column) => (
                 <TableCell key={column.key} className={column.key === "title" ? "max-w-80" : "whitespace-nowrap"}>
                   <Cell column={column.key} issue={issue} />

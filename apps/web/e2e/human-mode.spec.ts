@@ -41,8 +41,8 @@ test("mobile 390x844: Your desk tab, FAB quick-add, quick ticket actions (PRJ-62
   await page.goto("/");
   await expect(page.getByTestId("shell")).toHaveAttribute("data-layout", "mobile");
   await page.getByRole("tab", { name: "Your desk" }).click();
-  await expect(page.getByText("Ready to review", { exact: true }).last()).toBeVisible();
-  await expect(page.getByText("Ready fixture PR")).toBeVisible();
+  await expect(page.getByText("Needs your decision")).toBeVisible();
+  await expect(page.getByText("Desk PR")).toBeVisible();
   await expectNoOverflow(page);
 
   await page.getByRole("button", { name: "New ticket" }).last().click();

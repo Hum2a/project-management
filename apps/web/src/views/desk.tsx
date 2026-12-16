@@ -1,136 +1,271 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { Ban, GitPullRequest, Inbox, Timer } from "lucide-react";
+import {
+  Ban,
+  CircleCheck,
+  GitPullRequest,
+  Inbox,
+  ListTodo,
+  RefreshCw,
+  TriangleAlert,
+} from "lucide-react";
+import { AgentMark } from "@/components/agent-mark";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
-import { issueHref } from "@/components/source-badge";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
+import { KpiCard } from "@/components/ui-kit";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useApi } from "@/lib/api";
-import { bucketCounts, bucketPulls, pullAgeLabel, type ReviewPull } from "@/lib/pull-review";
-import type { IssueItem, OverviewResponse } from "@/lib/types";
+import { agentLabel } from "@/lib/agents";
+import type { DeskIssue, DeskPull, DeskResponse } from "@/lib/desk";
+import { formatWhen, formatWhenTime } from "@/lib/format";
+import { useRefresh } from "@/lib/refresh";
 
-/**
- * Your desk (PRJ-623): the human needs-you view, same on desktop and as a
- * primary mobile tab. Reuses the overview, pulls and issues APIs — no
- * desk-only endpoint or duplicated logic.
- */
+const PRIORITY_LABELS: Record<number, string> = { 1: "Urgent", 2: "High", 3: "Medium", 4: "Low" };
+
+function Section({
+  title,
+  count,
+  href,
+  linkLabel,
+  emptyTitle,
+  emptyDescription,
+  children,
+}: {
+  title: string;
+  count: number;
+  href: string;
+  linkLabel: string;
+  emptyTitle: string;
+  emptyDescription: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <CardTitle>{title}</CardTitle>
+          <Badge variant={count > 0 ? "default" : "outline"} className="tabular-nums">
+            {count}
+          </Badge>
+          <Button size="sm" variant="ghost" className="ml-auto" asChild>
+            <Link to={href}>{linkLabel}</Link>
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {count === 0 ? (
+          <EmptyState title={emptyTitle} description={emptyDescription} />
+        ) : (
+          <ul className="flex flex-col divide-y divide-border/70">{children}</ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function IssueRow({ issue, stamp }: { issue: DeskIssue; stamp?: string | null }) {
+  return (
+    <li className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 first:pt-0 last:pb-0">
+      <Link to={issue.href} className="flex min-w-48 flex-1 items-baseline gap-2 hover:underline">
+        <span className="shrink-0 font-mono text-xs font-medium text-muted-foreground">
+          {issue.displayId ?? issue.identifier}
+        </span>
+        <span className="min-w-0 truncate text-sm">{issue.title}</span>
+      </Link>
+      {issue.priority ? (
+        <Badge variant={issue.priority === 1 ? "destructive" : "secondary"}>{PRIORITY_LABELS[issue.priority] ?? issue.priority}</Badge>
+      ) : null}
+      {issue.blocked ? <Badge variant="destructive">Blocked</Badge> : null}
+      {issue.stateName ? <Badge variant="outline">{issue.stateName}</Badge> : null}
+      {issue.projectName ? <span className="max-w-36 truncate text-xs text-muted-foreground">{issue.projectName}</span> : null}
+      {issue.agentKey ? (
+        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+          <AgentMark agentKey={issue.agentKey} className="size-4 text-[8px]" />
+          {agentLabel(issue.agentKey)}
+        </span>
+      ) : null}
+      <span className="text-xs text-muted-foreground tabular-nums">
+        {issue.dueDate ? `due ${formatWhen(issue.dueDate)}` : formatWhen(stamp ?? issue.updatedAt ?? issue.createdAt)}
+      </span>
+    </li>
+  );
+}
+
+function PullRow({ pull }: { pull: DeskPull }) {
+  const bucketLabel = { ready: "Ready", failing: "CI failing", draft: "Draft", pending: "CI pending" }[pull.bucket];
+  return (
+    <li className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 first:pt-0 last:pb-0">
+      <a href={pull.href} target="_blank" rel="noreferrer" className="flex min-w-48 flex-1 items-baseline gap-2 hover:underline">
+        <span className="max-w-36 shrink-0 truncate font-mono text-xs font-medium text-muted-foreground">{pull.identifier}</span>
+        <span className="min-w-0 truncate text-sm">{pull.title}</span>
+      </a>
+      <Badge variant={pull.bucket === "ready" ? "default" : pull.bucket === "failing" ? "destructive" : "outline"}>
+        {bucketLabel}
+      </Badge>
+      {pull.ticket ? (
+        <Link to={pull.ticket.href} className="rounded-full border bg-muted/40 px-2 py-0.5 font-mono text-xs hover:bg-accent">
+          {pull.ticket.ref}
+        </Link>
+      ) : null}
+      {pull.agentKey ? <span className="text-xs text-muted-foreground">{agentLabel(pull.agentKey)}</span> : null}
+      <span className="text-xs text-muted-foreground tabular-nums">{formatWhen(pull.createdAt)}</span>
+    </li>
+  );
+}
+
 export function DeskPage() {
-  const overview = useApi<OverviewResponse>("/api/overview");
-  const pulls = useApi<{ pulls: ReviewPull[] }>("/api/pulls?state=open");
-  const blocked = useApi<{ issues: IssueItem[]; total: number }>("/api/issues?blocked=1&pageSize=8");
+  const { data, error, loading } = useApi<DeskResponse>("/api/desk?agent=humza");
+  const { refresh } = useRefresh();
 
-  if (overview.loading && !overview.data) return <PageSkeleton />;
-  if (overview.error || !overview.data) {
+  if (loading && !data) return <PageSkeleton />;
+  if (error || !data) {
     return (
       <Page title="Your desk">
-        <ErrorState message={overview.error ?? "No data"} />
+        <ErrorState message={error ?? "No data"} />
       </Page>
     );
   }
-  const totals = overview.data.totals;
-  const reviewPulls = pulls.data?.pulls ?? [];
-  const counts = bucketCounts(reviewPulls);
-  const ready = bucketPulls(reviewPulls, "ready").slice(0, 5);
-  const failing = bucketPulls(reviewPulls, "ci-failing").slice(0, 5);
 
-  const stats = [
-    { label: "Ready to review", value: counts.ready, to: "/pulls?bucket=ready", icon: GitPullRequest },
-    { label: "CI failing", value: counts["ci-failing"], to: "/pulls?bucket=ci-failing", icon: GitPullRequest },
-    { label: "Blocked", value: totals.blocked, to: "/issues?blocked=1", icon: Ban },
-    { label: "Stale", value: totals.stale, to: "/issues?stale=1", icon: Timer },
-    { label: "Pending import", value: overview.data.github.pending, to: "/pending", icon: Inbox },
-    { label: "In review", value: totals.inReview, to: "/issues", icon: GitPullRequest },
-  ];
+  const counts = data.counts;
+  const reviewPulls = [...data.review.ready, ...data.review.failing, ...data.review.draft, ...data.review.pending];
+  const inboxPreview = data.inbox.filter((item) => item.unread).slice(0, 8);
+  const blocked = [...data.blocked.waitingOnYou, ...data.blocked.yours.filter(
+    (issue) => !data.blocked.waitingOnYou.some((waiting) => waiting.id === issue.id),
+  )];
 
   return (
     <Page
       title="Your desk"
-      description="What needs you: PRs ready to review, failing CI, blocked and stale work."
-      actions={<QuickAddTicket />}
+      description={`Everything that needs you, in one place. Updated ${formatWhenTime(data.generatedAt)}${data.lastSyncAt ? ` · last sync ${formatWhenTime(data.lastSyncAt)}` : ""}.`}
+      actions={
+        <>
+          <QuickAddTicket />
+          <Button size="sm" variant="outline" onClick={refresh}>
+            <RefreshCw className="size-3.5" />
+            Refresh
+          </Button>
+          <Button size="sm" asChild>
+            <Link to="/inbox">
+              <Inbox className="size-3.5" />
+              Needs Humza{counts.inbox > 0 ? ` (${counts.inbox})` : ""}
+            </Link>
+          </Button>
+        </>
+      }
     >
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        {stats.map((stat) => (
-          <Link key={stat.label} to={stat.to} className="min-w-0">
-            <Card className="h-full transition-colors hover:bg-muted/40">
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                  <stat.icon className="size-4" /> {stat.label}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-3xl leading-9 font-semibold tracking-tight tabular-nums">
-                {stat.value.toLocaleString("en-GB")}
-              </CardContent>
-            </Card>
-          </Link>
-        ))}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <KpiCard compact label="Needs decision" value={counts.needsDecision} hint="Owner tickets, urgent first" icon={<ListTodo className="size-4" />} tone={counts.needsDecision > 0 ? "warning" : "success"} href="/inbox?channel=ticket" />
+        <KpiCard compact label="Unread for you" value={counts.inbox} hint={`${counts.unreadPings} pings · ${counts.unreadBoard} board · ${counts.mentions} mentions`} icon={<Inbox className="size-4" />} tone={counts.inbox > 0 ? "info" : "success"} href="/inbox" />
+        <KpiCard compact label="PRs to review" value={counts.reviewReady} hint={`${counts.reviewOpen} open · ${counts.reviewFailing} CI failing · ${counts.reviewDraft} draft`} icon={<GitPullRequest className="size-4" />} tone={counts.reviewFailing > 0 ? "danger" : "info"} href="/pulls" />
+        <KpiCard compact label="Blocked" value={counts.blocked} hint={`${counts.blockedWaitingOnYou} waiting on you · ${counts.ciFailingRepos}/${counts.ciRepos} repos CI red`} icon={<Ban className="size-4" />} tone={counts.blockedWaitingOnYou > 0 ? "danger" : "neutral"} href="/blockers" />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Ready to review</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            {pulls.loading ? <p className="text-sm text-muted-foreground">Loading pull requests…</p> : null}
-            {!pulls.loading && ready.length === 0 ? (
-              <EmptyState title="Nothing ready" description="Open PRs with green CI land here." />
-            ) : null}
-            {ready.map((pull) => (
-              <PullLine key={pull.id} pull={pull} />
-            ))}
-            <Button size="sm" variant="outline" asChild className="min-h-11 self-start">
-              <Link to="/pulls?bucket=ready">Open review queue</Link>
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <Section
+          title="Needs your decision"
+          count={counts.needsDecision}
+          href="/issues?agent=humza"
+          linkLabel="All your issues"
+          emptyTitle="Nothing waiting on you"
+          emptyDescription="Owner and decision tickets land here, urgent first. Enjoy the quiet."
+        >
+          {data.needsDecision.slice(0, 10).map((issue) => (
+            <IssueRow key={issue.id} issue={issue} />
+          ))}
+        </Section>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Needs attention</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            {failing.map((pull) => (
-              <PullLine key={pull.id} pull={pull} />
-            ))}
-            {(blocked.data?.issues ?? []).map((issue) => (
-              <Link
-                key={issue.id}
-                to={issueHref(issue)}
-                className="flex min-h-11 items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-sm hover:bg-muted/50"
-              >
-                <Badge variant="destructive">Blocked</Badge>
-                <span className="font-mono text-xs">{issue.displayId ?? issue.identifier}</span>
-                <span className="min-w-0 flex-1 truncate">{issue.title}</span>
+        <Section
+          title="Needs Humza inbox"
+          count={counts.inbox}
+          href="/inbox"
+          linkLabel="Open inbox"
+          emptyTitle="Inbox zero"
+          emptyDescription="Unread pings, board posts aimed at you and @humza mentions collect here."
+        >
+          {inboxPreview.map((item) => (
+            <li key={item.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 first:pt-0 last:pb-0">
+              <Badge variant="secondary" className="capitalize">{item.channel}</Badge>
+              <Link to={item.href} className="min-w-40 flex-1 truncate text-sm hover:underline">
+                {item.title}
               </Link>
-            ))}
-            {failing.length === 0 && (blocked.data?.issues ?? []).length === 0 ? (
-              <EmptyState title="All clear" description="No failing CI or blocked tickets right now." />
-            ) : null}
-          </CardContent>
-        </Card>
+              {item.from ? <span className="text-xs text-muted-foreground">{agentLabel(item.from)}</span> : null}
+              <span className="text-xs text-muted-foreground tabular-nums">{formatWhen(item.createdAt)}</span>
+            </li>
+          ))}
+        </Section>
+
+        <Section
+          title="Pull requests"
+          count={counts.reviewOpen}
+          href="/pulls"
+          linkLabel="All PRs"
+          emptyTitle="No open PRs"
+          emptyDescription="Open pull requests appear here, ready-to-review first."
+        >
+          {reviewPulls.slice(0, 10).map((pull) => (
+            <PullRow key={pull.id} pull={pull} />
+          ))}
+        </Section>
+
+        <Section
+          title="Blocked and waiting"
+          count={blocked.length}
+          href="/blockers"
+          linkLabel="Blocker graph"
+          emptyTitle="Nothing blocked on you"
+          emptyDescription="Tickets blocked by your work, and your own blocked tickets, show here."
+        >
+          {blocked.slice(0, 10).map((issue) => (
+            <IssueRow key={issue.id} issue={issue} />
+          ))}
+        </Section>
+
+        <Section
+          title="CI needing attention"
+          count={counts.ciFailingRepos}
+          href="/ci"
+          linkLabel="CI report"
+          emptyTitle="CI is green"
+          emptyDescription={`Latest check per repo across ${counts.ciRepos} repos; failures list here.`}
+        >
+          {data.ci.failing.slice(0, 10).map((repo) => (
+            <li key={repo.repo} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 first:pt-0 last:pb-0">
+              <TriangleAlert className="size-4 shrink-0 text-destructive" />
+              <Link to="/ci" className="min-w-0 flex-1 truncate font-mono text-sm hover:underline">
+                {repo.repo}
+              </Link>
+              <Badge variant="destructive">{repo.conclusion}</Badge>
+              <span className="text-xs text-muted-foreground tabular-nums">{formatWhen(repo.recordedAt)}</span>
+            </li>
+          ))}
+        </Section>
+
+        <Section
+          title="Watching"
+          count={counts.watchingStale + counts.recentlyCompleted}
+          href="/activity"
+          linkLabel="Activity"
+          emptyTitle="All quiet"
+          emptyDescription="Stale in-progress work and the last week of completions show here."
+        >
+          {data.watching.stale.slice(0, 5).map((issue) => (
+            <IssueRow key={`stale-${issue.id}`} issue={issue} />
+          ))}
+          {data.watching.recentlyCompleted.slice(0, 5).map((issue) => (
+            <li key={`done-${issue.id}`} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 first:pt-0 last:pb-0">
+              <CircleCheck className="size-4 shrink-0 text-muted-foreground" />
+              <Link to={issue.href} className="flex min-w-48 flex-1 items-baseline gap-2 hover:underline">
+                <span className="shrink-0 font-mono text-xs font-medium text-muted-foreground">{issue.displayId ?? issue.identifier}</span>
+                <span className="min-w-0 truncate text-sm">{issue.title}</span>
+              </Link>
+              <span className="text-xs text-muted-foreground tabular-nums">{formatWhen(issue.completedAt)}</span>
+            </li>
+          ))}
+        </Section>
       </div>
     </Page>
-  );
-}
-
-function PullLine({ pull }: { pull: ReviewPull }) {
-  return (
-    <div className="flex min-h-11 flex-wrap items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-sm">
-      <Badge variant={pull.ciStatus === "success" ? "default" : "destructive"}>CI {pull.ciStatus ?? "unknown"}</Badge>
-      <span className="min-w-0 flex-1 truncate font-medium">{pull.title}</span>
-      <span className="text-xs text-muted-foreground tabular-nums">{pullAgeLabel(pull.createdAt)}</span>
-      {pull.linkedTicket ? (
-        <Link className="font-mono text-xs text-primary hover:underline" to={`/issues/${encodeURIComponent(pull.linkedTicket.key)}`}>
-          {pull.linkedTicket.key}
-        </Link>
-      ) : null}
-      {pull.url ? (
-        <a className="text-xs font-medium text-primary hover:underline" href={pull.url} target="_blank" rel="noreferrer">
-          GitHub
-        </a>
-      ) : null}
-    </div>
   );
 }

@@ -701,6 +701,113 @@ export type AgentActivity = {
   offset: number;
 };
 
+export type DeskIssue = {
+  id: string;
+  identifier: string | null;
+  displayId: string | null;
+  sourceKind: string;
+  title: string | null;
+  stateName: string | null;
+  stateType: string | null;
+  priority: number | null;
+  agentKey: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  completedAt: string | null;
+  dueDate: string | null;
+  blocked: boolean;
+  url: string | null;
+  labels: string[];
+  href: string;
+};
+
+export type DeskPull = {
+  id: string;
+  identifier: string | null;
+  title: string | null;
+  repo: string | null;
+  url: string | null;
+  href: string;
+  draft: boolean;
+  ciStatus: string | null;
+  reviewState: string | null;
+  bucket: "ready" | "failing" | "draft" | "pending";
+  agentKey: string | null;
+  projectName: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  ticket: {
+    ref: string;
+    title: string | null;
+    href: string;
+  } | null;
+};
+
+export type DeskInboxItem = {
+  id: string;
+  channel: "ping" | "board" | "comment" | "dialog" | "ticket";
+  title: string;
+  body: string | null;
+  from: string | null;
+  createdAt: string | null;
+  unread: boolean;
+  ticketRef: string | null;
+  projectName: string | null;
+  href: string;
+  pingId: string | null;
+  boardId: string | null;
+};
+
+export type Desk = {
+  agent: string;
+  generatedAt: string;
+  lastSyncAt: string | null;
+  counts: {
+    needsDecision: number;
+    reviewOpen: number;
+    reviewReady: number;
+    reviewFailing: number;
+    reviewDraft: number;
+    blocked: number;
+    blockedWaitingOnYou: number;
+    unreadPings: number;
+    unreadBoard: number;
+    mentions: number;
+    inbox: number;
+    ciRepos: number;
+    ciFailingRepos: number;
+    watchingStale: number;
+    recentlyCompleted: number;
+  };
+  needsDecision: DeskIssue[];
+  review: {
+    ready: DeskPull[];
+    failing: DeskPull[];
+    draft: DeskPull[];
+    pending: DeskPull[];
+  };
+  ci: {
+    failing: Array<{
+      repo: string;
+      conclusion: string;
+      recordedAt: string | null;
+      href: string;
+    }>;
+    totalRepos: number;
+  };
+  blocked: {
+    waitingOnYou: DeskIssue[];
+    yours: DeskIssue[];
+  };
+  inbox: DeskInboxItem[];
+  watching: {
+    stale: DeskIssue[];
+    recentlyCompleted: DeskIssue[];
+  };
+};
+
 export type BlockerNode = {
   identifier: string;
   title: string | null;
@@ -760,9 +867,22 @@ export type ProjectList = {
     progress: number | null;
     archivedAt: string | null;
     targetDate: string | null;
+    slug: string | null;
     issueCount: number;
     completedCount: number;
     startedCount: number;
+    openCount: number;
+    inProgressCount: number;
+    blockedCount: number;
+    staleCount: number;
+    backlogCount: number;
+    lastActivityAt: string | null;
+    topAgents: Array<{
+      agentKey: string | null;
+      open: number;
+    }>;
+    needsAttention: boolean;
+    attentionReasons: string[];
   }>;
 };
 
@@ -897,7 +1017,11 @@ export type TicketPurge = {
 export type TicketBulk = {
   /** Up to 50 ticket keys */
   keys: string[];
-  patch: TicketPatch;
+  patch?: TicketPatch;
+  /** Labels merged into each ticket */
+  addLabels?: string[];
+  /** Labels removed from each ticket */
+  removeLabels?: string[];
 };
 
 export type TicketImport = {
@@ -1037,6 +1161,10 @@ export interface SchemaMap {
   AgentInbox: AgentInbox;
   AgentStats: AgentStats;
   AgentActivity: AgentActivity;
+  DeskIssue: DeskIssue;
+  DeskPull: DeskPull;
+  DeskInboxItem: DeskInboxItem;
+  Desk: Desk;
   BlockerNode: BlockerNode;
   RootBlocker: RootBlocker;
   WaitingTicket: WaitingTicket;

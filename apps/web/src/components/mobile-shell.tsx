@@ -14,17 +14,21 @@ import { IdentityChip } from "@/components/write-auth";
 const QuickAddTicket = lazy(() =>
   import("@/components/quick-add-ticket").then((module) => ({ default: module.QuickAddTicket })),
 );
-import { Inbox } from "lucide-react";
 import { useRefresh } from "@/lib/refresh";
 import { api, useApi } from "@/lib/api";
 import { withScope } from "@/lib/scope";
 import type { SavedView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { LampDesk } from "lucide-react";
+
+function DeskIcon({ className, size }: { className?: string; size?: number }) {
+  return <LampDesk className={className} size={size} />;
+}
 
 const TABS = [
+  { to: "/desk", label: "Your desk", icon: DeskIcon, end: false },
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
-  { to: "/desk", label: "Your desk", icon: Inbox, end: false },
   { to: "/issues", label: "Issues", icon: Kanban, end: false },
   { to: "/agents", label: "Agents", icon: Users, end: false },
   { to: "/projects", label: "Projects", icon: Folder, end: false },
@@ -45,6 +49,7 @@ const MORE_GROUPS = [
   {
     label: "Collaboration",
     items: [
+      { to: "/inbox", label: "Needs Humza" },
       { to: "/board", label: "Board" },
       { to: "/pings", label: "Pings" },
       { to: "/dialog", label: "Dialog" },

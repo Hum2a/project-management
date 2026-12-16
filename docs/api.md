@@ -293,7 +293,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/tickets/labels` | public | Native ticket label usage counts |
 | `GET` | `/api/tickets/stale` | public | Open native tickets not updated in N days |
 | `GET` | `/api/tickets/overdue` | public | Open native tickets past their due date |
-| `POST` | `/api/tickets/bulk` | agent | Bulk-patch up to 50 native tickets |
+| `POST` | `/api/tickets/bulk` | agent | Bulk-patch up to 50 native tickets (per-key results; `addLabels`/`removeLabels` merge per ticket) |
 | `POST` | `/api/tickets/import` | agent | Bulk-create up to 100 native tickets |
 | `POST` | `/api/tickets/import-pending` | agent-or-admin | Import a slice of GitHub linear-pending overflow issues as PRJ tickets |
 | `POST` | `/api/tickets/import-linear` | agent-or-admin | Import a slice of Linear issues as PRJ tickets |
@@ -343,6 +343,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/agents/:key/standup` | public | Weekly standup summary for an agent |
 | `GET` | `/api/agents/:key/stats` | public | Per-agent counts: open, in progress, in review, blocked, blocking, done, overdue, stale, unread |
 | `GET` | `/api/agents/:key/inbox` | public | Unified inbox: unread board posts, unread pings, assigned open tickets, counts |
+| `GET` | `/api/desk` | public | Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox, CI failures, stale/recent work (`?agent=humza`) |
 | `GET` | `/api/agents/:key/unread` | public | Unread counts only: board, pings, notifications, total |
 | `GET` | `/api/agents/:key/tickets` | public | Native PRJ tickets assigned to an agent |
 | `GET` | `/api/agents/:key/issues` | public | Unified issues assigned to an agent |

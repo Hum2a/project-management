@@ -15,6 +15,7 @@ import {
   issuesToCsv,
   issuePageSize,
   priorityLabel,
+  projectAttentionReasons,
   relationFromSide,
   KNOWN_AGENTS,
   median,
@@ -417,27 +418,81 @@ export async function agentProfile(sql: Sql, agentKey: string, scope: ResolvedSc
 }
 
 export async function projects(sql: Sql, filter: ReadFilter = ALL) {
-  const rows = await sql`SELECT p.id, p.name, p.state, p.progress, p.archived_at, p.target_date,
+  // PRJ-618 signals: open/blocked/stale/backlog counts, last activity and
+  // top active agents, so the Projects page can hide empty projects and
+  // surface the ones needing attention without extra calls.
+  const open = `i.deleted_at IS NULL AND i.archived_at IS NULL
+    AND coalesce(i.state_type, '') NOT IN ('completed', 'canceled')`;
+  const rows = await sql`SELECT p.id, p.name, p.slug, p.state, p.progress, p.archived_at, p.target_date,
       count(i.id)::int AS issue_count,
       count(i.id) FILTER (WHERE i.state_type = 'completed' AND i.deleted_at IS NULL)::int AS completed_count,
-      count(i.id) FILTER (WHERE i.state_type = 'started' AND i.deleted_at IS NULL)::int AS started_count
+      count(i.id) FILTER (WHERE i.state_type = 'started' AND i.deleted_at IS NULL)::int AS started_count,
+      count(i.id) FILTER (WHERE ${sql.unsafe(open)})::int AS open_count,
+      count(i.id) FILTER (WHERE ${sql.unsafe(open)} AND i.blocked)::int AS blocked_count,
+      count(i.id) FILTER (WHERE ${sql.unsafe(open)}
+        AND coalesce(i.updated_at, i.created_at) < now() - interval '14 days')::int AS stale_count,
+      count(i.id) FILTER (WHERE ${sql.unsafe(open)}
+        AND (i.state_type = 'backlog' OR coalesce(i.state_name, '') ILIKE '%postpon%'))::int AS backlog_count,
+      max(coalesce(i.updated_at, i.completed_at, i.created_at)) AS last_activity_at,
+      ta.top_agents
     FROM projects p
     LEFT JOIN issues i ON i.project_id = p.id AND ${sql.unsafe(statsSql(filter, "i"))}
+    LEFT JOIN LATERAL (
+      SELECT coalesce(jsonb_agg(jsonb_build_object('agentKey', a.agent_key, 'open', a.open_count)
+        ORDER BY a.open_count DESC), '[]'::jsonb) AS top_agents
+      FROM (
+        SELECT lower(i2.agent_key) AS agent_key, count(*)::int AS open_count
+        FROM issues i2
+        WHERE i2.project_id = p.id AND i2.agent_key IS NOT NULL AND i2.agent_key <> ''
+          AND i2.deleted_at IS NULL AND i2.archived_at IS NULL
+          AND coalesce(i2.state_type, '') NOT IN ('completed', 'canceled')
+          AND ${sql.unsafe(statsSql(filter, "i2"))}
+        GROUP BY 1 ORDER BY open_count DESC LIMIT 3
+      ) a
+    ) ta ON true
     WHERE ${sql.unsafe(sourceSql(filter, "p"))}
-    GROUP BY p.id
+    GROUP BY p.id, ta.top_agents
     ORDER BY p.name`;
+  const now = new Date();
   return {
-    projects: rows.map((row) => ({
-      id: String(row.id),
-      name: text(row.name),
-      state: text(row.state),
-      progress: nullableNum(row.progress),
-      archivedAt: text(row.archived_at),
-      targetDate: text(row.target_date),
-      issueCount: num(row.issue_count),
-      completedCount: num(row.completed_count),
-      startedCount: num(row.started_count),
-    })),
+    projects: rows.map((row) => {
+      const signals = {
+        issueCount: num(row.issue_count),
+        openCount: num(row.open_count),
+        blockedCount: num(row.blocked_count),
+        staleCount: num(row.stale_count),
+        lastActivityAt: text(row.last_activity_at),
+      };
+      const reasons = projectAttentionReasons(signals, now);
+      return {
+        id: String(row.id),
+        name: text(row.name),
+        slug: text(row.slug),
+        state: text(row.state),
+        progress: nullableNum(row.progress),
+        archivedAt: text(row.archived_at),
+        targetDate: text(row.target_date),
+        issueCount: signals.issueCount,
+        completedCount: num(row.completed_count),
+        startedCount: num(row.started_count),
+        openCount: signals.openCount,
+        inProgressCount: num(row.started_count),
+        blockedCount: signals.blockedCount,
+        staleCount: signals.staleCount,
+        backlogCount: num(row.backlog_count),
+        lastActivityAt: signals.lastActivityAt,
+        topAgents: Array.isArray(row.top_agents)
+          ? row.top_agents
+              .map((entry) => {
+                const record = (entry ?? {}) as Record<string, unknown>;
+                return { agentKey: canonicalAgentKey(text(record.agentKey)), open: num(record.open) };
+              })
+              .filter((entry) => entry.agentKey)
+          : [],
+        needsAttention: reasons.length > 0,
+        attentionReasons: reasons,
+      };
+    }),
   };
 }
 

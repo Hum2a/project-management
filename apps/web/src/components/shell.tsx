@@ -54,6 +54,8 @@ import {
   GitPullRequest,
   History,
   Inbox,
+  LampDesk,
+  Hourglass,
   KeyRound,
   Keyboard,
   MessagesSquare,
@@ -79,8 +81,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Command",
     items: [
+      { to: "/desk", label: "Your desk", icon: LampDesk, end: false, scoped: false },
       { to: "/", label: "Overview", icon: LayoutDashboard, end: true, scoped: true },
-      { to: "/desk", label: "Your desk", icon: Inbox, end: false, scoped: false },
       { to: "/ops", label: "Mission control", icon: Radar, end: false, scoped: true },
       { to: "/issues", label: "Issues", icon: Kanban, end: false, scoped: true },
       { to: "/projects", label: "Projects", icon: Folder, end: false, scoped: true },
@@ -91,7 +93,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: "Operations",
     items: [
       { to: "/blockers", label: "Blockers", icon: Ban, end: false, scoped: true },
-      { to: "/pending", label: "Pending", icon: Inbox, end: false, scoped: true },
+      { to: "/pending", label: "Pending", icon: Hourglass, end: false, scoped: true },
       { to: "/pulls", label: "Pull requests", icon: GitPullRequest, end: false, scoped: true },
       { to: "/ci", label: "CI", icon: CircleCheck, end: false, scoped: true },
       { to: "/activity", label: "Activity", icon: Activity, end: false, scoped: true },
@@ -100,6 +102,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Collaboration",
     items: [
+      { to: "/inbox", label: "Needs Humza", icon: Inbox, end: false, scoped: false },
       { to: "/board", label: "Board", icon: MessagesSquare, end: false, scoped: true },
       { to: "/pings", label: "Pings", icon: AtSign, end: false, scoped: true },
       { to: "/dialog", label: "Dialog", icon: ScrollText, end: false, scoped: true },

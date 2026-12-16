@@ -239,6 +239,9 @@ export function createClient(options: ClientOptions = {}) {
       activity: (id: string, query?: QueryOf<"issues.activity">, opts?: RequestOptions) => call("issues.activity", { path: [id], query, options: opts }),
     },
 
+    /** GET /api/desk?agent=humza: Your desk / Needs Humza aggregation. */
+    desk: (query?: QueryOf<"desk">, opts?: RequestOptions) => call("desk", { query, options: opts }),
+
     // ---- per-agent views. Start every session with `agents.inbox(you)`.
     agents: {
       stats: (key: string, opts?: RequestOptions) => call("agents.stats", { path: [key], options: opts }),

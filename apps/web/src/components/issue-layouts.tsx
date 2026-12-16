@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { groupIssues, priorityLabel, type IssueGroupBy } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
+import { IssueSelectCheckbox } from "@/components/bulk-triage";
+import type { MouseEvent } from "react";
 import { issueHref } from "@/components/source-badge";
 import { agentLabel } from "@/lib/agents";
 import type { IssueItem } from "@/lib/types";
@@ -10,10 +12,14 @@ export function IssueBoard({
   issues,
   selectedId,
   onSelect,
+  bulkIds,
+  onBulkToggle,
 }: {
   issues: IssueItem[];
   selectedId: string | null;
   onSelect: (issue: IssueItem) => void;
+  bulkIds?: ReadonlySet<string>;
+  onBulkToggle?: (issue: IssueItem, event: MouseEvent<HTMLInputElement>) => void;
 }) {
   const columns = groupIssues(issues, "state");
   return (
@@ -31,6 +37,9 @@ export function IssueBoard({
               onClick={() => onSelect(issue)}
             >
               <div className="flex items-center gap-2 text-xs">
+                {bulkIds && onBulkToggle ? (
+                  <IssueSelectCheckbox issue={issue} checked={bulkIds.has(issue.id)} onToggle={(event) => onBulkToggle(issue, event)} />
+                ) : null}
                 <AgentMark agentKey={issue.agentKey} className="size-4 text-[8px]" />
                 <span className="text-muted-foreground">{issue.identifier ?? "—"}</span>
                 <span className="ml-auto">{priorityLabel(issue.priority)}</span>
@@ -52,12 +61,16 @@ export function IssueGroups({
   selectedId,
   onSelect,
   rowRef,
+  bulkIds,
+  onBulkToggle,
 }: {
   issues: IssueItem[];
   by: IssueGroupBy;
   selectedId: string | null;
   onSelect: (issue: IssueItem) => void;
   rowRef: (issue: IssueItem, node: HTMLDivElement | null) => void;
+  bulkIds?: ReadonlySet<string>;
+  onBulkToggle?: (issue: IssueItem, event: MouseEvent<HTMLInputElement>) => void;
 }) {
   const groups = groupIssues(issues, by).map((group) => ({
     ...group,
@@ -88,11 +101,14 @@ export function IssueGroups({
                     ref={(node) => rowRef(issue, node)}
                     role="option"
                     aria-selected={issue.id === selectedId}
-                    className={`rounded-md px-2 py-2 ${issue.id === selectedId ? "bg-accent/50 ring-2 ring-ring" : ""}`}
+                    className={`flex items-center gap-2.5 rounded-md px-2 py-2 ${issue.id === selectedId ? "bg-accent/50 ring-2 ring-ring" : ""}`}
                     onMouseEnter={() => onSelect(issue)}
                     onClick={() => onSelect(issue)}
                   >
-                    <Link to={issueHref(issue)} className="text-sm font-medium">
+                    {bulkIds && onBulkToggle ? (
+                      <IssueSelectCheckbox issue={issue} checked={bulkIds.has(issue.id)} onToggle={(event) => onBulkToggle(issue, event)} />
+                    ) : null}
+                    <Link to={issueHref(issue)} className="min-w-0 truncate text-sm font-medium">
                       {issue.identifier ? `${issue.identifier} ` : ""}
                       {issue.title ?? "Untitled"}
                     </Link>

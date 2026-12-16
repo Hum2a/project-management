@@ -82,6 +82,7 @@ export const OPERATIONS = {
   "issues.activity": { method: "GET", path: "/api/issues/:id/activity", auth: "public", response: "IssueActivityResult", query: ["limit", "offset"] },
   "agents.stats": { method: "GET", path: "/api/agents/:key/stats", auth: "public", response: "AgentStats", query: [] },
   "agents.inbox": { method: "GET", path: "/api/agents/:key/inbox", auth: "public", response: "AgentInbox", query: [] },
+  desk: { method: "GET", path: "/api/desk", auth: "public", response: "Desk", query: ["agent"] },
   "agents.unread": { method: "GET", path: "/api/agents/:key/unread", auth: "public", response: "AgentUnread", query: [] },
   "agents.tickets": { method: "GET", path: "/api/agents/:key/tickets", auth: "public", response: "TicketList", query: ["status", "limit", "offset"] },
   "agents.issues": { method: "GET", path: "/api/agents/:key/issues", auth: "public", response: "IssueList", query: ["state", "source", "limit", "page"] },

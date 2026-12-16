@@ -115,6 +115,7 @@ export interface AgentProfile {
 export interface ProjectRow {
   id: string;
   name: string | null;
+  slug?: string | null;
   state: string | null;
   progress: number | null;
   archivedAt: string | null;
@@ -122,6 +123,16 @@ export interface ProjectRow {
   issueCount: number;
   completedCount: number;
   startedCount: number;
+  /** PRJ-618 signals; optional so older payloads/fixtures still typecheck. */
+  openCount?: number;
+  inProgressCount?: number;
+  blockedCount?: number;
+  staleCount?: number;
+  backlogCount?: number;
+  lastActivityAt?: string | null;
+  topAgents?: { agentKey: string | null; open: number }[];
+  needsAttention?: boolean;
+  attentionReasons?: string[];
 }
 
 export interface ProjectDetail extends ProjectRow {
