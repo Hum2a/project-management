@@ -260,6 +260,8 @@ export function createClient(options: ClientOptions = {}) {
     projects: {
       list: (query?: QueryOf<"projects.list">, opts?: RequestOptions) => call("projects.list", { query, options: opts }),
       get: (id: string, opts?: RequestOptions) => call("projects.get", { path: [id], options: opts }),
+      /** GET /api/projects/{id}/insights: compact project slice for health, burndown, forecast and scope charts. */
+      insights: (id: string, query?: QueryOf<"projects.insights">, opts?: RequestOptions) => call("projects.insights", { path: [id], query, options: opts }),
       summary: (id: string, query?: QueryOf<"projects.summary">, opts?: RequestOptions) => call("projects.summary", { path: [id], query, options: opts }),
       stats: (id: string, opts?: RequestOptions) => call("projects.stats", { path: [id], options: opts }),
       tickets: (id: string, query?: QueryOf<"projects.tickets">, opts?: RequestOptions) => call("projects.tickets", { path: [id], query, options: opts }),

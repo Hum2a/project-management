@@ -1,15 +1,21 @@
 import { useState } from "react";
-import { monteCarloForecast, weeklyThroughput } from "@pm/core";
+import { monteCarloForecast, weeklyThroughput, type InsightIssue } from "@pm/core";
 import { BucketChart } from "@/components/series-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatWhen } from "@/lib/format";
-import { useInsights } from "@/lib/insights";
 
-export function ProjectForecast({ projectId, remaining }: { projectId: string; remaining: number }) {
+export function ProjectForecast({
+  projectId,
+  remaining,
+  issues,
+}: {
+  projectId: string;
+  remaining: number;
+  issues?: readonly InsightIssue[];
+}) {
   const [windowWeeks, setWindowWeeks] = useState(12);
-  const { data } = useInsights();
-  if (!data) return null;
-  const throughput = weeklyThroughput(data.issues, projectId, new Date(), windowWeeks);
+  if (!issues) return null;
+  const throughput = weeklyThroughput(issues, projectId, new Date(), windowWeeks);
   const forecast = monteCarloForecast(throughput, remaining, new Date());
   return (
     <Card>

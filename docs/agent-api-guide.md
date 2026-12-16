@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 170 endpoints · generated from the
+Version v1.0.0 · 172 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -257,7 +257,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (170 endpoints)
+## Full endpoint reference (172 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -1400,7 +1400,7 @@ Response (trimmed):
 { ... }  // JSON object — fields follow the summary above; try it live, reads are public
 ```
 
-### Projects (11)
+### Projects (12)
 
 #### `GET /api/projects`
 
@@ -1428,6 +1428,24 @@ Project detail: ETA, milestones, burn-up, commits, contributors, activity, block
 
 ```bash
 curl -sS "https://projects.humza.website/api/projects/1"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `GET /api/projects/:id/insights`
+
+Project-scoped analytics slice for health, burndown, forecast and scope charts (compact; no events/relations).
+
+- **Auth:** Public (no token)
+- **Path params:** `id`
+- **Query:** `source` (linear|github|projects); `scope` (Scope filter)
+
+```bash
+curl -sS "https://projects.humza.website/api/projects/1/insights"
 ```
 
 Response (trimmed):
@@ -2159,7 +2177,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Analytics (22)
+### Analytics (23)
 
 #### `GET /api/overview`
 
@@ -2221,6 +2239,23 @@ Weekly cycle/lead p50/p85/p95 and completed scatter.
 
 ```bash
 curl -sS "https://projects.humza.website/api/cycle-time"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `GET /api/heatmap`
+
+Overview activity heatmap and streaks (compact; no events/relations).
+
+- **Auth:** Public (no token)
+- **Query:** `source` (linear|github|projects); `scope` (Scope filter)
+
+```bash
+curl -sS "https://projects.humza.website/api/heatmap"
 ```
 
 Response (trimmed):

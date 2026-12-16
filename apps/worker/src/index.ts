@@ -98,7 +98,7 @@ import {
 } from "./narratives.ts";
 import { isMonday, mondayOf } from "@pm/core";
 import { readFilter } from "./filter.ts";
-import { insights } from "./insights.ts";
+import { heatmap, insights, projectInsights } from "./insights.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, updateSavedView } from "./saved-views.ts";
 import { exportArchive } from "./archive.ts";
 import { boardInbox, createBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
@@ -404,6 +404,12 @@ app.get("/api/projects/:id", async (c) => {
   if (!detail) return c.json({ error: "not found" }, 404);
   return c.json(detail);
 });
+app.get("/api/projects/:id/insights", (c) =>
+  withDb(c, async (sql) => {
+    const data = await projectInsights(sql, c.req.param("id"), filterOf(c));
+    return data ?? { error: "not found" };
+  }),
+);
 const withProject = (
   c: { req: { param: (name: string) => string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
   load: (sql: ReturnType<typeof getSql>, project: Record<string, unknown>) => Promise<unknown>,
@@ -443,6 +449,7 @@ app.get("/api/projects/:id/agents", (c) =>
 app.get("/api/projects/:id/activity", (c) =>
   withProject(c, (sql, project) => projectActivity(sql, String(project.id), parsePage(c.req.query()))),
 );
+app.get("/api/heatmap", (c) => withDb(c, (sql) => heatmap(sql, filterOf(c))));
 app.get("/api/insights", (c) => withDb(c, (sql) => insights(sql, filterOf(c))));
 app.get("/api/blockers", (c) => {
   const parsed = parseBlockerFilters({ agent: c.req.query("agent"), project: c.req.query("project") });
@@ -1617,6 +1624,10 @@ async function withDb(
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   try {
     const body = await load(getSql(c.env.DATABASE_URL));
+    if (body && typeof body === "object" && "error" in body && Object.keys(body).length === 1) {
+      const message = String((body as { error: unknown }).error);
+      return c.json({ error: message }, message === "not found" ? 404 : 400);
+    }
     const encoded = JSON.stringify(body);
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(encoded));
     const etag = `"${[...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}"`;

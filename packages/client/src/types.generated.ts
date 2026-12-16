@@ -956,6 +956,65 @@ export type ProjectList = {
   }>;
 };
 
+export type Heatmap = {
+  cells: {
+    date: string;
+    count: number;
+  }[];
+  streaks: Array<{
+    agentKey: string | null;
+    currentDays: number;
+    longestDays: number;
+    completed: number;
+  }>;
+};
+
+export type ProjectInsightIssue = {
+  id: string;
+  identifier: string | null;
+  displayId: string | null;
+  title: string | null;
+  stateName: string | null;
+  stateType: string | null;
+  estimate: number | null;
+  projectId: string | null;
+  blocked: boolean;
+  createdAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  updatedAt: string | null;
+  deletedAt: string | null;
+};
+
+export type ProjectInsights = {
+  project: {
+    id: string;
+    name: string | null;
+    state: string | null;
+    startDate: string | null;
+    targetDate: string | null;
+    archivedAt: string | null;
+    updatedAt: string | null;
+    url: string | null;
+  };
+  milestones: Array<{
+    id: string;
+    projectId: string | null;
+    projectName: string | null;
+    name: string | null;
+    targetDate: string | null;
+  }>;
+  issues: ProjectInsightIssue[];
+  projectUpdates: Array<{
+    id: string;
+    projectId: string | null;
+    body: string | null;
+    health: string | null;
+    url: string | null;
+    createdAt: string | null;
+  }>;
+};
+
 export type SearchResult = {
   mode: "fulltext" | "prefix" | "empty";
   issues: Array<{
@@ -1246,6 +1305,9 @@ export interface SchemaMap {
   WaitingTicket: WaitingTicket;
   BlockersReport: BlockersReport;
   ProjectList: ProjectList;
+  Heatmap: Heatmap;
+  ProjectInsightIssue: ProjectInsightIssue;
+  ProjectInsights: ProjectInsights;
   SearchResult: SearchResult;
   SearchAllResult: SearchAllResult;
   AskResult: AskResult;
