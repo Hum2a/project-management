@@ -117,9 +117,8 @@ interface PingRow {
   read: boolean;
 }
 
-interface PingsResponse {
-  pings: PingRow[];
-  unreadCount: number | null;
+interface PingDialogResponse {
+  messages: (PingRow & { type: "ping" | "log" })[];
 }
 
 interface LinearCapacity {
@@ -169,7 +168,7 @@ export function OpsPage() {
   const ci = useApi<CiReport>("/api/ci");
   const pulls = useApi<PullsResponse>("/api/pulls?state=open");
   const board = useApi<BoardResponse>("/api/board?limit=8");
-  const pings = useApi<PingsResponse>("/api/pings?limit=8");
+  const pings = useApi<PingDialogResponse>("/api/dialog?channel=ping&limit=8");
   const capacity = useApi<LinearCapacity>("/api/linear/capacity");
 
   useEffect(() => {
@@ -262,7 +261,8 @@ export function OpsPage() {
         ticket: post.links[0] ?? null,
       });
     }
-    for (const ping of pings.data?.pings ?? []) {
+    for (const ping of pings.data?.messages ?? []) {
+      if (ping.type !== "ping") continue;
       items.push({
         id: `ping:${ping.id}`,
         channel: "ping",
@@ -305,7 +305,7 @@ export function OpsPage() {
   const openPulls = pulls.data?.pulls ?? [];
   const draftPulls = openPulls.filter((pull) => pull.draft).length;
   const roots = blockers.data?.paths.roots ?? [];
-  const unreadPings = stats.data?.pings.unread ?? pings.data?.unreadCount ?? 0;
+  const unreadPings = stats.data?.pings.unread ?? 0;
 
   return (
     <Page
@@ -656,13 +656,13 @@ export function OpsPage() {
           </CardHeader>
           <CardContent className="flex flex-col divide-y">
             {pings.error && !pings.data ? (
-              <p role="alert" className="pb-2.5 text-sm text-destructive">
-                Recent pings failed to load ({pings.error}); showing board posts only.
+              <p className="pb-2 text-sm text-muted-foreground" role="status">
+                Recent pings are unavailable. Board posts can still be shown.
               </p>
             ) : null}
             {board.error && !board.data ? (
-              <p role="alert" className="pb-2.5 text-sm text-destructive">
-                Board posts failed to load ({board.error}); showing pings only.
+              <p className="pb-2 text-sm text-muted-foreground" role="status">
+                Board posts are unavailable. Recent pings can still be shown.
               </p>
             ) : null}
             {comms.length === 0 ? (

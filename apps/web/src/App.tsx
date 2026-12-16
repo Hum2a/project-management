@@ -41,6 +41,8 @@ const AskPage = lazy(() => import("@/views/ask").then((module) => ({ default: mo
 const HelpPage = lazy(() => import("@/views/help").then((module) => ({ default: module.HelpPage })));
 const ApiDocsPage = lazy(() => import("@/views/api-docs").then((module) => ({ default: module.ApiDocsPage })));
 
+const NotFoundPage = lazy(() => import("@/views/not-found").then((module) => ({ default: module.NotFoundPage })));
+
 function PageRoute({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
 }
@@ -87,6 +89,7 @@ export function App() {
           <Route path="pending" element={<PageRoute><PendingPage /></PageRoute>} />
           <Route path="api-docs" element={<PageRoute><ApiDocsPage /></PageRoute>} />
           <Route path="help" element={<PageRoute><HelpPage /></PageRoute>} />
+          <Route path="*" element={<PageRoute><NotFoundPage /></PageRoute>} />
         </Route>
       </Routes>
     </BrowserRouter>
