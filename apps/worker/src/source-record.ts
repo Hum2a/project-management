@@ -67,7 +67,7 @@ export async function sourceRecord(request: Request, env: Env, database: () => S
       if (!agent || (!publicLive && !published && !matches(grants, agent))) return denied();
     }
     const github = (path: string) => send(`https://api.github.com/repos/${repo}/${path}`, {
-      redirect: "error", signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Projects", Accept: "application/vnd.github+json",
+      redirect: "manual", signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Projects", Accept: "application/vnd.github+json",
         ...(!publicLive && !published && env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}) },
     });
     const linear = linearWorkspaceSpecs(env.LINEAR_WORKSPACES).find(s => s.id === scope);
@@ -168,7 +168,7 @@ async function liveLinear(env: Env, linear: ReturnType<typeof linearWorkspaceSpe
   if (!key) return failed(provider, "unavailable");
   const fields = includes.map(k => k === "comments" ? "comments(first:50){ nodes { id body } pageInfo { hasNextPage } }"
     : k === "relations" ? "relations(first:50){ nodes { type relatedIssue { identifier } } pageInfo { hasNextPage } }" : "").join(" ");
-  const response = await send("https://api.linear.app/graphql", { method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
+  const response = await send("https://api.linear.app/graphql", { method: "POST", redirect: "manual", signal: AbortSignal.timeout(8000),
     headers: { Authorization: key, "Content-Type": "application/json" },
     body: JSON.stringify({ query: `query Source($id:String!){ organization { urlKey } issue(id:$id){ identifier url title state { name } ${fields} } }`,
       variables: { id: identifier } }) });
