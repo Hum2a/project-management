@@ -460,6 +460,8 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       "content-type": "application/json",
       "cf-connecting-ip": ip,
     });
+    let boardPostId: string | null = null;
+    let convertedTicketKey: string | null = null;
     try {
       for (const [id, agent, token] of [
         ["test:qol:muse", "muse", museToken],
@@ -527,6 +529,7 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       });
       expect(converted.status).toBe(201);
       const convertedBody = (await converted.json()) as { convertedTicketKey: string };
+      convertedTicketKey = convertedBody.convertedTicketKey;
       expect(convertedBody.convertedTicketKey).toMatch(/^PRJ-\d+$/);
       const reconvert = await dbCall("/api/pings/test-qol-legacy-ping/convert", {
         method: "POST", headers: headersFor(museToken, "198.51.100.46"), body: "{}",
@@ -543,6 +546,7 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       });
       expect(post.status).toBe(201);
       const postBody = (await post.json()) as { id: string; context?: { key: string } | null };
+      boardPostId = postBody.id;
       expect(postBody.context?.key).toBe("PRJ-1");
       const reaction = await dbCall(`/api/board/${postBody.id}/reactions`, {
         method: "POST", headers: headersFor(humzaToken, "198.51.100.48"),
@@ -590,6 +594,29 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       // Reset prefs so other seeded tests see defaults.
       await client.query("DELETE FROM notification_preferences WHERE agent = 'humza'");
     } finally {
+      // CI runs e2e against this same seeded database: leave no board post,
+      // reply, reaction or converted ticket behind to pollute the UI specs.
+      if (boardPostId) {
+        await client.query(
+          `DELETE FROM agent_board_reactions WHERE post_id = $1
+             OR post_id IN (SELECT id FROM agent_board_posts WHERE parent_id = $1)`,
+          [boardPostId],
+        );
+        await client.query(
+          `DELETE FROM agent_board_reads WHERE post_id = $1
+             OR post_id IN (SELECT id FROM agent_board_posts WHERE parent_id = $1)`,
+          [boardPostId],
+        );
+        await client.query("DELETE FROM agent_board_posts WHERE parent_id = $1 OR id = $1", [boardPostId]);
+      }
+      await client.query("DELETE FROM agent_board_posts WHERE title = 'test-qol board post'");
+      if (convertedTicketKey) {
+        await client.query(
+          "UPDATE issues SET deleted_at = now(), archived_at = now() WHERE identifier = $1",
+          [convertedTicketKey],
+        );
+      }
+      await client.query("DELETE FROM notification_preferences WHERE agent = 'humza'");
       await client.query("DELETE FROM agent_pings WHERE id = 'test-qol-legacy-ping'");
       await client.query("DELETE FROM agent_board_tokens WHERE id IN ('test:qol:muse', 'test:qol:humza')");
       await client.end();

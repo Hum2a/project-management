@@ -182,7 +182,7 @@ test("board search, normalised chips, mark all read and convert (PRJ-703)", asyn
   await installQolApi(page, calls);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/board?agent=humza");
-  await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Board", exact: true })).toBeVisible();
   await expect(page.getByText("Need a call on linear:ADE-66 signing")).toBeVisible();
   await expect(page.getByRole("link", { name: "ADE-66", exact: true }).first()).toHaveAttribute("href", "/issues/ADE-66");
 

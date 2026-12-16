@@ -4,8 +4,8 @@
  *
  * localStorage stays the synchronous cache the UI reads from. On load the
  * server copy wins (pullPreferences); every local change is pushed back
- * (pushPreference). A read-only visitor's push fails with 401 and is ignored:
- * their change still applies in this browser.
+ * (pushPreference). A read-only visitor's change stays in this browser only:
+ * pushes are skipped until they sign in, rather than failing with 401s.
  */
 import { useEffect } from "react";
 import type { PreferenceKey, Preferences } from "@pm/core";
@@ -86,12 +86,14 @@ export function usePreferenceRefresh(key: PreferenceKey, reload: () => void): vo
 /** Save one preference for this workspace (null resets it). Fire-and-forget. */
 export function pushPreference<K extends PreferenceKey>(key: K, value: Preferences[K] | null): void {
   if (typeof fetch === "undefined") return;
+  const headers = agentOrAdminHeaders() as Record<string, string>;
+  if (!headers.authorization) return;
   const body = key === "commandRecent" && Array.isArray(value)
     ? (value as { label: string; path: string; group: string }[]).map(({ label, path, group }) => ({ label, path, group }))
     : value;
   void fetch("/api/preferences", {
     method: "PATCH",
-    headers: agentOrAdminHeaders(),
+    headers,
     body: JSON.stringify({ [key]: body }),
   }).catch(() => undefined);
 }
