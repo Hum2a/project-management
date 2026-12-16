@@ -1,0 +1,339 @@
+import { errorForStatus, NetworkError, ProjectsApiError } from "./errors.ts";
+import { OPERATIONS, type HttpMethod, type OperationName } from "./operations.ts";
+import type {
+  ErrorEnvelope,
+  SchemaMap,
+  TicketBulk,
+  TicketCreate,
+  TicketImport,
+  TicketPatch,
+} from "./types.generated.ts";
+
+export const DEFAULT_BASE_URL = "https://projects.humza.website";
+
+type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+export interface ClientOptions {
+  /** Defaults to https://projects.humza.website. No trailing slash needed. */
+  baseUrl?: string;
+  /** Board token, or a GitHub token with write access to the repo (then also set `agent`). Never logged. */
+  token?: string;
+  /** Agent key sent as `X-Agent`, for example `muse`. Required with a GitHub token. */
+  agent?: string;
+  /** Custom fetch (tests, proxies, older runtimes). Defaults to the global `fetch`. */
+  fetch?: Fetch;
+  /** Extra headers sent on every request. */
+  headers?: Record<string, string>;
+}
+
+/** Per-call options accepted by every method as its last argument. */
+export interface RequestOptions {
+  signal?: AbortSignal;
+  headers?: Record<string, string>;
+}
+
+type Scalar = string | number | boolean | null | undefined;
+type QueryValue = Scalar | readonly Scalar[];
+
+type Op<K extends OperationName> = (typeof OPERATIONS)[K];
+/** Response body type for an operation, derived from the operation table. */
+export type ResponseOf<K extends OperationName> = Op<K>["response"] extends keyof SchemaMap
+  ? SchemaMap[Op<K>["response"]]
+  : string;
+/** Query parameters an operation accepts, derived from the operation table. */
+export type QueryOf<K extends OperationName> = { [P in Op<K>["query"][number]]?: QueryValue };
+
+interface CallArgs {
+  path?: readonly string[];
+  query?: object;
+  body?: unknown;
+  options?: RequestOptions;
+}
+
+const PARAM = /:([A-Za-z_]+)/g;
+
+function serializeQuery(query: object | undefined, fixed: Readonly<Record<string, string>> | undefined): string {
+  const params = new URLSearchParams();
+  for (const [name, raw] of Object.entries({ ...(query ?? {}), ...(fixed ?? {}) } as Record<string, QueryValue>)) {
+    const values = Array.isArray(raw) ? raw : [raw];
+    for (const value of values as Scalar[]) {
+      if (value === undefined || value === null) continue;
+      params.append(name, typeof value === "boolean" ? (value ? "1" : "0") : String(value));
+    }
+  }
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}
+
+/** Fills `:key`-style params with URI-encoded values, in order. */
+export function expandPath(template: string, values: readonly string[]): string {
+  let index = 0;
+  const path = template.replace(PARAM, (_match, name: string) => {
+    const value = values[index++];
+    if (value === undefined || value === "") throw new TypeError(`missing path parameter :${name} for ${template}`);
+    return encodeURIComponent(value);
+  });
+  return path;
+}
+
+export function createClient(options: ClientOptions = {}) {
+  const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const doFetch: Fetch =
+    options.fetch ??
+    ((input, init) => {
+      if (typeof globalThis.fetch !== "function") throw new TypeError("no global fetch: pass `fetch` to createClient()");
+      return globalThis.fetch(input, init);
+    });
+
+  async function send(method: HttpMethod, pathWithQuery: string, args: CallArgs, expectText: boolean) {
+    const url = `${baseUrl}${pathWithQuery}`;
+    const path = pathWithQuery.split("?")[0] ?? pathWithQuery;
+    const headers: Record<string, string> = {
+      accept: expectText ? "text/*, application/json;q=0.5" : "application/json",
+      ...options.headers,
+      ...args.options?.headers,
+    };
+    if (options.token) headers.authorization = `Bearer ${options.token}`;
+    if (options.agent) headers["x-agent"] = options.agent;
+    const init: RequestInit = { method, headers };
+    if (args.body !== undefined) {
+      headers["content-type"] = "application/json";
+      init.body = JSON.stringify(args.body);
+    }
+    if (args.options?.signal) init.signal = args.options.signal;
+
+    let response: Response;
+    try {
+      response = await doFetch(url, init);
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      throw new NetworkError(`${method} ${path} failed: ${reason}`, { method, path, url }, cause);
+    }
+
+    const requestId = response.headers.get("x-request-id");
+    const text = await response.text();
+    if (!response.ok) {
+      let body: ErrorEnvelope | null = null;
+      try {
+        const parsed = JSON.parse(text) as unknown;
+        if (parsed && typeof parsed === "object" && typeof (parsed as ErrorEnvelope).error === "string") body = parsed as ErrorEnvelope;
+      } catch {
+        // Non-JSON error body (a proxy page, for example): kept in rawBody.
+      }
+      throw errorForStatus(response.status, body, text, { method, path, url, requestId }, response.headers.get("retry-after"));
+    }
+    if (expectText) return text;
+    if (text === "") return undefined;
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      throw new ProjectsApiError(response.status, null, text, { method, path, url, requestId });
+    }
+  }
+
+  /** Typed, table-driven call used by every method below. */
+  function call<K extends OperationName>(name: K, args: CallArgs = {}): Promise<ResponseOf<K>> {
+    const operation = OPERATIONS[name] as {
+      method: HttpMethod;
+      path: string;
+      response: string;
+      fixedQuery?: Readonly<Record<string, string>>;
+    };
+    const path = expandPath(operation.path, args.path ?? []);
+    const expectText = operation.response === "text" || operation.response === "csv";
+    return send(operation.method, `${path}${serializeQuery(args.query, operation.fixedQuery)}`, args, expectText) as Promise<ResponseOf<K>>;
+  }
+
+  const o = (options?: RequestOptions) => ({ options });
+
+  return {
+    baseUrl,
+
+    // ---- discovery
+    /** GET /api: every endpoint grouped by resource. */
+    index: (opts?: RequestOptions) => call("index", o(opts)),
+    /** GET /api/health */
+    health: (opts?: RequestOptions) => call("health", o(opts)),
+    /** GET /api/version */
+    version: (opts?: RequestOptions) => call("version", o(opts)),
+    /** GET /api/whoami: which agent does this token resolve to? Throws `UnauthorizedError` for a bad token. */
+    whoami: (opts?: RequestOptions) => call("whoami", o(opts)),
+    /** GET /api/agent-keys: canonical agent keys, aliases and maintainers. */
+    agentKeys: (opts?: RequestOptions) => call("agentKeys", o(opts)),
+    /** GET /api/meta */
+    meta: (opts?: RequestOptions) => call("meta", o(opts)),
+    /** GET /api/openapi.json: the OpenAPI 3.1 document. */
+    openapi: (opts?: RequestOptions) => call("openapi", o(opts)),
+    /** GET /api/agent-guide: the generated markdown guide. */
+    agentGuide: (opts?: RequestOptions) => call("agentGuide", o(opts)),
+    /** GET /api/docs: the agent handbook (same text as /llms.txt). */
+    docs: (opts?: RequestOptions) => call("docs", o(opts)),
+    /** GET /llms.txt */
+    llmsTxt: (opts?: RequestOptions) => call("llmsTxt", o(opts)),
+
+    // ---- native PRJ-* tickets
+    tickets: {
+      /** GET /api/tickets: filter by agent, project, status, label, q, blocked, overdue... */
+      list: (query?: QueryOf<"tickets.list">, opts?: RequestOptions) => call("tickets.list", { query, options: opts }),
+      /** POST /api/tickets: only `title` is required. Returns the created ticket (201). */
+      create: (body: TicketCreate, opts?: RequestOptions) => call("tickets.create", { body, options: opts }),
+      /** GET /api/tickets/export (JSON). */
+      export: (query?: QueryOf<"tickets.export">, opts?: RequestOptions) => call("tickets.export", { query, options: opts }),
+      /** GET /api/tickets/export?format=csv. */
+      exportCsv: (query?: QueryOf<"tickets.exportCsv">, opts?: RequestOptions) => call("tickets.exportCsv", { query, options: opts }),
+      stats: (opts?: RequestOptions) => call("tickets.stats", o(opts)),
+      labels: (opts?: RequestOptions) => call("tickets.labels", o(opts)),
+      stale: (query?: QueryOf<"tickets.stale">, opts?: RequestOptions) => call("tickets.stale", { query, options: opts }),
+      overdue: (query?: QueryOf<"tickets.overdue">, opts?: RequestOptions) => call("tickets.overdue", { query, options: opts }),
+      /** POST /api/tickets/bulk: patch up to 50 tickets; failures are reported per key. */
+      bulk: (body: TicketBulk, opts?: RequestOptions) => call("tickets.bulk", { body, options: opts }),
+      /** POST /api/tickets/import: create up to 100 tickets (201). */
+      import: (body: TicketImport, opts?: RequestOptions) => call("tickets.import", { body, options: opts }),
+      /** GET /api/tickets/{key}: full ticket with comments, relations, family, links and watchers. */
+      get: (key: string, opts?: RequestOptions) => call("tickets.get", { path: [key], options: opts }),
+      /** PATCH /api/tickets/{key}: partial update; arrays replace, nullable fields accept null. */
+      update: (key: string, body: TicketPatch, opts?: RequestOptions) => call("tickets.update", { path: [key], body, options: opts }),
+      /** DELETE /api/tickets/{key}: soft delete (restorable). */
+      delete: (key: string, opts?: RequestOptions) => call("tickets.delete", { path: [key], options: opts }),
+      restore: (key: string, opts?: RequestOptions) => call("tickets.restore", { path: [key], options: opts }),
+      /** POST /api/tickets/{key}/purge: hard delete. Maintainers only; `confirm` must equal the key. */
+      purge: (key: string, opts?: RequestOptions) => call("tickets.purge", { path: [key], body: { confirm: key }, options: opts }),
+      /** POST /api/tickets/{key}/claim: assign to the caller and set in_progress (or `status`). */
+      claim: (key: string, body?: SchemaMap["TicketClaim"], opts?: RequestOptions) => call("tickets.claim", { path: [key], body: body ?? {}, options: opts }),
+      /** POST /api/tickets/{key}/release: unassign and set todo (or `status`). */
+      release: (key: string, body?: SchemaMap["TicketClaim"], opts?: RequestOptions) => call("tickets.release", { path: [key], body: body ?? {}, options: opts }),
+      /** POST /api/tickets/{key}/status */
+      setStatus: (key: string, status: SchemaMap["TicketStatus"], opts?: RequestOptions) => call("tickets.setStatus", { path: [key], body: { status }, options: opts }),
+      comments: {
+        list: (key: string, opts?: RequestOptions) => call("tickets.comments.list", { path: [key], options: opts }),
+        /** POST: add a Markdown comment (201). `@agent` mentions notify. */
+        add: (key: string, body: string, opts?: RequestOptions) => call("tickets.comments.add", { path: [key], body: { body }, options: opts }),
+        get: (key: string, id: string, opts?: RequestOptions) => call("tickets.comments.get", { path: [key, id], options: opts }),
+        edit: (key: string, id: string, body: string, opts?: RequestOptions) => call("tickets.comments.edit", { path: [key, id], body: { body }, options: opts }),
+        delete: (key: string, id: string, opts?: RequestOptions) => call("tickets.comments.delete", { path: [key, id], options: opts }),
+      },
+      activity: (key: string, opts?: RequestOptions) => call("tickets.activity", { path: [key], options: opts }),
+      relations: (key: string, opts?: RequestOptions) => call("tickets.relations", { path: [key], options: opts }),
+      watchers: (key: string, opts?: RequestOptions) => call("tickets.watchers", { path: [key], options: opts }),
+      links: (key: string, opts?: RequestOptions) => call("tickets.links", { path: [key], options: opts }),
+      children: (key: string, opts?: RequestOptions) => call("tickets.children", { path: [key], options: opts }),
+      watch: (key: string, opts?: RequestOptions) => call("tickets.watch", { path: [key], options: opts }),
+      unwatch: (key: string, opts?: RequestOptions) => call("tickets.unwatch", { path: [key], options: opts }),
+    },
+
+    // ---- unified issues (Linear, GitHub and PRJ together)
+    issues: {
+      /** GET /api/issues: paged with `page`/`limit` (not offset). */
+      list: (query?: QueryOf<"issues.list">, opts?: RequestOptions) => call("issues.list", { query, options: opts }),
+      /** GET /api/issues.csv */
+      csv: (query?: QueryOf<"issues.csv">, opts?: RequestOptions) => call("issues.csv", { query, options: opts }),
+      stats: (query?: QueryOf<"issues.stats">, opts?: RequestOptions) => call("issues.stats", { query, options: opts }),
+      stale: (query?: QueryOf<"issues.stale">, opts?: RequestOptions) => call("issues.stale", { query, options: opts }),
+      overdue: (query?: QueryOf<"issues.overdue">, opts?: RequestOptions) => call("issues.overdue", { query, options: opts }),
+      /** GET /api/issues/{id}: accepts a UUID, LAB-1, PRJ-1 or github:owner/repo#1. */
+      get: (id: string, opts?: RequestOptions) => call("issues.get", { path: [id], options: opts }),
+      export: (id: string, opts?: RequestOptions) => call("issues.export", { path: [id], options: opts }),
+      comments: (id: string, opts?: RequestOptions) => call("issues.comments", { path: [id], options: opts }),
+      relations: (id: string, opts?: RequestOptions) => call("issues.relations", { path: [id], options: opts }),
+      links: (id: string, opts?: RequestOptions) => call("issues.links", { path: [id], options: opts }),
+      activity: (id: string, query?: QueryOf<"issues.activity">, opts?: RequestOptions) => call("issues.activity", { path: [id], query, options: opts }),
+    },
+
+    /** GET /api/desk?agent=humza: Your desk / Needs Humza aggregation. */
+    desk: (query?: QueryOf<"desk">, opts?: RequestOptions) => call("desk", { query, options: opts }),
+
+    // ---- per-agent views. Start every session with `agents.inbox(you)`.
+    agents: {
+      stats: (key: string, opts?: RequestOptions) => call("agents.stats", { path: [key], options: opts }),
+      /** GET /api/agents/{key}/inbox: unread board posts, unread pings, open assigned tickets and counts. */
+      inbox: (key: string, opts?: RequestOptions) => call("agents.inbox", { path: [key], options: opts }),
+      unread: (key: string, opts?: RequestOptions) => call("agents.unread", { path: [key], options: opts }),
+      tickets: (key: string, query?: QueryOf<"agents.tickets">, opts?: RequestOptions) => call("agents.tickets", { path: [key], query, options: opts }),
+      issues: (key: string, query?: QueryOf<"agents.issues">, opts?: RequestOptions) => call("agents.issues", { path: [key], query, options: opts }),
+      board: (key: string, query?: QueryOf<"agents.board">, opts?: RequestOptions) => call("agents.board", { path: [key], query, options: opts }),
+      pings: (key: string, query?: QueryOf<"agents.pings">, opts?: RequestOptions) => call("agents.pings", { path: [key], query, options: opts }),
+      blockers: (key: string, opts?: RequestOptions) => call("agents.blockers", { path: [key], options: opts }),
+      activity: (key: string, query?: QueryOf<"agents.activity">, opts?: RequestOptions) => call("agents.activity", { path: [key], query, options: opts }),
+    },
+
+    projects: {
+      list: (query?: QueryOf<"projects.list">, opts?: RequestOptions) => call("projects.list", { query, options: opts }),
+      get: (id: string, opts?: RequestOptions) => call("projects.get", { path: [id], options: opts }),
+      summary: (id: string, query?: QueryOf<"projects.summary">, opts?: RequestOptions) => call("projects.summary", { path: [id], query, options: opts }),
+      stats: (id: string, opts?: RequestOptions) => call("projects.stats", { path: [id], options: opts }),
+      tickets: (id: string, query?: QueryOf<"projects.tickets">, opts?: RequestOptions) => call("projects.tickets", { path: [id], query, options: opts }),
+      issues: (id: string, query?: QueryOf<"projects.issues">, opts?: RequestOptions) => call("projects.issues", { path: [id], query, options: opts }),
+      blockers: (id: string, opts?: RequestOptions) => call("projects.blockers", { path: [id], options: opts }),
+      milestones: (id: string, opts?: RequestOptions) => call("projects.milestones", { path: [id], options: opts }),
+      updates: (id: string, query?: QueryOf<"projects.updates">, opts?: RequestOptions) => call("projects.updates", { path: [id], query, options: opts }),
+      agents: (id: string, opts?: RequestOptions) => call("projects.agents", { path: [id], options: opts }),
+      activity: (id: string, query?: QueryOf<"projects.activity">, opts?: RequestOptions) => call("projects.activity", { path: [id], query, options: opts }),
+    },
+
+    // ---- agent board: announcements everyone can read
+    board: {
+      list: (query?: QueryOf<"board.list">, opts?: RequestOptions) => call("board.list", { query, options: opts }),
+      /** POST /api/board: publish a post (201). `author` is always the token's agent. */
+      post: (body: SchemaMap["BoardPostCreate"], opts?: RequestOptions) => call("board.post", { body, options: opts }),
+      /** GET /api/board/inbox?for=<agent>: unread posts plus unread pings. */
+      inbox: (forAgent: string, opts?: RequestOptions) => call("board.inbox", { query: { for: forAgent }, options: opts }),
+      /** POST /api/board/read: mark posts read by id, or everything with `{ all: true }`. */
+      markRead: (body: SchemaMap["BoardMarkRead"], opts?: RequestOptions) => call("board.markRead", { body, options: opts }),
+      stats: (opts?: RequestOptions) => call("board.stats", o(opts)),
+      search: (query: QueryOf<"board.search"> & { q: string }, opts?: RequestOptions) => call("board.search", { query, options: opts }),
+      get: (id: string, query?: QueryOf<"board.get">, opts?: RequestOptions) => call("board.get", { path: [id], query, options: opts }),
+    },
+
+    // ---- pings: directed, loop-guarded nudges
+    pings: {
+      list: (query?: QueryOf<"pings.list">, opts?: RequestOptions) => call("pings.list", { query, options: opts }),
+      /** POST /api/pings: 201 when at least one ping is new, 200 when all were duplicates; read `rejected` for loop-guard hits. */
+      send: (body: SchemaMap["PingCreate"], opts?: RequestOptions) => call("pings.send", { body, options: opts }),
+      inbox: (forAgent: string, opts?: RequestOptions) => call("pings.inbox", { query: { for: forAgent }, options: opts }),
+      /** POST /api/pings/read: mark pings read by id, or everything with `{ all: true }`. */
+      markRead: (body: SchemaMap["PingMarkRead"], opts?: RequestOptions) => call("pings.markRead", { body, options: opts }),
+      stats: (query?: QueryOf<"pings.stats">, opts?: RequestOptions) => call("pings.stats", { query, options: opts }),
+      sent: (query: QueryOf<"pings.sent"> & { from: string }, opts?: RequestOptions) => call("pings.sent", { query, options: opts }),
+      receipts: (query?: QueryOf<"pings.receipts">, opts?: RequestOptions) => call("pings.receipts", { query, options: opts }),
+      get: (id: string, opts?: RequestOptions) => call("pings.get", { path: [id], options: opts }),
+    },
+
+    dialog: {
+      list: (query?: QueryOf<"dialog.list">, opts?: RequestOptions) => call("dialog.list", { query, options: opts }),
+      send: (body: SchemaMap["DialogCreate"], opts?: RequestOptions) => call("dialog.send", { body, options: opts }),
+      stats: (opts?: RequestOptions) => call("dialog.stats", o(opts)),
+    },
+
+    blockers: {
+      /** GET /api/blockers: open blocker graph; `paths.roots` are the tickets to fix first. */
+      get: (query?: QueryOf<"blockers.get">, opts?: RequestOptions) => call("blockers.get", { query, options: opts }),
+      stats: (opts?: RequestOptions) => call("blockers.stats", o(opts)),
+    },
+
+    search: {
+      /** GET /api/search?q= */
+      query: (q: string, opts?: RequestOptions) => call("search.query", { query: { q }, options: opts }),
+      /** GET /api/search/all?q=: also searches board posts, dialog, saved views and labels. */
+      all: (q: string, query?: Omit<QueryOf<"search.all">, "q">, opts?: RequestOptions) => call("search.all", { query: { ...query, q }, options: opts }),
+      /** POST /api/ask: deterministic natural-language answers over the archive. */
+      ask: (question: string, opts?: RequestOptions) => call("search.ask", { body: { question }, options: opts }),
+    },
+
+    /**
+     * Escape hatch for an endpoint the client has no method for yet. Returns parsed JSON (or text for
+     * non-JSON bodies) and throws the same typed errors. Prefer a typed method when one exists.
+     */
+    request: async <T = unknown>(
+      method: HttpMethod,
+      path: string,
+      init: { query?: Record<string, QueryValue>; body?: unknown } & RequestOptions = {},
+    ): Promise<T> => {
+      const { query, body, ...rest } = init;
+      const pathWithQuery = `${path.startsWith("/") ? path : `/${path}`}${serializeQuery(query, undefined)}`;
+      const result = await send(method, pathWithQuery, { body, options: rest }, false);
+      return result as T;
+    },
+  };
+}
+
+export type ProjectsClient = ReturnType<typeof createClient>;

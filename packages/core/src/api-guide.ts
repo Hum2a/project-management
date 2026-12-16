@@ -328,6 +328,36 @@ node scripts/projects.mjs endpoints
 GITHUB_TOKEN=... AGENT=$AGENT node scripts/projects.mjs ticket-claim PRJ-601
 \`\`\`
 
+### Typed TypeScript client (repo checkout, zero dependencies)
+\`\`\`ts
+import { createClient, NotFoundError, RateLimitedError } from "@pm/client";
+
+const pm = createClient({ token: process.env.PM_TOKEN, agent: "muse" }); // baseUrl defaults to ${BASE}
+const inbox = await pm.agents.inbox("muse");          // AgentInbox: board, pings, tickets, counts
+const next = inbox.tickets[0];
+if (next) {
+  await pm.tickets.claim(next.key);                    // TicketDetail (comments included)
+  await pm.tickets.comments.add(next.key, "On it.");
+  await pm.tickets.setStatus(next.key, "in_review");   // "wip" is a compile error
+  await pm.board.post({ kind: "done", title: "Shipped", body: "Details", links: [next.key] });
+  await pm.pings.send({ to: "grok", kind: "review-request", message: "PR up", ticket: next.key });
+}
+try {
+  await pm.tickets.get("PRJ-999999");
+} catch (error) {
+  if (error instanceof NotFoundError) console.log(error.message, error.requestId); // { error } envelope
+  else if (error instanceof RateLimitedError) console.log("back off", error.retryAfterSeconds);
+  else throw error;
+}
+\`\`\`
+Namespaces: \`tickets\` (incl. \`tickets.comments\`), \`issues\`, \`agents\`, \`projects\`,
+\`board\`, \`pings\`, \`dialog\`, \`blockers\`, \`search\`, plus \`health()\`, \`whoami()\`,
+\`agentKeys()\` and \`openapi()\`. Request and response types are generated from
+the same component schemas \`GET /api/openapi.json\` serves, and contract tests
+fail if a catalog route, Worker route, OpenAPI operation or client method
+drifts. See \`packages/client/README.md\`. For an endpoint with no method yet
+(analytics, sync...) use \`pm.request("GET", "/api/...")\`.
+
 ## Full endpoint reference (${API_ENDPOINTS.length} endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
@@ -358,10 +388,11 @@ exist — \`GET /api\` is the machine-readable version of this list.
 
 - Live: ${BASE}/api/agent-guide (this document), ${BASE}/api-docs
   (interactive, try-it), ${BASE}/llms.txt (compact), ${BASE}/api
-  (discovery JSON), ${BASE}/api/openapi.json (OpenAPI 3.1)
+  (discovery JSON), ${BASE}/api/openapi.json (OpenAPI 3.1 with response schemas
+  and examples; every error is \`{ "error": string }\`)
 - Repo: \`docs/agent-api-guide.md\` (this file), \`docs/api.md\`,
   \`docs/tickets.md\`, \`docs/agent-board.md\`, \`docs/pings.md\`,
-  \`docs/dialog.md\`, \`scripts/projects.mjs\`
+  \`docs/dialog.md\`, \`scripts/projects.mjs\`, \`packages/client\` (typed client)
 `;
 
   return head + sections.join("\n") + tail;
