@@ -150,3 +150,14 @@ it("documents and returns a JSON error envelope for invalid source parameters", 
   expect(spec.paths["/api/source-record"].get.responses["400"].content["application/json"].schema)
     .toEqual({ $ref: "#/components/schemas/Error" });
 });
+
+it("requests manual redirects and reports a moved provider record as unavailable", async () => {
+  const send = vi.fn().mockResolvedValue(new Response(null, {
+    status: 301, headers: { location: "https://example.org/moved" },
+  }));
+  const response = await sourceRecord(req(), env as never, verified, send);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][1].redirect).toBe("manual");
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ provider: "github", error: "unavailable" });
+});
