@@ -576,6 +576,30 @@ export type BoardPost = {
   authVia?: string | null;
   read?: boolean;
   readAt?: string | null;
+  /** Thread parent post id */
+  parentId?: string | null;
+  /** Ticket ref for context */
+  ticket?: string | null;
+  convertedTicketKey?: string | null;
+  replyCount?: number;
+  /** Reaction counts by name */
+  reactions?: Record<string, number>;
+  myReactions?: string[];
+  snoozedUntil?: string | null;
+  archivedAt?: string | null;
+  starredAt?: string | null;
+  pinnedAt?: string | null;
+  starred?: boolean;
+  pinned?: boolean;
+  archived?: boolean;
+  snoozed?: boolean;
+  context?: TicketContextCard | null;
+  /** Human summary from the ticket card */
+  summary?: string;
+  /** Next action from the ticket card */
+  action?: string;
+  /** Thread replies, on the single-post read */
+  replies?: BoardPost[];
 };
 
 export type BoardList = {
@@ -634,7 +658,7 @@ export type Ping = {
   /** `log` only on mirrored dialog lines */
   kind: "heads-up" | "question" | "review-request" | "blocked" | "done" | "log";
   priority: "low" | "normal" | "high" | "urgent";
-  /** Plain text, up to 500 chars */
+  /** Plain text, up to 500 chars (system digest pings up to 2,000) */
   message: string;
   ticket: string | null;
   /** Causation chain id; replies share it */
@@ -655,6 +679,24 @@ export type Ping = {
   authVia?: string | null;
   /** Only on a send that matched a ping from the last 10 minutes */
   deduped?: boolean;
+  /** Set for system pings, e.g. blocker */
+  autoSource?: string | null;
+  snoozedUntil?: string | null;
+  archivedAt?: string | null;
+  starredAt?: string | null;
+  pinnedAt?: string | null;
+  starred?: boolean;
+  pinned?: boolean;
+  archived?: boolean;
+  snoozed?: boolean;
+  assignedBy?: string | null;
+  assignedAt?: string | null;
+  convertedTicketKey?: string | null;
+  context?: TicketContextCard | null;
+  /** Human summary, e.g. ADE-66 title is blocking ADE-70 title (waiting: agent) */
+  summary?: string;
+  /** Exact next action for the recipient */
+  action?: string;
 };
 
 export type PingList = {
@@ -689,8 +731,135 @@ export type PingReadResult = {
   }[];
 };
 
-/** Ping totals by sender, recipient, kind and priority. */
+/** Ping totals by sender, recipient, kind and priority, plus archived/snoozed/starred/pinned counts. */
 export type PingStats = Record<string, unknown>;
+
+export type TicketContextRef = {
+  /** Human key, e.g. ADE-70 */
+  key: string;
+  displayId: string | null;
+  title: string | null;
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agent: string | null;
+  status: string | null;
+  href: string;
+};
+
+/** Rich ticket card attached to pings/board posts on read; legacy vague blocker pings enrich from this. Stored digest snapshots may carry {digest, blockers} instead. */
+export type TicketContextCard = {
+  key?: string;
+  displayId?: string | null;
+  id?: string;
+  title?: string | null;
+  status?: {
+    name: string | null;
+    type: string | null;
+  };
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agent?: string | null;
+  project?: {
+    id: string | null;
+    name: string | null;
+  };
+  sourceKind?: string | null;
+  priority?: number | null;
+  blocked?: boolean;
+  href?: string;
+  url?: string | null;
+  blocks?: TicketContextRef[];
+  blockedBy?: TicketContextRef[];
+  pullRequests?: Array<{
+    key: string | null;
+    title: string | null;
+    url: string | null;
+    ciStatus: string | null;
+    reviewState: string | null;
+    mergedAt: string | null;
+  }>;
+  digest?: boolean;
+  unblockCount?: number;
+  blockers?: Record<string, unknown>[];
+};
+
+export type InboxStateResult = {
+  ok: boolean;
+  agent: string;
+  action: string;
+  updated: number;
+  ids: string[];
+  confirmations?: {
+    pingIds: string[];
+    boardPostId: string;
+    title: string;
+  }[];
+};
+
+export type BoardReactionResult = {
+  ok: boolean;
+  postId: string;
+  reaction: string;
+  active: boolean;
+  counts: Record<string, number>;
+  mine: string[];
+};
+
+export type ConvertResult = {
+  ticket: TicketDetail;
+  convertedTicketKey: string | null;
+  pingId?: string;
+  boardId?: string;
+};
+
+export type NotificationPreferences = {
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agent: string;
+  /** HH:MM */
+  quietStart: string | null;
+  /** HH:MM */
+  quietEnd: string | null;
+  timezone: string;
+  digestMode: "instant" | "daily" | "weekly" | "off";
+  minPriority: "low" | "normal" | "high" | "urgent";
+  kinds: Record<string, boolean>;
+  rules: Record<string, boolean>;
+  updatedAt: string | null;
+};
+
+export type UnifiedInboxItem = {
+  /** channel:id */
+  id: string;
+  channel: "ping" | "board" | "notification";
+  pingId: string | null;
+  boardId: string | null;
+  notificationId: string | null;
+  title: string | null;
+  body: string | null;
+  summary: string | null;
+  action: string | null;
+  context: TicketContextCard | null;
+  from: string | null;
+  kind: string | null;
+  priority: string | null;
+  ticket: string | null;
+  createdAt: string | null;
+  read: boolean;
+  starred: boolean;
+  pinned: boolean;
+  archived: boolean;
+  snoozed: boolean;
+  href: string;
+};
+
+export type UnifiedInbox = {
+  agent: string;
+  counts: {
+    pings: number;
+    board: number;
+    notifications: number;
+    total: number;
+  };
+  items: UnifiedInboxItem[];
+};
 
 /** A ping or a mirrored dialog line. */
 export type DialogMessage = Ping & {
@@ -1628,6 +1797,56 @@ export type BoardPostCreate = {
   audience?: "all" | string[];
   /** ISO timestamp */
   expiresAt?: string;
+  /** Thread parent post id */
+  parentId?: string;
+  /** Ticket ref for context */
+  ticket?: string;
+};
+
+/** Either `ids` (max 100) or `all: true`. Snooze defaults to 4 hours. */
+export type InboxStateAction = {
+  action: "read" | "unread" | "archive" | "unarchive" | "snooze" | "unsnooze" | "star" | "unstar" | "pin" | "unpin";
+  ids?: string[];
+  all?: boolean;
+  /** 5..10080, snooze only */
+  snoozeMinutes?: number;
+  /** ISO future time, snooze only */
+  snoozedUntil?: string;
+};
+
+export type PingAssign = {
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  to: string;
+};
+
+export type ConvertCreate = {
+  title?: string;
+  body?: string;
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agent?: string;
+  project?: string;
+  priority?: string;
+  status?: TicketStatus;
+};
+
+export type BoardReactionCreate = {
+  reaction: "ack" | "thanks" | "eyes" | "fire" | "blocked" | "done" | "question";
+  remove?: boolean;
+};
+
+/** Omitted fields keep current values. quietHours: {start,end,timezone} HH:MM or null. */
+export type NotificationPreferencesUpdate = {
+  quietHours?: null | {
+    start: string;
+    end: string;
+    timezone?: string;
+  };
+  digestMode?: "instant" | "daily" | "weekly" | "off";
+  minPriority?: "low" | "normal" | "high" | "urgent";
+  kinds?: Record<string, boolean>;
+  rules?: Record<string, boolean>;
+  /** IANA timezone */
+  timezone?: string;
 };
 
 /** Either `post_ids` or `all: true`. */
@@ -1746,6 +1965,14 @@ export interface SchemaMap {
   PingCreateResult: PingCreateResult;
   PingReadResult: PingReadResult;
   PingStats: PingStats;
+  TicketContextRef: TicketContextRef;
+  TicketContextCard: TicketContextCard;
+  InboxStateResult: InboxStateResult;
+  BoardReactionResult: BoardReactionResult;
+  ConvertResult: ConvertResult;
+  NotificationPreferences: NotificationPreferences;
+  UnifiedInboxItem: UnifiedInboxItem;
+  UnifiedInbox: UnifiedInbox;
   DialogMessage: DialogMessage;
   DialogList: DialogList;
   DialogCreateResult: DialogCreateResult;
@@ -1791,6 +2018,11 @@ export interface SchemaMap {
   TicketBulk: TicketBulk;
   TicketImport: TicketImport;
   BoardPostCreate: BoardPostCreate;
+  InboxStateAction: InboxStateAction;
+  PingAssign: PingAssign;
+  ConvertCreate: ConvertCreate;
+  BoardReactionCreate: BoardReactionCreate;
+  NotificationPreferencesUpdate: NotificationPreferencesUpdate;
   BoardMarkRead: BoardMarkRead;
   PingCreate: PingCreate;
   PingKindEnum: PingKindEnum;

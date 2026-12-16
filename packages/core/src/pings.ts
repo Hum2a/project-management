@@ -1,4 +1,5 @@
 import { BOARD_AGENTS, boardAgentKey, type BoardResult } from "./board.ts";
+import { parseInboxSort, parseInboxState, ticketHref, ticketRefParts, type InboxSort, type InboxState } from "./inbox.ts";
 
 /**
  * Agent-to-agent pings: short, actionable notifications through Projects.
@@ -40,6 +41,8 @@ export const PING_LIMITS = {
   cyclePer10Min: 8,
   breakerPauseMinutes: 30,
   inboxUnreadCap: 50,
+  /** System (auto) pings may carry a rich digest; manual pings stay short. */
+  autoMessage: 2000,
   defaultTtlHours: 24 * 7,
   maxTtlHours: 24 * 30,
   minTtlHours: 1,
@@ -52,10 +55,10 @@ export interface PingDraft {
   sender: string;
   recipients: string[];
   broadcast: boolean;
-  kind: PingKind;
-  priority: PingPriority;
+  kind?: PingKind;
+  priority?: PingPriority;
   message: string;
-  ticket: string | null;
+  ticket?: string | null;
   replyTo: string | null;
   expiresAt: string;
 }
@@ -65,6 +68,16 @@ export interface PingListQuery {
   sender: string | null;
   unread: boolean;
   limit: number;
+  kind?: PingKind | null;
+  priority?: PingPriority | null;
+  /** Free-text search over message, ticket ref and sender/recipient. */
+  q?: string | null;
+  ticket?: string | null;
+  autoSource?: string | null;
+  state?: InboxState;
+  sort?: InboxSort;
+  /** Include the rich ticket context card per ping (default true). */
+  context?: boolean;
 }
 
 export function parsePingCreate(input: unknown, tokenAgent: string, nowMs = Date.now()): BoardResult<PingDraft> {
@@ -158,6 +171,14 @@ export function parsePingListQuery(input: {
   from?: string | null;
   unread?: string | null;
   limit?: string | null;
+  kind?: string | null;
+  priority?: string | null;
+  q?: string | null;
+  ticket?: string | null;
+  autoSource?: string | null;
+  state?: string | null;
+  sort?: string | null;
+  context?: string | null;
 }): BoardResult<PingListQuery> {
   const viewerRaw = input.for?.trim() ?? "";
   const viewer = viewerRaw ? boardAgentKey(viewerRaw) : null;
@@ -180,7 +201,42 @@ export function parsePingListQuery(input: {
     limit = Math.min(PING_LIMITS.listMax, Number(limitRaw));
     if (limit < 1) return { ok: false, status: 400, error: "invalid limit" };
   }
-  return { ok: true, value: { viewer, sender, unread, limit } };
+  const kindRaw = input.kind?.trim() ?? "";
+  if (kindRaw && !PING_KINDS.includes(kindRaw as PingKind)) return { ok: false, status: 400, error: "invalid kind" };
+  const priorityRaw = input.priority?.trim() ?? "";
+  if (priorityRaw && !PING_PRIORITIES.includes(priorityRaw as PingPriority)) {
+    return { ok: false, status: 400, error: "invalid priority" };
+  }
+  const q = input.q?.trim().slice(0, 200) || null;
+  const ticket = input.ticket?.trim().slice(0, PING_LIMITS.ticketLength) || null;
+  const autoSourceRaw = input.autoSource?.trim() ?? "";
+  if (autoSourceRaw && !/^[a-z0-9][a-z0-9_-]{0,39}$/.test(autoSourceRaw)) {
+    return { ok: false, status: 400, error: "invalid autoSource" };
+  }
+  const state = parseInboxState(input.state);
+  if (!state.ok) return state;
+  if ((state.value === "unread" || state.value === "read" || state.value === "snoozed" ||
+      state.value === "archived" || state.value === "starred" || state.value === "pinned") && !viewer) {
+    return { ok: false, status: 400, error: `state=${state.value} requires for` };
+  }
+  const sort = parseInboxSort(input.sort);
+  if (!sort.ok) return sort;
+  const contextRaw = input.context?.trim() ?? "";
+  if (contextRaw && !["0", "1", "true", "false"].includes(contextRaw)) {
+    return { ok: false, status: 400, error: "invalid context" };
+  }
+  return {
+    ok: true,
+    value: {
+      viewer, sender, unread, limit,
+      kind: kindRaw ? (kindRaw as PingKind) : null,
+      priority: priorityRaw ? (priorityRaw as PingPriority) : null,
+      q, ticket, autoSource: autoSourceRaw || null,
+      state: unread && state.value === "active" ? "unread" : state.value,
+      sort: sort.value,
+      context: contextRaw !== "0" && contextRaw !== "false",
+    },
+  };
 }
 
 export interface PingMarkReadRequest {
@@ -282,9 +338,9 @@ export interface PingReceiptInput {
   id: string;
   from: string;
   to: string;
-  kind: string;
+  kind?: string;
   message: string;
-  ticket: string | null;
+  ticket?: string | null;
   createdAt: string;
   readAt: string | null;
   record?: string | null;
@@ -360,14 +416,27 @@ export const BLOCKER_PING_MAX_LISTED = 8;
 
 export interface BlockerPingBlocked {
   id: string;
+  /** Human key (ADE-70), never the raw display id (linear:ADE-70). */
   key: string;
   title: string | null;
+  /** Who is waiting on this blocked ticket, when known. */
+  agent?: string | null;
+  status?: string | null;
+  project?: string | null;
+  href?: string | null;
+  url?: string | null;
 }
 
 export interface BlockerPingTarget {
   blockerId: string;
+  /** Human key (ADE-66); blockerDisplayId keeps linear:ADE-66 for links. */
   blockerKey: string;
+  blockerDisplayId?: string | null;
   blockerTitle: string | null;
+  blockerStatus?: string | null;
+  blockerProject?: string | null;
+  blockerHref?: string | null;
+  blockerUrl?: string | null;
   agent: string;
   blocked: BlockerPingBlocked[];
 }
@@ -400,32 +469,124 @@ export function blockerPingSender(recipient: string): string {
   return recipient === "humza" ? "muse" : "humza";
 }
 
-/** Short actionable message naming the blocker ticket and the work it holds up. */
-export function blockerPingMessage(target: Pick<BlockerPingTarget, "blockerKey" | "blocked">): string {
+function shortTitle(title: string | null | undefined, max = 72): string {
+  const flat = (title ?? "").replace(/\s+/g, " ").trim();
+  if (!flat) return "";
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+function ticketLabel(key: string, title: string | null | undefined): string {
+  const cleanKey = ticketRefParts(key)?.key ?? key;
+  const label = shortTitle(title);
+  return label ? `${cleanKey} “${label}”` : cleanKey;
+}
+
+function metaSuffix(parts: readonly (string | null | undefined)[]): string {
+  const kept = parts.map((part) => part?.trim()).filter(Boolean);
+  return kept.length > 0 ? ` (${kept.join(" · ")})` : "";
+}
+
+/** Priority scales with how much work one ticket unblocks (PRJ-698). */
+export function blockerPingPriority(blockedCount: number): PingPriority {
+  if (blockedCount >= 5) return "urgent";
+  if (blockedCount >= 2) return "high";
+  return "normal";
+}
+
+/**
+ * Rich, actionable blocker message (PRJ-698): proper keys and titles, what
+ * is waiting and who owns it, why it matters, the exact action needed, and
+ * a link. Replaces the vague "Your ticket linear:ADE-66 is blocking 1 open
+ * ticket: linear:ADE-70" that left humza guessing.
+ */
+export function blockerPingMessage(target: BlockerPingTarget): string {
+  const blockerKey = ticketRefParts(target.blockerKey)?.key ?? target.blockerKey;
   if (target.blocked.length === 0) {
-    return `Your ticket ${target.blockerKey} is not blocking any open tickets.`.slice(0, PING_LIMITS.message);
+    return `Action check: ${ticketLabel(blockerKey, target.blockerTitle)} is not blocking any open tickets right now.`.slice(0, PING_LIMITS.autoMessage);
   }
-  const keys = [...new Set(target.blocked.map((item) => item.key).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const count = keys.length;
-  const noun = count === 1 ? "open ticket" : "open tickets";
-  const head = `Your ticket ${target.blockerKey} is blocking ${count} ${noun}: `;
-  const tail = ". Unblocking it clears work for others.";
-  const budget = Math.max(0, PING_LIMITS.message - head.length - tail.length);
+  const blocked = target.blocked.slice().sort((a, b) => a.key.localeCompare(b.key));
+  const count = blocked.length;
+  const noun = count === 1 ? "ticket" : "tickets";
+  const head =
+    `Action needed: your ticket ${ticketLabel(blockerKey, target.blockerTitle)}` +
+    `${metaSuffix([target.blockerStatus, target.blockerProject])} is blocking ${count} open ${noun} waiting on it: `;
+  const action =
+    ` Finish, close or reassign ${blockerKey} — or reply here with what you need — so the waiting work can move.`;
+  const href = target.blockerHref ?? ticketHref(target.blockerDisplayId ?? target.blockerKey);
+  const link = href ? ` Open it: ${href.startsWith("http") ? href : `https://projects.humza.website${href}`}` : "";
+  const tail = `.${action}${link}`;
+  const budget = Math.max(0, PING_LIMITS.autoMessage - head.length - tail.length);
   const listed: string[] = [];
   let used = 0;
   let remaining = 0;
-  for (let index = 0; index < keys.length; index += 1) {
-    const key = keys[index] ?? "";
-    const suffix = index === keys.length - 1 ? "" : ", ";
-    if (used + key.length + suffix.length > budget) {
-      remaining = keys.length - index;
+  for (let index = 0; index < blocked.length; index += 1) {
+    if (listed.length >= BLOCKER_PING_MAX_LISTED) { remaining = blocked.length - index; break; }
+    const item = blocked[index]!;
+    const label = ticketLabel(item.key, item.title) +
+      metaSuffix([item.agent && item.agent !== target.agent ? `waiting: ${item.agent}` : null, item.status, item.project]);
+    const suffix = index === blocked.length - 1 ? "" : "; ";
+    if (used + label.length + suffix.length > budget) {
+      remaining = blocked.length - index;
       break;
     }
-    listed.push(key);
-    used += key.length + suffix.length;
+    listed.push(label);
+    used += label.length + suffix.length;
   }
-  const more = remaining > 0 ? `${listed.length > 0 ? ", " : ""}+${remaining} more` : "";
-  return `${head}${listed.join(", ")}${more}${tail}`.slice(0, PING_LIMITS.message);
+  const more = remaining > 0 ? `${listed.length > 0 ? "; " : ""}+${remaining} more (see Blockers)` : "";
+  return `${head}${listed.join("; ")}${more}${tail}`.slice(0, PING_LIMITS.autoMessage);
+}
+
+/**
+ * One digest ping per recipient for a whole sweep (PRJ-698): when several
+ * of an agent's tickets newly block work, they get a single ranked digest
+ * instead of one vague ping per blocker. Ranked by unblock count so the
+ * highest-leverage ticket is first.
+ */
+export function blockerDigestMessage(targets: readonly BlockerPingTarget[]): string {
+  const ranked = targets.slice().sort(
+    (a, b) => b.blocked.length - a.blocked.length || a.blockerKey.localeCompare(b.blockerKey),
+  );
+  const totalBlocked = ranked.reduce((sum, target) => sum + target.blocked.length, 0);
+  const head =
+    `Action needed: ${ranked.length} of your tickets are blocking ${totalBlocked} open ` +
+    `${totalBlocked === 1 ? "ticket" : "tickets"}. Biggest unblock first:\n`;
+  const tail = "\nFinish, close or reassign these — or reply with what you need — so the waiting work can move. Full graph: https://projects.humza.website/blockers";
+  const budget = Math.max(0, PING_LIMITS.autoMessage - head.length - tail.length);
+  const lines: string[] = [];
+  let used = 0;
+  let remaining = 0;
+  for (let index = 0; index < ranked.length; index += 1) {
+    const target = ranked[index]!;
+    const blockedKeys = target.blocked.slice().sort((a, b) => a.key.localeCompare(b.key));
+    const first = blockedKeys[0];
+    const waiting = first
+      ? `blocks ${ticketLabel(first.key, first.title)}${blockedKeys.length > 1 ? ` +${blockedKeys.length - 1} more` : ""}`
+      : "blocks open work";
+    const href = target.blockerHref ?? ticketHref(target.blockerDisplayId ?? target.blockerKey);
+    const link = href ? ` ${href.startsWith("http") ? href : `https://projects.humza.website${href}`}` : "";
+    const line = `${index + 1}. ${ticketLabel(target.blockerKey, target.blockerTitle)}${metaSuffix([target.blockerStatus, target.blockerProject])} — ${waiting}.${link}`;
+    if (used + line.length + 1 > budget) {
+      remaining = ranked.length - index;
+      break;
+    }
+    lines.push(line);
+    used += line.length + 1;
+  }
+  const more = remaining > 0 ? `\n+${remaining} more blocking tickets in the full graph.` : "";
+  return `${head}${lines.join("\n")}${more}${tail}`.slice(0, PING_LIMITS.autoMessage);
+}
+
+/** Group planned blocker pings by recipient for digest coalescing. */
+export function groupBlockerTargetsByRecipient(
+  targets: readonly BlockerPingTarget[],
+): Map<string, BlockerPingTarget[]> {
+  const grouped = new Map<string, BlockerPingTarget[]>();
+  for (const target of targets) {
+    const list = grouped.get(target.agent) ?? [];
+    list.push(target);
+    grouped.set(target.agent, list);
+  }
+  return grouped;
 }
 
 function blockerStateKey(blockerId: string, recipient: string): string {
@@ -483,6 +644,6 @@ export function planBlockerPings(
     if (!currentKeys.has(key)) clear.push({ blockerIssueId: state.blockerIssueId, recipient: state.recipient });
   }
 
-  send.sort((a, b) => a.blockerKey.localeCompare(b.blockerKey) || a.agent.localeCompare(b.agent));
+  send.sort((a, b) => a.agent.localeCompare(b.agent) || b.blocked.length - a.blocked.length || a.blockerKey.localeCompare(b.blockerKey));
   return { send, update, clear };
 }

@@ -12,6 +12,7 @@ import { draftColumn } from "./draft.ts";
 import { canonicalAgentKey, compareDecisionItems, pullBucket } from "@pm/core";
 import type { Sql } from "./db.ts";
 import { nullableNum, num, text } from "./db.ts";
+import { enrichWithTicketContext } from "./inbox.ts";
 
 type Row = Record<string, unknown>;
 
@@ -138,17 +139,23 @@ export async function desk(sql: Sql, agent: string) {
       WHERE ${sql.unsafe(OPEN)} AND i.blocked AND lower(coalesce(i.agent_key, '')) = ${agent}
       ORDER BY i.updated_at DESC NULLS LAST LIMIT 25`,
     sql`SELECT count(*)::int AS count FROM issues i WHERE ${sql.unsafe(OPEN)} AND i.blocked`,
-    sql`SELECT id, sender, kind, priority, message, ticket, created_at, read_at
+    sql`SELECT id, sender, kind, priority, message, ticket, created_at, read_at,
+        auto_source, snoozed_until, archived_at, starred_at, pinned_at, context
       FROM agent_pings
       WHERE recipient = ${agent} AND record = 'ping' AND read_at IS NULL AND expires_at > now()
-      ORDER BY created_at DESC LIMIT 50`,
-    sql`SELECT p.id, p.author, p.kind, p.title, p.body, p.links, p.audience_all, p.audience, p.created_at
+        AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= now())
+      ORDER BY (pinned_at IS NULL) ASC, (starred_at IS NULL) ASC,
+        CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END ASC,
+        created_at DESC LIMIT 50`,
+    sql`SELECT p.id, p.author, p.kind, p.title, p.body, p.links, p.audience_all, p.audience, p.created_at,
+        p.ticket, p.parent_id, r.snoozed_until, r.archived_at, r.starred_at, r.pinned_at
       FROM agent_board_posts p
       LEFT JOIN agent_board_reads r ON r.post_id = p.id AND r.agent = ${agent}
       WHERE (p.expires_at IS NULL OR p.expires_at > now()) AND r.read_at IS NULL
+        AND r.archived_at IS NULL AND (r.snoozed_until IS NULL OR r.snoozed_until <= now())
         AND p.author <> ${agent}
         AND (p.audience @> ${audience}::jsonb OR p.title ILIKE ${mention} OR p.body ILIKE ${mention})
-      ORDER BY p.created_at DESC LIMIT 50`,
+      ORDER BY (r.pinned_at IS NULL) ASC, (r.starred_at IS NULL) ASC, p.created_at DESC LIMIT 50`,
     sql`SELECT c.id, c.body, c.user_name, c.author_agent, c.created_at,
         i.id AS issue_id, i.identifier, i.display_id, i.source_kind, i.title AS issue_title,
         pr.name AS project_name
@@ -209,26 +216,34 @@ export async function desk(sql: Sql, agent: string) {
     .filter((row) => !["success", "passed", "pending", "queued", "in_progress", "neutral", "skipped"].includes(text(row.conclusion) ?? ""))
     .map((row) => ({ repo: text(row.repo) ?? "", conclusion: text(row.conclusion) ?? "unknown", recordedAt: text(row.recorded_at), href: "/ci" }));
 
-  const pings = pingRows.map((row) => ({
+  const pings = await enrichWithTicketContext(sql, pingRows.map((row) => ({
     id: String(row.id),
     from: text(row.sender),
-    kind: text(row.kind),
+    kind: text(row.kind) ?? "heads-up",
     priority: text(row.priority),
-    message: excerpt(text(row.message), 500),
+    message: excerpt(text(row.message), 1000),
     ticket: text(row.ticket),
+    autoSource: text(row.auto_source),
+    starred: text(row.starred_at) != null,
+    pinned: text(row.pinned_at) != null,
+    context: row.context && typeof row.context === "object" ? (row.context as Record<string, unknown>) : null,
     createdAt: text(row.created_at),
-  }));
-  const board = boardRows.map((row) => ({
+  })));
+  const board = await enrichWithTicketContext(sql, boardRows.map((row) => ({
     id: String(row.id),
     author: text(row.author),
-    kind: text(row.kind),
+    kind: text(row.kind) ?? "update",
     title: text(row.title),
     body: excerpt(text(row.body)),
     links: Array.isArray(row.links) ? row.links.filter((link): link is string => typeof link === "string") : [],
+    ticket: text(row.ticket),
+    parentId: text(row.parent_id),
+    starred: text(row.starred_at) != null,
+    pinned: text(row.pinned_at) != null,
     targeted: Array.isArray(row.audience) && row.audience.includes(agent),
     createdAt: text(row.created_at),
     href: "/board",
-  }));
+  })));
   const mentions = commentRows.map((row) => {
     const ref = text(row.display_id) ?? text(row.identifier) ?? String(row.issue_id);
     return {
@@ -259,8 +274,14 @@ export async function desk(sql: Sql, agent: string) {
     ...pings.map((ping) => ({
       id: `ping:${ping.id}`,
       channel: "ping" as const,
-      title: `${ping.kind ?? "Ping"} from ${ping.from ?? "an agent"}`,
-      body: ping.message,
+      title: ping.summary ?? `${ping.kind ?? "Ping"} from ${ping.from ?? "an agent"}`,
+      body: ping.action ? `${ping.message ?? ""} ${ping.action}`.trim() : ping.message,
+      summary: ping.summary ?? null,
+      action: ping.action ?? null,
+      context: ping.context ?? null,
+      priority: ping.priority,
+      starred: ping.starred,
+      pinned: ping.pinned,
       from: ping.from,
       createdAt: ping.createdAt,
       unread: true,
@@ -275,6 +296,12 @@ export async function desk(sql: Sql, agent: string) {
       channel: "board" as const,
       title: post.title ?? "Board post",
       body: post.body,
+      summary: post.summary ?? null,
+      action: post.action ?? null,
+      context: post.context ?? null,
+      priority: null as string | null,
+      starred: post.starred,
+      pinned: post.pinned,
       from: post.author,
       createdAt: post.createdAt,
       unread: true,
@@ -295,6 +322,12 @@ export async function desk(sql: Sql, agent: string) {
       ticketRef: mentionItem.ticketRef,
       projectName: mentionItem.projectName,
       href: mentionItem.href,
+      summary: null as string | null,
+      action: null as string | null,
+      context: null as Record<string, unknown> | null,
+      priority: null as string | null,
+      starred: false,
+      pinned: false,
       pingId: null as string | null,
       boardId: null as string | null,
     })),
@@ -309,6 +342,12 @@ export async function desk(sql: Sql, agent: string) {
       ticketRef: message.ticket,
       projectName: null as string | null,
       href: "/dialog",
+      summary: null as string | null,
+      action: null as string | null,
+      context: null as Record<string, unknown> | null,
+      priority: null as string | null,
+      starred: false,
+      pinned: false,
       pingId: null as string | null,
       boardId: null as string | null,
     })),
@@ -323,10 +362,20 @@ export async function desk(sql: Sql, agent: string) {
       ticketRef: issue.displayId ?? issue.identifier,
       projectName: issue.projectName,
       href: issue.href,
+      summary: null as string | null,
+      action: null as string | null,
+      context: null as Record<string, unknown> | null,
+      priority: null as string | null,
+      starred: false,
+      pinned: false,
       pingId: null as string | null,
       boardId: null as string | null,
     })),
-  ].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+  ].sort((a, b) =>
+    Number(b.pinned) - Number(a.pinned) ||
+    Number(b.starred) - Number(a.starred) ||
+    Number(b.unread) - Number(a.unread) ||
+    (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
 
   const waitingOnYou = waitingRows.map(issueItem);
   const yourBlocked = yourBlockedRows.map(issueItem);

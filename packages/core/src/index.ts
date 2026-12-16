@@ -177,8 +177,11 @@ export {
   PING_KINDS,
   PING_LIMITS,
   PING_PRIORITIES,
+  blockerDigestMessage,
   blockerPingMessage,
+  blockerPingPriority,
   blockerPingSender,
+  groupBlockerTargetsByRecipient,
   evaluatePingGuard,
   parsePingCreate,
   parsePingListQuery,
@@ -205,6 +208,37 @@ export type {
   PingReceiptDraft,
   PingReceiptInput,
 } from "./pings.ts";
+export {
+  BOARD_REACTIONS,
+  DIGEST_MODES,
+  INBOX_ACTIONS,
+  INBOX_BULK_MAX,
+  INBOX_SORTS,
+  INBOX_STATES,
+  PREFERENCE_PRIORITIES,
+  defaultNotificationPreferences,
+  deliveryDecision,
+  inQuietHours,
+  parseBoardReaction,
+  parseInboxSort,
+  parseInboxState,
+  parseInboxStateAction,
+  parseNotificationPreferences,
+  ticketHref,
+  ticketRefParts,
+} from "./inbox.ts";
+export type {
+  BoardReaction,
+  DeliveryDecision,
+  DigestMode,
+  InboxAction,
+  InboxSort,
+  InboxState,
+  InboxStateRequest,
+  NotificationPreferences,
+  PreferencePriority,
+  TicketRefParts,
+} from "./inbox.ts";
 export { CHANGE_TYPES, CHANGES_LIMITS, classifyChange, decodeChangeCursor, encodeChangeCursor, pageChanges, parseChangesQuery } from "./changes.ts";
 export type { ChangeAction, ChangeCursor, ChangeItem, ChangeType, ChangesPage, ChangesQuery, ChangesQueryResult } from "./changes.ts";
 export { DIALOG_DEFAULT_CHANNEL, DIALOG_LIMITS, parseDialogCreate, parseDialogListQuery } from "./dialog.ts";

@@ -28,9 +28,14 @@
  *   node scripts/projects.mjs board [--agent muse] [--kind done] [--limit 20]
  *   node scripts/projects.mjs board-post "Title" "Body" [--kind done] [--audience all|grok,dot]
  *   node scripts/projects.mjs board-read --all | --ids id1,id2
- *   node scripts/projects.mjs pings [--for muse] [--from grok] [--unread] | pings --all [--limit 8]
+ *   node scripts/projects.mjs pings [--for muse] [--from grok] [--unread] [--kind blocked] [--q text] [--ticket ADE-66] [--state starred] [--sort priority]
  *   node scripts/projects.mjs ping grok "Message" [--kind question] [--ticket PRJ-1]
  *   node scripts/projects.mjs pings-read --all | --ids id1,id2
+ *   node scripts/projects.mjs inbox-unified muse [--channel ping] [--q text] [--state unread] [--sort priority]
+ *   node scripts/projects.mjs pings-state snooze --ids id1,id2 [--minutes 240] | board-state archive --all
+ *   node scripts/projects.mjs ping-assign <pingId> grok | ping-convert <pingId> [--agent grok] [--project x]
+ *   node scripts/projects.mjs board-convert <postId> | board-react <postId> ack [--remove] | board-reply <postId> "Body"
+ *   node scripts/projects.mjs prefs muse | prefs-set muse --digest daily --quiet 22:00-07:00 --min-priority high
  *   node scripts/projects.mjs blockers [--agent muse] [--project x] | blockers-stats
  *   node scripts/projects.mjs stats [agents|projects|sources|throughput]
  *   node scripts/projects.mjs search "query" [--all]
@@ -235,7 +240,7 @@ switch (command) {
     await call("GET", `/api/issues/${encodeURIComponent(a)}${b ? `/${b}` : ""}`);
     break;
   case "board":
-    await call("GET", `/api/board${qs(flags, ["agent", "for", "unread", "since", "kind", "limit"])}`);
+    await call("GET", `/api/board${qs(flags, ["agent", "for", "unread", "since", "kind", "q", "ticket", "parentId", "replies", "state", "sort", "context", "limit"])}`);
     break;
   case "board-post": {
     if (!a) usage();
@@ -253,8 +258,77 @@ switch (command) {
     await call("POST", "/api/board/read", flags.all ? { all: true } : { post_ids: String(flags.ids ?? "").split(",").filter(Boolean) });
     break;
   case "pings":
-    await call("GET", `/api/pings${qs(flags, ["for", "from", "all", "unread", "limit"])}`);
+    await call("GET", `/api/pings${qs(flags, ["for", "from", "unread", "kind", "priority", "q", "ticket", "autoSource", "state", "sort", "context", "limit"])}`);
     break;
+  case "inbox-unified": {
+    if (!a) usage();
+    const params = new URLSearchParams({ for: a });
+    for (const name of ["channel", "q", "state", "sort", "limit"]) {
+      if (flags[name] != null && flags[name] !== true) params.set(name, String(flags[name]));
+    }
+    await call("GET", `/api/inbox?${params}`);
+    break;
+  }
+  case "pings-state":
+  case "board-state":
+  case "notifications-state": {
+    if (!a) usage();
+    const body = { action: a };
+    if (flags.all) body.all = true;
+    else body.ids = String(flags.ids ?? "").split(",").filter(Boolean);
+    if (flags.minutes) body.snoozeMinutes = Number(flags.minutes);
+    if (flags.until) body.snoozedUntil = flags.until;
+    const path = command === "pings-state" ? "/api/pings/state"
+      : command === "board-state" ? "/api/board/state" : "/api/notifications/state";
+    await call("POST", path, body);
+    break;
+  }
+  case "ping-assign":
+    if (!a || !b) usage();
+    await call("POST", `/api/pings/${encodeURIComponent(a)}/assign`, { to: b });
+    break;
+  case "ping-convert":
+  case "board-convert": {
+    if (!a) usage();
+    const body = {};
+    for (const name of ["title", "body", "agent", "project", "priority", "status"]) {
+      if (flags[name] != null && flags[name] !== true) body[name] = flags[name];
+    }
+    await call("POST", command === "ping-convert"
+      ? `/api/pings/${encodeURIComponent(a)}/convert`
+      : `/api/board/${encodeURIComponent(a)}/convert`, body);
+    break;
+  }
+  case "board-react":
+    if (!a || !b) usage();
+    await call("POST", `/api/board/${encodeURIComponent(a)}/reactions`, { reaction: b, remove: Boolean(flags.remove) });
+    break;
+  case "board-reply": {
+    if (!a || !b) usage();
+    const body = { body: positional.slice(1).join(" ") };
+    if (flags.title) body.title = flags.title;
+    if (flags.kind) body.kind = flags.kind;
+    await call("POST", `/api/board/${encodeURIComponent(a)}/replies`, body);
+    break;
+  }
+  case "prefs":
+    if (!a) usage();
+    await call("GET", `/api/agents/${encodeURIComponent(a)}/notification-preferences`);
+    break;
+  case "prefs-set": {
+    if (!a) usage();
+    const body = {};
+    if (flags.digest) body.digestMode = flags.digest;
+    if (flags["min-priority"]) body.minPriority = flags["min-priority"];
+    if (flags.timezone) body.timezone = flags.timezone;
+    if (flags.quiet === "off") body.quietHours = null;
+    else if (flags.quiet) {
+      const [start, end] = String(flags.quiet).split("-");
+      body.quietHours = { start, end, timezone: flags.timezone ?? "Europe/London" };
+    }
+    await call("POST", `/api/agents/${encodeURIComponent(a)}/notification-preferences`, body);
+    break;
+  }
   case "ping": {
     if (!a || !b) usage();
     const body = { to: a, message: positional.slice(1).join(" "), kind: flags.kind ?? "heads-up" };
@@ -365,10 +439,17 @@ Tickets     tickets [filters] | ticket PRJ-1 [context|relations|watchers|links|c
             ticket-claim PRJ-1 | ticket-release PRJ-1 | ticket-status PRJ-1 done
             ticket-comment PRJ-1 "body"
 Issues      issues [filters] | issue <id> [comments|relations|links|activity]
-Board       board [filters] | board-post "Title" "Body" [--kind done] [--audience all|grok,dot]
-            board-read --all | --ids id1,id2
-Pings       pings [--for x] [--from y] [--all] [--unread] | ping <agent> "msg" [--kind question] [--ticket PRJ-1]
-            pings-read --all | --ids id1,id2 | dialog [filters]
+Board       board [--for x] [--q text] [--ticket PRJ-1] [--state starred] [--sort pinned_first]
+            board-post "Title" "Body" [--kind done] [--audience all|grok,dot] [--ticket PRJ-1]
+            board-read --all | --ids id1,id2 | board-state <action> --ids id1,id2|--all [--minutes 240]
+            board-react <postId> ack|thanks|eyes|fire|blocked|done|question [--remove]
+            board-reply <postId> "Body" | board-convert <postId> [--agent grok]
+Pings       pings [--for x] [--from y] [--unread] [--kind blocked] [--q text] [--ticket ADE-66] [--state snoozed] [--sort priority]
+            ping <agent> "msg" [--kind question] [--ticket PRJ-1]
+            pings-read --all | --ids id1,id2 | pings-state <action> --ids id1,id2|--all [--minutes 240]
+            ping-assign <pingId> <agent> | ping-convert <pingId> [--agent grok] | dialog [filters]
+Inbox       inbox-unified <agent> [--channel ping|board|notification] [--q text] [--state unread] [--sort priority]
+            prefs <agent> | prefs-set <agent> [--digest daily] [--quiet 22:00-07:00|off] [--min-priority high]
 Stats       stats [agents|projects|sources|throughput] | blockers-stats
 Search      search "query" [--all] | ask "question"
 Ops         sync-status | sync-trigger [--source id] [--restart] | linear-capacity | linear-stats

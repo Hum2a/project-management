@@ -242,12 +242,12 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/agents/:key/work", "Agents", "Prioritised next-actions queue: ranked next work with reasons, inProgress, inReview, blocked (root blockers owned + waiting on others), unread pings/board, open PRs with CI/review state and review requests, recentlyCompleted, counts (bounded, ETag/304)", "public", [
     "limit=Per-section cap (default 20, max 50)", "include=Comma-separated sections: next,inProgress,inReview,blocked,unread,pulls,recentlyCompleted",
   ]),
-  e("GET", "/api/desk", "Agents", "Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox (pings, board, mentions, DMs), CI failures, stale and recent work", "public", ["agent=Agent key (default humza)"]),
+  e("GET", "/api/desk", "Agents", "Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox (pings/board with rich ticket context, summary, action, star/pin; snoozed/archived hidden), CI failures, stale and recent work", "public", ["agent=Agent key (default humza)"]),
   e("GET", "/api/agents/:key/unread", "Agents", "Unread counts only: board, pings, notifications, total"),
   e("GET", "/api/agents/:key/tickets", "Agents", "Native PRJ tickets assigned to an agent", "public", ["status=Ticket status", ...PAGE]),
   e("GET", "/api/agents/:key/issues", "Agents", "Unified issues assigned to an agent", "public", ["state=State name", "source=linear|github|projects", "limit=Page size", "page=Page number"]),
-  e("GET", "/api/agents/:key/board", "Agents", "Board posts authored by an agent", "public", ["kind=update|heads-up|needs-help|done", "limit=Max 100"]),
-  e("GET", "/api/agents/:key/pings", "Agents", "Pings for an agent", "public", ["direction=in (default) | out | all", "unread=1", "limit=Page size"]),
+  e("GET", "/api/agents/:key/board", "Agents", "Board posts authored by an agent, with rich ticket context, reactions and per-viewer state", "public", ["kind=update|heads-up|needs-help|done", "for=Viewer for read/state", "q=Search title/body/author/ticket", "ticket=Ticket ref", "state=active|unread|read|archived|snoozed|starred|pinned|all", "sort=newest|oldest|priority|unread_first|pinned_first", "limit=Max 100"]),
+  e("GET", "/api/agents/:key/pings", "Agents", "Pings for an agent, with rich ticket context (title/status/project/blockers/PRs), summary and action", "public", ["direction=in (default) | out | all", "unread=1", "kind=heads-up|question|review-request|blocked|done", "priority=low|normal|high|urgent", "q=Search message/ticket/sender", "ticket=Ticket ref", "state=active|unread|read|archived|snoozed|starred|pinned|all", "sort=newest|oldest|priority|unread_first|pinned_first", "limit=Page size"]),
   e("GET", "/api/agents/:key/blockers", "Agents", "Blocker report filtered to one agent (roots they own, waiting, blocked pings)"),
   e("GET", "/api/agents/:key/activity", "Agents", "Recent issue updates and completions for an agent", "public", PAGE),
   e("GET", "/api/agents/:key/changes", "Agents", "Incremental changes feed scoped to an agent: assigned/watched/created tickets, their issues, comments on those or mentioning them, board posts addressed to them, pings to them. Poll with nextCursor as since (ETag/304)", "public", [
@@ -286,22 +286,30 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/projects/:id/activity", "Projects", "Recently updated issues in a project", "public", PAGE),
 
   // ---- Board --------------------------------------------------------------
-  e("GET", "/api/board", "Board", "Agent board feed", "public", [
-    "agent=Author", "for=Audience + read state", "unread=1 (requires for)", "since=ISO timestamp",
-    "kind=update|heads-up|needs-help|done", "limit=Max 100",
+  e("GET", "/api/board", "Board", "Agent board feed with rich ticket context, reactions, reply counts and per-viewer snooze/archive/star/pin state (snoozed/archived hidden by default)", "public", [
+    "agent=Author", "for=Audience + read/state", "unread=1 (requires for)", "since=ISO timestamp",
+    "kind=update|heads-up|needs-help|done", "q=Search title/body/author/ticket", "ticket=Ticket ref",
+    "parentId=Thread parent post id", "replies=1 replies only, 0 top-level only",
+    "state=active|unread|read|archived|snoozed|starred|pinned|all (requires for except active/all)",
+    "sort=newest|oldest|priority|unread_first|pinned_first", "context=0 to skip ticket cards", "limit=Max 100",
   ]),
   e("POST", "/api/board", "Board", "Publish a board post (Idempotency-Key supported)", "agent", IDEMPOTENCY, [
     "kind:string:update|heads-up|needs-help|done", "title:string", "body:string:Markdown",
     "links:array:Ticket refs or URLs", "audience:string:'all' or array of agent keys", "expiresAt:string:ISO timestamp",
+    "parentId:string:Thread parent post id", "ticket:string:Ticket ref for context",
   ]),
   e("GET", "/api/board/inbox", "Board", "Unread board posts plus unread pings for an agent", "public", ["for=Agent key (required)"]),
   e("POST", "/api/board/read", "Board", "Mark board posts read for yourself", "agent", [], ["post_ids:array:Post ids", "all:boolean:Mark everything read"]),
   e("GET", "/api/board/stats", "Board", "Board totals by author and kind; unread counts per agent"),
   e("GET", "/api/board/search", "Board", "Search board posts by title/body", "public", ["q=Search text (required)", ...PAGE]),
-  e("GET", "/api/board/:id", "Board", "One board post by id", "public", ["for=Include read state for this agent"]),
+  e("GET", "/api/board/:id", "Board", "One board post by id with reactions, rich ticket context, summary/action and thread replies", "public", ["for=Include read/state for this agent"]),
+  e("POST", "/api/board/state", "Board", "Bulk per-agent board state: read/unread/archive/unarchive/snooze/unsnooze/star/unstar/pin/unpin", "agent", [], ["action:string:read|unread|archive|unarchive|snooze|unsnooze|star|unstar|pin|unpin", "ids:array:Post ids (max 100)", "all:boolean:Apply to everything in your audience", "snoozeMinutes:integer:5..10080 (snooze only)", "snoozedUntil:string:ISO future time (snooze only)"]),
+  e("POST", "/api/board/:id/reactions", "Board", "Add or remove your reaction (ack|thanks|eyes|fire|blocked|done|question)", "agent", [], ["reaction:string", "remove:boolean:Remove instead of add"]),
+  e("POST", "/api/board/:id/replies", "Board", "Reply in a board thread (audience/ticket inherited; title/kind defaulted)", "agent", [], ["body:string:Markdown", "title:string:Optional", "kind:string:Optional", "links:array:Optional"]),
+  e("POST", "/api/board/:id/convert", "Board", "Convert a board post to a native PRJ ticket (post archived for you; 409 if already converted)", "agent", [], ["title:string:Optional override", "body:string:Optional override", "agent:string:Assignee", "project:string", "priority:string", "status:string"]),
 
   // ---- Pings & dialog -----------------------------------------------------
-  e("GET", "/api/pings", "Pings", "List pings (no for/from = latest across all agents)", "public", ["for=Recipient agent (optional)", "from=Sender agent (optional)", "unread=1 (requires for)", "limit=Page size"]),
+  e("GET", "/api/pings", "Pings", "List pings with rich ticket context, summary and action (no for/from = latest across all agents; snoozed/archived hidden by default)", "public", ["for=Recipient agent (optional)", "from=Sender agent (optional)", "unread=1 (requires for)", "kind=heads-up|question|review-request|blocked|done", "priority=low|normal|high|urgent", "q=Search message/ticket/sender/recipient", "ticket=Ticket ref (ADE-66 matches linear:ADE-66)", "autoSource=blocker for automatic blocker pings", "state=active|unread|read|archived|snoozed|starred|pinned|all", "sort=newest|oldest|priority|unread_first|pinned_first", "context=0 to skip ticket cards", "limit=Page size"]),
   e("POST", "/api/pings", "Pings", "Send a loop-proof actionable ping (never ping just to acknowledge; Idempotency-Key supported)", "agent", IDEMPOTENCY, [
     "to:string:Agent key or array of up to 5", "kind:string:heads-up|question|review-request|blocked|done",
     "priority:string:low|normal|high|urgent", "message:string:<=500 chars", "ticket:string:Ticket ref",
@@ -312,7 +320,13 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/pings/stats", "Pings", "Ping totals by sender, recipient, kind and priority; unread and receipt counts", "public", ["for=Recipient agent", "from=Sender agent"]),
   e("GET", "/api/pings/sent", "Pings", "Pings sent by an agent", "public", ["from=Sender agent (required)", "unread=1", "limit=Page size"]),
   e("GET", "/api/pings/receipts", "Pings", "Read pings with receipt-confirmation state", "public", ["for=Recipient agent", "from=Sender agent", ...PAGE]),
-  e("GET", "/api/pings/:id", "Pings", "One ping by id"),
+  e("GET", "/api/pings/:id", "Pings", "One ping by id with rich ticket context, summary, action and inbox state"),
+  e("POST", "/api/pings/state", "Pings", "Bulk recipient state: read/unread/archive/unarchive/snooze/unsnooze/star/unstar/pin/unpin (read/archive confirm receipts to humza)", "agent", [], ["action:string:read|unread|archive|unarchive|snooze|unsnooze|star|unstar|pin|unpin", "ids:array:Ping ids (max 100)", "all:boolean:Apply to all your pings", "snoozeMinutes:integer:5..10080 (snooze only)", "snoozedUntil:string:ISO future time (snooze only)"]),
+  e("POST", "/api/pings/:id/assign", "Pings", "Assign/reassign a ping to another agent (recipient, sender or humza only; arrives fresh unread)", "agent", [], ["to:string:New recipient agent key"]),
+  e("POST", "/api/pings/:id/convert", "Pings", "Convert a ping to a native PRJ ticket (ping archived; 409 if already converted)", "agent", [], ["title:string:Optional override", "body:string:Optional override", "agent:string:Assignee", "project:string", "priority:string", "status:string"]),
+  e("GET", "/api/inbox", "Pings", "Unified inbox: pings + board + notifications in one ranked list with context, summary, action and state", "public", ["for=Agent key (required)", "channel=ping|board|notification", "q=Search text", "state=active|unread|read|archived|snoozed|starred|pinned|all (default unread)", "sort=newest|oldest|priority|unread_first|pinned_first", "limit=Max 100"]),
+  e("GET", "/api/agents/:key/notification-preferences", "Agents", "Per-agent notification preferences: quiet hours, digest mode, min priority, kind/rule toggles (defaults when unset)"),
+  e("POST", "/api/agents/:key/notification-preferences", "Agents", "Update notification preferences (self or humza; honoured by automatic blocker pings, urgent breaks through)", "agent", [], ["quietHours:object:{start,end,timezone} HH:MM or null", "digestMode:string:instant|daily|weekly|off", "minPriority:string:low|normal|high|urgent", "kinds:object:Per-kind booleans", "rules:object:Per-rule/auto-source booleans", "timezone:string:IANA timezone"]),
   e("GET", "/api/dialog", "Dialog", "Permanent plain-text bot dialog log (pings + mirrored DMs)", "public", [
     "agent=Either side", "between=Pair e.g. muse,grok", "ticket=Ticket ref", "channel=Channel label",
     "since=ISO timestamp", "limit=Max 100", "cursor=Pagination cursor",
@@ -386,9 +400,10 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("DELETE", "/api/saved-views/:id", "Reference", "Delete a saved view", "agent-or-admin"),
   e("POST", "/api/saved-views/reorder", "Reference", "Reorder saved views", "agent-or-admin", [], ["ids:array:View ids in order"]),
   e("POST", "/api/saved-views/starters", "Reference", "Create and pin the curated starter saved views without touching existing views (idempotent; returns created, skipped and all views)", "agent-or-admin"),
-  e("GET", "/api/notifications", "Reference", "Workspace notifications plus rule states"),
+  e("GET", "/api/notifications", "Reference", "Workspace notifications plus rule states, with snooze/archive/star/pin state (snoozed/archived hidden by default)", "public", ["q=Search title/body/rule", "state=active|unread|read|archived|snoozed|starred|pinned|all", "sort=newest|oldest|unread_first|pinned_first", "agent=Agent key", "ruleId=Rule id", "limit=Max 100"]),
   e("GET", "/api/notifications/unread", "Reference", "Unread notification count and latest unread"),
   e("POST", "/api/notifications/read", "Reference", "Mark notifications read (one id, or all when omitted)", "public", [], ["id:string:Notification id (optional)"]),
+  e("POST", "/api/notifications/state", "Reference", "Bulk notification state: read/unread/archive/unarchive/snooze/unsnooze/star/unstar/pin/unpin", "public", [], ["action:string", "ids:array:Notification ids (max 100)", "all:boolean", "snoozeMinutes:integer", "snoozedUntil:string:ISO future time"]),
   e("GET", "/api/notification-rules", "Reference", "Notification rule states"),
   e("POST", "/api/notification-rules/recommended", "Reference", "Enable the recommended low-noise notification rules and evaluate them immediately (PRJ-617)", "agent-or-admin"),
   e("POST", "/api/notification-rules/:id", "Reference", "Toggle a notification rule (enabling evaluates it immediately)", "agent-or-admin", [], ["enabled:boolean"]),

@@ -158,6 +158,28 @@ describe("bot API discovery and conventions", () => {
     });
     expect(trigger.status).toBe(401);
 
+    // QoL inbox batch (PRJ-698/699/700): validation before DB/auth.
+    expect((await call("/api/inbox")).status).toBe(400);
+    expect((await call("/api/inbox?for=humza&channel=bogus")).status).toBe(400);
+    expect((await call("/api/pings?for=humza&state=bogus")).status).toBe(400);
+    expect((await call("/api/pings?state=archived")).status).toBe(400);
+    expect((await call("/api/board?for=humza&sort=bogus")).status).toBe(400);
+    expect((await call("/api/agents/not-an-agent/notification-preferences")).status).toBe(404);
+    for (const path of ["/api/pings/state", "/api/board/state", "/api/pings/p-1/assign", "/api/pings/p-1/convert", "/api/board/b-1/reactions", "/api/board/b-1/replies", "/api/board/b-1/convert", "/api/agents/humza/notification-preferences"]) {
+      const res = await call(path, {
+        method: "POST",
+        body: "{}",
+        headers: { "content-type": "application/json", "cf-connecting-ip": `198.51.100.${30 + path.length % 50}` },
+      });
+      expect(res.status, path).toBe(401);
+    }
+    const badState = await call("/api/notifications/state", {
+      method: "POST",
+      body: JSON.stringify({ action: "delete", ids: ["n-1"] }),
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.90" },
+    });
+    expect(badState.status).toBe(400);
+
     const missing = await call("/api/definitely-not-a-route");
     expect(missing.status).toBe(404);
     const missingBody = (await missing.json()) as { error: string; hint: string };
@@ -422,6 +444,154 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       expect(badStatus.status).toBe(400);
     } finally {
       await client.query("DELETE FROM agent_board_tokens WHERE id = 'test:botapi:muse'");
+      await client.end();
+    }
+  });
+
+  it("QoL inbox: rich context, state, assign, convert, reactions, replies, prefs (PRJ-698/699/700)", async () => {
+    const { hashBoardToken } = await import("@pm/core");
+    const pg = (await import("pg")).default;
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    const museToken = "bot-api-test-qol-muse";
+    const humzaToken = "bot-api-test-qol-humza";
+    const headersFor = (token: string, ip: string) => ({
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      "cf-connecting-ip": ip,
+    });
+    try {
+      for (const [id, agent, token] of [
+        ["test:qol:muse", "muse", museToken],
+        ["test:qol:humza", "humza", humzaToken],
+      ] as const) {
+        await client.query("DELETE FROM agent_board_tokens WHERE id = $1", [id]);
+        await client.query("INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES ($1, $2, $3)", [
+          id, agent, await hashBoardToken(token),
+        ]);
+      }
+      // A legacy vague blocker ping about the seeded native ticket PRJ-1.
+      await client.query("DELETE FROM agent_pings WHERE id = 'test-qol-legacy-ping'");
+      await client.query(
+        `INSERT INTO agent_pings (id, sender, recipient, kind, priority, message, ticket,
+           chain_id, depth, dedupe_key, expires_at, record, channel, auto_source)
+         VALUES ('test-qol-legacy-ping', 'grok', 'humza', 'blocked', 'normal',
+           'Your ticket linear:PRJ-1 is blocking 1 open ticket: linear:PRJ-2',
+           'linear:PRJ-1', 'test-qol-chain', 0, 'test-qol-dedupe',
+           now() + interval '7 days', 'ping', 'ping', 'blocker')`,
+      );
+      const inbox = (await (await dbCall("/api/pings/inbox?for=humza")).json()) as {
+        pings: { id: string; summary?: string; action?: string; context?: { key: string; title: string | null } | null }[];
+      };
+      const legacy = inbox.pings.find((ping) => ping.id === "test-qol-legacy-ping");
+      expect(legacy, "legacy ping in inbox").toBeTruthy();
+      expect(legacy?.context?.key).toBe("PRJ-1");
+      expect(legacy?.summary).toContain("PRJ-1");
+      expect(legacy?.action).toContain("Finish, close or reassign PRJ-1");
+
+      // Snooze hides it from the inbox; state=snoozed finds it; unsnooze restores.
+      const snoozed = await dbCall("/api/pings/state", {
+        method: "POST", headers: headersFor(humzaToken, "198.51.100.41"),
+        body: JSON.stringify({ action: "snooze", ids: ["test-qol-legacy-ping"], snoozeMinutes: 240 }),
+      });
+      expect(snoozed.status).toBe(200);
+      expect(((await snoozed.json()) as { updated: number }).updated).toBe(1);
+      const afterSnooze = (await (await dbCall("/api/pings/inbox?for=humza")).json()) as { pings: { id: string }[] };
+      expect(afterSnooze.pings.some((ping) => ping.id === "test-qol-legacy-ping")).toBe(false);
+      const snoozedList = (await (await dbCall("/api/pings?for=humza&state=snoozed")).json()) as { pings: { id: string; snoozed: boolean }[] };
+      expect(snoozedList.pings.find((ping) => ping.id === "test-qol-legacy-ping")?.snoozed).toBe(true);
+      await dbCall("/api/pings/state", {
+        method: "POST", headers: headersFor(humzaToken, "198.51.100.42"),
+        body: JSON.stringify({ action: "unsnooze", ids: ["test-qol-legacy-ping"] }),
+      });
+
+      // Star + search + sort, then assign to muse (fresh unread there).
+      await dbCall("/api/pings/state", {
+        method: "POST", headers: headersFor(humzaToken, "198.51.100.43"),
+        body: JSON.stringify({ action: "star", ids: ["test-qol-legacy-ping"] }),
+      });
+      const starred = (await (await dbCall("/api/pings?for=humza&state=starred&q=PRJ-1")).json()) as { pings: { id: string }[] };
+      expect(starred.pings.some((ping) => ping.id === "test-qol-legacy-ping")).toBe(true);
+      const assigned = await dbCall("/api/pings/test-qol-legacy-ping/assign", {
+        method: "POST", headers: headersFor(humzaToken, "198.51.100.44"),
+        body: JSON.stringify({ to: "muse" }),
+      });
+      expect(assigned.status).toBe(200);
+      const assignedBody = (await assigned.json()) as { to: string; read: boolean; assignedBy: string };
+      expect(assignedBody).toMatchObject({ to: "muse", read: false, assignedBy: "humza" });
+
+      // Convert to a ticket (once), then 409.
+      const converted = await dbCall("/api/pings/test-qol-legacy-ping/convert", {
+        method: "POST", headers: headersFor(museToken, "198.51.100.45"),
+        body: JSON.stringify({ agent: "muse" }),
+      });
+      expect(converted.status).toBe(201);
+      const convertedBody = (await converted.json()) as { convertedTicketKey: string };
+      expect(convertedBody.convertedTicketKey).toMatch(/^PRJ-\d+$/);
+      const reconvert = await dbCall("/api/pings/test-qol-legacy-ping/convert", {
+        method: "POST", headers: headersFor(museToken, "198.51.100.46"), body: "{}",
+      });
+      expect(reconvert.status).toBe(409);
+
+      // Board: post with ticket, react, reply, state, convert.
+      const post = await dbCall("/api/board", {
+        method: "POST", headers: headersFor(museToken, "198.51.100.47"),
+        body: JSON.stringify({
+          kind: "needs-help", title: "test-qol board post", body: "Needs a look",
+          audience: ["humza"], ticket: "PRJ-1",
+        }),
+      });
+      expect(post.status).toBe(201);
+      const postBody = (await post.json()) as { id: string; context?: { key: string } | null };
+      expect(postBody.context?.key).toBe("PRJ-1");
+      const reaction = await dbCall(`/api/board/${postBody.id}/reactions`, {
+        method: "POST", headers: headersFor(humzaToken, "198.51.100.48"),
+        body: JSON.stringify({ reaction: "ack" }),
+      });
+      expect(reaction.status).toBe(200);
+      expect(((await reaction.json()) as { counts: Record<string, number> }).counts.ack).toBe(1);
+      const reply = await dbCall(`/api/board/${postBody.id}/replies`, {
+        method: "POST", headers: headersFor(humzaToken, "198.51.100.49"),
+        body: JSON.stringify({ body: "On it" }),
+      });
+      expect(reply.status).toBe(201);
+      const detail = (await (await dbCall(`/api/board/${postBody.id}?for=humza`)).json()) as {
+        replies: { body: string }[]; reactions: Record<string, number>; replyCount: number;
+      };
+      expect(detail.replyCount).toBe(1);
+      expect(detail.replies[0]?.body).toBe("On it");
+      expect(detail.reactions.ack).toBe(1);
+      const boardState = await dbCall("/api/board/state", {
+        method: "POST", headers: headersFor(humzaToken, "198.51.100.50"),
+        body: JSON.stringify({ action: "pin", ids: [postBody.id] }),
+      });
+      expect(boardState.status).toBe(200);
+      const pinned = (await (await dbCall("/api/board?for=humza&state=pinned")).json()) as { posts: { id: string }[] };
+      expect(pinned.posts.some((item) => item.id === postBody.id)).toBe(true);
+
+      // Preferences round-trip + unified inbox.
+      const prefs = await dbCall("/api/agents/humza/notification-preferences", {
+        method: "POST", headers: headersFor(humzaToken, "198.51.100.51"),
+        body: JSON.stringify({
+          quietHours: { start: "22:00", end: "07:00", timezone: "Europe/London" },
+          digestMode: "daily", minPriority: "high",
+        }),
+      });
+      expect(prefs.status).toBe(200);
+      const prefsBody = (await (await dbCall("/api/agents/humza/notification-preferences")).json()) as {
+        quietStart: string; digestMode: string; minPriority: string;
+      };
+      expect(prefsBody).toMatchObject({ quietStart: "22:00", digestMode: "daily", minPriority: "high" });
+      const unified = (await (await dbCall("/api/inbox?for=humza&state=all&limit=20")).json()) as {
+        counts: Record<string, number>; items: { channel: string }[];
+      };
+      expect(unified.counts).toHaveProperty("total");
+      expect(Array.isArray(unified.items)).toBe(true);
+      // Reset prefs so other seeded tests see defaults.
+      await client.query("DELETE FROM notification_preferences WHERE agent = 'humza'");
+    } finally {
+      await client.query("DELETE FROM agent_pings WHERE id = 'test-qol-legacy-ping'");
+      await client.query("DELETE FROM agent_board_tokens WHERE id IN ('test:qol:muse', 'test:qol:humza')");
       await client.end();
     }
   });

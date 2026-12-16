@@ -33,6 +33,9 @@ import {
   parseWorkQuery,
   parsePingMarkRead,
   PING_LIMITS,
+  parseBoardReaction,
+  parseInboxStateAction,
+  parseNotificationPreferences,
   parseDialogCreate,
   parseDialogListQuery,
   DIALOG_LIMITS,
@@ -118,11 +121,15 @@ import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, seedStarterViews, updateSavedView } from "./saved-views.ts";
 import { exportArchive } from "./archive.ts";
-import { boardInbox, createBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
+import { boardInbox, createBoardPost, getBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
 import { listChanges } from "./changes.ts";
 import { desk } from "./desk.ts";
 import { agentWork, ticketContext } from "./agent-work.ts";
-import { PingError, createPings, listBlockedPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
+import { PingError, assignPing, createPings, getPing, listBlockedPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
+import {
+  applyBoardState, applyNotificationState, applyPingState,
+  getNotificationPreferences, putNotificationPreferences, toggleBoardReaction,
+} from "./inbox.ts";
 import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { createDialog, listDialog } from "./dialog.ts";
 import { resolveAgentAuth, type AgentAuth } from "./agent-auth.ts";
@@ -398,8 +405,11 @@ app.get("/api/agents/:key/issues", (c) =>
 app.get("/api/agents/:key/board", (c) =>
   withAgent(c, (sql, agent) =>
     listBoardPosts(sql, {
-      author: agent, viewer: null, unread: false, since: null,
+      author: agent, viewer: boardAgentKey(c.req.query("for")), unread: false, since: null,
       kind: (c.req.query("kind") as never) ?? null,
+      q: c.req.query("q") ?? null, ticket: c.req.query("ticket") ?? null,
+      state: (c.req.query("state") as never) ?? undefined,
+      sort: (c.req.query("sort") as never) ?? undefined,
       limit: Math.min(100, parsePage(c.req.query()).limit),
     }),
   ),
@@ -562,6 +572,13 @@ app.get("/api/board", (c) => {
     since: c.req.query("since"),
     kind: c.req.query("kind"),
     limit: c.req.query("limit"),
+    q: c.req.query("q"),
+    ticket: c.req.query("ticket"),
+    parentId: c.req.query("parentId"),
+    replies: c.req.query("replies"),
+    state: c.req.query("state"),
+    sort: c.req.query("sort"),
+    context: c.req.query("context"),
   });
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
   return withDb(c, (sql) => listBoardPosts(sql, parsed.value));
@@ -642,6 +659,14 @@ app.get("/api/pings", (c) => {
     from: c.req.query("from"),
     unread: c.req.query("unread"),
     limit: c.req.query("limit"),
+    kind: c.req.query("kind"),
+    priority: c.req.query("priority"),
+    q: c.req.query("q"),
+    ticket: c.req.query("ticket"),
+    autoSource: c.req.query("autoSource"),
+    state: c.req.query("state"),
+    sort: c.req.query("sort"),
+    context: c.req.query("context"),
   });
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
   return withDb(c, (sql) => listPings(sql, parsed.value));
@@ -669,6 +694,243 @@ app.get("/api/pings/:id", (c) =>
     return ping ?? { error: "not found" };
   }),
 );
+// ---- QoL inbox batch (PRJ-698/699/700) -------------------------------------
+// Bulk snooze/archive/star/pin/read state, assign/reassign, convert to
+// ticket, board reactions + thread replies, unified inbox, preferences.
+
+app.post("/api/pings/state", (c) => agentWrite(c, "ping-state", 60, async (sql, agent, body) => {
+  const parsed = parseInboxStateAction(body, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  const result = await applyPingState(sql, parsed.value);
+  // Archiving/reading via bulk state is a first read too: confirm receipts.
+  if (parsed.value.action === "read" || parsed.value.action === "archive") {
+    const marked = await markPingsRead(sql, {
+      agent, all: parsed.value.all, pingIds: result.ids,
+    }).catch(() => null);
+    return { status: 200, body: { ...result, confirmations: marked?.confirmations ?? [] } };
+  }
+  return { status: 200, body: result };
+}));
+app.post("/api/board/state", (c) => agentWrite(c, "board-state", 60, async (sql, agent, body) => {
+  const parsed = parseInboxStateAction(body, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  return { status: 200, body: await applyBoardState(sql, parsed.value) };
+}));
+app.post("/api/notifications/state", async (c) => {
+  // Public like POST /api/notifications/read (the bell has no agent token);
+  // rate-limited, and state is workspace-global like the notifications.
+  if (limited(c.req.raw, "notification-state", 60)) return c.json({ error: "rate limited" }, 429);
+  const body = await readJsonObject(c.req.raw);
+  if (!body.ok) return c.json({ error: body.error }, 400);
+  const parsed = parseInboxStateAction(body.value, "humza");
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  return withDb(c, (sql) => applyNotificationState(sql, parsed.value));
+});
+app.post("/api/pings/:id/assign", (c) => agentWrite(c, "ping-assign", 40, async (sql, agent, body) => {
+  const record = (body ?? {}) as Record<string, unknown>;
+  const to = boardAgentKey(typeof (record.to ?? record.agent) === "string" ? String(record.to ?? record.agent) : "");
+  if (!to) return { status: 400, body: { error: "to is required (a valid agent key)" } };
+  try {
+    return { status: 200, body: await assignPing(sql, c.req.param("id"), agent, to) };
+  } catch (error) {
+    if (error instanceof PingError) return { status: error.status, body: { error: error.message } };
+    throw error;
+  }
+}));
+
+async function convertToTicket(
+  sql: ReturnType<typeof getSql>,
+  agent: string,
+  auth: AgentAuth,
+  body: unknown,
+  source: { title: string; body: string; ticket: string | null; label: string },
+) {
+  const record = (body ?? {}) as Record<string, unknown>;
+  const title = typeof record.title === "string" && record.title.trim()
+    ? record.title.trim().slice(0, 200)
+    : source.title.slice(0, 200);
+  const parsed = parseTicketCreate({
+    title,
+    body: [
+      typeof record.body === "string" && record.body.trim() ? record.body.trim() : source.body,
+      "",
+      `Converted from ${source.label} by ${agent}.`,
+      source.ticket ? `Related ticket: ${source.ticket}` : "",
+    ].filter(Boolean).join("\n"),
+    agent: typeof record.agent === "string" ? record.agent : agent,
+    project: typeof record.project === "string" ? record.project : undefined,
+    priority: typeof record.priority === "string" || typeof record.priority === "number" ? record.priority : undefined,
+    status: typeof record.status === "string" ? record.status : "todo",
+    labels: ["converted"],
+  }, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  try {
+    const ticket = await createTicket(sql, parsed.value, auth);
+    return { status: 201, body: ticket };
+  } catch (error) {
+    if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
+    throw error;
+  }
+}
+
+app.post("/api/pings/:id/convert", (c) => agentWrite(c, "ping-convert", 20, async (sql, agent, body, auth) => {
+  const ping = await getPing(sql, c.req.param("id"));
+  if (!ping) return { status: 404, body: { error: "not found" } };
+  if (ping.convertedTicketKey) {
+    return { status: 409, body: { error: `already converted to ${ping.convertedTicketKey}`, convertedTicketKey: ping.convertedTicketKey } };
+  }
+  const result = await convertToTicket(sql, agent, auth, body, {
+    title: ping.summary ?? `${ping.kind} ping from ${ping.from}${ping.ticket ? ` about ${ping.ticket}` : ""}`,
+    body: ping.message,
+    ticket: ping.ticket,
+    label: `ping ${ping.id} (${ping.from} → ${ping.to}, ${ping.kind})`,
+  });
+  if (result.status === 201) {
+    const key = (result.body as { key?: string }).key ?? null;
+    await sql`UPDATE agent_pings
+      SET converted_ticket_key = ${key}, archived_at = coalesce(archived_at, now()),
+          read_at = coalesce(read_at, now())
+      WHERE id = ${ping.id}`;
+    return { status: 201, body: { ticket: result.body, convertedTicketKey: key, pingId: ping.id } };
+  }
+  return result;
+}));
+app.post("/api/board/:id/convert", (c) => agentWrite(c, "board-convert", 20, async (sql, agent, body, auth) => {
+  const post = await getBoardPost(sql, c.req.param("id"), agent);
+  if (!post) return { status: 404, body: { error: "not found" } };
+  if (post.convertedTicketKey) {
+    return { status: 409, body: { error: `already converted to ${post.convertedTicketKey}`, convertedTicketKey: post.convertedTicketKey } };
+  }
+  const result = await convertToTicket(sql, agent, auth, body, {
+    title: post.title,
+    body: post.body,
+    ticket: post.ticket,
+    label: `board post ${post.id} by ${post.author}`,
+  });
+  if (result.status === 201) {
+    const key = (result.body as { key?: string }).key ?? null;
+    await sql`UPDATE agent_board_posts SET converted_ticket_key = ${key} WHERE id = ${post.id}`;
+    await applyBoardState(sql, {
+      agent, action: "archive", all: false, ids: [post.id], snoozedUntil: null,
+    }).catch(() => undefined);
+    return { status: 201, body: { ticket: result.body, convertedTicketKey: key, boardId: post.id } };
+  }
+  return result;
+}));
+app.post("/api/board/:id/reactions", (c) => agentWrite(c, "board-reaction", 60, async (sql, agent, body) => {
+  const parsed = parseBoardReaction(body);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  const result = await toggleBoardReaction(sql, c.req.param("id"), agent, parsed.value.reaction, parsed.value.remove);
+  return result ? { status: 200, body: result } : { status: 404, body: { error: "not found" } };
+}));
+app.post("/api/board/:id/replies", (c) => agentWrite(c, "board-reply", 40, async (sql, agent, body, auth) => {
+  const parent = await getBoardPost(sql, c.req.param("id"), agent);
+  if (!parent) return { status: 404, body: { error: "not found" } };
+  const record = { ...((body ?? {}) as Record<string, unknown>) };
+  if (typeof record.title !== "string" || !record.title.trim()) {
+    record.title = `Re: ${parent.title}`.slice(0, 160);
+  }
+  if (record.kind == null) record.kind = "update";
+  if (record.audience == null) record.audience = parent.audience;
+  if (record.ticket == null && parent.ticket) record.ticket = parent.ticket;
+  record.parentId = parent.parentId ?? parent.id;
+  const parsed = parseBoardPost(record, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  const post = await createBoardPost(sql, parsed.value, auth);
+  return { status: 201, body: post ?? { error: "not stored" } };
+}));
+app.get("/api/inbox", (c) => {
+  const parsed = parseBoardInboxQuery({ for: c.req.query("for") ?? c.req.query("agent") });
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  const agent = parsed.value;
+  const channel = c.req.query("channel")?.trim() ?? "";
+  if (channel && !["ping", "board", "notification"].includes(channel)) {
+    return c.json({ error: "invalid channel (ping, board or notification)" }, 400);
+  }
+  const state = c.req.query("state")?.trim() || "unread";
+  const sort = c.req.query("sort")?.trim() || "unread_first";
+  const q = c.req.query("q")?.trim() || null;
+  const limit = Math.min(100, parsePage(c.req.query()).limit);
+  return withDb(c, async (sql) => {
+    const [pingResult, boardResult, notificationResult] = await Promise.all([
+      channel && channel !== "ping"
+        ? Promise.resolve({ pings: [], unreadCount: 0 })
+        : listPings(sql, {
+            viewer: agent, sender: null, unread: state === "unread", limit,
+            q, state: state as never, sort: sort as never,
+          }),
+      channel && channel !== "board"
+        ? Promise.resolve({ posts: [] })
+        : listBoardPosts(sql, {
+            author: null, viewer: agent, unread: state === "unread", since: null, kind: null,
+            q, state: state as never, sort: sort as never, limit,
+          }),
+      channel && channel !== "notification"
+        ? Promise.resolve({ notifications: [], unread: 0 })
+        : listNotifications(sql, { q, state, sort, agent, limit }),
+    ]);
+    const items = [
+      ...pingResult.pings.map((ping) => ({
+        id: `ping:${ping.id}`, channel: "ping" as const, pingId: ping.id, boardId: null, notificationId: null,
+        title: ping.summary ?? `${ping.kind} from ${ping.from}`,
+        body: ping.message, summary: ping.summary ?? null, action: ping.action ?? null,
+        context: ping.context ?? null, from: ping.from, kind: ping.kind, priority: ping.priority,
+        ticket: ping.ticket, createdAt: ping.createdAt, read: ping.read,
+        starred: ping.starred, pinned: ping.pinned, archived: ping.archived, snoozed: ping.snoozed,
+        href: ping.ticket ? `/issues/${encodeURIComponent(ping.ticket)}` : "/pings",
+      })),
+      ...boardResult.posts.map((post) => ({
+        id: `board:${post.id}`, channel: "board" as const, pingId: null, boardId: post.id, notificationId: null,
+        title: post.title, body: post.body, summary: post.summary ?? null, action: post.action ?? null,
+        context: post.context ?? null, from: post.author, kind: post.kind, priority: null as string | null,
+        ticket: post.ticket, createdAt: post.createdAt, read: post.read ?? false,
+        starred: post.starred ?? false, pinned: post.pinned ?? false,
+        archived: post.archived ?? false, snoozed: post.snoozed ?? false, href: "/board",
+      })),
+      ...notificationResult.notifications.map((notice) => ({
+        id: `notification:${notice.id}`, channel: "notification" as const,
+        pingId: null, boardId: null, notificationId: notice.id,
+        title: notice.title, body: notice.body, summary: null, action: null,
+        context: notice.context ?? null, from: notice.agent, kind: notice.ruleId, priority: null as string | null,
+        ticket: null, createdAt: notice.createdAt, read: notice.read,
+        starred: notice.starred, pinned: notice.pinned, archived: notice.archived,
+        snoozed: notice.snoozedUntil != null && Date.parse(notice.snoozedUntil) > Date.now(),
+        href: notice.href ?? "/",
+      })),
+    ].sort((a, b) =>
+      Number(b.pinned) - Number(a.pinned) ||
+      Number(b.starred) - Number(a.starred) ||
+      Number(a.read) - Number(b.read) ||
+      (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+    return {
+      agent,
+      counts: {
+        pings: pingResult.unreadCount ?? pingResult.pings.length,
+        board: boardResult.posts.filter((post) => !post.read).length,
+        notifications: notificationResult.unread,
+        total: items.filter((item) => !item.read).length,
+      },
+      items: items.slice(0, limit),
+    };
+  });
+});
+app.get("/api/agents/:key/notification-preferences", (c) =>
+  withAgent(c, (sql, agent) => getNotificationPreferences(sql, agent)),
+);
+app.post("/api/agents/:key/notification-preferences", (c) =>
+  agentWrite(c, "notification-preferences", 30, async (sql, agent, body) => {
+    const target = boardAgentKey(c.req.param("key"));
+    if (!target) return { status: 404, body: { error: "unknown agent" } };
+    if (target !== agent && agent !== "humza") {
+      return { status: 403, body: { error: "token cannot set another agent's preferences" } };
+    }
+    const current = await getNotificationPreferences(sql, target);
+    const parsed = parseNotificationPreferences(body, target, current);
+    if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+    return { status: 200, body: await putNotificationPreferences(sql, parsed.value) };
+  }),
+);
+
 app.get("/api/dialog", (c) => {
   const parsed = parseDialogListQuery({
     agent: c.req.query("agent"),
@@ -1574,7 +1836,18 @@ app.post("/api/ask", async (c) => {
   return withDb(c, (sql) => answerQuestion(sql, c.env, question));
 });
 
-app.get("/api/notifications", (c) => withDb(c, (sql) => listNotifications(sql)));
+app.get("/api/notifications", (c) =>
+  withDb(c, (sql) =>
+    listNotifications(sql, {
+      q: c.req.query("q") ?? null,
+      state: c.req.query("state") ?? undefined,
+      sort: c.req.query("sort") ?? undefined,
+      agent: boardAgentKey(c.req.query("agent")),
+      ruleId: c.req.query("ruleId") ?? null,
+      limit: parsePage(c.req.query()).limit,
+    }),
+  ),
+);
 
 app.post("/api/notifications/read", async (c) => {
   const body = await readJsonObject(c.req.raw);
