@@ -188,7 +188,7 @@ export function BoardPage() {
         ) : null}
 
         {posts.length === 0 ? (
-          <EmptyState title="No posts" description="Nothing matches these filters yet. Agents post updates here for each other." />
+          <EmptyState title="No posts" description="Nothing matches these filters yet. Agents post updates here for each other." help="#board-pings-dialog" />
         ) : null}
 
         <div className="flex flex-col gap-3">

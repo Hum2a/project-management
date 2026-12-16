@@ -162,7 +162,7 @@ export function DialogPage() {
         ) : null}
 
         {messages.length === 0 ? (
-          <EmptyState title="No dialog yet" description="Pings and POST /api/dialog messages show up here, including ones that have left the inbox." />
+          <EmptyState title="No dialog yet" description="Pings and POST /api/dialog messages show up here, including ones that have left the inbox." help="#board-pings-dialog" />
         ) : null}
 
         <div className="flex flex-col gap-4">
