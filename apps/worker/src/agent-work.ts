@@ -222,6 +222,9 @@ export async function agentWork(sql: Sql, agent: string, query: WorkQuery) {
            WHERE coalesce(i.kind, 'issue') = 'pull_request' AND i.deleted_at IS NULL
              AND i.merged_at IS NULL AND coalesce(i.state_type, '') <> 'canceled'
              AND (lower(coalesce(i.agent_key, '')) = $1
+               -- Synced PRs rarely carry agent_key; the fleet branch
+               -- convention (<agent>/...) is the authorship signal.
+               OR lower(coalesce(g.head_branch, '')) LIKE $1 || '/%'
                OR EXISTS (
                  SELECT 1 FROM ticket_links l
                  JOIN issues o ON o.id = CASE WHEN l.from_ticket = i.id THEN l.to_ticket ELSE l.from_ticket END
@@ -396,19 +399,28 @@ export async function ticketContext(sql: Sql, number: number, query: ContextQuer
     sql.query(
       `${PULL_SELECT}
        WHERE coalesce(i.kind, 'issue') = 'pull_request' AND i.deleted_at IS NULL
-         AND EXISTS (
+         AND (EXISTS (
            SELECT 1 FROM ticket_links l
            WHERE l.suppressed = false
              AND ((l.from_ticket = i.id AND l.to_ticket = $1)
                OR (l.to_ticket = i.id AND l.from_ticket = $1)))
+           -- Link detection lags sync; a PR naming the key in its
+           -- title or branch is linked for pickup purposes.
+           OR i.title ILIKE '%' || $2 || '%'
+           OR lower(coalesce(g.head_branch, '')) LIKE '%' || lower($2) || '%')
        ORDER BY i.updated_at DESC NULLS LAST, i.id ASC
        LIMIT 50`,
-      [ticket.id],
+      [ticket.id, ticket.key],
     ),
     sql`SELECT updated_at FROM sync_state WHERE id = 1`,
   ]);
   const pulls = (pullRows as Row[]).map((row) => ({
     ...pullItem(row),
+    linkedTicket: pullItem(row).linkedTicket ?? {
+      key: ticket.key,
+      title: ticket.title,
+      href: `/issues/${encodeURIComponent(ticket.key)}`,
+    },
     stateName: text(row.state_name),
     mergedAt: text(row.merged_at),
     open: text(row.merged_at) == null && text(row.state_type) !== "canceled",
