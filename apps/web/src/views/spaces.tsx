@@ -89,6 +89,61 @@ function Login({ refresh }: { refresh:()=>void }) {
   </section>;
 }
 
+function Engineering({ path, admin }: {path:string;admin:boolean}) {
+  const [revision,refresh] = useState(0);
+  const {data,error} = useRead<{items:RecordRow[]}>(path+"queue",revision);
+  const [submitted,setSubmitted] = useState("");
+  return <details className="border-t pt-3 space-y-3">
+    <summary>Engineering queue</summary>
+    {error && <p role="alert">{error}</p>}
+    {admin && <Submit label="Approve queue item" run={async form=>{
+      await call(path+"queue",{...Object.fromEntries(form),approved:true});
+      refresh(n=>n+1);
+    }}>
+      <label className="block">Queue title<Input required name="title" maxLength={100}/></label>
+      <label className="block">Sanitized task<textarea required name="body" className={select} maxLength={12000}/></label>
+      <label className="block"><input type="checkbox" required/> I approve sharing this task with all queue readers in this space.</label>
+    </Submit>}
+    {data?.items.map(item=><article key={item.id} className="space-y-2">
+      <h3 className="font-medium">{item.title}</h3>
+      <p className="whitespace-pre-wrap">{item.body}</p>
+      <Submit label="Send private proposal" run={async form=>{
+        await call(path+"proposals",{...Object.fromEntries(form),parent:item.id});
+        setSubmitted(item.id);
+        refresh(n=>n+1);
+      }}>
+        <label className="block">Proposal title<Input required name="title" maxLength={100}/></label>
+        <label className="block">Proposed change<textarea required name="body" className={select} maxLength={12000}/></label>
+      </Submit>
+      {submitted===item.id && <p role="status">Sent to space admins.</p>}
+    </article>)}
+    {admin && <Review path={path} revision={revision}/>}
+  </details>;
+}
+
+function Review({ path,revision }: {path:string;revision:number}) {
+  const { data,error } = useRead<{items:(RecordRow & {parent:string})[]}>(path+"proposals",revision);
+  return <>
+    <h3 className="font-medium">Private proposals</h3>
+    {error && <p role="alert">{error}</p>}
+    {data?.items.map(item=><article key={item.id}>
+      <strong>{item.title}</strong> · Task {item.parent}
+      <p className="whitespace-pre-wrap">{item.body}</p>
+    </article>)}
+  </>;
+}
+
+function Audit({ path, revision }: {path:string;revision:number}) {
+  const { data,error } = useRead<{events:{occurred:string;actor:string;operation:string;target:string|null}[]}>(path+"audit",revision);
+  return <details className={card}>
+    <summary>Recent account activity</summary>
+    {error && <p role="alert">{error}</p>}
+    <ol>{data?.events.map((event,index)=><li className="border-t py-2" key={index}>
+      <time>{event.occurred}</time> · {event.actor} · {event.operation} {event.target}
+    </li>)}</ol>
+  </details>;
+}
+
 function Space({ path, space }: {path:string;space:Named}) {
   const [revision,refresh] = useState(0);
   const {data,error} = useRead<{records:RecordRow[]}>(path+"records",revision);
@@ -106,6 +161,7 @@ function Space({ path, space }: {path:string;space:Named}) {
     {data?.records.map(item=><article key={item.id} className="border-t pt-3">
       <h3 className="font-medium">{item.title}</h3><p className="whitespace-pre-wrap text-muted-foreground">{item.body}</p>
     </article>)}
+    <Engineering path={path} admin={space.role==="admin"}/>
   </section>;
 }
 
@@ -190,10 +246,13 @@ function AccountPanel({ account, who }: {account:Named;who:string}) {
                 <Submit label="Revoke" run={()=>change("revoke",{key:k.id})}/>
               </div>}
             </div>)}
+            {owner && space && agent.active && data.keys?.some(k=>k.agent===agent.id && k.grants?.some(g=>g.space===space.id)) &&
+              <Submit label={"Remove all grants in "+space.name} run={()=>change("ungrant",{agent:agent.id,space:space.id})}/>}
             {agent.active && <Submit label="Disable agent" run={()=>change("disable",{agent:agent.id})}/>}
           </div>)}
         </section>
       </div>}
+      {owner && <Audit path={path} revision={revision}/>}
     </>}
   </>;
 }

@@ -20,7 +20,20 @@ export function identifier(value: unknown) {
   return id;
 }
 
-export async function budget(db: pg.PoolClient, bucket: string, max: number) {
+// All scoped tables must still have forced RLS, even on a partially upgraded DB.
+export async function requireRole(db: pg.ClientBase, expected: "pm_runtime" | "pm_import") {
+  const tables = ["records","connections","publications","edges","incoming"];
+  const verified = await db.query(`select 1 from pg_roles r
+    where rolname=current_user and rolname=$1 and not (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb)
+      and not exists(select from pg_auth_members where member=r.oid)
+      and not has_schema_privilege(current_user,'public','CREATE')
+      and (select count(*) from pg_class c where c.relnamespace='public'::regnamespace
+        and c.relname=any($2) and c.relrowsecurity and c.relforcerowsecurity
+        and not pg_has_role(current_user,c.relowner,'MEMBER'))=$3`,[expected,tables,tables.length]);
+  if (!verified.rowCount) throw new Denied(503);
+}
+
+export async function budget(db: pg.PoolClient | pg.Pool, bucket: string, max: number) {
   const { rows } = await db.query(`insert into request_limits values ($1,date_trunc('minute',now()),1)
     on conflict(bucket) do update set minute=excluded.minute,
       hits=case when request_limits.minute=excluded.minute then request_limits.hits+1 else 1 end

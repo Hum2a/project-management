@@ -52,22 +52,45 @@ test("invited owner signs in, switches spaces and rotates and revokes scoped key
   await space.selectOption({label:"Second"});
   await expect(page.getByText("No records in this space.")).toBeVisible();
   await expect(page.getByText("First only")).toHaveCount(0);
+  await page.getByText("Engineering queue",{exact:true}).click();
+  await page.getByLabel("Queue title").fill("Synthetic task");
+  await page.getByLabel("Sanitized task").fill("Test the empty state");
+  await page.getByLabel(/I approve sharing/).check();
+  await button("Approve queue item").click();
+  await page.getByLabel("Proposal title").fill("Review fixture");
+  await page.getByLabel("Proposed change").fill("Add a local fixture");
+  await button("Send private proposal").click();
+  await expect(page.getByText("Add a local fixture",{exact:true})).toBeVisible();
   await page.getByLabel("Agent name").fill("Runner");
   await button("Add agent").click();
   await page.getByLabel("Environment").fill("local");
-  await page.getByLabel("Task").fill("demo");
+  await page.getByLabel("Task",{exact:true}).fill("demo");
   await page.getByRole("group",{name:"Second"}).getByLabel("read",{exact:true}).check();
   await button("Issue key").click();
   await expect(button("Hide key")).toBeVisible();
   const secret = await page.locator("code").innerText();
+  const company = await page.getByRole("combobox",{name:"Account",exact:true}).inputValue();
+  const selected = await space.inputValue();
+  const read = (key:string) => page.evaluate(async ({key,company,selected})=>{
+    const result = await fetch("/api/v2/accounts/"+company+"/spaces/"+selected+"/records",{
+      credentials:"omit",headers:{authorization:"Bearer "+key},
+    });
+    return result.status;
+  },{key,company,selected});
+  expect(await read(secret)).toBe(200);
   await button("Hide key").click();
   await button("Rotate").click();
   await expect(button("Hide key")).toBeVisible();
-  expect((await page.locator("code").innerText()) !== secret).toBe(true);
+  const replacement = await page.locator("code").innerText();
+  expect(replacement !== secret).toBe(true);
+  expect(await read(replacement)).toBe(200);
   expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes("pm2_"))).toBe(false);
   await button("Hide key").click();
   await button("Revoke").first().click();
   await expect(page.getByText("Revoked",{exact:true})).toBeVisible();
+  expect([await read(secret),await read(replacement)].sort()).toEqual([200,404]);
+  await page.getByText("Recent account activity").click();
+  await expect(page.getByText(/POST revoke/)).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await button("Sign out").click();
   await expect(page.getByLabel("Invited email")).toBeVisible();

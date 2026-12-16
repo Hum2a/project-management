@@ -18,7 +18,7 @@ const directed = ["ping","notification","receipt"];
 const visible = `company=$1 and space=$2 and
   ((kind=any($3) and recipient is null) or (kind=any($4) and (recipient=$5 or author=$5)))`;
 
-export async function records(db: pg.PoolClient, env: Env, actor: Actor, company: string, space: string,
+export async function records(db: pg.PoolClient, pool: pg.Pool, env: Env, actor: Actor, company: string, space: string,
   op: string, input: Input, query: URLSearchParams) {
   const action = operations[op];
   if (!action) throw new Denied();
@@ -97,7 +97,7 @@ export async function records(db: pg.PoolClient, env: Env, actor: Actor, company
       if (!receipt.rowCount) throw new Denied();
       external = receipt.rows[0].external_id;
     } else external = field(input.external);
-    const response = await source(db,env,company,space,id,external);
+    const response = await source(db,pool,env,company,space,id,external);
     if (!response.ok) throw new Denied(response.status);
     await log(id);
     return response.json();

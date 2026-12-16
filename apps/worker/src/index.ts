@@ -227,7 +227,7 @@ function limited(request: Request, scope: string, limit: number): boolean {
 
 app.use("*", async (c, next) => {
   if (c.req.path.startsWith("/api/v2/")) {
-    if (limited(c.req.raw, "v2", 180)) return new Response(null, { status: 429, headers: { "cache-control": "no-store" } });
+    if (limited(c.req.raw, "v2", 180)) return Response.json({ error:"request_failed" }, { status: 429, headers: { "cache-control": "no-store" } });
     return privateApi(c.req.raw, c.env);
   }
   // A misplaced private key must never enter legacy GitHub token verification.

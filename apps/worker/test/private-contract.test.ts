@@ -26,3 +26,22 @@ it("keeps v2 disabled by default across all documented private reads and writes"
   const inventory = readFileSync(new URL("../../../docs/private-spaces.md",import.meta.url),"utf8");
   for (const endpoint of API_ENDPOINTS) expect(inventory).toContain("`"+endpoint.tag+"`");
 });
+
+it("covers account dispatch and guide examples and returns typed success and error bodies", async () => {
+  const {paths} = await (await get("/api/v2/openapi.json")).json();
+  const source = readFileSync(new URL("../src/private/control.ts",import.meta.url),"utf8");
+  const documented = Object.entries(paths).flatMap(([path,methods]) =>
+    Object.keys(methods as object).map(method => method.toUpperCase()+" "+path.split("/").at(-1)));
+  for (const [,operation] of source.matchAll(/(?:case |op === )"((?:POST|GET) \w+)"/g)) {
+    expect(documented).toContain(operation);
+  }
+  const guide = await (await get("/api/v2/guide")).text();
+  for (const [,operation] of guide.matchAll(/^((?:POST|GET) \w+)/gm)) expect(documented).toContain(operation);
+  for (const path of Object.keys(paths)) {
+    for (const method of Object.keys(paths[path])) {
+      const {responses} = paths[path][method];
+      expect(responses[200].content["application/json"].schema.required.length).toBeGreaterThan(0);
+      expect(responses[400].content["application/json"].schema.properties.error.type).toBe("string");
+    }
+  }
+});

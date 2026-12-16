@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { field, identifier, tenant } from "./policy.ts";
+import { field, identifier, tenant, requireRole } from "./policy.ts";
 
 export interface Candidate {
   company?: string;
@@ -18,8 +18,7 @@ export async function backfill(db: pg.Client, company: string, space: string, so
   identifier(space);
   if (!/^[a-z0-9_-]{1,32}$/.test(source) || batch.length > 100) throw Error("invalid batch");
   const report = { total:batch.length,excluded:0,unclassified:0,conflicting:0,eligible:0,matched:0,inserted:0 };
-  const role = (await db.query("select current_user as name,rolsuper,rolbypassrls from pg_roles where rolname=current_user")).rows[0];
-  if (role.name !== "pm_import" || role.rolsuper || role.rolbypassrls) throw Error("invalid import role");
+  await requireRole(db,"pm_import");
   await db.query("begin");
   try {
     await tenant(db,company,space);

@@ -5,7 +5,7 @@ import { identify, makeAuth } from "./auth.ts";
 import { control, email, type Input } from "./control.ts";
 import { records } from "./records.ts";
 import { receive } from "./providers.ts";
-import { budget, Denied, field, identifier } from "./policy.ts";
+import { budget, Denied, field, identifier, requireRole } from "./policy.ts";
 
 function reply(data: unknown, status = 200, cookies: string[] = []) {
   const headers = new Headers({ "cache-control": "private, no-store", "x-content-type-options": "nosniff",
@@ -45,10 +45,7 @@ async function run(request: Request, env: Env, pool: pg.Pool, db: pg.PoolClient)
   if (headers.has("x-api-key") || headers.has("x-agent")) throw new Denied(401);
   const raw = await body(request);
   const auth = makeAuth(env,pool);
-  const role = (await db.query(`select current_user as name, rolsuper, rolbypassrls,
-    pg_has_role(current_user,c.relowner,'MEMBER') as owner,c.relrowsecurity,c.relforcerowsecurity
-    from pg_roles,pg_class c where rolname=current_user and c.oid='records'::regclass`)).rows[0];
-  if (role.name !== "pm_runtime" || role.rolsuper || role.rolbypassrls || role.owner || !role.relrowsecurity || !role.relforcerowsecurity) throw new Denied(503);
+  await requireRole(db,"pm_runtime");
   if (hook) {
     await db.query("begin");
     try {
@@ -98,7 +95,7 @@ async function run(request: Request, env: Env, pool: pg.Pool, db: pg.PoolClient)
   try {
     let data;
     if (space && parts.length === 5) {
-      data = await records(db,env,actor,company,space,request.method+" "+parts[4],input,url.searchParams);
+      data = await records(db,pool,env,actor,company,space,request.method+" "+parts[4],input,url.searchParams);
     } else {
       if (company ? parts.length !== 3 : !["me","accept"].includes(path)) throw new Denied();
       data = await control(db,auth,actor,company,request.method + " " + parts.at(-1),input);

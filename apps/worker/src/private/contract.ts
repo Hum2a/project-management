@@ -12,6 +12,32 @@ const fields: Record<string,string[]> = {
   replay:["connection","fingerprint"],pause:["connection"],
 };
 
+function successSchema(method:string,action:string) {
+  const text = {type:"string"};
+  const object = (properties:Record<string,unknown>) => ({type:"object",required:Object.keys(properties),properties});
+  const list = (items:unknown) => ({type:"array",items});
+  const content = {id:text,title:text,body:text};
+  const parent = {type:["string","null"]};
+  const record = {...content,created:{type:"string",format:"date-time"},kind:text};
+  const named = {id:text,name:text};
+  if (action==="me") return object({who:text,accounts:list(object({...named,role:text})),invitations:list(object({...named,role:text}))});
+  if (action==="account") return object({spaces:list(object({...named,role:parent}))});
+  if (action==="audit") return object({events:list(object({actor:text,operation:text,occurred:text,space:parent,target:parent,credential:parent}))});
+  if (action==="published") return object({items:list(object({slug:text,summary:text}))});
+  if (action==="accept") return object({account:text});
+  if (action==="keys" || action==="rotate") return object({id:text,secret:{...text,description:"Returned once. Never log the response."}});
+  if (action==="publish") return object({slug:text});
+  if (action==="detail" || action==="download") return object({...record,author:text,parent,links:list(text)});
+  if (action==="counts") return object({groups:list(object({kind:text,count:{type:"integer"}}))});
+  if (action==="source" || action==="replay") return object({provider:text,id:text,freshness:{const:"live"},sourceUrl:text,checkedAt:text,includes:{type:"object"}});
+  if (action==="receipts") return object({items:list(object({connection:text,fingerprint:text,received:text,processed:parent}))});
+  if (method==="GET" && ["queue","proposals"].includes(action)) return object({items:list(object({...content,parent}))});
+  if (method==="GET" && ["records","export","search"].includes(action)) return object({records:list(object(record)),next:parent});
+  if (controls.includes(action) || ["queue","proposals","records"].includes(action)) return object({id:text});
+  if (action==="{connection}") return object({accepted:{const:true}});
+  return object({ok:{type:"boolean"}});
+}
+
 export function privateSpec() {
   const paths: Record<string,Record<string,unknown>> = {};
   function add(method:string,path:string,access:string) {
@@ -25,7 +51,7 @@ export function privateSpec() {
     }));
     const responses = Object.fromEntries([200,400,401,403,404,409,413,429,503].map(code=>[code,{
       description:code === 200 ? "Success" : "Request rejected",
-      content:{"application/json":{schema:code === 200 ? {type:"object"} :
+      content:{"application/json":{schema:code === 200 ? successSchema(method,action) :
         {type:"object",properties:{error:{type:"string"}}}}},
     }]));
     const operation = {
@@ -83,11 +109,14 @@ actions in spaces you administer. Save the key immediately in a secret store.
 The UI shows it once. Rotation allows five minutes of overlap, bounded by expiry.
 Revoke compromised keys immediately. Disable an agent to stop all its keys.
 Use queue and propose for curated engineering tasks. Submit a private proposal
-with its queue item ID as parent. Other actions need their own grants.
+with its queue item ID as parent. Only space admins see proposals. Open
+Engineering queue in the selected space to approve a sanitized task, or to
+submit a change. Account owners can review Recent account activity and
+remove all agent grants in one space. Other actions need their own grants.
 
 GET /api/v2/openapi.json describes request fields. Substitute issued UUIDs in
 /api/v2/accounts/{company}/spaces/{space}/. Agents send the key as a bearer
-header from a server. Never mix cookies and bearer credentials. For example:
+header from a server. Never mix cookies and bearer credentials. Try these requests.
 
 GET records
 POST records    {"title":"Synthetic example","body":"Review this test"}

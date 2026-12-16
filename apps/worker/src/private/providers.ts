@@ -25,7 +25,6 @@ async function resolve(db: pg.PoolClient, env: Env, company: string, space: stri
   const allowed = await db.query(`select 1 from connections where company=$1 and space=$2 and id=$3
     and provider=$4 and binding=$5 and scope=$6 and active for share`,[company,space,id,map.provider,map.binding,map.scope]);
   if (!allowed.rowCount) throw new Denied();
-  await budget(db,"provider:"+map.id,20);
   return map;
 }
 
@@ -43,6 +42,7 @@ export async function receive(db: pg.PoolClient, env: Env, path: string, headers
     await verifyGithubSignature(raw,headers.get("x-hub-signature-256"),secret) :
     await verifyLinearSignature(raw,headers.get("linear-signature"),secret);
   if (!signed) throw new Denied();
+  await budget(db,"hook:"+map.id,20);
   const event = JSON.parse(raw);
   let external;
   if (map.provider === "github") {
@@ -61,8 +61,10 @@ export async function receive(db: pg.PoolClient, env: Env, path: string, headers
   return { accepted:true };
 }
 
-export async function source(db: pg.PoolClient, env: Env, company: string, space: string, id: string, external: string) {
+export async function source(db: pg.PoolClient, pool: pg.Pool, env: Env, company: string, space: string, id: string, external: string) {
   const map = await resolve(db,env,company,space,id);
+  // Record even failed outbound attempts outside the replay transaction.
+  await budget(pool,"provider:"+map.id,20);
   const keyName = "PRIVATE_TOKEN_"+map.binding;
   const token = readEnvSecret(env,keyName);
   if (!token) throw new Denied(503);

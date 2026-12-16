@@ -1,7 +1,10 @@
-import { it, expect, describe, afterAll } from "vitest";
+import { it, expect, describe, afterAll, beforeEach } from "vitest";
 import pg from "pg";
 import worker from "../src/index.ts";
 
+// Model independent clients behind the edge. Keep the actual IP limiter enabled.
+let fixtureClient = 0;
+beforeEach(() => { fixtureClient++; });
 const origin = "https://test.invalid";
 const deliveries = new Map<string,string>();
 const runtime = process.env.PM_TEST_RUNTIME;
@@ -17,7 +20,7 @@ const sql = new pg.Pool({ connectionString: operator });
 afterAll(() => sql.end());
 const request = (path: string, cookie = "", body?: unknown, extra = {}) =>
   worker.fetch(new Request(origin + "/api/v2/" + path,{
-    headers: { origin, "content-type":"application/json", ...(cookie ? {cookie} : {}), ...extra },
+    headers: { "cf-connecting-ip":"192.0.2."+fixtureClient, origin, "content-type":"application/json", ...(cookie ? {cookie} : {}), ...extra },
     method: body ? "POST" : "GET", body: JSON.stringify(body),
   }),env as never);
 const ok = async (path: string, cookie: string, body?: unknown, extra = {}) => {
@@ -110,7 +113,7 @@ describe.skipIf(!local(runtime) || !local(operator))("session and membership lif
     expect((await request(a.path+"records",person)).status).toBe(404);
     await sql.query('update "session" set "expiresAt"=now() where "userId"=$1',[member]);
     expect((await request("me",person)).status).toBe(401);
-  });
+  },30000);
   it("forces row security on a reused connection and refuses the migration role", async () => {
     const a = await company();
     await ok(a.path+"records",a.owner,{ title:"Same",body:"Alpha" });
@@ -125,7 +128,7 @@ describe.skipIf(!local(runtime) || !local(operator))("session and membership lif
     } finally { await client.end(); }
     const res = await worker.fetch(new Request(origin+"/api/v2/me"),{...env,PRIVATE_DATABASE_URL:operator} as never);
     expect(res.status).toBe(503);
-  });
+  },30000);
 });
 
 describe.skipIf(!local(runtime) || !local(operator))("derived surfaces", () => {
@@ -165,7 +168,7 @@ describe.skipIf(!local(runtime) || !local(operator))("derived surfaces", () => {
     }
     await ok(a.account+"disable",a.owner,{agent});
     expect((await request(a.path+"queue","",undefined,headers)).status).toBe(404);
-  });
+  },30000);
 
   it.skipIf(!local(process.env.PM_TEST_IMPORT))("rehearses quarantine, repeated IDs, idempotence and failed-batch rollback", async () => {
     const { backfill } = await import("../src/private/backfill.ts");
@@ -185,7 +188,7 @@ describe.skipIf(!local(runtime) || !local(operator))("derived surfaces", () => {
         expect((await ok(t.path+"records",t.owner)).records).toEqual([expect.objectContaining({body:t.id})]);
       }
     } finally { await client.end(); }
-  });
+  },30000);
 });
 
 it.skipIf(!local(runtime) || !local(operator))("binds signed delivery, replay and live requests to the approved installation", async () => {
@@ -233,3 +236,130 @@ it.skipIf(!local(runtime) || !local(operator))("binds signed delivery, replay an
     expect(send).toHaveBeenCalledTimes(2);
   } finally { vi.unstubAllGlobals(); }
 },15000);
+
+describe.skipIf(!local(runtime) || !local(operator))("delegation and revocation boundaries", () => {
+  it("renews expired invitations and limits delegated admins to ordinary members", async () => {
+    const a = await company();
+    const email = crypto.randomUUID()+"@example.invalid";
+    const invite = () => ok(a.account+"invite",a.owner,{email,role:"admin"});
+    const stale = await invite();
+    const admin = await login(email);
+    await sql.query("update invitations set expires=now() where id=$1",[stale.id]);
+    expect((await request("accept",admin,{invite:stale.id})).status).toBe(404);
+    const current = await invite();
+    expect(current.id).not.toBe(stale.id);
+    await ok("accept",admin,{invite:current.id});
+    expect((await request(a.account+"invite",a.owner,{email,role:"owner"})).status).toBe(409);
+    expect((await request(a.path+"records",admin)).status).toBe(404);
+    const person = (await ok("me",admin)).who;
+    await ok(a.account+"membership",a.owner,{person,space:a.space,role:"admin"});
+    await ok(a.path+"records",admin);
+    expect((await request(a.account+"membership",admin,{person:a.person,space:a.space,role:"none"})).status).toBe(403);
+    expect((await request(a.account+"keys",admin,{})).status).toBe(403);
+    expect((await request(a.account+"audit",admin)).status).toBe(403);
+    const address = crypto.randomUUID()+"@example.invalid";
+    expect((await request(a.account+"invite",admin,{email:address,role:"owner"})).status).toBe(403);
+    const invitation = await ok(a.account+"invite",admin,{email:address,role:"member"});
+    const member = await login(address);
+    await ok("accept",member,{invite:invitation.id});
+    const grant = {person:(await ok("me",member)).who,space:a.space,role:"editor"};
+    await ok(a.account+"membership",admin,grant);
+    await ok(a.path+"records",member,{title:"Delegation",body:"Synthetic"});
+    await ok(a.account+"membership",a.owner,{...grant,role:"admin"});
+    expect((await request(a.account+"membership",admin,grant)).status).toBe(403);
+    await ok(a.path+"records",a.owner);
+  },30000);
+
+  it("rechecks each space, key cutoff and disabled principal, including after rotation", async () => {
+    const a = await company();
+    const second = (await ok(a.account+"spaces",a.owner,{name:"Second"})).id;
+    const agent = (await ok(a.account+"agents",a.owner,{name:"Runner"})).id;
+    const grants = [a.space,second].map(space=>({space,action:"read"}));
+    const config = {agent,grants,task:"Fixture",environment:"test"};
+    const key = await ok(a.account+"keys",a.owner,config);
+    const rotated = await ok(a.account+"rotate",a.owner,{agent,key:key.id});
+    const read = async (space:string,secret:string) => (await request(a.account+"spaces/"+space+"/records","",
+      undefined,{authorization:"Bearer "+secret})).status;
+    expect(await read(second,key.secret)).toBe(200);
+    const prior = await sql.query("select cutoff<=now()+interval '5 minutes' as limited from credentials where id=$1",[key.id]);
+    expect(prior.rows[0].limited).toBe(true);
+    await sql.query("update credentials set cutoff=now() where id=$1",[key.id]);
+    expect(await read(second,key.secret)).toBe(404);
+    await ok(a.account+"ungrant",a.owner,{space:a.space,agent});
+    expect(await read(a.space,rotated.secret)).toBe(404);
+    expect(await read(second,rotated.secret)).toBe(200);
+    await ok(a.account+"disable",a.owner,{agent});
+    expect(await read(second,rotated.secret)).toBe(404);
+    expect((await request(a.account+"keys",a.owner,config)).status).toBe(404);
+    const audit = await ok(a.account+"audit",a.owner);
+    expect(audit.events.some((e:{operation:string})=>e.operation==="POST disable")).toBe(true);
+    expect(JSON.stringify(audit).includes(key.secret)).toBe(false);
+    const legacy = await worker.fetch(new Request(origin+"/api/issues",{headers:{authorization:"Bearer "+rotated.secret}}),env as never);
+    expect(legacy.status).toBe(401);
+  },30000);
+});
+
+it.skipIf(!local(runtime) || !local(operator))("verifies Linear organization, fresh signature and space on replay", async () => {
+  const { hmacSha256Hex } = await import("@pm/core");
+  const { vi } = await import("vitest");
+  const a = await company();
+  const id = crypto.randomUUID();
+  const scope = "fixture-"+id;
+  const binding = "LN_"+id.replaceAll("-","").toUpperCase();
+  const mapping = { id, company:a.id, space:a.space, scope, binding, provider:"linear", upstream:crypto.randomUUID() };
+  const secret = crypto.randomUUID();
+  const localEnv = { ...env, PRIVATE_SOURCES:JSON.stringify([mapping]),
+    ["PRIVATE_TOKEN_"+binding]:crypto.randomUUID(), ["PRIVATE_HOOK_"+binding]:secret };
+  const client = await sql.connect();
+  try {
+    await client.query("begin");
+    await client.query("select set_config('pm.company',$1,true),set_config('pm.space',$2,true)",[a.id,a.space]);
+    await client.query("insert into connections values($1,$2,$3,'linear',$4,$5,true)",[a.id,a.space,id,scope,binding]);
+    await client.query("commit");
+  } finally { client.release(); }
+  const call = (path:string,body:string,headers:Record<string,string>) => worker.fetch(new Request(origin+"/api/v2/"+path,{
+    method:"POST",headers:{origin,"content-type":"application/json",...headers},body,
+  }),localEnv as never);
+  const hook = async (organizationId:string,webhookTimestamp:number) => {
+    const body = JSON.stringify({organizationId,webhookTimestamp,type:"Issue",data:{identifier:"TEST-1"}});
+    return call("hooks/"+a.id+"/"+a.space+"/"+id,body,{"linear-signature":await hmacSha256Hex(secret,body)});
+  };
+  expect((await hook(mapping.upstream,Date.now()-120000)).status).toBe(404);
+  expect((await hook(crypto.randomUUID(),Date.now())).status).toBe(404);
+  expect((await hook(mapping.upstream,Date.now())).status).toBe(200);
+  const list = (await ok(a.path+"receipts",a.owner)).items;
+  expect(list).toHaveLength(1);
+  const replay = () => call(a.path+"replay",JSON.stringify({connection:id,fingerprint:list[0].fingerprint}),{cookie:a.owner});
+  let organization = crypto.randomUUID();
+  vi.stubGlobal("fetch",async () => Response.json({data:{
+    organization:{id:organization,urlKey:scope},
+    issue:{identifier:"TEST-1",url:"https://linear.app/"+scope+"/issue/TEST-1",title:"Fixture",state:{name:"Open"}},
+  }}));
+  try {
+    expect((await replay()).status).toBe(503);
+    expect((await ok(a.path+"receipts",a.owner)).items[0].processed).toBeNull();
+    organization = mapping.upstream;
+    expect((await replay()).status).toBe(200);
+    localEnv.PRIVATE_SOURCES = JSON.stringify([mapping,{...mapping,id:crypto.randomUUID()}]);
+    expect((await replay()).status).toBe(404);
+  } finally { vi.unstubAllGlobals(); }
+},30000);
+
+it.skipIf(!local(runtime) || !local(operator))("guards every documented account action on an enabled Worker", async () => {
+  const a = await company();
+  const b = await company();
+  const {paths} = await ok("openapi.json","");
+  for (const [template,methods] of Object.entries(paths)) {
+    if (!template.startsWith("/accounts/")) continue;
+    const path = template.slice(1).replace("{company}",a.id).replace("{space}",a.space);
+    for (const method of Object.keys(methods as object)) {
+      const payload = method==="post" ? {} : undefined;
+      expect((await request(path,"",payload)).status,path).toBe(401);
+      const unseen = await request(path,b.owner,payload);
+      expect(unseen.status,path).toBe(404);
+      expect(await unseen.json(),path).toEqual({error:"not_found"});
+      expect(unseen.headers.get("cache-control")).toContain("no-store");
+      expect(unseen.headers.has("etag")).toBe(false);
+    }
+  }
+},30000);

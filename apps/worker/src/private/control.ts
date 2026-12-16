@@ -65,6 +65,10 @@ export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, compa
       const role = field(input.role);
       if (!["owner","member","admin"].includes(role) || (!owner && role !== "member")) throw new Denied(403);
       const address = email(input.email);
+      if ((await db.query(`select 1 from people p join "user" u on u.id=p.person
+        where p.company=$1 and u.email=$2`,[company,address])).rowCount) throw new Denied(409);
+      // Renew an expired invitation with a different ID. A stale link cannot accept it.
+      await db.query("delete from invitations where company=$1 and email=$2 and expires<=now()",[company,address]);
       target = (await db.query(`insert into invitations(company,email,role) values($1,$2,$3) returning id`,
         [company,address,role])).rows[0].id;
       break;
@@ -76,6 +80,8 @@ export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, compa
     case "POST remove":
       target = field(input.person);
       if (!owner || target === who) throw new Denied(403);
+      await db.query(`delete from invitations i using "user" u
+        where i.company=$1 and i.email=u.email and u.id=$2`,[company,target]);
       if (!(await db.query("delete from people where company=$1 and person=$2",[company,target])).rowCount) throw new Denied();
       break;
     case "POST membership": {
@@ -84,7 +90,14 @@ export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, compa
       if (!owner && !(await permissions(db,actor,company,scope)).has("admin")) throw new Denied(403);
       const role = field(input.role);
       if (!["none","admin","reader","editor"].includes(role)) throw new Denied(400);
-      if (!owner && (target === who || role === "admin")) throw new Denied(403);
+      const member = await db.query(`select p.role, m.role as access from people p
+        join spaces s on s.company=p.company and s.id=$2
+        left join memberships m on m.company=p.company and m.space=s.id and m.person=p.person
+        where p.company=$1 and p.person=$3`,[company,scope,target]);
+      if (!member.rowCount) throw new Denied();
+      if (!owner && (role === "admin" || member.rows[0].role !== "member" || member.rows[0].access === "admin")) {
+        throw new Denied(403);
+      }
       await db.query("delete from memberships where company=$1 and space=$2 and person=$3",[company,scope,target]);
       if (role !== "none") await db.query("insert into memberships values($1,$2,$3,$4)",[company,scope,target,role]);
       break;
@@ -124,7 +137,13 @@ export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, compa
         grants = (await db.query("select space,action from key_permissions where company=$1 and agent=$2 and credential=$3",[company,agent,old])).rows;
       }
       if (!Array.isArray(grants) || !grants.length || grants.length > 48) throw new Denied(400);
+      environment = field(environment);
+      task = field(task);
+      const distinct = new Set<string>();
       for (const grant of grants) {
+        if (!grant || !["read","write","queue","propose","source","export"].includes(grant.action)) throw new Denied(400);
+        if (distinct.has(grant.space + ":" + grant.action)) throw new Denied(400);
+        distinct.add(grant.space + ":" + grant.action);
         const space = identifier(grant.space);
         if (!(await permissions(db,actor,company,space)).has("admin")) throw new Denied(403);
         await db.query("insert into agent_permissions values($1,$2,$3,$4) on conflict do nothing",[company,space,agent,field(grant.action)]);
