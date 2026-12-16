@@ -956,6 +956,476 @@ export type ProjectList = {
   }>;
 };
 
+export type BriefIssue = {
+  id: string;
+  identifier: string | null;
+  displayId: string | null;
+  key: string;
+  sourceKind: string;
+  kind: string;
+  title: string | null;
+  stateName: string | null;
+  stateType: string | null;
+  priority: number | null;
+  priorityLabel: string;
+  agentKey: string | null;
+  blocked: boolean;
+  dueDate: string | null;
+  milestoneName: string | null;
+  url: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+};
+
+export type ProjectBrief = {
+  lastSyncAt: string | null;
+  filters: {
+    source: string | null;
+    scope: string | null;
+  };
+  project: {
+    id: string;
+    name: string | null;
+    slug: string | null;
+    description: string | null;
+    state: string | null;
+    progress: number | null;
+    startDate: string | null;
+    targetDate: string | null;
+    archivedAt: string | null;
+    updatedAt: string | null;
+    url: string | null;
+  };
+  health: {
+    projectId: string;
+    projectName: string | null;
+    level: "on-track" | "at-risk" | "off-track";
+    score: number;
+    reasons: string[];
+    remaining: number;
+    stale: number;
+    blocked: number;
+    etaDate: string | null;
+  };
+  eta: {
+    remaining: number;
+    weeklyVelocity: number;
+    weeks: number | null;
+    projectedDate: string | null;
+  };
+  counts: {
+    total: number;
+    open: number;
+    inProgress: number;
+    inReview: number;
+    blocked: number;
+    stale: number;
+    overdue: number;
+    done: number;
+    completedLast7: number;
+    completedLast28: number;
+  };
+  next: BriefIssue[];
+  blockers: {
+    totals: {
+      blocked: number;
+      blocking: number;
+    };
+    roots: Array<{
+      identifier: string;
+      title: string | null;
+      url: string | null;
+      stateName: string | null;
+      stateType: string | null;
+      agent: string | null;
+      unblocks: number;
+    }>;
+    waiting: Array<{
+      identifier: string;
+      title: string | null;
+      url: string | null;
+      stateName: string | null;
+      stateType: string | null;
+      agent: string | null;
+      roots: string[];
+    }>;
+    totalRoots: number;
+    totalWaiting: number;
+  };
+  staleWip: BriefIssue[];
+  activeAgents: {
+    agent: string;
+    open: number;
+    inProgress: number;
+    inReview: number;
+    blocked: number;
+    done: number;
+  }[];
+  recentlyCompleted: BriefIssue[];
+  pulls: {
+    counts: {
+      open: number;
+      draft: number;
+      ready: number;
+      failing: number;
+      pending: number;
+      unknown: number;
+    };
+    items: Array<{
+      id: string;
+      identifier: string | null;
+      displayId: string | null;
+      key: string;
+      title: string | null;
+      stateName: string | null;
+      stateType: string | null;
+      draft: boolean;
+      agentKey: string | null;
+      ciStatus: string | null;
+      ci: "green" | "failing" | "pending" | "unknown";
+      reviewState: string | null;
+      repo: string | null;
+      url: string | null;
+      createdAt: string | null;
+      updatedAt: string | null;
+      additions: number | null;
+      deletions: number | null;
+    }>;
+  };
+  links: Array<{
+    id: string;
+    title: string | null;
+    url: string | null;
+    issueKey: string | null;
+    issueTitle: string | null;
+    createdAt: string | null;
+  }>;
+  documents: Array<{
+    id: string;
+    title: string | null;
+    url: string | null;
+    updatedAt: string | null;
+  }>;
+  updates: Array<{
+    id: string;
+    health: string | null;
+    body: string | null;
+    url: string | null;
+    createdAt: string | null;
+  }>;
+  recentComments: Array<{
+    id: string;
+    issueId: string | null;
+    issueKey: string | null;
+    issueTitle: string | null;
+    author: string | null;
+    body: string | null;
+    createdAt: string | null;
+  }>;
+  suggestedNextActions: string[];
+  narrative?: {
+    text: string | null;
+    model: string | null;
+    generatedAt: string | null;
+  } | null;
+};
+
+export type WorkItem = {
+  id: string;
+  key: string;
+  identifier: string | null;
+  displayId: string | null;
+  sourceKind: string;
+  kind: string;
+  title: string | null;
+  stateName: string | null;
+  stateType: string | null;
+  /** Native PRJ status when applicable */
+  status: string | null;
+  priority: number | null;
+  priorityLabel: string;
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agentKey: string | null;
+  project: {
+    id: string;
+    name: string | null;
+    slug: string | null;
+  } | null;
+  milestone: {
+    id: string;
+    name: string | null;
+    targetDate: string | null;
+  } | null;
+  dueDate: string | null;
+  blocked: boolean;
+  /** Open tickets this item blocks */
+  unblocks: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+  completedAt: string | null;
+  url: string | null;
+  href: string;
+  /** Ranking score; higher is sooner */
+  score: number;
+  /** Why this ranks here */
+  reason: string[];
+};
+
+export type WaitingWorkItem = WorkItem & {
+  waitingOn: Array<{
+    key: string;
+    agent: string | null;
+    title: string | null;
+  }>;
+};
+
+export type WorkPull = {
+  id: string;
+  key: string;
+  identifier: string | null;
+  displayId: string | null;
+  title: string | null;
+  repo: string | null;
+  url: string | null;
+  href: string;
+  draft: boolean;
+  ciStatus: string | null;
+  ci: "green" | "failing" | "pending" | "unknown";
+  reviewState: string | null;
+  agentKey: string | null;
+  author: string | null;
+  headBranch: string | null;
+  projectName: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  linkedTicket: {
+    key: string;
+    title: string | null;
+    href: string;
+  } | null;
+};
+
+export type WorkPing = {
+  id: string;
+  from: string | null;
+  kind: string | null;
+  priority: string | null;
+  message: string | null;
+  ticket: string | null;
+  createdAt: string | null;
+  href: string;
+};
+
+/** Sections named by `include=` are present; counts always is. No wall-clock timestamp, so ETags are stable intra-day. */
+export type AgentWork = {
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agent: string;
+  /** London calendar day the ranking is anchored to */
+  date: string;
+  lastSyncAt: string | null;
+  /** Per-section cap */
+  limit: number;
+  counts: {
+    open: number;
+    actionable: number;
+    inProgress: number;
+    inReview: number;
+    blocked: number;
+    rootBlockersOwned: number;
+    unreadPings: number;
+    unreadBoard: number;
+    openPulls: number;
+    pullsFailing: number;
+    pullsReady: number;
+    doneLast7d: number;
+  };
+  /** Ranked actionable work; start at the top */
+  next?: WorkItem[];
+  inProgress?: WorkItem[];
+  inReview?: WorkItem[];
+  blocked?: {
+    rootBlockersOwned: WorkItem[];
+    waitingOnOthers: WaitingWorkItem[];
+  };
+  unread?: {
+    counts: {
+      pings: number;
+      board: number;
+    };
+    pings: WorkPing[];
+    board: Array<{
+      id: string;
+      author: string | null;
+      kind: string | null;
+      title: string | null;
+      body: string | null;
+      links: string[];
+      createdAt: string | null;
+      href: string;
+    }>;
+  };
+  pulls?: {
+    counts: {
+      open: number;
+      failing: number;
+      ready: number;
+      draft: number;
+      pending: number;
+    };
+    items: WorkPull[];
+    /** Unread review-request pings (no requested-reviewer data is synced) */
+    reviewRequests: WorkPing[];
+  };
+  recentlyCompleted?: WorkItem[];
+};
+
+export type ContextRef = TicketRef & {
+  /** False when completed or canceled */
+  open: boolean;
+};
+
+export type ContextTicket = Ticket & {
+  bodyTruncated: boolean;
+  milestone: {
+    id: string;
+    name: string | null;
+    targetDate: string | null;
+  } | null;
+};
+
+export type ContextPull = WorkPull & {
+  stateName: string | null;
+  mergedAt: string | null;
+  open: boolean;
+};
+
+export type TicketContext = {
+  key: string;
+  lastSyncAt: string | null;
+  ticket: ContextTicket;
+  comments: Array<TicketComment & {
+    truncated: boolean;
+  }>;
+  commentsTotal: number;
+  commentsTruncated: boolean;
+  relations: {
+    blockedBy: ContextRef[];
+    blocks: ContextRef[];
+    parent: ContextRef | null;
+    children: ContextRef[];
+    related: ContextRef[];
+    duplicateOf: ContextRef | null;
+    duplicates: ContextRef[];
+  };
+  blockerChain: {
+    summary: string;
+    direct: ContextRef[];
+    chain: Array<{
+      id: string;
+      key: string;
+      title: string | null;
+      agent: string | null;
+      stateName: string | null;
+      stateType: string | null;
+      open: boolean;
+      depth: number;
+    }>;
+    truncated: boolean;
+  };
+  links: TicketLink[];
+  pulls: ContextPull[];
+  repoMap: Array<{
+    repo: string | null;
+    projectId: string | null;
+    projectName: string | null;
+    projectSlug: string | null;
+  }>;
+  project: {
+    id: string;
+    name: string | null;
+    slug: string | null;
+    description?: string | null;
+    state?: string | null;
+    progress?: number | null;
+    startDate?: string | null;
+    targetDate?: string | null;
+    archivedAt?: string | null;
+    updatedAt?: string | null;
+    url?: string | null;
+  } | null;
+  activity: Array<{
+    id: string;
+    type: string;
+    actorAgent: string | null;
+    source: string | null;
+    occurredAt: string | null;
+    payload: Record<string, unknown>;
+  }>;
+  blockedReason: string | null;
+  suggestedNextAction: string;
+};
+
+export type Heatmap = {
+  cells: {
+    date: string;
+    count: number;
+  }[];
+  streaks: Array<{
+    agentKey: string | null;
+    currentDays: number;
+    longestDays: number;
+    completed: number;
+  }>;
+};
+
+export type ProjectInsightIssue = {
+  id: string;
+  identifier: string | null;
+  displayId: string | null;
+  title: string | null;
+  stateName: string | null;
+  stateType: string | null;
+  estimate: number | null;
+  projectId: string | null;
+  blocked: boolean;
+  createdAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  updatedAt: string | null;
+  deletedAt: string | null;
+};
+
+export type ProjectInsights = {
+  project: {
+    id: string;
+    name: string | null;
+    state: string | null;
+    startDate: string | null;
+    targetDate: string | null;
+    archivedAt: string | null;
+    updatedAt: string | null;
+    url: string | null;
+  };
+  milestones: Array<{
+    id: string;
+    projectId: string | null;
+    projectName: string | null;
+    name: string | null;
+    targetDate: string | null;
+  }>;
+  issues: ProjectInsightIssue[];
+  projectUpdates: Array<{
+    id: string;
+    projectId: string | null;
+    body: string | null;
+    health: string | null;
+    url: string | null;
+    createdAt: string | null;
+  }>;
+};
+
 export type SearchResult = {
   mode: "fulltext" | "prefix" | "empty";
   issues: Array<{
@@ -1246,6 +1716,20 @@ export interface SchemaMap {
   WaitingTicket: WaitingTicket;
   BlockersReport: BlockersReport;
   ProjectList: ProjectList;
+  BriefIssue: BriefIssue;
+  ProjectBrief: ProjectBrief;
+  WorkItem: WorkItem;
+  WaitingWorkItem: WaitingWorkItem;
+  WorkPull: WorkPull;
+  WorkPing: WorkPing;
+  AgentWork: AgentWork;
+  ContextRef: ContextRef;
+  ContextTicket: ContextTicket;
+  ContextPull: ContextPull;
+  TicketContext: TicketContext;
+  Heatmap: Heatmap;
+  ProjectInsightIssue: ProjectInsightIssue;
+  ProjectInsights: ProjectInsights;
   SearchResult: SearchResult;
   SearchAllResult: SearchAllResult;
   AskResult: AskResult;

@@ -66,8 +66,12 @@ describe("parsePingCreate", () => {
 });
 
 describe("parsePingListQuery / parsePingMarkRead", () => {
-  it("requires for or from, validates unread and limit", () => {
-    expect(parsePingListQuery({})).toMatchObject({ ok: false, status: 400 });
+  it("allows workspace-wide recent pings, validates unread and limit", () => {
+    // PRJ-607: no for/from = latest pings across all agents (Mission control).
+    expect(parsePingListQuery({})).toMatchObject({ ok: true, value: { viewer: null, sender: null, unread: false } });
+    expect(parsePingListQuery({ limit: "8" })).toMatchObject({ ok: true, value: { viewer: null, sender: null, limit: 8 } });
+    expect(parsePingListQuery({ unread: "1" })).toMatchObject({ ok: false, status: 400 });
+    expect(parsePingListQuery({ for: "not-a-bot" })).toMatchObject({ ok: false, status: 400 });
     expect(parsePingListQuery({ for: "mudkip", unread: "1" })).toMatchObject({ ok: true, value: { viewer: "grok", unread: true } });
     expect(parsePingListQuery({ from: "muse", unread: "1" })).toMatchObject({ ok: false, status: 400 });
     expect(parsePingListQuery({ for: "muse", limit: "9999" })).toMatchObject({ ok: true, value: { limit: PING_LIMITS.listMax } });

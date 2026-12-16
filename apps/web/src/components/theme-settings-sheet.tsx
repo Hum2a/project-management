@@ -5,10 +5,12 @@ import {
   readAccent,
   readDensity,
   readColorblindCharts,
+  readOverseerNav,
   readPageEffectsEnabled,
   setAccent,
   setColorblindCharts,
   setDensity,
+  setOverseerNav,
   setPageEffectsEnabled,
   type AccentId,
   type Density,
@@ -25,6 +27,7 @@ export function ThemeSettingsSheet({ open, onOpenChange }: { open: boolean; onOp
   const [accent, setAccentState] = useState<AccentId>("violet");
   const [pageEffects, setPageEffectsState] = useState(true);
   const [colorblindCharts, setColorblindChartsState] = useState(false);
+  const [overseerNav, setOverseerNavState] = useState(true);
 
   useEffect(() => {
     if (!open) return;
@@ -32,6 +35,7 @@ export function ThemeSettingsSheet({ open, onOpenChange }: { open: boolean; onOp
     setAccentState(readAccent());
     setPageEffectsState(readPageEffectsEnabled());
     setColorblindChartsState(readColorblindCharts());
+    setOverseerNavState(readOverseerNav());
   }, [open]);
 
   return (
@@ -117,6 +121,26 @@ export function ThemeSettingsSheet({ open, onOpenChange }: { open: boolean; onOp
               <ToggleGroupItem value="off">Default palette</ToggleGroupItem>
               <ToggleGroupItem value="on">Color-blind safe</ToggleGroupItem>
             </ToggleGroup>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label>Navigation</Label>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              value={overseerNav ? "overseer" : "all"}
+              onValueChange={(value) => {
+                if (value !== "overseer" && value !== "all") return;
+                const enabled = value === "overseer";
+                setOverseerNavState(enabled);
+                setOverseerNav(enabled);
+              }}
+            >
+              <ToggleGroupItem value="overseer">Overseer</ToggleGroupItem>
+              <ToggleGroupItem value="all">All groups</ToggleGroupItem>
+            </ToggleGroup>
+            <p className="text-xs text-muted-foreground">
+              Pins human work first and collapses Insights, System, and Fun.
+            </p>
           </div>
           <div className="flex flex-col gap-2">
             <Label>Page effects</Label>

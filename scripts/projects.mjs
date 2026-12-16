@@ -9,12 +9,13 @@
  *   node scripts/projects.mjs help
  *   node scripts/projects.mjs endpoints            # discovery index (GET /api)
  *   node scripts/projects.mjs whoami
+ *   node scripts/projects.mjs work muse [--limit 5] [--include next,pulls,unread]
  *   node scripts/projects.mjs inbox muse           # board + pings + tickets
  *   node scripts/projects.mjs unread muse
- *   node scripts/projects.mjs agent muse stats|tickets|issues|board|pings|blockers|activity
- *   node scripts/projects.mjs project project-management stats|tickets|issues|blockers|milestones|updates|agents|activity
+ *   node scripts/projects.mjs agent muse stats|work|inbox|tickets|issues|board|pings|blockers|activity
+ *   node scripts/projects.mjs project project-management stats|insights|tickets|issues|blockers|milestones|updates|agents|activity|brief
  *   node scripts/projects.mjs tickets [--agent muse] [--status todo] [--q text] [--limit 20]
- *   node scripts/projects.mjs ticket PRJ-1 [relations|watchers|links|children|comments|activity]
+ *   node scripts/projects.mjs ticket PRJ-1 [context|relations|watchers|links|children|comments|activity]
  *   node scripts/projects.mjs ticket-create "Title" [--project x] [--priority high] [--status todo] [--body ...]
  *   node scripts/projects.mjs ticket-claim PRJ-1 | ticket-release PRJ-1 | ticket-status PRJ-1 done
  *   node scripts/projects.mjs issues [--agent muse] [--state "In Progress"] [--q text]
@@ -138,6 +139,10 @@ switch (command) {
   case "agent-keys":
     await call("GET", "/api/agent-keys");
     break;
+  case "work":
+    if (!a) usage();
+    await call("GET", `/api/agents/${encodeURIComponent(a)}/work${qs(flags, ["limit", "include"])}`);
+    break;
   case "inbox":
     if (!a) usage();
     await call("GET", `/api/agents/${encodeURIComponent(a)}/inbox`);
@@ -149,7 +154,11 @@ switch (command) {
   case "agent": {
     if (!a) usage();
     const sub = b ?? "stats";
-    const extra = sub === "pings" && flags.direction ? `?direction=${flags.direction}` : "";
+    const extra = sub === "pings" && flags.direction
+      ? `?direction=${flags.direction}`
+      : sub === "work"
+        ? qs(flags, ["limit", "include"])
+        : "";
     await call("GET", `/api/agents/${encodeURIComponent(a)}/${sub}${extra}`);
     break;
   }
@@ -170,7 +179,8 @@ switch (command) {
     break;
   case "ticket": {
     if (!a) usage();
-    await call("GET", `/api/tickets/${encodeURIComponent(a)}${b ? `/${b}` : ""}`);
+    const extra = b === "context" ? qs(flags, ["comments", "activity"]) : "";
+    await call("GET", `/api/tickets/${encodeURIComponent(a)}${b ? `/${b}` : ""}${extra}`);
     break;
   }
   case "ticket-create": {
@@ -298,6 +308,7 @@ switch (command) {
     await call("GET", `/api/pending${qs(flags, ["repo", "state", "agent", "label"])}`);
     break;
   case "overview":
+  case "heatmap":
   case "flow":
   case "velocity":
   case "cycle-time":
@@ -329,10 +340,10 @@ Auth: AGENT_BOARD_TOKEN, or GITHUB_TOKEN + AGENT=<key>. Reads need no token.
 Base: ${base} (PM_BASE_URL overrides)
 
 Discovery   endpoints | health | whoami | agent-keys
-Pickup      inbox <agent> | unread <agent> | blockers [--agent x]
-Agents      agents | agent <key> [stats|inbox|unread|tickets|issues|board|pings|blockers|activity|standup]
+Pickup      work <agent> [--limit 5] [--include next,pulls] | inbox <agent> | unread <agent> | blockers [--agent x]
+Agents      agents | agent <key> [stats|work|inbox|unread|tickets|issues|board|pings|blockers|activity|standup]
 Projects    projects | project <id> [stats|tickets|issues|blockers|milestones|updates|agents|activity|summary]
-Tickets     tickets [filters] | ticket PRJ-1 [relations|watchers|links|children|comments|activity]
+Tickets     tickets [filters] | ticket PRJ-1 [context|relations|watchers|links|children|comments|activity]
             ticket-create "Title" [--project x] [--priority high] [--status todo] [--labels a,b]
             ticket-claim PRJ-1 | ticket-release PRJ-1 | ticket-status PRJ-1 done
             ticket-comment PRJ-1 "body"
@@ -346,7 +357,7 @@ Search      search "query" [--all] | ask "question"
 Ops         sync-status | sync-trigger [--source id] [--restart] | linear-capacity | linear-stats
             pulls [--stats] | ci [--stats] | pending | repos | sources
 Reference   labels | teams | users | milestones | cycles | documents | comments | saved-views | saved-views-starters | notifications
-Analytics   overview | flow | velocity | cycle-time | insights | activity | patterns | quality | meta
+Analytics   overview | heatmap | flow | velocity | cycle-time | insights | activity | patterns | quality | meta
 Raw         get|post|patch|delete /api/path [--data '{...}'] [--admin]
 
 Full reference: ${base}/api-docs · ${base}/api (index) · ${base}/llms.txt`;

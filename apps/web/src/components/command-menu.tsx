@@ -5,8 +5,10 @@ import { toast } from "sonner";
 import { SearchSnippet } from "@/components/search-snippet";
 import { api } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
-import { pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
+import { COMMAND_RECENT_EVENT, pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
+import { COMMAND_PAGES } from "@/lib/nav-config";
 import { withScope } from "@/lib/scope";
+import { readOverseerNav, setOverseerNav } from "@/lib/theme-preferences";
 import type { SearchResponse } from "@/lib/types";
 import {
   Command,
@@ -18,34 +20,6 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
-
-const PAGES = [
-  { to: "/desk", label: "Your desk" },
-  { to: "/inbox", label: "Needs Humza" },
-  { to: "/", label: "Overview" },
-  { to: "/ops", label: "Mission control" },
-  { to: "/agents", label: "Agents" },
-  { to: "/projects", label: "Projects" },
-  { to: "/flow", label: "Flow" },
-  { to: "/activity", label: "Activity" },
-  { to: "/issues", label: "Issues" },
-  { to: "/blockers", label: "Blockers" },
-  { to: "/board", label: "Board" },
-  { to: "/pings", label: "Pings" },
-  { to: "/dialog", label: "Dialog" },
-  { to: "/pulls", label: "Pull requests" },
-  { to: "/ci", label: "CI" },
-  { to: "/pending", label: "Pending" },
-  { to: "/sources", label: "Sources" },
-  { to: "/sync", label: "Sync" },
-  { to: "/views", label: "Saved views" },
-  { to: "/digest", label: "Digest" },
-  { to: "/digests", label: "Weekly reports" },
-  { to: "/ask", label: "Ask the archive" },
-  { to: "/achievements", label: "Achievements" },
-  { to: `/recap/${new Date().getFullYear()}`, label: "Year recap" },
-  { to: "/galaxy", label: "Project galaxy" },
-];
 
 const ISSUE_PRESETS_KEY = "pm-issue-presets";
 
@@ -103,6 +77,12 @@ export function CommandMenu({
     if (!open) setQuery("");
     else setRecent(readCommandRecent());
   }, [open]);
+
+  useEffect(() => {
+    const syncRecent = () => setRecent(readCommandRecent());
+    window.addEventListener(COMMAND_RECENT_EVENT, syncRecent);
+    return () => window.removeEventListener(COMMAND_RECENT_EVENT, syncRecent);
+  }, []);
 
   useEffect(() => {
     if (query.trim().length < 2) {
@@ -198,6 +178,16 @@ export function CommandMenu({
           <CommandGroup heading="Actions">
             <CommandItem onSelect={() => void onSync().then(() => onOpenChange(false))}>Sync now</CommandItem>
             <CommandItem onSelect={cycleTheme}>Toggle theme (light / dark / system)</CommandItem>
+            <CommandItem
+              onSelect={() => {
+                const next = !readOverseerNav();
+                setOverseerNav(next);
+                toast.success(next ? "Overseer navigation enabled" : "Showing all navigation groups");
+                onOpenChange(false);
+              }}
+            >
+              Toggle Overseer navigation
+            </CommandItem>
             <CommandItem onSelect={() => { onOpenAppearance(); onOpenChange(false); }}>Appearance settings</CommandItem>
             <CommandItem onSelect={() => { onOpenShortcuts(); onOpenChange(false); }}>Keyboard shortcuts</CommandItem>
             <CommandItem onSelect={() => void exportCurrentView()}>Export current Issues view (CSV)</CommandItem>
@@ -238,7 +228,7 @@ export function CommandMenu({
 
         {showDefault ? (
           <CommandGroup heading="Views">
-            {PAGES.map((page) => (
+            {COMMAND_PAGES.map((page) => (
               <CommandItem key={page.to} onSelect={() => go(page.to, page.label, "View")}>
                 {page.label}
               </CommandItem>

@@ -191,6 +191,8 @@ export function createClient(options: ClientOptions = {}) {
       import: (body: TicketImport, opts?: RequestOptions) => call("tickets.import", { body, options: opts }),
       /** GET /api/tickets/{key}: full ticket with comments, relations, family, links and watchers. */
       get: (key: string, opts?: RequestOptions) => call("tickets.get", { path: [key], options: opts }),
+      /** GET /api/tickets/{key}/context: one-call pickup bundle (comments, blocker chain, PRs/CI, suggested action). */
+      context: (key: string, query?: QueryOf<"tickets.context">, opts?: RequestOptions) => call("tickets.context", { path: [key], query, options: opts }),
       /** PATCH /api/tickets/{key}: partial update; arrays replace, nullable fields accept null. */
       update: (key: string, body: TicketPatch, opts?: RequestOptions) => call("tickets.update", { path: [key], body, options: opts }),
       /** DELETE /api/tickets/{key}: soft delete (restorable). */
@@ -248,6 +250,8 @@ export function createClient(options: ClientOptions = {}) {
       stats: (key: string, opts?: RequestOptions) => call("agents.stats", { path: [key], options: opts }),
       /** GET /api/agents/{key}/inbox: unread board posts, unread pings, open assigned tickets and counts. */
       inbox: (key: string, opts?: RequestOptions) => call("agents.inbox", { path: [key], options: opts }),
+      /** GET /api/agents/{key}/work: prioritised next-actions queue (ranked next, blocked, unread, PRs). */
+      work: (key: string, query?: QueryOf<"agents.work">, opts?: RequestOptions) => call("agents.work", { path: [key], query, options: opts }),
       unread: (key: string, opts?: RequestOptions) => call("agents.unread", { path: [key], options: opts }),
       tickets: (key: string, query?: QueryOf<"agents.tickets">, opts?: RequestOptions) => call("agents.tickets", { path: [key], query, options: opts }),
       issues: (key: string, query?: QueryOf<"agents.issues">, opts?: RequestOptions) => call("agents.issues", { path: [key], query, options: opts }),
@@ -260,6 +264,10 @@ export function createClient(options: ClientOptions = {}) {
     projects: {
       list: (query?: QueryOf<"projects.list">, opts?: RequestOptions) => call("projects.list", { query, options: opts }),
       get: (id: string, opts?: RequestOptions) => call("projects.get", { path: [id], options: opts }),
+      /** GET /api/projects/{id}/brief: compact project brief for agents (health, next work, blockers, PRs/CI). */
+      brief: (id: string, query?: QueryOf<"projects.brief">, opts?: RequestOptions) => call("projects.brief", { path: [id], query, options: opts }),
+      /** GET /api/projects/{id}/insights: compact project slice for health, burndown, forecast and scope charts. */
+      insights: (id: string, query?: QueryOf<"projects.insights">, opts?: RequestOptions) => call("projects.insights", { path: [id], query, options: opts }),
       summary: (id: string, query?: QueryOf<"projects.summary">, opts?: RequestOptions) => call("projects.summary", { path: [id], query, options: opts }),
       stats: (id: string, opts?: RequestOptions) => call("projects.stats", { path: [id], options: opts }),
       tickets: (id: string, query?: QueryOf<"projects.tickets">, opts?: RequestOptions) => call("projects.tickets", { path: [id], query, options: opts }),

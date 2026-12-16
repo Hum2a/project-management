@@ -257,7 +257,30 @@ export async function fulfillApi(route: Route) {
   }
   if (path === "/api/agents") return json(route, apiBodies.agents);
   if (path.startsWith("/api/agents/")) return json(route, apiBodies.agent);
+  if (path === "/api/heatmap") {
+    return json(route, {
+      cells: heatmap,
+      streaks: [{ agentKey: null, currentDays: 3, longestDays: 5, completed: 12 }],
+    });
+  }
   if (path === "/api/projects") return json(route, apiBodies.projects);
+  if (path.startsWith("/api/projects/") && path.endsWith("/insights")) {
+    return json(route, {
+      project: {
+        id: "project-ledger", name: "Ledger", state: "started", startDate: null,
+        targetDate: null, archivedAt: null, updatedAt: null, url: null,
+      },
+      milestones: [],
+      issues: [{
+        id: issue.id, identifier: issue.identifier, displayId: issue.identifier,
+        title: issue.title, stateName: issue.stateName, stateType: issue.stateType,
+        estimate: null, projectId: issue.projectId, blocked: issue.blocked,
+        createdAt: issue.createdAt, startedAt: issue.startedAt, completedAt: issue.completedAt,
+        updatedAt: issue.updatedAt, deletedAt: null,
+      }],
+      projectUpdates: [],
+    });
+  }
   if (path.startsWith("/api/projects/")) {
     return json(route, {
       ...apiBodies.projects.projects[0],

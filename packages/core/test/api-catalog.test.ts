@@ -24,7 +24,8 @@ describe("api catalog", () => {
     expect(index.endpointCount).toBe(API_ENDPOINTS.length);
     const grouped = Object.values(index.groups).reduce((sum, list) => sum + list.length, 0);
     expect(grouped).toBe(API_ENDPOINTS.length);
-    expect(index.conventions.pickupRoutine[0]).toContain("/api/agents/:key/inbox");
+    expect(index.conventions.pickupRoutine[0]).toContain("/api/agents/:key/work");
+    expect(index.conventions.pickupRoutine[1]).toContain("/api/tickets/:key/context");
   });
 
   it("openapi spec covers every catalog endpoint exactly once", () => {
@@ -55,7 +56,8 @@ describe("agent guide", () => {
     }
     for (const needle of [
       "Which endpoint for what I need",
-      "/api/agents/$AGENT/inbox",
+      "/api/agents/$AGENT/work",
+      "/api/tickets/PRJ-601/context",
       "originIdentifier",
       "lastSyncAt",
       "Never ping",
