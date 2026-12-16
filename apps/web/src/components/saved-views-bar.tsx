@@ -27,7 +27,8 @@ export function SavedViewsBar({ query }: { query: string }) {
   useEffect(() => {
     // Merge, never overwrite: a late fetch must not drop a view that
     // was just saved locally (PRJ-704 e2e race).
-    if (remote.data) setViews((current) => mergeSavedViews(remote.data.views, current));
+    const fetched = remote.data?.views;
+    if (fetched) setViews((current) => mergeSavedViews(fetched, current));
   }, [remote.data]);
 
   function publish(next: SavedView[]) {
