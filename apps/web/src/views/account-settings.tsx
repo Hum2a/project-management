@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { toast } from "sonner";
+import { Page } from "@/components/page";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useSession } from "@/lib/session";
+
+interface Member {
+  id: string;
+  email: string;
+  name: string;
+  role: "owner" | "admin" | "member";
+}
+interface Invitation {
+  id: string;
+  email: string;
+  role?: string;
+  expiresAt: string;
+  acceptedAt?: string | null;
+  revokedAt?: string | null;
+  suspended?: boolean;
+}
+interface Token {
+  id: string;
+  agent: string;
+  createdAt: string;
+}
+
+async function call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = (await response.json().catch(() => ({}))) as T & { error?: string };
+  if (!response.ok) throw new Error(json.error ?? "Request failed");
+  return json;
+}
+
+function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+      <header>
+        <h2 className="text-base font-semibold">{title}</h2>
+        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+const day = (value: string) => new Date(value).toLocaleDateString();
+
+export function AccountSettingsPage() {
+  const { session, reload } = useSession();
+  const [members, setMembers] = useState<Member[]>([]);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [tokens, setTokens] = useState<Token[]>([]);
+  const [agents, setAgents] = useState<string[]>([]);
+  const [siteInvites, setSiteInvites] = useState<Invitation[]>([]);
+  const [newToken, setNewToken] = useState<{ agent: string; token: string } | null>(null);
+
+  const signedIn = session.status === "signed-in" ? session : null;
+  const role = signedIn?.account.role;
+  const admin = role === "owner" || role === "admin";
+
+  const load = useCallback(async () => {
+    if (!signedIn) return;
+    const account = await call<{ members: Member[]; invitations: Invitation[] }>("/api/account");
+    setMembers(account.members);
+    setInvitations(account.invitations);
+    if (admin) {
+      const issued = await call<{ tokens: Token[]; agents: string[] }>("/api/account/tokens");
+      setTokens(issued.tokens);
+      setAgents(issued.agents);
+    }
+    if (signedIn.siteAdmin) setSiteInvites((await call<{ invitations: Invitation[] }>("/api/site/invitations")).invitations);
+  }, [signedIn, admin]);
+
+  useEffect(() => {
+    load().catch((error: Error) => toast.error(error.message));
+  }, [load]);
+
+  if (!signedIn) {
+    return (
+      <Page title="Account settings" description="Sign-in is not switched on for this site.">
+        <p className="text-sm text-muted-foreground">Accounts appear here once the site owner turns on sign-in.</p>
+      </Page>
+    );
+  }
+
+  const act = (work: () => Promise<unknown>, done?: string) =>
+    work()
+      .then(() => {
+        if (done) toast.success(done);
+        return load();
+      })
+      .catch((error: Error) => toast.error(error.message));
+
+  const formValue = (event: FormEvent<HTMLFormElement>, name: string) =>
+    String(new FormData(event.currentTarget).get(name) ?? "").trim();
+
+  return (
+    <Page title="Account settings" description={`${signedIn.account.name} · signed in as ${signedIn.user.email}`}>
+      <div className="grid max-w-3xl gap-4">
+        {role === "owner" && (
+          <Section title="Account name">
+            <form
+              className="flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const name = formValue(event, "name");
+                void act(() => call("/api/account", "PATCH", { name }).then(reload), "Renamed");
+              }}
+            >
+              <Label htmlFor="account-name" className="sr-only">Account name</Label>
+              <Input id="account-name" name="name" defaultValue={signedIn.account.name} maxLength={100} required />
+              <Button type="submit">Save</Button>
+            </form>
+          </Section>
+        )}
+
+        <Section title="Members" description="Everyone here sees every project and ticket in this account.">
+          <ul className="divide-y divide-border">
+            {members.map((member) => (
+              <li key={member.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+                <span className="min-w-0 flex-1 truncate">{member.email}</span>
+                <span className="capitalize text-muted-foreground">{member.role}</span>
+                {role === "owner" && member.role !== "owner" && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        void act(() =>
+                          call(`/api/account/members/${member.id}`, "PATCH", { role: member.role === "admin" ? "member" : "admin" }),
+                        )
+                      }
+                    >
+                      Make {member.role === "admin" ? "member" : "admin"}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => void act(() => call(`/api/account/members/${member.id}`, "DELETE"), "Removed")}>
+                      Remove
+                    </Button>
+                  </>
+                )}
+                {member.id === signedIn.user.id && role !== "owner" && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void act(() => call(`/api/account/members/${member.id}`, "DELETE").then(reload), "You left the account")}
+                  >
+                    Leave
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Section>
+
+        {admin && (
+          <Section title="Invite to this account" description="They sign in with this exact email address and join this account.">
+            <form
+              className="flex flex-wrap gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const email = formValue(event, "email");
+                const inviteRole = formValue(event, "role") || "member";
+                const form = event.currentTarget;
+                void act(async () => {
+                  const result = await call<{ emailed: boolean }>("/api/account/invitations", "POST", { email, role: inviteRole });
+                  form.reset();
+                  toast.success(result.emailed ? `Invitation emailed to ${email}` : `Invited ${email}. Tell them to sign in at /login.`);
+                });
+              }}
+            >
+              <Label htmlFor="invite-email" className="sr-only">Email</Label>
+              <Input id="invite-email" name="email" type="email" placeholder="friend@example.com" required className="min-w-56 flex-1" />
+              <select name="role" aria-label="Role" className="h-9 rounded-md border border-input bg-background px-2 text-sm" defaultValue="member">
+                <option value="member">Member</option>
+                {role === "owner" && <option value="admin">Admin</option>}
+              </select>
+              <Button type="submit">Invite</Button>
+            </form>
+            {invitations.length > 0 && (
+              <ul className="divide-y divide-border text-sm">
+                {invitations.map((invite) => (
+                  <li key={invite.id} className="flex items-center gap-2 py-2">
+                    <span className="min-w-0 flex-1 truncate">{invite.email}</span>
+                    <span className="text-muted-foreground">expires {day(invite.expiresAt)}</span>
+                    <Button size="sm" variant="ghost" onClick={() => void act(() => call(`/api/account/invitations/${invite.id}`, "DELETE"), "Revoked")}>
+                      Revoke
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        )}
+
+        {admin && (
+          <Section title="Agent tokens" description="A token works only in this account. It is shown once.">
+            <form
+              className="flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const agent = formValue(event, "agent");
+                void act(async () => setNewToken(await call<{ agent: string; token: string }>("/api/account/tokens", "POST", { agent })));
+              }}
+            >
+              <select name="agent" aria-label="Agent" className="h-9 flex-1 rounded-md border border-input bg-background px-2 text-sm">
+                {agents.map((agent) => (
+                  <option key={agent} value={agent}>{agent}</option>
+                ))}
+              </select>
+              <Button type="submit">Create token</Button>
+            </form>
+            {newToken && (
+              <div role="status" className="space-y-1 rounded-md border border-border bg-muted p-3 text-sm">
+                <p>
+                  Token for <strong>{newToken.agent}</strong>. Copy it now; it will not be shown again.
+                </p>
+                <code className="block break-all font-mono text-xs">{newToken.token}</code>
+              </div>
+            )}
+            {tokens.length > 0 && (
+              <ul className="divide-y divide-border text-sm">
+                {tokens.map((token) => (
+                  <li key={token.id} className="flex items-center gap-2 py-2">
+                    <span className="flex-1">{token.agent}</span>
+                    <span className="text-muted-foreground">created {day(token.createdAt)}</span>
+                    <Button size="sm" variant="ghost" onClick={() => void act(() => call(`/api/account/tokens/${token.id}`, "DELETE"), "Revoked")}>
+                      Revoke
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        )}
+
+        {signedIn.siteAdmin && (
+          <Section title="Invite friends to Projects" description="A friend gets their own new, empty account. They never see yours.">
+            <form
+              className="flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const email = formValue(event, "email");
+                const form = event.currentTarget;
+                void act(async () => {
+                  const result = await call<{ emailed: boolean }>("/api/site/invitations", "POST", { email });
+                  form.reset();
+                  toast.success(result.emailed ? `Invitation emailed to ${email}` : `Invited ${email}. Tell them to sign in at /login.`);
+                });
+              }}
+            >
+              <Label htmlFor="site-invite-email" className="sr-only">Friend's email</Label>
+              <Input id="site-invite-email" name="email" type="email" placeholder="friend@example.com" required className="flex-1" />
+              <Button type="submit">Invite friend</Button>
+            </form>
+            {siteInvites.length > 0 && (
+              <ul className="divide-y divide-border text-sm">
+                {siteInvites.map((invite) => (
+                  <li key={invite.id} className="flex flex-wrap items-center gap-2 py-2">
+                    <span className="min-w-0 flex-1 truncate">{invite.email}</span>
+                    <span className="text-muted-foreground">
+                      {invite.suspended ? "suspended" : invite.acceptedAt ? "joined" : invite.revokedAt ? "revoked" : `expires ${day(invite.expiresAt)}`}
+                    </span>
+                    {!invite.acceptedAt && !invite.revokedAt && (
+                      <Button size="sm" variant="ghost" onClick={() => void act(() => call(`/api/site/invitations/${invite.id}`, "DELETE"), "Revoked")}>
+                        Revoke
+                      </Button>
+                    )}
+                    {invite.suspended ? (
+                      <Button size="sm" variant="ghost" onClick={() => void act(() => call("/api/site/restore", "POST", { email: invite.email }), "Restored")}>
+                        Restore
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="ghost" onClick={() => void act(() => call("/api/site/suspend", "POST", { email: invite.email }), "Suspended and signed out")}>
+                        Suspend
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        )}
+      </div>
+    </Page>
+  );
+}

@@ -90,7 +90,7 @@ export async function storeWeek(sql: Sql, env: Env, weekStart: string, asOf: Dat
   const narrative = await narrate(env, sql, { kind: "weekly", subjectId: weekStart, facts }).catch(() => null);
   await sql`INSERT INTO weekly_digests (week_start, payload, narrative, narrative_model, generated_at)
     VALUES (${weekStart}::date, ${JSON.stringify(digest)}::jsonb, ${narrative?.text ?? null}, ${narrative?.model ?? null}, now())
-    ON CONFLICT (week_start) DO UPDATE SET
+    ON CONFLICT (account_id, week_start) DO UPDATE SET
       payload = EXCLUDED.payload,
       narrative = EXCLUDED.narrative,
       narrative_model = EXCLUDED.narrative_model,
@@ -594,7 +594,7 @@ export async function sendWeeklyEmail(env: Env, weekStart: string): Promise<{ se
   const sql = getSql(env.DATABASE_URL);
   const claimed = await sql`INSERT INTO weekly_digest_sends (week_start, status)
     VALUES (${weekStart}::date, 'sending')
-    ON CONFLICT (week_start) DO UPDATE SET status = 'sending', sent_at = now()
+    ON CONFLICT (account_id, week_start) DO UPDATE SET status = 'sending', sent_at = now()
       WHERE weekly_digest_sends.status = 'failed'
     RETURNING week_start::text AS week_start`;
   if (claimed.length === 0) return { sent: false, status: "already-sent" };

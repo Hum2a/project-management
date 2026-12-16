@@ -1,12 +1,63 @@
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { statementsFor, type Statement } from "@pm/core";
+import { currentAccount } from "./account-scope.ts";
 import { localSql, useLocalPostgres } from "./pg.ts";
 
 export type Sql = NeonQueryFunction<false, false>;
 
+/**
+ * The account-scoped database client. Every query (and every explicit
+ * transaction) is sent as one HTTP transaction whose first statement sets
+ * `app.account` for that transaction only. Row-level security does the rest.
+ */
 export function getSql(databaseUrl: string): Sql {
   if (useLocalPostgres(databaseUrl)) return localSql(databaseUrl) as unknown as Sql;
+  return scopeNeon(neon(databaseUrl));
+}
+
+/** Unscoped client for account-free tables (auth, accounts). Never for data tables. */
+export function getSystemSql(databaseUrl: string): Sql {
+  if (useLocalPostgres(databaseUrl)) return localSql(databaseUrl, { system: true }) as unknown as Sql;
   return neon(databaseUrl);
+}
+
+const RAW = Symbol("raw-query");
+
+type Lazy = PromiseLike<unknown> & { [RAW]: unknown };
+
+function scopeNeon(base: Sql): Sql {
+  const setting = (account: string) => base.query("SELECT set_config('app.account', $1, true)", [account]);
+  const lazy = (raw: unknown): Lazy => {
+    // Read the scope now, while still inside the caller's async context.
+    const account = currentAccount();
+    let pending: Promise<unknown> | null = null;
+    const run = () => {
+      pending ??= (base.transaction([setting(account), raw as never]) as Promise<unknown[]>).then((rows) => rows[1]);
+      return pending;
+    };
+    return {
+      [RAW]: raw,
+      then: (ok, fail) => run().then(ok, fail),
+      catch: (fail: (reason: unknown) => unknown) => run().catch(fail),
+      finally: (done: () => void) => run().finally(done),
+    } as Lazy;
+  };
+  const tagged = (strings: TemplateStringsArray, ...values: unknown[]) => lazy(base(strings, ...values));
+  const scoped: Sql = Object.assign(tagged, {
+    query: (text: string, params?: unknown[], options?: unknown) => lazy(base.query(text, params as never, options as never)),
+    unsafe: (text: string) => base.unsafe(text),
+    transaction: (queries: unknown, options?: unknown) => {
+      const list = (typeof queries === "function" ? (queries as (sql: unknown) => unknown[])(scoped) : queries) as Lazy[];
+      const raws = list.map((query) => {
+        if (!query || !(RAW in query)) throw new Error("transaction queries must come from the scoped client");
+        return query[RAW];
+      });
+      const account = currentAccount();
+      return (base.transaction([setting(account), ...raws] as never, options as never) as Promise<unknown[]>)
+        .then((rows) => rows.slice(1));
+    },
+  }) as unknown as Sql;
+  return scoped;
 }
 
 export async function runStatements(sql: Sql, statements: readonly Statement[]): Promise<void> {

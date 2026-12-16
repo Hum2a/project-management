@@ -1,0 +1,178 @@
+import {
+  ACCOUNT_COOKIE,
+  SESSION_COOKIE_PREFIX,
+  adminTokenMatches,
+  bearerToken,
+  hashBoardToken,
+  type AccountRole,
+  type AccountSummary,
+} from "@pm/core";
+import { OWNER_ACCOUNT } from "../account-scope.ts";
+import { getSystemSql, type Sql } from "../db.ts";
+import type { Env } from "../env.ts";
+
+/**
+ * Who is calling, and for which account.
+ *
+ *  - session: a signed-in person, acting in one account they belong to
+ *  - token:   an agent board token, bound to the account that issued it
+ *  - owner:   the original account (accounts switched off, the admin token,
+ *             a GitHub collaborator token, or a signed provider webhook)
+ */
+export type Principal =
+  | {
+      kind: "session";
+      account: string;
+      userId: string;
+      email: string;
+      name: string;
+      role: AccountRole;
+      accounts: AccountSummary[];
+    }
+  | { kind: "session-without-account"; userId: string; email: string; name: string }
+  | { kind: "token"; account: string }
+  | { kind: "owner"; via: "disabled" | "admin" | "github" | "webhook" };
+
+const principals = new WeakMap<Request, Principal>();
+
+export function principalOf(request: Request): Principal | undefined {
+  return principals.get(request);
+}
+
+export function rememberPrincipal(request: Request, principal: Principal): void {
+  principals.set(request, principal);
+}
+
+/** Sign-in is on only when explicitly enabled and fully configured. */
+export function accountsEnabled(env: Env): boolean {
+  return env.ACCOUNTS_ENABLED === "true";
+}
+
+export function accountsConfigured(env: Env): boolean {
+  return Boolean(
+    env.DATABASE_URL &&
+      (env.AUTH_SECRET?.length ?? 0) >= 32 &&
+      env.SITE_ORIGIN &&
+      /^https?:\/\/[^/]+$/.test(env.SITE_ORIGIN),
+  );
+}
+
+export function sessionCookieName(env: Env): string {
+  const base = `${SESSION_COOKIE_PREFIX}.session_token`;
+  return env.SITE_ORIGIN?.startsWith("https:") ? `__Secure-${base}` : base;
+}
+
+export function readCookie(request: Request, name: string): string | null {
+  const header = request.headers.get("cookie");
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const index = part.indexOf("=");
+    if (index < 0) continue;
+    if (part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
+  }
+  return null;
+}
+
+/**
+ * Better Auth stores `token.signature` (HMAC-SHA256, base64) URL-encoded in
+ * the session cookie. Verify the signature before touching the database.
+ */
+export async function verifySignedValue(raw: string, secret: string): Promise<string | null> {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  const dot = decoded.lastIndexOf(".");
+  if (dot < 1) return null;
+  const value = decoded.slice(0, dot);
+  const signature = decoded.slice(dot + 1);
+  if (signature.length !== 44 || !signature.endsWith("=")) return null;
+  let bytes: Uint8Array;
+  try {
+    bytes = Uint8Array.from(atob(signature), (char) => char.charCodeAt(0));
+  } catch {
+    return null;
+  }
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+    "verify",
+  ]);
+  const ok = await crypto.subtle.verify("HMAC", key, bytes, new TextEncoder().encode(value));
+  return ok ? value : null;
+}
+
+export async function memberships(sql: Sql, userId: string): Promise<AccountSummary[]> {
+  const rows = await sql`SELECT a.id, a.name, m.role FROM account_members m JOIN accounts a ON a.id = m.account_id
+    WHERE m.user_id = ${userId}
+    ORDER BY (a.id = ${OWNER_ACCOUNT}::uuid) DESC, a.created_at, a.name`;
+  return rows.map((row) => ({ id: String(row.id), name: String(row.name), role: String(row.role) as AccountRole }));
+}
+
+/** The signed-in person, if the request carries a valid, current session. */
+export async function sessionPrincipal(request: Request, env: Env): Promise<Principal | null> {
+  const raw = readCookie(request, sessionCookieName(env));
+  if (!raw || !env.AUTH_SECRET || !env.DATABASE_URL) return null;
+  const token = await verifySignedValue(raw, env.AUTH_SECRET);
+  if (!token) return null;
+  const sql = getSystemSql(env.DATABASE_URL);
+  const rows = await sql`SELECT u.id, u.email, u.name FROM auth_session s JOIN auth_user u ON u.id = s."userId"
+    WHERE s.token = ${token} AND s."expiresAt" > now() AND u."emailVerified"
+      AND NOT EXISTS (SELECT 1 FROM account_suspensions x WHERE x.email = u.email)
+    LIMIT 1`;
+  const user = rows[0];
+  if (!user) return null;
+  const userId = String(user.id);
+  const email = String(user.email);
+  const name = String(user.name ?? "");
+  const accounts = await memberships(sql, userId);
+  if (accounts.length === 0) return { kind: "session-without-account", userId, email, name };
+  const wanted = readCookie(request, ACCOUNT_COOKIE);
+  const chosen = accounts.find((account) => account.id === wanted) ?? accounts[0]!;
+  return { kind: "session", account: chosen.id, userId, email, name, role: chosen.role, accounts };
+}
+
+/** An agent board token: the definer function is the only path to its account. */
+export async function tokenAccount(request: Request, env: Env): Promise<string | null> {
+  const presented = bearerToken(request.headers.get("authorization"));
+  if (!presented || presented.length > 500 || !env.DATABASE_URL) return null;
+  const sql = getSystemSql(env.DATABASE_URL);
+  const rows = await sql`SELECT account_id FROM account_for_board_token(${await hashBoardToken(presented)})`;
+  return rows[0] ? String(rows[0].account_id) : null;
+}
+
+export function adminRequest(request: Request, env: Env): boolean {
+  return adminTokenMatches(bearerToken(request.headers.get("authorization")), env.ADMIN_TOKEN);
+}
+
+/**
+ * Accounts are only safe when the Worker's database role is subject to
+ * row-level security: not a superuser, no BYPASSRLS, and not the owner of the
+ * data tables. Checked once per isolate; sign-in stays closed until it holds.
+ */
+let isolationChecked: Promise<boolean> | null = null;
+
+export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
+  isolationChecked ??= (async () => {
+    try {
+      const sql = getSystemSql(env.DATABASE_URL!);
+      const rows = await sql`SELECT (r.rolsuper OR r.rolbypassrls) AS bypass,
+          EXISTS (SELECT 1 FROM pg_class c WHERE c.relname = 'projects' AND c.relnamespace = 'public'::regnamespace
+                  AND c.relowner = r.oid) AS owns,
+          EXISTS (SELECT 1 FROM pg_class c WHERE c.relname = 'projects' AND c.relnamespace = 'public'::regnamespace
+                  AND c.relrowsecurity) AS rls
+        FROM pg_roles r WHERE r.rolname = current_user`;
+      const row = rows[0];
+      return Boolean(row && row.bypass === false && row.owns === false && row.rls === true);
+    } catch {
+      isolationChecked = null;
+      return false;
+    }
+  })();
+  return isolationChecked;
+}
+
+/** Test harness only. */
+export function resetIsolationCheckForTests(): void {
+  isolationChecked = null;
+}

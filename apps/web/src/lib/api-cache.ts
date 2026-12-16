@@ -33,6 +33,11 @@ export class ApiError extends Error {
   constructor(status: number, message: string) {
     super(message);
     this.status = status;
+    // An expired or missing session: let the session provider send the
+    // person to /login. Token callers get "unauthorized" and are unaffected.
+    if (status === 401 && message === "sign in required" && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("pm:signed-out"));
+    }
   }
 }
 
@@ -104,6 +109,14 @@ export class ApiCache {
   }
 
   /** Drop every entry (mutation success) and tell subscribers to refetch. */
+  /** Drop everything without refetching (sign-out): nothing from the old session survives. */
+  reset() {
+    this.generation += 1;
+    for (const flight of this.inflight.values()) flight.controller.abort();
+    this.inflight.clear();
+    this.entries.clear();
+  }
+
   invalidateAll() {
     this.generation += 1;
     // Abort pre-mutation in-flight requests: their bodies may predate

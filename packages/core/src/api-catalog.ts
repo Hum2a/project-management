@@ -29,7 +29,7 @@ import {
 } from "./api-schemas.ts";
 import { ANALYTICS_QUERY } from "./analytics-api.ts";
 
-export type ApiAuth = "source-grant" | "public" | "agent" | "admin" | "agent-or-admin" | "webhook";
+export type ApiAuth = "source-grant" | "public" | "agent" | "admin" | "agent-or-admin" | "webhook" | "session";
 
 export interface ApiParam {
   name: string;
@@ -156,6 +156,31 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/llms.txt", "Discovery", "Compact Markdown agent handbook: auth, pickup routine, every endpoint"),
   e("GET", "/api/meta", "Discovery", "Filter metadata: agents, projects, states, labels, milestones, teams, cycles"),
   e("GET", "/api/agent-keys", "Discovery", "Valid agent keys, aliases and which keys may purge/archive"),
+
+  // ---- Sign-in and accounts (browser session; ACCOUNTS_ENABLED) ------------
+  e("GET", "/api/auth/methods", "Accounts", "Whether sign-in is on and which methods are offered (email link, Google)"),
+  e("GET", "/api/auth/me", "Accounts", "The signed-in person, their current account and every account they belong to", "session"),
+  e("POST", "/api/auth/link", "Accounts", "Email a one-use sign-in link (15 min). Always answers ok, invited or not", "public", [], ["email:string:Address", "next:string:Same-origin path to land on"]),
+  e("POST", "/api/auth/magic", "Accounts", "Spend a sign-in link token from the /login#magic= fragment; sets the session cookie", "public", [], ["token:string:32 letters"]),
+  e("POST", "/api/auth/google", "Accounts", "Start Continue with Google; returns the Google URL", "public", [], ["next:string:Same-origin path to land on"]),
+  e("GET", "/api/auth/callback/google", "Accounts", "Google OAuth redirect target; sets the session cookie and returns to the site"),
+  e("POST", "/api/auth/logout", "Accounts", "End this session", "session"),
+  e("POST", "/api/auth/logout-all", "Accounts", "End every session for this person", "session"),
+  e("POST", "/api/auth/switch", "Accounts", "Switch to another account you belong to", "session", [], ["account:string:Account id"]),
+  e("GET", "/api/account", "Accounts", "Current account: members and (for admins) open invitations", "session"),
+  e("PATCH", "/api/account", "Accounts", "Rename the current account (owner)", "session", [], ["name:string:1-100 characters"]),
+  e("POST", "/api/account/invitations", "Accounts", "Invite an email address to the current account (owner/admin)", "session", [], ["email:string:Address", "role:string:member|admin"]),
+  e("DELETE", "/api/account/invitations/:id", "Accounts", "Revoke an open invitation (owner/admin)", "session"),
+  e("PATCH", "/api/account/members/:userId", "Accounts", "Change a member role (owner)", "session", [], ["role:string:member|admin"]),
+  e("DELETE", "/api/account/members/:userId", "Accounts", "Remove a member (owner), or leave the account (yourself)", "session"),
+  e("GET", "/api/account/tokens", "Accounts", "Agent board tokens issued in this account (owner/admin)", "session"),
+  e("POST", "/api/account/tokens", "Accounts", "Issue an agent board token for this account; shown once (owner/admin)", "session", [], ["agent:string:Agent key"]),
+  e("DELETE", "/api/account/tokens/:id", "Accounts", "Revoke an agent board token (owner/admin)", "session"),
+  e("GET", "/api/site/invitations", "Accounts", "Site invitations: friends who get their own new account (site owner)", "session"),
+  e("POST", "/api/site/invitations", "Accounts", "Invite a friend to the site; they sign up into a new, empty account (site owner)", "session", [], ["email:string:Address"]),
+  e("DELETE", "/api/site/invitations/:id", "Accounts", "Revoke a site invitation (site owner)", "session"),
+  e("POST", "/api/site/suspend", "Accounts", "Suspend an address and end its sessions (site owner)", "session", [], ["email:string:Address"]),
+  e("POST", "/api/site/restore", "Accounts", "Lift a suspension (site owner)", "session", [], ["email:string:Address"]),
 
   // ---- Native tickets -----------------------------------------------------
   e("GET", "/api/tickets", "Tickets", "List native PRJ-* tickets", "public", [
@@ -530,6 +555,7 @@ const SECURITY: Record<ApiAuth, Record<string, string[]>[]> = {
   "source-grant": [{}, { BearerAuth: [] }],
   public: [],
   webhook: [],
+  session: [{ SessionCookie: [] }],
   agent: [{ BearerAuth: [] }, { BearerAuth: [], AgentHeader: [] }],
   admin: [{ AdminAuth: [] }],
   "agent-or-admin": [{ BearerAuth: [] }, { BearerAuth: [], AgentHeader: [] }, { AdminAuth: [] }],
@@ -719,6 +745,7 @@ export function openApiSpec(version: string) {
           description: "Agent key. Required with a GitHub token; a board token already identifies its agent.",
         },
         AdminAuth: { type: "http", scheme: "bearer", description: "ADMIN_TOKEN bearer token or Cloudflare Access JWT." },
+        SessionCookie: { type: "apiKey", in: "cookie", name: "__Secure-pm.session_token", description: "Signed-in browser session (HttpOnly, SameSite=Strict). Set by /api/auth/magic or the Google callback." },
       },
       schemas: API_SCHEMAS,
       examples: Object.fromEntries(

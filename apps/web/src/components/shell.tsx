@@ -50,6 +50,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { Kanban } from "@/components/animate-ui/icons/kanban";
+import { AccountMenu } from "@/components/account-menu";
 import { NotificationBell } from "@/components/notification-bell";
 import { NavBadge, useUnreadCounts } from "@/components/unread-badges";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
@@ -444,6 +445,7 @@ function DesktopShell() {
                 </TooltipTrigger>
                 <TooltipContent>Appearance</TooltipContent>
               </Tooltip>
+              <AccountMenu />
             </div>
           </header>
           <Outlet />

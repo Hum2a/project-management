@@ -28,13 +28,13 @@ async function remember(
   const expires = new Date(Date.now() + AI_CACHE_TTL_MS).toISOString();
   await sql`INSERT INTO ai_cache (cache_key, kind, subject_id, model, body, expires_at)
     VALUES (${input.cacheKey}, ${input.kind}, ${input.subjectId}, ${WORKERS_AI_MODEL}, ${input.body}, ${expires}::timestamptz)
-    ON CONFLICT (cache_key) DO UPDATE SET body = EXCLUDED.body, model = EXCLUDED.model, expires_at = EXCLUDED.expires_at, created_at = now()`;
+    ON CONFLICT (account_id, cache_key) DO UPDATE SET body = EXCLUDED.body, model = EXCLUDED.model, expires_at = EXCLUDED.expires_at, created_at = now()`;
 }
 
 async function reserveCall(sql: Sql): Promise<"ok" | "limited"> {
   const reserved = await sql`INSERT INTO ai_usage (day, calls)
     VALUES ((now() AT TIME ZONE 'UTC')::date, 1)
-    ON CONFLICT (day) DO UPDATE SET calls = ai_usage.calls + 1
+    ON CONFLICT (account_id, day) DO UPDATE SET calls = ai_usage.calls + 1
     WHERE ai_usage.calls < ${AI_DAILY_CALL_CAP}
     RETURNING calls`;
   return reserved.length === 0 ? "limited" : "ok";

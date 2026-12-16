@@ -1,12 +1,12 @@
 /**
  * Message builder for the separate `projects-link-mail` Worker (entry.ts).
- * It sends exactly two kinds of mail and nothing else: a sign-in link and a
- * workspace invitation notice. Every URL must be this installation's /spaces
+ * It sends exactly two kinds of mail and nothing else: a sign-in link and an
+ * account invitation notice. Every URL must be this installation's /login
  * page. No codes, cookies, tokens or other free text can be injected: the
  * subject and body are fixed templates.
  */
 export interface LinkMailEnv {
-  /** https origin of the private site, e.g. https://projects.humza.website */
+  /** https origin of the site, e.g. https://projects.humza.website */
   ORIGIN: string;
   /** From address on the onboarded Email Sending domain. */
   FROM: string;
@@ -25,8 +25,8 @@ function landing(env: LinkMailEnv, url: string) {
   const origin = new URL(env.ORIGIN).origin;
   if (!origin.startsWith("https://")) throw new Error("origin must be https");
   const parsed = new URL(url);
-  if (parsed.origin !== origin || parsed.pathname !== "/spaces" || parsed.search || parsed.username || parsed.password) {
-    throw new Error("url outside /spaces");
+  if (parsed.origin !== origin || parsed.pathname !== "/login" || parsed.search || parsed.username || parsed.password) {
+    throw new Error("url outside /login");
   }
   return parsed.href;
 }
@@ -44,16 +44,16 @@ export function signInMessage(env: LinkMailEnv, email: string, url: string): Out
   };
 }
 
-export function inviteMessage(env: LinkMailEnv, email: string, workspace: string, url: string): Outgoing {
+export function inviteMessage(env: LinkMailEnv, email: string, account: string, url: string): Outgoing {
   const href = landing(env, url);
   if (new URL(href).hash) throw new Error("invitations carry no token");
-  const name = workspace.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 100) || "Projects";
+  const name = account.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 100) || "Projects";
   const text = `You have been invited to ${name} on Projects.\n\nSign in with this email address at ${href} ` +
-    `and accept the invitation. It expires in 48 hours.`;
+    `to accept. The invitation expires in 7 days.`;
   return {
     to: recipient(email), from: { email: env.FROM, name: "Projects" }, subject: `Invitation to ${name} on Projects`, text,
     html: `<p>You have been invited to <strong>${escape(name)}</strong> on Projects.</p>` +
-      `<p><a href="${escape(href)}">Open Projects</a>, sign in with this email address and accept the invitation. ` +
-      `It expires in 48 hours.</p>`,
+      `<p><a href="${escape(href)}">Open Projects</a>, sign in with this email address to accept. ` +
+      `The invitation expires in 7 days.</p>`,
   };
 }

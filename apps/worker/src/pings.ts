@@ -288,7 +288,7 @@ async function tripBreaker(sql: Sql, sender: string, recipient: string, reason: 
   const [a = sender, b = recipient] = key.split(":");
   const rows = await sql`INSERT INTO agent_ping_breakers (pair_key, agent_a, agent_b, paused_until, reason, tripped_at)
     VALUES (${key}, ${a}, ${b}, now() + (${PING_LIMITS.breakerPauseMinutes} * interval '1 minute'), ${reason}, now())
-    ON CONFLICT (pair_key) DO UPDATE
+    ON CONFLICT (account_id, pair_key) DO UPDATE
       SET paused_until = EXCLUDED.paused_until, reason = EXCLUDED.reason, tripped_at = now()
       WHERE agent_ping_breakers.paused_until <= now()
     RETURNING pair_key`;

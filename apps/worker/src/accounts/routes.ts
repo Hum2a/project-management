@@ -1,0 +1,555 @@
+import type { Context, Hono } from "hono";
+import pg from "pg";
+import {
+  ACCOUNT_COOKIE,
+  BOARD_AGENTS,
+  MAGIC_TOKEN,
+  accountName,
+  boardAgentKey,
+  hashBoardToken,
+  normalEmail,
+  safeNext,
+  signInMethods,
+  type MeResponse,
+} from "@pm/core";
+import { OWNER_ACCOUNT, withAccount } from "../account-scope.ts";
+import { getSql, getSystemSql, type Sql } from "../db.ts";
+import { publicError, type Env } from "../env.ts";
+import { eligible, makeAuth, type Auth } from "./auth.ts";
+import { accountsConfigured, accountsEnabled, principalOf, type Principal } from "./session.ts";
+
+type AppContext = Context<{ Bindings: Env }>;
+type SessionPrincipal = Extract<Principal, { kind: "session" }>;
+
+class HttpError extends Error {
+  constructor(
+    readonly status: 400 | 401 | 403 | 404 | 409 | 429 | 503,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const hashed = async (value: string) =>
+  Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+
+function setCookies(headers: Headers): string[] {
+  return "getSetCookie" in headers ? (headers as { getSetCookie(): string[] }).getSetCookie() : [];
+}
+
+/** Only ever redirect back into this origin, never to /login or /api. */
+export function landing(origin: string, location: string | null): string {
+  const failed = `${origin}/login?signin=failed`;
+  if (!location) return failed;
+  let url: URL;
+  try {
+    url = new URL(location, origin);
+  } catch {
+    return failed;
+  }
+  if (url.origin !== origin || url.searchParams.has("error")) return failed;
+  return origin + safeNext(url.pathname + url.search);
+}
+
+async function readBody(c: AppContext): Promise<Record<string, unknown>> {
+  const raw = await c.req.raw.text();
+  if (raw.length > 4000) throw new HttpError(400, "payload too large");
+  if (!raw.trim()) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+  } catch {
+    // fall through
+  }
+  throw new HttpError(400, "invalid json");
+}
+
+/** Fixed-window counter keyed by a hash; never stores an address or IP. */
+async function budget(sql: Sql, bucket: string, max: number, unit: "minute" | "hour" = "minute"): Promise<void> {
+  const rows = await sql.query(
+    `INSERT INTO auth_rate (bucket, window_start, count) VALUES ($1, date_trunc($2, now()), 1)
+     ON CONFLICT (bucket, window_start) DO UPDATE SET count = auth_rate.count + 1
+     RETURNING count`,
+    [bucket, unit],
+  );
+  if (Math.random() < 0.02) await sql`DELETE FROM auth_rate WHERE window_start < now() - interval '1 day'`;
+  if (Number(rows[0]?.count ?? 0) > max) throw new HttpError(429, "too many attempts, try again later");
+}
+
+function withAuth<T>(c: AppContext, run: (auth: Auth, pool: pg.Pool) => Promise<T>): Promise<T> {
+  const pool = new pg.Pool({ connectionString: c.env.DATABASE_URL, max: 1 });
+  const auth = makeAuth(c.env, pool);
+  return run(auth, pool).finally(() => {
+    const ended = pool.end().catch(() => undefined);
+    try {
+      c.executionCtx.waitUntil(ended);
+    } catch {
+      // No execution context in unit tests.
+    }
+  });
+}
+
+function respond(c: AppContext, body: unknown, status = 200, cookies: string[] = []): Response {
+  const headers = new Headers({ "content-type": "application/json", "cache-control": "no-store" });
+  for (const cookie of cookies) headers.append("set-cookie", cookie);
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+function fail(c: AppContext, error: unknown): Response {
+  if (error instanceof HttpError) return respond(c, { error: error.message }, error.status);
+  return respond(c, { error: publicError(error) }, 500);
+}
+
+function session(c: AppContext): SessionPrincipal {
+  const principal = principalOf(c.req.raw);
+  if (principal?.kind !== "session") throw new HttpError(401, "sign in required");
+  return principal;
+}
+
+function requireRole(principal: SessionPrincipal, roles: readonly string[]): void {
+  if (!roles.includes(principal.role)) throw new HttpError(403, "not allowed in this account");
+}
+
+async function isSiteAdmin(sql: Sql, userId: string): Promise<boolean> {
+  const rows = await sql`SELECT 1 FROM account_members WHERE account_id = ${OWNER_ACCOUNT}::uuid
+    AND user_id = ${userId} AND role = 'owner' LIMIT 1`;
+  return rows.length > 0;
+}
+
+function ready(c: AppContext): void {
+  if (!accountsEnabled(c.env)) throw new HttpError(503, "sign-in is not enabled");
+  if (!accountsConfigured(c.env)) throw new HttpError(503, "sign-in is not configured");
+}
+
+async function sendInvite(env: Env, email: string, account: string): Promise<boolean> {
+  if (!env.LINK_MAIL || !env.SITE_ORIGIN) return false;
+  try {
+    await env.LINK_MAIL.invite(email, account, `${env.SITE_ORIGIN}/login`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function newBoardToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return "pmb_" + btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
+  // ---------------------------------------------------------------- sign-in
+  app.get("/api/auth/methods", (c) =>
+    respond(c, {
+      enabled: accountsEnabled(c.env) && accountsConfigured(c.env),
+      methods: signInMethods(c.env),
+    }),
+  );
+
+  app.get("/api/auth/me", async (c) => {
+    if (!accountsEnabled(c.env)) return respond(c, { enabled: false });
+    const principal = principalOf(c.req.raw);
+    if (principal?.kind === "session-without-account") {
+      return respond(c, { enabled: true, user: { id: principal.userId, email: principal.email, name: principal.name }, account: null, accounts: [] });
+    }
+    if (principal?.kind !== "session") return respond(c, { error: "sign in required" }, 401);
+    const body: MeResponse & { enabled: true } = {
+      enabled: true,
+      user: { id: principal.userId, email: principal.email, name: principal.name },
+      account: principal.accounts.find((account) => account.id === principal.account)!,
+      accounts: principal.accounts,
+      siteAdmin: await isSiteAdmin(getSystemSql(c.env.DATABASE_URL!), principal.userId),
+    };
+    return respond(c, body);
+  });
+
+  // Every remaining sign-in route shares a per-client budget.
+  const guard = async (c: AppContext) => {
+    ready(c);
+    if (c.req.header("authorization")) throw new HttpError(400, "sign-in routes do not take tokens");
+    const client = c.req.header("cf-connecting-ip") ?? "local";
+    await budget(getSystemSql(c.env.DATABASE_URL!), "auth-ip:" + (await hashed(client)), 30);
+  };
+
+  app.post("/api/auth/link", async (c) => {
+    try {
+      await guard(c);
+      if (!signInMethods(c.env).link) throw new HttpError(503, "email sign-in is not set up");
+      const body = await readBody(c);
+      const email = normalEmail(body.email);
+      if (!email) throw new HttpError(400, "enter a valid email address");
+      const sql = getSystemSql(c.env.DATABASE_URL!);
+      const key = await hashed(email);
+      await budget(sql, "link:" + key, 5);
+      await budget(sql, "link:" + key, 20, "hour");
+      // Always the same answer: never reveal whether an address is invited.
+      await withAuth(c, async (auth, pool) => {
+        if (await eligible(pool, c.env, email)) {
+          await auth.api.signInMagicLink({ body: { email, metadata: { next: safeNext(body.next) } }, headers: c.req.raw.headers });
+        }
+      });
+      return respond(c, { ok: true });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/auth/magic", async (c) => {
+    try {
+      await guard(c);
+      const body = await readBody(c);
+      const token = typeof body.token === "string" ? body.token : "";
+      if (!MAGIC_TOKEN.test(token)) throw new HttpError(401, "this sign-in link is invalid or has expired");
+      const origin = c.env.SITE_ORIGIN!;
+      return await withAuth(c, async (auth) => {
+        const result = await auth.api.magicLinkVerify({ query: { token, callbackURL: "/" }, headers: c.req.raw.headers, asResponse: true });
+        const location = result.headers.get("location");
+        if (!location || landing(origin, location).endsWith("signin=failed")) {
+          throw new HttpError(401, "this sign-in link is invalid or has expired");
+        }
+        return respond(c, { ok: true }, 200, setCookies(result.headers));
+      });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/auth/google", async (c) => {
+    try {
+      await guard(c);
+      if (!signInMethods(c.env).google) throw new HttpError(503, "Google sign-in is not set up");
+      const body = await readBody(c);
+      const origin = c.env.SITE_ORIGIN!;
+      const next = safeNext(body.next);
+      return await withAuth(c, async (auth) => {
+        const result = await auth.api.signInSocial({
+          body: {
+            provider: "google",
+            disableRedirect: true,
+            callbackURL: origin + next,
+            newUserCallbackURL: origin + next,
+            errorCallbackURL: `${origin}/login?signin=failed`,
+          },
+          headers: c.req.raw.headers,
+          asResponse: true,
+        });
+        const json = (await result.json()) as { url?: unknown };
+        if (!result.ok || typeof json.url !== "string" || !json.url.startsWith("https://accounts.google.com/")) {
+          throw new HttpError(503, "Google sign-in is unavailable");
+        }
+        return respond(c, { url: json.url }, 200, setCookies(result.headers));
+      });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.get("/api/auth/callback/google", async (c) => {
+    const origin = c.env.SITE_ORIGIN ?? new URL(c.req.url).origin;
+    const failed = `${origin}/login?signin=failed`;
+    try {
+      ready(c);
+      const client = c.req.header("cf-connecting-ip") ?? "local";
+      await budget(getSystemSql(c.env.DATABASE_URL!), "auth-ip:" + (await hashed(client)), 30);
+      if (!signInMethods(c.env).google) return c.redirect(failed, 302);
+      return await withAuth(c, async (auth) => {
+        const result = await auth.api.callbackOAuth({
+          params: { id: "google" },
+          query: Object.fromEntries(new URL(c.req.url).searchParams),
+          headers: c.req.raw.headers,
+          asResponse: true,
+        });
+        const headers = new Headers({ location: landing(origin, result.headers.get("location")), "cache-control": "no-store" });
+        for (const cookie of setCookies(result.headers)) headers.append("set-cookie", cookie);
+        return new Response(null, { status: 302, headers });
+      });
+    } catch {
+      return c.redirect(failed, 302);
+    }
+  });
+
+  app.post("/api/auth/logout", async (c) => {
+    try {
+      ready(c);
+      return await withAuth(c, async (auth) => {
+        const result = await auth.api.signOut({ headers: c.req.raw.headers, asResponse: true });
+        return respond(c, { ok: true }, 200, setCookies(result.headers));
+      });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/auth/logout-all", async (c) => {
+    try {
+      ready(c);
+      const principal = principalOf(c.req.raw);
+      if (principal?.kind !== "session" && principal?.kind !== "session-without-account") throw new HttpError(401, "sign in required");
+      await getSystemSql(c.env.DATABASE_URL!)`DELETE FROM auth_session WHERE "userId" = ${principal.userId}`;
+      return await withAuth(c, async (auth) => {
+        const result = await auth.api.signOut({ headers: c.req.raw.headers, asResponse: true });
+        return respond(c, { ok: true }, 200, setCookies(result.headers));
+      });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/auth/switch", async (c) => {
+    try {
+      const principal = session(c);
+      const body = await readBody(c);
+      const target = principal.accounts.find((account) => account.id === body.account);
+      if (!target) throw new HttpError(404, "not a member of that account");
+      const secure = c.env.SITE_ORIGIN?.startsWith("https:") ? "; Secure" : "";
+      const cookie = `${ACCOUNT_COOKIE}=${target.id}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000${secure}`;
+      return respond(c, { ok: true, account: target }, 200, [cookie]);
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  // ---------------------------------------------------------------- account
+  app.get("/api/account", async (c) => {
+    try {
+      const principal = session(c);
+      const sql = getSystemSql(c.env.DATABASE_URL!);
+      const members = await sql`SELECT u.id, u.email, u.name, m.role, m.created_at FROM account_members m
+        JOIN auth_user u ON u.id = m.user_id WHERE m.account_id = ${principal.account}::uuid
+        ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, u.email`;
+      const admin = principal.role === "owner" || principal.role === "admin";
+      const invitations = admin
+        ? await sql`SELECT id, email, role, created_at, expires_at FROM account_invitations
+            WHERE account_id = ${principal.account}::uuid AND accepted_at IS NULL AND revoked_at IS NULL
+            ORDER BY created_at DESC LIMIT 200`
+        : [];
+      const account = principal.accounts.find((item) => item.id === principal.account)!;
+      return respond(c, {
+        account,
+        members: members.map((row) => ({ id: row.id, email: row.email, name: row.name, role: row.role, joinedAt: row.created_at })),
+        invitations: invitations.map((row) => ({ id: row.id, email: row.email, role: row.role, createdAt: row.created_at, expiresAt: row.expires_at })),
+      });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.patch("/api/account", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner"]);
+      const name = accountName((await readBody(c)).name);
+      if (!name) throw new HttpError(400, "account name must be 1-100 characters");
+      await getSystemSql(c.env.DATABASE_URL!)`UPDATE accounts SET name = ${name} WHERE id = ${principal.account}::uuid`;
+      return respond(c, { ok: true, name });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/account/invitations", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner", "admin"]);
+      const body = await readBody(c);
+      const email = normalEmail(body.email);
+      if (!email) throw new HttpError(400, "enter a valid email address");
+      const role = body.role === "admin" ? "admin" : "member";
+      if (role === "admin" && principal.role !== "owner") throw new HttpError(403, "only the owner can invite admins");
+      const sql = getSystemSql(c.env.DATABASE_URL!);
+      await budget(sql, "invite:" + principal.userId, 30, "hour");
+      const already = await sql`SELECT 1 FROM account_members m JOIN auth_user u ON u.id = m.user_id
+        WHERE m.account_id = ${principal.account}::uuid AND u.email = ${email}`;
+      if (already.length) throw new HttpError(409, "already a member");
+      const rows = await sql`INSERT INTO account_invitations (email, account_id, role, invited_by)
+        VALUES (${email}, ${principal.account}::uuid, ${role}, ${principal.userId})
+        ON CONFLICT (email, coalesce(account_id, '00000000-0000-0000-0000-000000000000'::uuid))
+          WHERE accepted_at IS NULL AND revoked_at IS NULL
+        DO UPDATE SET role = EXCLUDED.role, expires_at = now() + interval '7 days', invited_by = EXCLUDED.invited_by
+        RETURNING id, expires_at`;
+      const account = principal.accounts.find((item) => item.id === principal.account)!;
+      const emailed = await sendInvite(c.env, email, account.name);
+      return respond(c, { ok: true, id: rows[0]!.id, expiresAt: rows[0]!.expires_at, emailed }, 201);
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.delete("/api/account/invitations/:id", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner", "admin"]);
+      const rows = await getSystemSql(c.env.DATABASE_URL!)`UPDATE account_invitations SET revoked_at = now()
+        WHERE id::text = ${c.req.param("id")} AND account_id = ${principal.account}::uuid AND accepted_at IS NULL AND revoked_at IS NULL
+        RETURNING id`;
+      if (!rows.length) throw new HttpError(404, "not found");
+      return respond(c, { ok: true });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.patch("/api/account/members/:userId", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner"]);
+      const target = c.req.param("userId");
+      if (target === principal.userId) throw new HttpError(400, "you cannot change your own role");
+      const role = (await readBody(c)).role;
+      if (role !== "admin" && role !== "member") throw new HttpError(400, "role must be admin or member");
+      const rows = await getSystemSql(c.env.DATABASE_URL!)`UPDATE account_members SET role = ${role}
+        WHERE account_id = ${principal.account}::uuid AND user_id = ${target} AND role <> 'owner' RETURNING user_id`;
+      if (!rows.length) throw new HttpError(404, "not found");
+      return respond(c, { ok: true });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.delete("/api/account/members/:userId", async (c) => {
+    try {
+      const principal = session(c);
+      const target = c.req.param("userId");
+      const leaving = target === principal.userId;
+      if (leaving && principal.role === "owner") throw new HttpError(400, "the owner cannot leave their own account");
+      if (!leaving) requireRole(principal, ["owner"]);
+      const rows = await getSystemSql(c.env.DATABASE_URL!)`DELETE FROM account_members
+        WHERE account_id = ${principal.account}::uuid AND user_id = ${target} AND role <> 'owner' RETURNING user_id`;
+      if (!rows.length) throw new HttpError(404, "not found");
+      return respond(c, { ok: true });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  // Agent board tokens for this account (shown once at creation).
+  app.get("/api/account/tokens", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner", "admin"]);
+      const rows = await withAccount(principal.account, () =>
+        getSql(c.env.DATABASE_URL!)`SELECT id, agent, created_at FROM agent_board_tokens WHERE revoked_at IS NULL ORDER BY created_at DESC`,
+      );
+      return respond(c, { agents: [...BOARD_AGENTS], tokens: rows.map((row) => ({ id: row.id, agent: row.agent, createdAt: row.created_at })) });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/account/tokens", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner", "admin"]);
+      const agent = boardAgentKey(String((await readBody(c)).agent ?? ""));
+      if (!agent) throw new HttpError(400, "unknown agent");
+      const token = newBoardToken();
+      const id = crypto.randomUUID();
+      await withAccount(principal.account, async () =>
+        getSql(c.env.DATABASE_URL!)`INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES (${id}, ${agent}, ${await hashBoardToken(token)})`,
+      );
+      return respond(c, { id, agent, token }, 201);
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.delete("/api/account/tokens/:id", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner", "admin"]);
+      const rows = await withAccount(principal.account, () =>
+        getSql(c.env.DATABASE_URL!)`UPDATE agent_board_tokens SET revoked_at = now() WHERE id = ${c.req.param("id")} AND revoked_at IS NULL RETURNING id`,
+      );
+      if (!rows.length) throw new HttpError(404, "not found");
+      return respond(c, { ok: true });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  // ------------------------------------------------- site (owner of the original account)
+  const siteAdmin = async (c: AppContext) => {
+    const principal = principalOf(c.req.raw);
+    const userId = principal?.kind === "session" || principal?.kind === "session-without-account" ? principal.userId : null;
+    if (!userId || !(await isSiteAdmin(getSystemSql(c.env.DATABASE_URL!), userId))) throw new HttpError(403, "site admin only");
+    return userId;
+  };
+
+  app.get("/api/site/invitations", async (c) => {
+    try {
+      await siteAdmin(c);
+      const rows = await getSystemSql(c.env.DATABASE_URL!)`SELECT i.id, i.email, i.created_at, i.expires_at, i.accepted_at, i.revoked_at,
+          EXISTS (SELECT 1 FROM account_suspensions s WHERE s.email = i.email) AS suspended
+        FROM account_invitations i WHERE i.account_id IS NULL ORDER BY i.created_at DESC LIMIT 200`;
+      return respond(c, {
+        invitations: rows.map((row) => ({
+          id: row.id, email: row.email, createdAt: row.created_at, expiresAt: row.expires_at,
+          acceptedAt: row.accepted_at, revokedAt: row.revoked_at, suspended: row.suspended === true,
+        })),
+      });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/site/invitations", async (c) => {
+    try {
+      const userId = await siteAdmin(c);
+      const email = normalEmail((await readBody(c)).email);
+      if (!email) throw new HttpError(400, "enter a valid email address");
+      const sql = getSystemSql(c.env.DATABASE_URL!);
+      const rows = await sql`INSERT INTO account_invitations (email, account_id, invited_by) VALUES (${email}, NULL, ${userId})
+        ON CONFLICT (email, coalesce(account_id, '00000000-0000-0000-0000-000000000000'::uuid))
+          WHERE accepted_at IS NULL AND revoked_at IS NULL
+        DO UPDATE SET expires_at = now() + interval '7 days'
+        RETURNING id, expires_at`;
+      const emailed = await sendInvite(c.env, email, "Projects");
+      return respond(c, { ok: true, id: rows[0]!.id, expiresAt: rows[0]!.expires_at, emailed }, 201);
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.delete("/api/site/invitations/:id", async (c) => {
+    try {
+      await siteAdmin(c);
+      const rows = await getSystemSql(c.env.DATABASE_URL!)`UPDATE account_invitations SET revoked_at = now()
+        WHERE id::text = ${c.req.param("id")} AND account_id IS NULL AND accepted_at IS NULL AND revoked_at IS NULL RETURNING id`;
+      if (!rows.length) throw new HttpError(404, "not found");
+      return respond(c, { ok: true });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/site/suspend", async (c) => {
+    try {
+      const userId = await siteAdmin(c);
+      const email = normalEmail((await readBody(c)).email);
+      if (!email) throw new HttpError(400, "enter a valid email address");
+      const sql = getSystemSql(c.env.DATABASE_URL!);
+      const me = await sql`SELECT email FROM auth_user WHERE id = ${userId}`;
+      if (me[0]?.email === email) throw new HttpError(400, "you cannot suspend yourself");
+      await sql.transaction([
+        sql`INSERT INTO account_suspensions (email, suspended_by) VALUES (${email}, ${userId}) ON CONFLICT DO NOTHING`,
+        sql`DELETE FROM auth_session WHERE "userId" IN (SELECT id FROM auth_user WHERE email = ${email})`,
+      ]);
+      return respond(c, { ok: true });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/site/restore", async (c) => {
+    try {
+      await siteAdmin(c);
+      const email = normalEmail((await readBody(c)).email);
+      if (!email) throw new HttpError(400, "enter a valid email address");
+      await getSystemSql(c.env.DATABASE_URL!)`DELETE FROM account_suspensions WHERE email = ${email}`;
+      return respond(c, { ok: true });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+}

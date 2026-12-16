@@ -1,5 +1,15 @@
-import { legacyBindings, overlapsArchive } from "./private/isolation.ts";
-import { privateApi } from "./private/index.ts";
+import { OWNER_ACCOUNT, withAccount } from "./account-scope.ts";
+import { registerAccountRoutes } from "./accounts/routes.ts";
+import {
+  accountsConfigured,
+  accountsEnabled,
+  adminRequest,
+  databaseEnforcesIsolation,
+  rememberPrincipal,
+  sessionPrincipal,
+  tokenAccount,
+  type Principal,
+} from "./accounts/session.ts";
 import { sourceRecord } from "./source-record.ts";
 import { Hono, type Context } from "hono";
 import {
@@ -259,24 +269,13 @@ function limited(request: Request, scope: string, limit: number): boolean {
 }
 
 app.use("*", async (c, next) => {
-  if (overlapsArchive(c.env) && c.req.path.startsWith("/api")) {
-    return Response.json({error:"disabled"},{status:503,headers:{"cache-control":"no-store"}});
-  }
-  if (c.req.path === "/api/v2" || c.req.path.startsWith("/api/v2/")) {
-    if (limited(c.req.raw, "v2", 180)) return Response.json({ error:"request_failed" }, { status: 429, headers: { "cache-control": "no-store" } });
-    return privateApi(c.req.raw, c.env);
-  }
-  c.env = legacyBindings(c.env);
-  // A misplaced private key must never enter legacy GitHub token verification.
-  if (bearerToken(c.req.header("authorization") ?? null)?.startsWith("pm2_")) {
-    return c.json({ error: "unauthorized" },401);
-  }
   const requestId = crypto.randomUUID();
   const started = Date.now();
   c.header("x-request-id", requestId);
   if (c.req.path.startsWith("/api") || c.req.path === "/llms.txt") {
-    // Bot-friendly CORS: reads are public and writes carry their own auth,
-    // so any origin may call the API from a browser.
+    // Bot-friendly CORS for token callers. Credentials (the session cookie)
+    // are never allowed cross-origin: no allow-credentials header, and the
+    // cookie is SameSite=Strict.
     c.header("access-control-allow-origin", "*");
     c.header("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
     c.header("access-control-allow-headers", "Authorization, Content-Type, X-Agent, If-None-Match, If-Match, Idempotency-Key");
@@ -300,6 +299,70 @@ app.use("*", async (c, next) => {
     console.log(JSON.stringify(log));
   }
 });
+
+// Paths anyone may call, signed in or not, when accounts are on.
+const PUBLIC_PATHS = new Set([
+  "/api",
+  "/api/health",
+  "/api/version",
+  "/api/docs",
+  "/api/openapi.json",
+  "/api/agent-guide",
+  "/api/agent-keys",
+  "/api/whoami",
+  "/api/auth/methods",
+  "/api/auth/me",
+]);
+const SIGN_IN_PATHS = /^\/api\/auth\/(link|magic|google|callback\/google|logout|logout-all)$/;
+// Provider webhooks verify their own signatures and always belong to the owner.
+const WEBHOOK_PATHS = /^\/api\/(linear\/webhook(\/[^/]+)?|github\/webhook)$/;
+
+function denied(status: 401 | 503, error: string): Response {
+  return Response.json({ error }, { status, headers: { "cache-control": "no-store", "access-control-allow-origin": "*" } });
+}
+
+/**
+ * Who is calling and for which account. Returns a Response to stop the request,
+ * null for a public or sign-in route (no data access), or the principal.
+ */
+async function authenticate(request: Request, env: Env, path: string): Promise<Principal | Response | null> {
+  if (!accountsEnabled(env)) return { kind: "owner", via: "disabled" };
+  if (!accountsConfigured(env)) return denied(503, "sign-in is not configured");
+  if (!(await databaseEnforcesIsolation(env))) return denied(503, "the database role can bypass account isolation");
+  if (WEBHOOK_PATHS.test(path)) return { kind: "owner", via: "webhook" };
+  const bearer = bearerToken(request.headers.get("authorization"));
+  if (bearer) {
+    if (adminRequest(request, env)) return { kind: "owner", via: "admin" };
+    const account = await tokenAccount(request, env);
+    if (account) return { kind: "token", account };
+    // A GitHub token with write access to the repo acts for the owner only.
+    const github = await withAccount(OWNER_ACCOUNT, () => resolveAgentAuth(getSql(env.DATABASE_URL!), request));
+    if (github.ok && github.value.via === "github") return { kind: "owner", via: "github" };
+    return denied(401, "unauthorized");
+  }
+  const jwt = request.headers.get("cf-access-jwt-assertion");
+  if (jwt && (await verifyAccessJwt(jwt, Date.now())).ok) return { kind: "owner", via: "admin" };
+  const signedIn = await sessionPrincipal(request, env);
+  if (signedIn) return signedIn;
+  if (PUBLIC_PATHS.has(path) || SIGN_IN_PATHS.test(path)) return null;
+  return denied(401, "sign in required");
+}
+
+app.use("/api/*", async (c, next) => {
+  if (c.req.method === "OPTIONS") return next();
+  const principal = await authenticate(c.req.raw, c.env, c.req.path);
+  if (principal instanceof Response) return principal;
+  if (principal) rememberPrincipal(c.req.raw, principal);
+  const account =
+    principal?.kind === "session" || principal?.kind === "token" ? principal.account
+      : principal?.kind === "owner" ? OWNER_ACCOUNT
+        : null;
+  // No account: only sign-in and public routes run, and any data query throws.
+  if (account === null) return next();
+  return withAccount(account, () => next());
+});
+
+registerAccountRoutes(app);
 
 app.get("/api/health", (c) =>
   c.json({
@@ -2372,6 +2435,7 @@ async function withDb(
 export default {
   fetch: app.fetch,
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    if (!overlapsArchive(env)) ctx.waitUntil(runScheduled(controller, legacyBindings(env)));
+    // Scheduled work (provider sync, digests, archive) belongs to the owner account.
+    ctx.waitUntil(withAccount(OWNER_ACCOUNT, () => runScheduled(controller, env)));
   },
 };

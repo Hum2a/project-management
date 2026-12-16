@@ -24,7 +24,28 @@ import {
 } from "@pm/core";
 import type { AgentAuth } from "./agent-auth.ts";
 import { createBoardPost } from "./board.ts";
+import { OWNER_ACCOUNT, currentAccount } from "./account-scope.ts";
 import { nullableNum, num, runStatements, text, type Sql } from "./db.ts";
+
+/**
+ * Native ids are globally unique primary keys. The owner keeps the original
+ * `projects:PRJ-1` form; other accounts carry their account id, so every
+ * account can have its own PRJ-1. Lookups go by number/display_id, which
+ * row-level security already limits to the current account.
+ */
+export function nativeIdPrefix(): string {
+  const account = currentAccount();
+  return account === OWNER_ACCOUNT ? "projects" : `projects:${account}`;
+}
+
+/** Reserve `count` consecutive ticket numbers in the current account. */
+export async function allocateTicketNumbers(sql: Sql, count: number): Promise<number[]> {
+  const rows = await sql`INSERT INTO account_counters (name, value) VALUES ('ticket', ${count})
+    ON CONFLICT (account_id, name) DO UPDATE SET value = account_counters.value + EXCLUDED.value
+    RETURNING value`;
+  const last = num(rows[0]?.value);
+  return Array.from({ length: count }, (_, index) => last - count + 1 + index);
+}
 
 /**
  * Native "projects" tickets (PRJ-<n>).
@@ -565,7 +586,7 @@ async function resolveProject(sql: Sql, project: string | null, repo: string | n
 
 async function createNativeProject(sql: Sql, name: string): Promise<string> {
   const slug = slugify(name);
-  const id = `projects:project:${slug}`;
+  const id = `${nativeIdPrefix()}:project:${slug}`;
   await sql`INSERT INTO projects (id, name, slug, state, source_id, source_kind, external_id, raw)
     VALUES (${id}, ${name}, ${slug}, 'started', 'projects', 'projects', ${slug}, ${JSON.stringify({ native: true })}::jsonb)
     ON CONFLICT (id) DO NOTHING`;
@@ -739,10 +760,9 @@ export async function createTicket(sql: Sql, draft: TicketDraft, auth: AgentAuth
   const parentId = parentRefs[0]?.id ?? null;
   const duplicateOfId = duplicateRefs[0]?.id ?? null;
   const projectId = await resolveProject(sql, draft.project, draft.repo);
-  const allocated = await sql`SELECT nextval('native_ticket_number_seq')::int AS number`;
-  const number = num(allocated[0]?.number);
+  const number = (await allocateTicketNumbers(sql, 1))[0]!;
   const key = ticketKey(number);
-  const id = `projects:${key}`;
+  const id = `${nativeIdPrefix()}:${key}`;
   for (const ref of [...blockedBy, ...blocks, ...related, ...parentRefs, ...duplicateRefs]) {
     if (ref.id === id) throw new TicketError(400, "a ticket cannot reference itself");
   }
@@ -1448,11 +1468,7 @@ export async function importPending(sql: Sql, limit = 100): Promise<ImportPendin
   const created: ImportPendingResult["tickets"] = [];
   let boardPosts = 0;
   if (pending.length > 0) {
-    const allocated = await sql.query(
-      `SELECT nextval('native_ticket_number_seq')::int AS number FROM generate_series(1, $1)`,
-      [pending.length],
-    );
-    const numbers = allocated.map((row) => num(row.number)).sort((a, b) => a - b);
+    const numbers = await allocateTicketNumbers(sql, pending.length);
     const projectByRepo = new Map<string, string | null>();
     const issueRows: Record<string, unknown>[] = [];
     const nativeRows: Record<string, unknown>[] = [];
@@ -1464,7 +1480,7 @@ export async function importPending(sql: Sql, limit = 100): Promise<ImportPendin
       const repo = String(row.repo);
       const number = numbers[index]!;
       const key = ticketKey(number);
-      const id = `projects:${key}`;
+      const id = `${nativeIdPrefix()}:${key}`;
       const labels = Array.isArray(row.labels) ? row.labels.map(String) : [];
       const draft = pendingImportDraft({
         title: text(row.title) ?? "",
@@ -1767,11 +1783,7 @@ export async function importLinear(sql: Sql, options: ImportLinearOptions = {}):
   const created: ImportLinearResult["tickets"] = [];
   let boardPosts = 0;
   if (pending.length > 0) {
-    const allocated = await sql.query(
-      `SELECT nextval('native_ticket_number_seq')::int AS number FROM generate_series(1, $1)`,
-      [pending.length],
-    );
-    const numbers = allocated.map((row) => num(row.number)).sort((a, b) => a - b);
+    const numbers = await allocateTicketNumbers(sql, pending.length);
     const prjByLinearId = new Map<string, string>();
     const issueRows: Record<string, unknown>[] = [];
     const nativeRows: Record<string, unknown>[] = [];
@@ -1792,7 +1804,7 @@ export async function importLinear(sql: Sql, options: ImportLinearOptions = {}):
     }
     // First pass: allocate keys so parents inside this slice resolve too.
     pending.forEach((row, index) => {
-      prjByLinearId.set(String(row.id), `projects:${ticketKey(numbers[index]!)}`);
+      prjByLinearId.set(String(row.id), `${nativeIdPrefix()}:${ticketKey(numbers[index]!)}`);
     });
 
     for (const [index, row] of pending.entries()) {
@@ -1800,7 +1812,7 @@ export async function importLinear(sql: Sql, options: ImportLinearOptions = {}):
       const identifier = String(row.identifier);
       const number = numbers[index]!;
       const key = ticketKey(number);
-      const id = `projects:${key}`;
+      const id = `${nativeIdPrefix()}:${key}`;
       const labels = labelNames(row.labels);
       const draft = linearImportDraft({
         title: text(row.title),

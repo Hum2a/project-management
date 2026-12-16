@@ -1,9 +1,14 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { Shell } from "@/components/shell";
+import { RequireSession } from "@/components/require-session";
 import { PageSkeleton } from "@/components/states";
+import { SessionProvider } from "@/lib/session";
 
-const SpacesPage = lazy(() => import("@/views/spaces"));
+const LoginPage = lazy(() => import("@/views/login").then((module) => ({ default: module.LoginPage })));
+const AccountSettingsPage = lazy(() =>
+  import("@/views/account-settings").then((module) => ({ default: module.AccountSettingsPage })),
+);
 const OverviewPage = lazy(() => import("@/views/overview").then((module) => ({ default: module.OverviewPage })));
 const DeskPage = lazy(() => import("@/views/desk").then((module) => ({ default: module.DeskPage })));
 const InboxPage = lazy(() => import("@/views/inbox").then((module) => ({ default: module.InboxPage })));
@@ -50,9 +55,10 @@ function PageRoute({ children }: { children: ReactNode }) {
 export function App() {
   return (
     <BrowserRouter>
+      <SessionProvider>
       <Routes>
-        <Route path="spaces" element={<PageRoute><SpacesPage /></PageRoute>} />
-        <Route element={<Shell />}>
+        <Route path="login" element={<PageRoute><LoginPage /></PageRoute>} />
+        <Route element={<RequireSession><Shell /></RequireSession>}>
           <Route index element={<PageRoute><OverviewPage /></PageRoute>} />
           <Route path="desk" element={<PageRoute><DeskPage /></PageRoute>} />
           <Route path="inbox" element={<PageRoute><InboxPage /></PageRoute>} />
@@ -89,9 +95,11 @@ export function App() {
           <Route path="pending" element={<PageRoute><PendingPage /></PageRoute>} />
           <Route path="api-docs" element={<PageRoute><ApiDocsPage /></PageRoute>} />
           <Route path="help" element={<PageRoute><HelpPage /></PageRoute>} />
+          <Route path="settings/account" element={<PageRoute><AccountSettingsPage /></PageRoute>} />
           <Route path="*" element={<PageRoute><NotFoundPage /></PageRoute>} />
         </Route>
       </Routes>
+      </SessionProvider>
     </BrowserRouter>
   );
 }
