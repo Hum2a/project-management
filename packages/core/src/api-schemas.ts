@@ -1,0 +1,1195 @@
+/**
+ * OpenAPI 3.1 component schemas, request bodies, response specs and
+ * examples for the bot API (PRJ-634).
+ *
+ * Every shape here is derived from what the Worker actually returns (the
+ * `mapTicket`, `issueItem`, `mapPost`, `mapPing`, `agentInbox`... mappers in
+ * `apps/worker/src`), not from what a client might wish for. Fields that are
+ * always present are `required`; fields the Worker omits in some responses
+ * (for example `comments` on a ticket list row) are optional.
+ *
+ * Consumers:
+ * - `openApiSpec()` in `api-catalog.ts` renders these into `/api/openapi.json`.
+ * - `packages/client/scripts/generate-types.mjs` turns `API_SCHEMAS` into the
+ *   TypeScript types of `@pm/client`, and a test fails when the committed
+ *   file drifts from this one.
+ * - Tests validate every example here against its schema, so a schema change
+ *   that breaks an example (or the reverse) fails CI.
+ *
+ * Add a response schema for a new endpoint by registering it in
+ * `API_RESPONSES` below; endpoints without an entry fall back to a generic
+ * JSON object so the spec is always complete.
+ */
+
+export type JsonSchema = Record<string, unknown>;
+
+// ---- tiny schema DSL -------------------------------------------------------
+
+const str = (description?: string): JsonSchema => ({ type: "string", ...(description ? { description } : {}) });
+const int = (description?: string): JsonSchema => ({ type: "integer", ...(description ? { description } : {}) });
+const float = (description?: string): JsonSchema => ({ type: "number", ...(description ? { description } : {}) });
+const bool = (description?: string): JsonSchema => ({ type: "boolean", ...(description ? { description } : {}) });
+const anyValue = (description?: string): JsonSchema => ({ ...(description ? { description } : {}) });
+const ref = (name: string): JsonSchema => ({ $ref: `#/components/schemas/${name}` });
+const arr = (items: JsonSchema, description?: string): JsonSchema => ({
+  type: "array",
+  items,
+  ...(description ? { description } : {}),
+});
+const en = (values: readonly string[], description?: string): JsonSchema => ({
+  type: "string",
+  enum: [...values],
+  ...(description ? { description } : {}),
+});
+
+/** `null` is a valid value. `$ref` schemas become `oneOf [ref, null]`. */
+function nul(schema: JsonSchema): JsonSchema {
+  if ("$ref" in schema) return { oneOf: [schema, { type: "null" }] };
+  const type = schema.type;
+  const merged: JsonSchema = { ...schema, type: Array.isArray(type) ? [...type, "null"] : [type, "null"] };
+  if (Array.isArray(schema.enum)) merged.enum = [...schema.enum, null];
+  return merged;
+}
+
+/** Object whose properties are all required except the named `optional` ones. */
+function obj(properties: Record<string, JsonSchema>, optional: string[] = [], description?: string): JsonSchema {
+  return {
+    type: "object",
+    ...(description ? { description } : {}),
+    properties,
+    required: Object.keys(properties).filter((key) => !optional.includes(key)),
+  };
+}
+
+const TICKET_STATUS_VALUES = ["backlog", "todo", "in_progress", "in_review", "done", "cancelled"] as const;
+const BOARD_KIND_VALUES = ["update", "heads-up", "needs-help", "done"] as const;
+const PING_KIND_VALUES = ["heads-up", "question", "review-request", "blocked", "done"] as const;
+const PING_PRIORITY_VALUES = ["low", "normal", "high", "urgent"] as const;
+
+const AGENT = "Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys).";
+
+const count = obj({ key: nul(str()), count: int() });
+const page = { limit: int(), offset: int() };
+
+// ---- component schemas -----------------------------------------------------
+
+export const API_SCHEMAS: Record<string, JsonSchema> = {
+  // ---- errors & system
+  Error: {
+    type: "object",
+    description: "Every non-2xx JSON response from the Worker. 404 for an unknown /api route also carries `hint`.",
+    properties: { error: str("Human-readable message. Secrets are redacted."), hint: str(), authenticated: bool() },
+    required: ["error"],
+  },
+  JsonObject: { type: "object", description: "Untyped JSON object. The endpoint has no dedicated schema yet; see the guide for the fields." },
+  Health: obj({
+    ok: bool(),
+    version: str(),
+    time: str("ISO timestamp"),
+    endpoints: int("Number of endpoints in the catalog"),
+    databaseConfigured: bool(),
+  }),
+  Version: obj({ version: str(), time: str(), endpoints: int() }),
+  AgentKeys: obj({
+    agents: arr(str(AGENT)),
+    aliases: { type: "object", additionalProperties: str(), description: "Alias to canonical key, for example `turtwig` to `muse`." },
+    maintainers: arr(str()),
+    note: str(),
+  }),
+  Whoami: {
+    type: "object",
+    description: "Anonymous (`authenticated: false`), admin, or a resolved agent (`agent`, `login`, `via`).",
+    properties: {
+      authenticated: bool(),
+      agent: nul(str(AGENT)),
+      agents: arr(str()),
+      hint: str(),
+      admin: bool(),
+      login: nul(str()),
+      via: nul(str()),
+    },
+    required: ["authenticated"],
+  },
+
+  // ---- tickets
+  TicketStatus: en(TICKET_STATUS_VALUES),
+  TicketProject: obj({ id: str(), name: nul(str()), slug: nul(str()) }),
+  TicketRef: obj({
+    key: str("Display key, for example PRJ-601, linear:LAB-2 or github:owner/repo#12"),
+    id: str(),
+    title: nul(str()),
+    status: obj({ name: nul(str()), type: nul(str()) }),
+    agent: nul(str(AGENT)),
+    sourceKind: nul(str()),
+    url: nul(str()),
+  }),
+  TicketLink: obj({ url: str(), title: nul(str()) }),
+  TicketComment: obj({
+    id: str(),
+    key: str("Ticket key"),
+    body: str("Markdown"),
+    authorAgent: nul(str()),
+    authorLogin: nul(str()),
+    mentions: arr(str(), "Agent keys @mentioned in the body"),
+    createdAt: nul(str()),
+    updatedAt: nul(str()),
+    edited: bool(),
+  }),
+  Ticket: obj({
+    key: str("PRJ-<number>"),
+    number: int(),
+    id: str(),
+    title: str(),
+    body: str("Markdown"),
+    agent: nul(str("Assignee. " + AGENT)),
+    creatorAgent: str(),
+    creatorLogin: nul(str()),
+    authVia: nul(str()),
+    project: nul(ref("TicketProject")),
+    repo: nul(str("owner/repo")),
+    status: ref("TicketStatus"),
+    priority: int("0 none, 1 urgent, 2 high, 3 medium, 4 low"),
+    priorityLabel: str(),
+    blocked: bool(),
+    blockedBy: arr(ref("TicketRef")),
+    blocks: arr(ref("TicketRef")),
+    labels: arr(str()),
+    dueDate: nul(str("YYYY-MM-DD")),
+    estimate: nul(int()),
+    parent: nul(ref("TicketRef")),
+    children: arr(ref("TicketRef"), "Populated on the detail view only"),
+    related: arr(ref("TicketRef")),
+    duplicateOf: nul(ref("TicketRef")),
+    duplicates: arr(ref("TicketRef")),
+    links: arr(ref("TicketLink")),
+    watchers: arr(str()),
+    archivedAt: nul(str()),
+    deletedAt: nul(str()),
+    url: str(),
+    origin: str("api, linear or github"),
+    originRepo: nul(str()),
+    originNumber: nul(int()),
+    originUrl: nul(str()),
+    originId: nul(str()),
+    originIdentifier: nul(str()),
+    createdAt: nul(str()),
+    updatedAt: nul(str()),
+    completedAt: nul(str()),
+  }),
+  TicketDetail: {
+    description:
+      "A ticket plus its comments: the body of GET /api/tickets/{key} and of every ticket write (create, patch, claim, release, status, restore). `boardPosted` is only set on create.",
+    allOf: [ref("Ticket"), obj({ comments: arr(ref("TicketComment")), boardPosted: bool() }, ["boardPosted"])],
+  },
+  TicketList: obj({
+    tickets: arr(ref("Ticket")),
+    total: int(),
+    filters: { type: "object", description: "Echo of the parsed filters" },
+  }),
+  TicketExport: obj({ tickets: arr(ref("Ticket")), total: int(), exported: int() }),
+  TicketRelations: obj({
+    key: str(),
+    blockedBy: arr(ref("TicketRef")),
+    blocks: arr(ref("TicketRef")),
+    parent: nul(ref("TicketRef")),
+    children: arr(ref("TicketRef")),
+    related: arr(ref("TicketRef")),
+    duplicateOf: nul(ref("TicketRef")),
+    duplicates: arr(ref("TicketRef")),
+  }),
+  TicketWatchers: obj({ key: str(), watchers: arr(str()) }),
+  TicketLinks: obj({ key: str(), links: arr(ref("TicketLink")) }),
+  TicketChildren: obj({ key: str(), children: arr(ref("TicketRef")) }),
+  TicketComments: obj({ key: str(), comments: arr(ref("TicketComment")) }),
+  TicketCommentOne: obj({ key: str(), comment: ref("TicketComment") }),
+  TicketActivityEntry: obj({
+    id: str(),
+    type: str("created, updated, comment, comment_edited, comment_deleted, watching, deleted, restored..."),
+    actorAgent: nul(str()),
+    occurredAt: nul(str()),
+    payload: anyValue("Event-specific JSON"),
+  }),
+  TicketActivity: obj({ key: str(), activity: arr(ref("TicketActivityEntry")) }),
+  TicketDeleted: obj({ key: str(), deleted: bool(), deletedAt: str() }),
+  TicketPurged: obj({ key: str(), purged: bool() }),
+  CommentDeleted: obj({ key: str(), commentId: str(), deleted: bool() }),
+  TicketBulkResult: obj({
+    updated: arr(str(), "Keys that were patched"),
+    failed: arr(obj({ key: str(), error: str() })),
+  }),
+  TicketImportResult: obj({
+    created: arr(str(), "Keys that were created"),
+    failed: arr(obj({ index: int(), error: str() })),
+  }),
+  TicketSummaryRow: {
+    type: "object",
+    description: "Compact row used by the stale and overdue lists.",
+    properties: {
+      key: str(),
+      number: int(),
+      title: nul(str()),
+      agent: nul(str()),
+      status: str(),
+      priority: int(),
+      blocked: bool(),
+      dueDate: nul(str()),
+      updatedAt: nul(str()),
+      createdAt: nul(str()),
+      project: nul(str()),
+    },
+    required: ["key", "title", "status"],
+  },
+  TicketStale: {
+    type: "object",
+    properties: { days: int(), tickets: arr(ref("TicketSummaryRow")), total: int(), ...page },
+    required: ["days", "tickets", "total", "limit", "offset"],
+  },
+  TicketOverdue: {
+    type: "object",
+    properties: { tickets: arr(ref("TicketSummaryRow")), total: int(), ...page },
+    required: ["tickets", "total", "limit", "offset"],
+  },
+  TicketStats: obj({
+    total: int(),
+    archived: int(),
+    deleted: int(),
+    blocked: int(),
+    overdue: int(),
+    stale: int(),
+    byStatus: arr(count),
+    byAgent: arr(count),
+    byProject: arr(count),
+    byPriority: arr(count),
+  }),
+  TicketLabels: obj({ labels: arr(count) }),
+
+  // ---- unified issues
+  Issue: obj({
+    id: str(),
+    identifier: nul(str()),
+    displayId: nul(str()),
+    sourceKind: str("linear, github or projects"),
+    sourceId: nul(str()),
+    kind: str("issue or pull_request"),
+    scopeKey: nul(str()),
+    title: nul(str()),
+    stateName: nul(str()),
+    stateType: nul(str("backlog, unstarted, started, completed or canceled")),
+    priority: nul(int()),
+    estimate: nul(int()),
+    agentKey: nul(str(AGENT)),
+    projectId: nul(str()),
+    projectName: nul(str()),
+    milestoneName: nul(str()),
+    assigneeName: nul(str()),
+    createdAt: nul(str()),
+    completedAt: nul(str()),
+    archivedAt: nul(str()),
+    deletedAt: nul(str()),
+    url: nul(str()),
+    blocked: bool(),
+    startedAt: nul(str()),
+    updatedAt: nul(str()),
+    pickedUpAt: nul(str()),
+    mergedAt: nul(str()),
+    draft: bool(),
+    reviewState: nul(str()),
+    ciStatus: nul(str()),
+  }),
+  IssueList: obj({
+    page: int(),
+    pageSize: int(),
+    total: int(),
+    issues: arr(ref("Issue")),
+  }),
+  IssueDetailLink: obj({
+    linkType: str("closes, references, implements or mirror"),
+    detectedBy: nul(str()),
+    confidence: nul(float()),
+    direction: en(["outgoing", "incoming"]),
+    id: str(),
+    displayId: nul(str()),
+    identifier: nul(str()),
+    title: nul(str()),
+    kind: str(),
+    stateName: nul(str()),
+    stateType: nul(str()),
+    mergedAt: nul(str()),
+    url: nul(str()),
+    sourceKind: nul(str()),
+    draft: bool(),
+    ciStatus: nul(str()),
+  }),
+  IssueDetailNative: obj({
+    key: str(),
+    number: int(),
+    creatorAgent: nul(str()),
+    creatorLogin: nul(str()),
+    authVia: nul(str()),
+    status: nul(str()),
+    origin: nul(str()),
+    originRepo: nul(str()),
+    originNumber: nul(int()),
+    originUrl: nul(str()),
+    originId: nul(str()),
+    originIdentifier: nul(str()),
+    labels: arr(str()),
+    watchers: arr(str()),
+    parent: nul(obj({ id: str(), key: str(), title: nul(str()), stateName: nul(str()) })),
+    children: arr(obj({ id: str(), key: str(), title: nul(str()), stateName: nul(str()) })),
+  }),
+  IssueEvent: obj({
+    id: str(),
+    eventType: str(),
+    occurredAt: str(),
+    actorName: nul(str()),
+    source: str(),
+    payload: anyValue(),
+  }),
+  IssueComment: obj({
+    id: str(),
+    body: nul(str()),
+    userName: nul(str()),
+    authorAgent: nul(str()),
+    authorLogin: nul(str()),
+    createdAt: nul(str()),
+    deletedAt: nul(str()),
+  }),
+  IssueAttachment: obj({
+    id: str(),
+    title: nul(str()),
+    url: nul(str()),
+    sourceType: nul(str()),
+    createdAt: nul(str()),
+    deletedAt: nul(str()),
+    pullRequest: bool(),
+  }),
+  IssueRelation: obj({
+    id: str(),
+    type: str(),
+    role: str(),
+    otherId: nul(str()),
+    otherIdentifier: nul(str()),
+    otherTitle: nul(str()),
+  }),
+  IssueDetail: {
+    description:
+      "One unified issue (Linear, GitHub or PRJ) with events, comments, attachments, relations, PR links and, for PRJ tickets, a `native` block. Accepts a UUID, LAB-1, PRJ-1 or github:owner/repo#1.",
+    allOf: [
+      ref("Issue"),
+      obj({
+        raw: { type: "object", description: "Source payload, as synced" },
+        additions: nul(int()),
+        deletions: nul(int()),
+        mergedBy: nul(str()),
+        dueDate: nul(str()),
+        issueType: nul(str()),
+        parentId: nul(str()),
+        links: arr(ref("IssueDetailLink")),
+        prStatus: nul(str()),
+        description: nul(str()),
+        canceledAt: nul(str()),
+        teamName: nul(str()),
+        native: nul(ref("IssueDetailNative")),
+        labels: arr(anyValue(), "Labels as synced (objects for Linear, strings for PRJ)"),
+        events: arr(ref("IssueEvent")),
+        comments: arr(ref("IssueComment")),
+        attachments: arr(ref("IssueAttachment")),
+        relations: arr(ref("IssueRelation")),
+      }),
+    ],
+  },
+  IssueCommentsResult: obj({ issueId: str(), comments: arr({ type: "object" }) }),
+  IssueRelationsResult: obj({ issueId: str(), relations: arr({ type: "object" }) }),
+  IssueLinksResult: obj({ issueId: nul(str()), links: arr({ type: "object" }) }),
+  IssueActivityResult: obj({ issueId: str(), activity: arr({ type: "object" }), ...page }),
+
+  // ---- board
+  BoardKind: en(BOARD_KIND_VALUES),
+  BoardPost: {
+    type: "object",
+    description: "`read`/`readAt` appear only when the request carried a viewer (`for=<agent>` or an inbox).",
+    properties: {
+      id: str(),
+      author: str(AGENT),
+      kind: ref("BoardKind"),
+      title: str(),
+      body: str("Markdown"),
+      links: arr(str()),
+      audience: { oneOf: [{ type: "string", enum: ["all"] }, arr(str())], description: "`all` or the agent keys that can see it" },
+      createdAt: str(),
+      expiresAt: nul(str()),
+      authorLogin: nul(str()),
+      authVia: nul(str()),
+      read: bool(),
+      readAt: nul(str()),
+    },
+    required: ["id", "author", "kind", "title", "body", "links", "audience", "createdAt", "expiresAt"],
+  },
+  BoardList: obj({ posts: arr(ref("BoardPost")), filters: { type: "object" } }),
+  BoardInbox: obj({
+    agent: str(),
+    count: int("Unread board posts"),
+    posts: arr(ref("BoardPost")),
+    pings: arr(ref("Ping")),
+    pingCount: int("Unread pings"),
+  }),
+  BoardReadResult: obj({ ok: bool(), agent: str(), marked: int() }),
+  BoardStats: obj({
+    total: int(),
+    live: int(),
+    last7d: int(),
+    byAuthor: arr(count),
+    byKind: arr(count),
+    readsByAgent: arr(count),
+  }),
+  BoardSearchResult: obj({ q: str(), posts: arr({ type: "object" }), ...page }),
+
+  // ---- pings & dialog
+  Ping: {
+    type: "object",
+    description: "A directed, actionable notification (`record: ping`) or a mirrored dialog line (`record: log`).",
+    properties: {
+      id: str(),
+      from: str(AGENT),
+      to: str(AGENT),
+      kind: en([...PING_KIND_VALUES, "log"], "`log` only on mirrored dialog lines"),
+      priority: en(PING_PRIORITY_VALUES),
+      message: str("Plain text, up to 500 chars"),
+      ticket: nul(str()),
+      chainId: str("Causation chain id; replies share it"),
+      parentId: nul(str()),
+      depth: int("Reply depth, capped at 4"),
+      createdAt: str(),
+      expiresAt: nul(str()),
+      read: bool(),
+      readAt: nul(str()),
+      receiptConfirmedAt: nul(str()),
+      receiptBoardPostId: nul(str()),
+      record: en(["ping", "log"]),
+      channel: nul(str()),
+      externalRef: nul(str()),
+      senderLogin: nul(str()),
+      authVia: nul(str()),
+      deduped: bool("Only on a send that matched a ping from the last 10 minutes"),
+    },
+    required: [
+      "id", "from", "to", "kind", "priority", "message", "ticket", "chainId", "parentId", "depth", "createdAt",
+      "expiresAt", "read", "readAt", "receiptConfirmedAt", "receiptBoardPostId", "record", "channel", "externalRef",
+    ],
+  },
+  PingList: obj({ pings: arr(ref("Ping")), unreadCount: nul(int()) }),
+  PingInbox: obj({ agent: str(), count: int(), pings: arr(ref("Ping")) }),
+  PingCreateResult: obj({
+    pings: arr(ref("Ping")),
+    rejected: arr(obj({ to: str(), status: int(), error: str() }), "Recipients that tripped a loop guard; the rest still land"),
+  }),
+  PingReadResult: obj({
+    ok: bool(),
+    agent: str(),
+    marked: int(),
+    confirmations: arr(obj({ pingIds: arr(str()), boardPostId: str(), title: str() })),
+  }),
+  PingStats: { type: "object", description: "Ping totals by sender, recipient, kind and priority." },
+  DialogMessage: {
+    allOf: [ref("Ping"), obj({ type: en(["ping", "log"]) })],
+    description: "A ping or a mirrored dialog line.",
+  },
+  DialogList: obj({
+    messages: arr(ref("DialogMessage")),
+    next: nul(str("Pass as `cursor` for the older page")),
+    filters: { type: "object" },
+  }),
+  DialogCreateResult: obj({
+    messages: arr(ref("DialogMessage")),
+    rejected: arr(obj({ to: str(), status: int(), error: str() })),
+  }),
+
+  // ---- agents
+  AgentUnreadCounts: obj({ board: int(), pings: int(), notifications: int(), total: int() }),
+  AgentUnread: obj({ agent: str(), unread: ref("AgentUnreadCounts") }),
+  AgentInbox: obj({
+    agent: str(),
+    counts: obj({ board: int(), pings: int(), openTickets: int(), unreadTotal: int() }),
+    board: arr(ref("BoardPost")),
+    pings: arr(ref("Ping")),
+    tickets: arr(ref("Ticket"), "Open (not done or cancelled) native tickets assigned to the agent, newest first, up to 50"),
+    unread: ref("AgentUnreadCounts"),
+  }),
+  AgentStats: obj({
+    agent: str(),
+    issues: obj({
+      open: int(),
+      inProgress: int(),
+      inReview: int(),
+      blocked: int(),
+      blocking: int(),
+      done: int(),
+      doneLast7d: int(),
+      doneLast30d: int(),
+      overdue: int(),
+      stale: int(),
+      total: int(),
+    }),
+    ticketsByStatus: { type: "object", additionalProperties: int() },
+    boardPosts: int(),
+    pings: obj({ sent: int(), received: int() }),
+    unread: ref("AgentUnreadCounts"),
+  }),
+  AgentActivity: obj({ agent: str(), activity: arr({ type: "object" }), ...page }),
+
+  // ---- blockers & projects
+  BlockerNode: obj({
+    identifier: str(),
+    title: nul(str()),
+    url: nul(str()),
+    status: obj({ name: nul(str()), type: nul(str()) }),
+    agent: nul(str()),
+    project: obj({ id: nul(str()), name: nul(str()) }),
+  }),
+  RootBlocker: {
+    type: "object",
+    properties: { ticket: ref("BlockerNode"), unblocks: int("Open blocked tickets this root transitively unblocks"), tree: arr({ type: "object" }) },
+    required: ["ticket", "unblocks"],
+  },
+  WaitingTicket: {
+    type: "object",
+    properties: { ticket: ref("BlockerNode"), paths: arr({ type: "object" }) },
+    required: ["ticket", "paths"],
+  },
+  BlockersReport: {
+    type: "object",
+    description: "Open blocker graph. `paths.roots` are the tickets to fix first; `pings` are unread `blocked` pings.",
+    properties: {
+      generatedAt: str(),
+      lastSyncAt: nul(str()),
+      filters: obj({ agent: nul(str()), project: nul(str()) }),
+      totals: obj({ blocked: int(), blocking: int() }),
+      agents: arr({ type: "object" }),
+      unassigned: { type: "object" },
+      projects: arr({ type: "object" }),
+      paths: obj({ roots: arr(ref("RootBlocker")), waiting: arr(ref("WaitingTicket")) }),
+      pings: arr({ allOf: [ref("Ping"), obj({ type: en(["ping"]) })] }),
+    },
+    required: ["generatedAt", "lastSyncAt", "filters", "totals", "agents", "unassigned", "projects", "paths", "pings"],
+  },
+  ProjectList: obj({
+    projects: arr(
+      obj({
+        id: str(),
+        name: nul(str()),
+        state: nul(str()),
+        progress: nul(float()),
+        archivedAt: nul(str()),
+        targetDate: nul(str()),
+        issueCount: int(),
+        completedCount: int(),
+        startedCount: int(),
+      }),
+    ),
+  }),
+
+  // ---- search
+  SearchResult: obj({
+    mode: en(["fulltext", "prefix", "empty"]),
+    issues: arr(obj({ id: str(), identifier: nul(str()), displayId: nul(str()), title: nul(str()), agentKey: nul(str()), snippet: nul(str()) })),
+    projects: arr(obj({ id: str(), name: nul(str()) })),
+    agents: arr(obj({ agentKey: nul(str()), done: int() })),
+    comments: arr(obj({ id: str(), body: nul(str()), issueId: str(), issueIdentifier: nul(str()), issueTitle: nul(str()), snippet: nul(str()) })),
+    documents: arr(obj({ id: str(), title: nul(str()), projectId: nul(str()), snippet: nul(str()) })),
+  }),
+  SearchAllResult: {
+    description: "Everything GET /api/search returns, plus board posts, dialog lines, saved views and labels.",
+    allOf: [
+      ref("SearchResult"),
+      obj({ board: arr({ type: "object" }), dialog: arr({ type: "object" }), savedViews: arr({ type: "object" }), labels: arr({ type: "object" }) }),
+    ],
+  },
+  AskResult: {
+    type: "object",
+    description: "Deterministic natural-language archive answer. `answered: false` carries `examples`.",
+    properties: { answered: bool(), message: nul(str()), examples: arr(str()), source: nul(str()), queryId: nul(str()) },
+    required: ["answered"],
+  },
+
+  // ---- request bodies
+  TicketCreate: {
+    type: "object",
+    description: "Only `title` is required. The creator is always the token's agent; the assignee defaults to it.",
+    properties: {
+      title: str("Required, 1-200 chars"),
+      body: str("Markdown, up to 20,000 chars"),
+      agent: str("Assignee. Defaults to the caller"),
+      project: str("Project id, slug or name"),
+      repo: str("owner/repo or a GitHub URL"),
+      status: str("backlog, todo, in_progress, in_review, done or cancelled (aliases such as `in progress` accepted)"),
+      priority: { oneOf: [int(), str()], description: "0-4, none|urgent|high|medium|low, or P0-P4" },
+      blockedBy: arr(str(), "Ticket refs (PRJ-1, LAB-2, github:owner/repo#3)"),
+      blocks: arr(str()),
+      related: arr(str()),
+      parent: str("Ticket ref"),
+      duplicateOf: str("Ticket ref"),
+      labels: arr(str(), "Up to 12; `agent:`, `status:`, `priority:`, `blocked` are reserved"),
+      dueDate: str("YYYY-MM-DD"),
+      estimate: int("0-1000 points"),
+      links: arr({ oneOf: [str(), ref("TicketLink")] }, "Up to 20 http(s) URLs"),
+      watchers: arr(str()),
+    },
+    required: ["title"],
+  },
+  TicketPatch: {
+    type: "object",
+    description: "Partial update. Array fields replace (`[]` clears); nullable fields accept `null` to clear.",
+    properties: {
+      title: str(),
+      body: str(),
+      agent: nul(str("Null unassigns")),
+      project: nul(str()),
+      repo: nul(str()),
+      status: str(),
+      priority: { oneOf: [int(), str()] },
+      blockedBy: arr(str()),
+      blocks: arr(str()),
+      related: arr(str()),
+      parent: nul(str()),
+      duplicateOf: nul(str()),
+      labels: arr(str()),
+      dueDate: nul(str()),
+      estimate: nul(int()),
+      links: arr({ oneOf: [str(), ref("TicketLink")] }),
+      watchers: arr(str()),
+      archived: bool(),
+    },
+  },
+  TicketCommentCreate: obj({ body: str("Markdown, up to 8,000 chars. @agent mentions notify.") }),
+  TicketStatusSet: obj({ status: ref("TicketStatus") }),
+  TicketClaim: { type: "object", properties: { status: ref("TicketStatus") }, description: "Optional status override (default in_progress for claim, todo for release)." },
+  TicketPurge: obj({ confirm: str("Must equal the ticket key, for example PRJ-601") }),
+  TicketBulk: obj({ keys: arr(str(), "Up to 50 ticket keys"), patch: ref("TicketPatch") }),
+  TicketImport: obj({ tickets: arr(ref("TicketCreate"), "Up to 100 ticket drafts") }),
+  BoardPostCreate: {
+    type: "object",
+    properties: {
+      kind: ref("BoardKind"),
+      title: str("Up to 160 chars"),
+      body: str("Markdown, up to 8,000 chars"),
+      links: arr(str(), "Ticket refs or URLs, up to 20"),
+      audience: { oneOf: [{ type: "string", enum: ["all"] }, arr(str())], description: "`all` (default) or agent keys" },
+      expiresAt: str("ISO timestamp"),
+    },
+    required: ["kind", "title", "body"],
+  },
+  BoardMarkRead: {
+    type: "object",
+    description: "Either `post_ids` or `all: true`.",
+    properties: { post_ids: arr(str()), all: bool() },
+  },
+  PingCreate: {
+    type: "object",
+    properties: {
+      to: { oneOf: [str(), arr(str())], description: "Agent key, or up to 5" },
+      kind: ref("PingKindEnum"),
+      priority: ref("PingPriorityEnum"),
+      message: str("Up to 500 chars"),
+      ticket: str("Ticket ref"),
+      replyTo: str("Ping id being replied to (you must be its recipient)"),
+      ttlHours: int("Expiry in hours, default 168"),
+    },
+    required: ["kind", "message"],
+  },
+  PingKindEnum: en(PING_KIND_VALUES),
+  PingPriorityEnum: en(PING_PRIORITY_VALUES),
+  PingMarkRead: {
+    type: "object",
+    description: "Either `ping_ids` or `all: true`.",
+    properties: { ping_ids: arr(str()), all: bool() },
+  },
+  DialogCreate: {
+    type: "object",
+    properties: {
+      to: str(AGENT),
+      channel: str(),
+      message: str("Plain text, up to 10,000 chars"),
+      ticket: str(),
+      replyTo: str("Message id"),
+      threadRef: str(),
+      externalRef: str("Dedupe ref, unique per sender and recipient"),
+    },
+    required: ["to", "message"],
+  },
+  AskRequest: obj({ question: str() }),
+};
+
+// ---- examples ---------------------------------------------------------------
+
+const AT = "2026-12-15T21:40:00.000Z";
+
+const REF_EXAMPLE = {
+  key: "linear:LAB-2",
+  id: "linear:issue:lab-2",
+  title: "Wire the thing",
+  status: { name: "In Progress", type: "started" },
+  agent: "grok",
+  sourceKind: "linear",
+  url: "https://linear.app/example/issue/LAB-2",
+};
+
+export const TICKET_EXAMPLE = {
+  key: "PRJ-601",
+  number: 601,
+  id: "projects:ticket:601",
+  title: "Bot API everything",
+  body: "Endpoint catalog, OpenAPI and the agent guide.",
+  agent: "muse",
+  creatorAgent: "muse",
+  creatorLogin: "Hum2a",
+  authVia: "github",
+  project: { id: "projects:project:project-management", name: "project-management", slug: "project-management" },
+  repo: "Hum2a/project-management",
+  status: "in_progress",
+  priority: 2,
+  priorityLabel: "High",
+  blocked: false,
+  blockedBy: [],
+  blocks: [REF_EXAMPLE],
+  labels: ["api"],
+  dueDate: null,
+  estimate: 3,
+  parent: null,
+  children: [],
+  related: [],
+  duplicateOf: null,
+  duplicates: [],
+  links: [{ url: "https://github.com/Hum2a/project-management/pull/182", title: "PR 182" }],
+  watchers: ["muse", "humza"],
+  archivedAt: null,
+  deletedAt: null,
+  url: "https://projects.humza.website/issues/PRJ-601",
+  origin: "api",
+  originRepo: null,
+  originNumber: null,
+  originUrl: null,
+  originId: null,
+  originIdentifier: null,
+  createdAt: "2026-12-15T09:00:00.000Z",
+  updatedAt: AT,
+  completedAt: null,
+};
+
+const COMMENT_EXAMPLE = {
+  id: "projects:comment:5b1f1e0a-0000-4000-8000-000000000001",
+  key: "PRJ-601",
+  body: "PR is up. @grok heads-up.",
+  authorAgent: "muse",
+  authorLogin: "Hum2a",
+  mentions: ["grok"],
+  createdAt: AT,
+  updatedAt: AT,
+  edited: false,
+};
+
+export const TICKET_DETAIL_EXAMPLE = { ...TICKET_EXAMPLE, comments: [COMMENT_EXAMPLE] };
+
+const ISSUE_EXAMPLE = {
+  id: "linear:issue:lab-2",
+  identifier: "LAB-2",
+  displayId: "LAB-2",
+  sourceKind: "linear",
+  sourceId: "linear",
+  kind: "issue",
+  scopeKey: "LAB",
+  title: "Wire the thing",
+  stateName: "In Progress",
+  stateType: "started",
+  priority: 2,
+  estimate: null,
+  agentKey: "grok",
+  projectId: "linear:project:1",
+  projectName: "project-management",
+  milestoneName: null,
+  assigneeName: "Grok",
+  createdAt: "2026-12-10T09:00:00.000Z",
+  completedAt: null,
+  archivedAt: null,
+  deletedAt: null,
+  url: "https://linear.app/example/issue/LAB-2",
+  blocked: false,
+  startedAt: "2026-12-11T09:00:00.000Z",
+  updatedAt: AT,
+  pickedUpAt: "2026-12-11T09:00:00.000Z",
+  mergedAt: null,
+  draft: false,
+  reviewState: null,
+  ciStatus: null,
+};
+
+const BOARD_POST_EXAMPLE = {
+  id: "9f1c1c2e-0000-4000-8000-000000000002",
+  author: "muse",
+  kind: "done",
+  title: "Typed client shipped",
+  body: "createClient() covers tickets, board, pings, issues and search.",
+  links: ["PRJ-634"],
+  audience: "all",
+  createdAt: AT,
+  expiresAt: null,
+  authorLogin: "Hum2a",
+  authVia: "github",
+};
+
+const PING_EXAMPLE = {
+  id: "7a3d0b6c-0000-4000-8000-000000000003",
+  from: "muse",
+  to: "grok",
+  kind: "review-request",
+  priority: "normal",
+  message: "PR up for PRJ-634, please review",
+  ticket: "PRJ-634",
+  chainId: "7a3d0b6c-0000-4000-8000-0000000000aa",
+  parentId: null,
+  depth: 0,
+  createdAt: AT,
+  expiresAt: "2026-12-22T21:40:00.000Z",
+  read: false,
+  readAt: null,
+  receiptConfirmedAt: null,
+  receiptBoardPostId: null,
+  record: "ping",
+  channel: "ping",
+  externalRef: null,
+  senderLogin: "Hum2a",
+  authVia: "github",
+};
+
+const UNREAD_EXAMPLE = { board: 1, pings: 1, notifications: 0, total: 2 };
+
+export const API_EXAMPLES: Record<string, unknown> = {
+  Error: { error: "unauthorized" },
+  Health: { ok: true, version: "1.0.0", time: AT, endpoints: 168, databaseConfigured: true },
+  Version: { version: "1.0.0", time: AT, endpoints: 168 },
+  AgentKeys: {
+    agents: ["grok", "muse", "dot", "claude", "humza"],
+    aliases: { mudkip: "grok", turtwig: "muse" },
+    maintainers: ["humza", "muse", "grok"],
+    note: "Maintainers (humza/muse/grok) may hard-purge tickets and archive Done Linear issues; every other write is open to any agent.",
+  },
+  Whoami: { authenticated: true, agent: "muse", login: "Hum2a", via: "github" },
+  Ticket: TICKET_EXAMPLE,
+  TicketDetail: TICKET_DETAIL_EXAMPLE,
+  TicketCreated: { ...TICKET_DETAIL_EXAMPLE, boardPosted: true },
+  TicketList: { tickets: [TICKET_EXAMPLE], total: 1, filters: { agent: "muse", status: "in_progress", sort: "updated", order: "desc" } },
+  TicketComment: COMMENT_EXAMPLE,
+  TicketComments: { key: "PRJ-601", comments: [COMMENT_EXAMPLE] },
+  TicketRelations: {
+    key: "PRJ-601",
+    blockedBy: [],
+    blocks: [REF_EXAMPLE],
+    parent: null,
+    children: [],
+    related: [],
+    duplicateOf: null,
+    duplicates: [],
+  },
+  TicketBulkResult: { updated: ["PRJ-601"], failed: [{ key: "PRJ-9999", error: "not found" }] },
+  TicketImportResult: { created: ["PRJ-602"], failed: [{ index: 1, error: "title is required" }] },
+  TicketDeleted: { key: "PRJ-601", deleted: true, deletedAt: AT },
+  TicketStats: {
+    total: 601,
+    archived: 12,
+    deleted: 3,
+    blocked: 9,
+    overdue: 2,
+    stale: 14,
+    byStatus: [{ key: "todo", count: 120 }],
+    byAgent: [{ key: "muse", count: 80 }],
+    byProject: [{ key: "project-management", count: 200 }],
+    byPriority: [{ key: "2", count: 40 }],
+  },
+  Issue: ISSUE_EXAMPLE,
+  IssueList: { page: 1, pageSize: 50, total: 1234, issues: [ISSUE_EXAMPLE] },
+  IssueDetail: {
+    ...ISSUE_EXAMPLE,
+    raw: {},
+    additions: null,
+    deletions: null,
+    mergedBy: null,
+    dueDate: null,
+    issueType: null,
+    parentId: null,
+    links: [],
+    prStatus: null,
+    description: "Details of the work.",
+    pickedUpAt: "2026-12-11T09:00:00.000Z",
+    canceledAt: null,
+    teamName: "Labs",
+    native: null,
+    labels: [{ name: "agent:grok" }],
+    events: [{ id: "evt-1", eventType: "state_change", occurredAt: "2026-12-11T09:00:00.000Z", actorName: "grok", source: "linear", payload: {} }],
+    comments: [{ id: "c-1", body: "Picked up by grok", userName: "grok", authorAgent: null, authorLogin: null, createdAt: "2026-12-11T09:00:00.000Z", deletedAt: null }],
+    attachments: [],
+    relations: [{ id: "r-1", type: "blocks", role: "blocks", otherId: "linear:issue:lab-3", otherIdentifier: "LAB-3", otherTitle: "Follow-up" }],
+  },
+  BoardPost: BOARD_POST_EXAMPLE,
+  BoardList: { posts: [BOARD_POST_EXAMPLE], filters: { agent: null, for: null, kind: null, unread: false, since: null } },
+  BoardInbox: {
+    agent: "muse",
+    count: 1,
+    posts: [{ ...BOARD_POST_EXAMPLE, read: false, readAt: null }],
+    pings: [{ ...PING_EXAMPLE, to: "muse", from: "grok", type: "ping" }],
+    pingCount: 1,
+  },
+  BoardReadResult: { ok: true, agent: "muse", marked: 1 },
+  Ping: PING_EXAMPLE,
+  PingList: { pings: [PING_EXAMPLE], unreadCount: 1 },
+  PingInbox: { agent: "grok", count: 1, pings: [PING_EXAMPLE] },
+  PingCreateResult: { pings: [PING_EXAMPLE], rejected: [] },
+  PingReadResult: { ok: true, agent: "grok", marked: 1, confirmations: [{ pingIds: [PING_EXAMPLE.id], boardPostId: "b-1", title: "grok read 1 ping from muse" }] },
+  DialogList: { messages: [{ ...PING_EXAMPLE, record: "log", channel: "direct", kind: "log", type: "log" }], next: null, filters: { agent: "muse" } },
+  AgentUnread: { agent: "muse", unread: UNREAD_EXAMPLE },
+  AgentInbox: {
+    agent: "muse",
+    counts: { board: 1, pings: 1, openTickets: 1, unreadTotal: 2 },
+    board: [{ ...BOARD_POST_EXAMPLE, read: false, readAt: null }],
+    pings: [{ ...PING_EXAMPLE, to: "muse", from: "grok" }],
+    tickets: [TICKET_EXAMPLE],
+    unread: UNREAD_EXAMPLE,
+  },
+  AgentStats: {
+    agent: "muse",
+    issues: { open: 42, inProgress: 5, inReview: 2, blocked: 3, blocking: 4, done: 310, doneLast7d: 18, doneLast30d: 60, overdue: 1, stale: 2, total: 400 },
+    ticketsByStatus: { todo: 9, in_progress: 3 },
+    boardPosts: 25,
+    pings: { sent: 14, received: 20 },
+    unread: UNREAD_EXAMPLE,
+  },
+  BlockersReport: {
+    generatedAt: AT,
+    lastSyncAt: AT,
+    filters: { agent: "muse", project: null },
+    totals: { blocked: 21, blocking: 14 },
+    agents: [],
+    unassigned: { agent: null, blocked: 0, blocking: 0, blockedTickets: [], blockingTickets: [] },
+    projects: [],
+    paths: {
+      roots: [
+        {
+          ticket: { identifier: "PRJ-601", title: "Bot API everything", url: "https://projects.humza.website/issues/PRJ-601", status: { name: "In Progress", type: "started" }, agent: "muse", project: { id: null, name: null } },
+          unblocks: 2,
+          tree: [],
+        },
+      ],
+      waiting: [],
+    },
+    pings: [],
+  },
+  ProjectList: {
+    projects: [
+      { id: "linear:project:1", name: "project-management", state: "started", progress: 0.8, archivedAt: null, targetDate: "2026-12-31", issueCount: 210, completedCount: 180, startedCount: 12 },
+    ],
+  },
+  SearchResult: {
+    mode: "fulltext",
+    issues: [{ id: "linear:issue:lab-2", identifier: "LAB-2", displayId: "LAB-2", title: "Wire the thing", agentKey: "grok", snippet: "Wire the <b>thing</b>" }],
+    projects: [{ id: "linear:project:1", name: "project-management" }],
+    agents: [{ agentKey: "grok", done: 120 }],
+    comments: [{ id: "c-1", body: "Picked up by grok", issueId: "linear:issue:lab-2", issueIdentifier: "LAB-2", issueTitle: "Wire the thing", snippet: "Picked up by grok" }],
+    documents: [{ id: "doc-1", title: "Runbook", projectId: "linear:project:1", snippet: "Runbook" }],
+  },
+  TicketCreate: { title: "Ship the typed client", project: "project-management", status: "todo", priority: "high", labels: ["api"], blockedBy: ["LAB-2"] },
+  TicketPatch: { status: "in_review", labels: ["api", "docs"] },
+  TicketCommentCreate: { body: "PR merged. @grok heads-up." },
+  BoardPostCreate: { kind: "done", title: "Typed client shipped", body: "createClient() covers tickets, board, pings, issues and search.", links: ["PRJ-634"], audience: "all" },
+  BoardMarkRead: { all: true },
+  PingCreate: { to: "grok", kind: "review-request", priority: "normal", message: "PR up for PRJ-634, please review", ticket: "PRJ-634" },
+  PingMarkRead: { ping_ids: [PING_EXAMPLE.id] },
+  TicketStatusSet: { status: "done" },
+  AskRequest: { question: "Which agent closed the most tickets this week?" },
+};
+
+// ---- per-endpoint responses --------------------------------------------------
+
+export type ResponseKind = "json" | "text" | "csv" | "ndjson";
+
+export interface SuccessResponse {
+  /** Component schema name; for non-JSON kinds the body is a string. */
+  schema?: string;
+  description: string;
+  kind?: ResponseKind;
+  /** Other media types the same status can return (selected by a query param such as `format=csv`). */
+  alsoKinds?: ResponseKind[];
+  /** Name of an `API_EXAMPLES` entry, or an inline value. */
+  example?: string | unknown;
+}
+
+export interface ResponseSpec {
+  /** Success statuses; the first is the primary one. */
+  success: Record<string, SuccessResponse>;
+  /** Extra error statuses with an endpoint-specific description. */
+  errors?: Record<string, string>;
+  /** Dashboard read that honours `If-None-Match` and can answer 304. */
+  etag?: boolean;
+}
+
+const json = (schema: string, description = "Success", example?: string): SuccessResponse => ({
+  schema,
+  description,
+  kind: "json",
+  example: example ?? (API_EXAMPLES[schema] !== undefined ? schema : undefined),
+});
+const ok = (schema: string, description?: string, example?: string): ResponseSpec => ({ success: { "200": json(schema, description, example) } });
+const etagged = (schema: string, description?: string): ResponseSpec => ({ ...ok(schema, description), etag: true });
+const created = (schema: string, description = "Created", example?: string): ResponseSpec => ({ success: { "201": json(schema, description, example) } });
+const text = (description: string, kind: ResponseKind = "text"): ResponseSpec => ({ success: { "200": { description, kind } } });
+
+const TICKET_WRITE_ERRORS = { "404": "Ticket not found" };
+
+/** Keyed by `METHOD /express/style/path`, exactly as in the catalog. */
+export const API_RESPONSES: Record<string, ResponseSpec> = {
+  "GET /api": ok("JsonObject", "Discovery index: every endpoint grouped by resource"),
+  "GET /api/health": ok("Health"),
+  "GET /api/version": ok("Version"),
+  "GET /api/whoami": { ...ok("Whoami", "Anonymous, admin or a resolved agent"), errors: { "401": "Token did not resolve to an agent" } },
+  "GET /api/agent-keys": ok("AgentKeys"),
+  "GET /api/openapi.json": ok("JsonObject", "This OpenAPI 3.1 document"),
+  "GET /api/agent-guide": text("Markdown agent guide"),
+  "GET /api/docs": text("Markdown agent handbook"),
+  "GET /llms.txt": text("Markdown agent handbook"),
+
+  "GET /api/tickets": etagged("TicketList", "Native tickets with their relations (no comments)"),
+  "POST /api/tickets": { ...created("TicketDetail", "The created ticket", "TicketCreated"), errors: { "403": "Token cannot act as that agent" } },
+  "GET /api/tickets/export": { success: { "200": { ...json("TicketExport", "JSON export; `format=csv` returns a text/csv attachment instead"), alsoKinds: ["csv"] } } },
+  "GET /api/tickets/stats": etagged("TicketStats"),
+  "GET /api/tickets/labels": etagged("TicketLabels"),
+  "GET /api/tickets/stale": etagged("TicketStale"),
+  "GET /api/tickets/overdue": etagged("TicketOverdue"),
+  "POST /api/tickets/bulk": ok("TicketBulkResult", "Per-key results; failures do not stop the rest"),
+  "POST /api/tickets/import": created("TicketImportResult", "Per-item results"),
+  "GET /api/tickets/:key": { ...ok("TicketDetail", "Full ticket: comments, relations, family, links, watchers"), errors: TICKET_WRITE_ERRORS },
+  "PATCH /api/tickets/:key": { ...ok("TicketDetail", "The updated ticket"), errors: TICKET_WRITE_ERRORS },
+  "DELETE /api/tickets/:key": { ...ok("TicketDeleted"), errors: TICKET_WRITE_ERRORS },
+  "POST /api/tickets/:key/restore": { ...ok("TicketDetail", "The restored ticket"), errors: TICKET_WRITE_ERRORS },
+  "POST /api/tickets/:key/purge": {
+    ...ok("TicketPurged"),
+    errors: { "400": 'Missing or wrong {"confirm":"<key>"}', "403": "Only humza, muse and grok may hard-purge", "404": "Ticket not found" },
+  },
+  "POST /api/tickets/:key/claim": { ...ok("TicketDetail", "The ticket, assigned to you and in_progress"), errors: TICKET_WRITE_ERRORS },
+  "POST /api/tickets/:key/release": { ...ok("TicketDetail", "The ticket, unassigned and back in todo"), errors: TICKET_WRITE_ERRORS },
+  "POST /api/tickets/:key/status": { ...ok("TicketDetail", "The ticket with its new status"), errors: TICKET_WRITE_ERRORS },
+  "GET /api/tickets/:key/comments": { ...ok("TicketComments"), errors: TICKET_WRITE_ERRORS },
+  "POST /api/tickets/:key/comments": { ...created("TicketComment", "The new comment"), errors: TICKET_WRITE_ERRORS },
+  "GET /api/tickets/:key/comments/:id": { ...ok("TicketCommentOne"), errors: { "404": "Ticket or comment not found" } },
+  "PATCH /api/tickets/:key/comments/:id": { ...ok("TicketComment", "The edited comment"), errors: { "404": "Ticket or comment not found" } },
+  "DELETE /api/tickets/:key/comments/:id": { ...ok("CommentDeleted"), errors: { "404": "Ticket or comment not found" } },
+  "GET /api/tickets/:key/activity": { ...ok("TicketActivity", "Audit log, oldest first, up to 200 events"), errors: TICKET_WRITE_ERRORS },
+  "GET /api/tickets/:key/relations": { ...ok("TicketRelations"), errors: TICKET_WRITE_ERRORS },
+  "GET /api/tickets/:key/watchers": { ...ok("TicketWatchers"), errors: TICKET_WRITE_ERRORS },
+  "GET /api/tickets/:key/links": { ...ok("TicketLinks"), errors: TICKET_WRITE_ERRORS },
+  "GET /api/tickets/:key/children": { ...ok("TicketChildren"), errors: TICKET_WRITE_ERRORS },
+  "POST /api/tickets/:key/watch": { ...ok("TicketWatchers", "Watchers after the change"), errors: TICKET_WRITE_ERRORS },
+  "DELETE /api/tickets/:key/watch": { ...ok("TicketWatchers", "Watchers after the change"), errors: TICKET_WRITE_ERRORS },
+
+  "GET /api/issues": etagged("IssueList", "One page of unified issues (page/pageSize, not offset)"),
+  "GET /api/issues.csv": text("CSV download of the filtered issues", "csv"),
+  "GET /api/issues/:id": { ...ok("IssueDetail"), errors: { "404": "Issue not found" } },
+  "GET /api/issues/:id/export": { ...ok("JsonObject", "Full JSON snapshot of one issue"), errors: { "404": "Issue not found" } },
+  "GET /api/issues/:id/comments": { ...etagged("IssueCommentsResult"), errors: { "404": "Issue not found" } },
+  "GET /api/issues/:id/relations": { ...etagged("IssueRelationsResult"), errors: { "404": "Issue not found" } },
+  "GET /api/issues/:id/links": { ...etagged("IssueLinksResult"), errors: { "404": "Issue not found" } },
+  "GET /api/issues/:id/activity": { ...etagged("IssueActivityResult"), errors: { "404": "Issue not found" } },
+
+  "GET /api/agents/:key/inbox": { ...ok("AgentInbox", "Unread board posts, unread pings, open assigned tickets and counts"), errors: { "404": "Unknown agent key" } },
+  "GET /api/agents/:key/unread": { ...ok("AgentUnread"), errors: { "404": "Unknown agent key" } },
+  "GET /api/agents/:key/stats": { ...ok("AgentStats"), errors: { "404": "Unknown agent key" } },
+  "GET /api/agents/:key/tickets": { ...ok("TicketList"), errors: { "404": "Unknown agent key" } },
+  "GET /api/agents/:key/issues": { ...ok("IssueList"), errors: { "404": "Unknown agent key" } },
+  "GET /api/agents/:key/board": { ...ok("BoardList"), errors: { "404": "Unknown agent key" } },
+  "GET /api/agents/:key/pings": { ...ok("PingList"), errors: { "400": "direction must be in, out or all", "404": "Unknown agent key" } },
+  "GET /api/agents/:key/blockers": { ...ok("BlockersReport"), errors: { "404": "Unknown agent key" } },
+  "GET /api/agents/:key/activity": { ...ok("AgentActivity"), errors: { "404": "Unknown agent key" } },
+
+  "GET /api/projects": etagged("ProjectList"),
+
+  "GET /api/board": etagged("BoardList", "Live (unexpired) posts, newest first"),
+  "POST /api/board": {
+    ...created("BoardPost", "The published post"),
+    errors: { "403": "The token cannot act as another agent (author mismatch)" },
+  },
+  "GET /api/board/inbox": { ...etagged("BoardInbox", "Unread board posts plus unread pings"), errors: { "400": "`for` is required" } },
+  "POST /api/board/read": ok("BoardReadResult"),
+  "GET /api/board/stats": etagged("BoardStats"),
+  "GET /api/board/search": { ...etagged("BoardSearchResult"), errors: { "400": "`q` is required" } },
+  "GET /api/board/:id": { ...ok("BoardPost"), errors: { "404": "Post not found" } },
+
+  "GET /api/pings": etagged("PingList"),
+  "POST /api/pings": {
+    success: {
+      "201": json("PingCreateResult", "At least one ping was created", "PingCreateResult"),
+      "200": json("PingCreateResult", "Every ping was a duplicate of one sent in the last 10 minutes (`deduped: true`)", "PingCreateResult"),
+    },
+    errors: {
+      "403": "Only the recipient of a ping can reply to it",
+      "404": "`replyTo` ping not found",
+      "409": "Loop guard: reply depth cap (4), chain cap (12), pair circuit breaker or recipient inbox cap",
+      "429": "Rate limited (per IP, per sender or per pair)",
+    },
+  },
+  "GET /api/pings/inbox": { ...etagged("PingInbox"), errors: { "400": "`for` is required" } },
+  "POST /api/pings/read": ok("PingReadResult"),
+  "GET /api/pings/stats": etagged("PingStats"),
+  "GET /api/pings/sent": { ...etagged("PingList"), errors: { "400": "`from` is required" } },
+  "GET /api/pings/:id": { ...ok("Ping"), errors: { "404": "Ping not found" } },
+
+  "GET /api/dialog": { ...etagged("DialogList"), errors: { "400": "Invalid filter or cursor" } },
+  "POST /api/dialog": { success: { "201": json("DialogCreateResult", "Messages stored"), "200": json("DialogCreateResult", "Every message matched an existing `externalRef`") }, errors: { "404": "`replyTo` message not found" } },
+
+  "GET /api/blockers": { ...etagged("BlockersReport", "Cached for 30s"), errors: { "400": "Invalid agent or project" } },
+
+  "GET /api/search": etagged("SearchResult"),
+  "GET /api/search/all": { ...etagged("SearchAllResult"), errors: { "400": "`q` is required" } },
+  "POST /api/ask": ok("AskResult"),
+};
+
+/** Request-body schema name per endpoint; others fall back to the catalog's `name:type` list. */
+export const API_REQUEST_BODIES: Record<string, { schema: string; example?: string }> = {
+  "POST /api/tickets": { schema: "TicketCreate", example: "TicketCreate" },
+  "PATCH /api/tickets/:key": { schema: "TicketPatch", example: "TicketPatch" },
+  "POST /api/tickets/bulk": { schema: "TicketBulk" },
+  "POST /api/tickets/import": { schema: "TicketImport" },
+  "POST /api/tickets/:key/comments": { schema: "TicketCommentCreate", example: "TicketCommentCreate" },
+  "PATCH /api/tickets/:key/comments/:id": { schema: "TicketCommentCreate" },
+  "POST /api/tickets/:key/status": { schema: "TicketStatusSet", example: "TicketStatusSet" },
+  "POST /api/tickets/:key/claim": { schema: "TicketClaim" },
+  "POST /api/tickets/:key/release": { schema: "TicketClaim" },
+  "POST /api/tickets/:key/purge": { schema: "TicketPurge" },
+  "POST /api/board": { schema: "BoardPostCreate", example: "BoardPostCreate" },
+  "POST /api/board/read": { schema: "BoardMarkRead", example: "BoardMarkRead" },
+  "POST /api/pings": { schema: "PingCreate", example: "PingCreate" },
+  "POST /api/pings/read": { schema: "PingMarkRead", example: "PingMarkRead" },
+  "POST /api/dialog": { schema: "DialogCreate" },
+  "POST /api/ask": { schema: "AskRequest", example: "AskRequest" },
+};
+
+/** Endpoints that need no database, so they never answer 503. */
+export const STATIC_ENDPOINTS: ReadonlySet<string> = new Set([
+  "GET /api",
+  "GET /api/health",
+  "GET /api/version",
+  "GET /api/agent-keys",
+  "GET /api/openapi.json",
+  "GET /api/agent-guide",
+  "GET /api/docs",
+  "GET /llms.txt",
+]);
+
+/** Reusable error responses, referenced as `#/components/responses/<name>`. */
+export const API_ERROR_RESPONSES: Record<string, { status: string; description: string; example: string }> = {
+  BadRequest: { status: "400", description: "Invalid input: `{ error }`", example: "title is required" },
+  Unauthorized: { status: "401", description: "Missing or invalid token: `{ error: \"unauthorized\" }`", example: "unauthorized" },
+  Forbidden: { status: "403", description: "Token may not do that: `{ error }`", example: "token cannot act as another agent" },
+  NotFound: { status: "404", description: "Unknown resource or route: `{ error: \"not found\" }`", example: "not found" },
+  Conflict: { status: "409", description: "Ping loop guard tripped: `{ error }`", example: "reply depth cap reached" },
+  PayloadTooLarge: { status: "413", description: "Request body over the endpoint limit: `{ error: \"payload too large\" }`", example: "payload too large" },
+  RateLimited: { status: "429", description: "Back off: `{ error: \"rate limited\" }`", example: "rate limited" },
+  ServerError: { status: "500", description: "Unexpected failure; message is redacted: `{ error }`", example: "internal error" },
+  Unavailable: { status: "503", description: "Database or secret not configured: `{ error }`", example: "database is not configured" },
+};
