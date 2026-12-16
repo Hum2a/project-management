@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 199 endpoints · generated from the
+Version v1.0.0 · 200 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -347,7 +347,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (199 endpoints)
+## Full endpoint reference (200 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -515,7 +515,7 @@ Response (trimmed):
 { "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "maintainers": ["humza", "muse", "grok"] }
 ```
 
-### Tickets (33)
+### Tickets (34)
 
 #### `GET /api/tickets`
 
@@ -835,6 +835,24 @@ Release a ticket: unassign yourself and move it back to todo (unless status give
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/tickets/PRJ-601/release" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"status":"<status>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/tickets/:key/unblock`
+
+Unblock a native ticket: remove one blocker, or every blocker when none is named. Returns the ticket, removed refs and remaining blockedBy; 404 if it is not blocked by the named ref.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `key`
+- **Body (JSON):** `blocker` (string — Optional ticket ref to remove (omit to clear all))
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/tickets/PRJ-601/unblock" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"blocker":"<blocker>"}'
 ```
 
 Response (trimmed):

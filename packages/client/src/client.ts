@@ -206,6 +206,8 @@ export function createClient(options: ClientOptions = {}) {
       claim: (key: string, body?: SchemaMap["TicketClaim"], opts?: RequestOptions) => call("tickets.claim", { path: [key], body: body ?? {}, options: opts }),
       /** POST /api/tickets/{key}/release: unassign and set todo (or `status`). */
       release: (key: string, body?: SchemaMap["TicketClaim"], opts?: RequestOptions) => call("tickets.release", { path: [key], body: body ?? {}, options: opts }),
+      /** POST /api/tickets/{key}/unblock: remove one blocker, or all when `blocker` is omitted. */
+      unblock: (key: string, body?: { blocker?: string }, opts?: RequestOptions) => call("tickets.unblock", { path: [key], body: body ?? {}, options: opts }),
       /** POST /api/tickets/{key}/status */
       setStatus: (key: string, status: SchemaMap["TicketStatus"], opts?: RequestOptions) => call("tickets.setStatus", { path: [key], body: { status }, options: opts }),
       comments: {

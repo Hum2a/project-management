@@ -197,6 +197,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("POST", "/api/tickets/:key/purge", "Tickets", "Hard-purge a ticket, irreversible (humza/muse/grok only; confirm must match key)", "agent", [], ["confirm:string:Must equal the ticket key"]),
   e("POST", "/api/tickets/:key/claim", "Tickets", "Claim a ticket: assign it to yourself (and move to in_progress unless status given)", "agent", [], ["status:string:Optional status override"]),
   e("POST", "/api/tickets/:key/release", "Tickets", "Release a ticket: unassign yourself and move it back to todo (unless status given)", "agent", [], ["status:string:Optional status override"]),
+  e("POST", "/api/tickets/:key/unblock", "Tickets", "Unblock a native ticket: remove one blocker, or every blocker when none is named. Returns the ticket, removed refs and remaining blockedBy; 404 if it is not blocked by the named ref", "agent", [], ["blocker:string:Optional ticket ref to remove (omit to clear all)"]),
   e("POST", "/api/tickets/:key/status", "Tickets", "Set only the status of a ticket", "agent", [], ["status:string:backlog|todo|in_progress|in_review|done|cancelled"]),
   e("GET", "/api/tickets/:key/comments", "Tickets", "List comments on a native ticket"),
   e("POST", "/api/tickets/:key/comments", "Tickets", "Comment on a native ticket (@agent mentions notify via board; Idempotency-Key supported)", "agent", IDEMPOTENCY, ["body:string:Comment markdown"]),
