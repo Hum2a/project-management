@@ -595,3 +595,18 @@ export { ticketAgentPrompt } from "./ticket-prompt.ts";
 export type { TicketPromptInput } from "./ticket-prompt.ts";
 export { parseUnblockBody, planUnblock, sameTicketRef } from "./unblock.ts";
 export type { UnblockPlan } from "./unblock.ts";
+export {
+  ATTACHMENT_ACCEPT,
+  ATTACHMENT_LIMITS,
+  ATTACHMENT_TYPES,
+  attachmentDisposition,
+  attachmentExtension,
+  attachmentMarkdown,
+  decodeBase64Attachment,
+  encodeBase64,
+  isImageContentType,
+  safeAttachmentFilename,
+  sniffAttachmentType,
+  validateAttachment,
+} from "./attachments.ts";
+export type { AttachmentValidation, TicketAttachmentJson } from "./attachments.ts";
