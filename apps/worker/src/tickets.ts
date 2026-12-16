@@ -1,6 +1,7 @@
 import {
   TICKET_STATE,
   canonicalAgentKey,
+  updatedAtMatches,
   csvCell,
   parseTicketKey,
   parseTicketRef,
@@ -112,9 +113,12 @@ export interface TicketActivityJson {
 
 export class TicketError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** Extra response fields beside `error` (e.g. current ticket on a 409). */
+  body: Record<string, unknown> | null;
+  constructor(status: number, message: string, body: Record<string, unknown> | null = null) {
     super(message);
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -816,9 +820,26 @@ export async function patchTicket(
   number: number,
   patch: TicketPatch,
   auth: AgentAuth,
+  precondition: string | null = null,
 ): Promise<TicketJson> {
   const existing = await getTicket(sql, number);
   if (!existing) throw new TicketError(404, "not found");
+  // Optimistic concurrency (PRJ-628): an If-Match header wins over the
+  // body's expectedUpdatedAt. A stale precondition changes nothing and
+  // returns the current ticket so the client can re-read and retry.
+  const expected = precondition ?? patch.expectedUpdatedAt ?? null;
+  if (expected && !updatedAtMatches(expected, existing.updatedAt)) {
+    throw new TicketError(
+      409,
+      "ticket was updated since you last read it; re-read and retry",
+      {
+        key: existing.key,
+        updatedAt: existing.updatedAt,
+        expectedUpdatedAt: expected === "*" ? null : expected,
+        ticket: existing,
+      },
+    );
+  }
   if (patch.creatorAgent && patch.creatorAgent !== existing.creatorAgent) {
     throw new TicketError(403, "creator cannot be changed");
   }
@@ -840,7 +861,34 @@ export async function patchTicket(
     projectId = await resolveProject(sql, null, patch.repo);
   }
 
-  const now = new Date().toISOString();
+  // Claim the version atomically: bump updated_at only if it still equals
+  // the precondition (millisecond window, matching what clients read), so
+  // two concurrent PATCHes with the same precondition cannot both win.
+  let claimedNow: string | null = null;
+  if (expected && expected !== "*") {
+    claimedNow = new Date(Math.max(Date.now(), Date.parse(expected) + 1)).toISOString();
+    const claimed = await sql`
+      UPDATE issues SET updated_at = ${claimedNow}::timestamptz
+      WHERE id = ${existing.id}
+        AND updated_at >= ${expected}::timestamptz
+        AND updated_at < ${expected}::timestamptz + interval '1 millisecond'
+      RETURNING id`;
+    if (claimed.length === 0) {
+      const current = await getTicket(sql, number);
+      throw new TicketError(
+        409,
+        "ticket was updated since you last read it; re-read and retry",
+        {
+          key: existing.key,
+          updatedAt: current?.updatedAt ?? null,
+          expectedUpdatedAt: expected,
+          ticket: current,
+        },
+      );
+    }
+  }
+
+  const now = claimedNow ?? new Date().toISOString();
   const status = patch.status ?? existing.status;
   const state = TICKET_STATE[status];
   const agent = patch.agent === undefined ? (existing.agent ?? auth.agent) : patch.agent;
@@ -961,7 +1009,9 @@ export async function patchTicket(
   track("dueDate", existing.dueDate, patch.dueDate !== undefined ? patch.dueDate : existing.dueDate);
   track("estimate", existing.estimate, patch.estimate !== undefined ? patch.estimate : existing.estimate);
   track("archived", Boolean(existing.archivedAt), Boolean(archivedAt));
-  const fields = Object.keys(patch).filter((field) => field !== "creatorAgent");
+  const fields = Object.keys(patch).filter(
+    (field) => field !== "creatorAgent" && field !== "expectedUpdatedAt",
+  );
   statements.push(eventStatement(existing.id, "updated", now, auth.agent, {
     fields, changes, actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
   }));
@@ -1103,7 +1153,8 @@ export async function bulkPatchTickets(
       continue;
     }
     try {
-      let effective = patch;
+      // A single expectedUpdatedAt cannot precondition many tickets.
+      let effective: TicketPatch = { ...patch, expectedUpdatedAt: undefined };
       if ((labelOps.addLabels?.length ?? 0) > 0 || (labelOps.removeLabels?.length ?? 0) > 0) {
         const existing = await getTicket(sql, number);
         if (!existing) throw new TicketError(404, "ticket not found");

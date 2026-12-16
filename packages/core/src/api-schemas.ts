@@ -919,7 +919,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   },
   TicketPatch: {
     type: "object",
-    description: "Partial update. Array fields replace (`[]` clears); nullable fields accept `null` to clear.",
+    description: "Partial update. Array fields replace (`[]` clears); nullable fields accept `null` to clear. Optimistic concurrency: send `If-Match: \"<updatedAt>\"` or `expectedUpdatedAt`; a stale precondition is 409 with the current ticket — re-read and retry.",
     properties: {
       title: str(),
       body: str(),
@@ -939,6 +939,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
       links: arr({ oneOf: [str(), ref("TicketLink")] }),
       watchers: arr(str()),
       archived: bool(),
+      expectedUpdatedAt: str("Optimistic-concurrency precondition: the updatedAt last read; stale is 409"),
     },
   },
   TicketCommentCreate: obj({ body: str("Markdown, up to 8,000 chars. @agent mentions notify.") }),
@@ -1420,7 +1421,7 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
     ...etagged("TicketContext", "One-call context bundle for a native ticket; bounded under 100 KB"),
     errors: { "400": "comments must be recent or all; activity must be non-negative", "404": "Ticket not found" },
   },
-  "PATCH /api/tickets/:key": { ...ok("TicketDetail", "The updated ticket"), errors: TICKET_WRITE_ERRORS },
+  "PATCH /api/tickets/:key": { ...ok("TicketDetail", "The updated ticket"), errors: { ...TICKET_WRITE_ERRORS, "409": "Stale If-Match/expectedUpdatedAt: body carries the current ticket; re-read and retry" } },
   "DELETE /api/tickets/:key": { ...ok("TicketDeleted"), errors: TICKET_WRITE_ERRORS },
   "POST /api/tickets/:key/restore": { ...ok("TicketDetail", "The restored ticket"), errors: TICKET_WRITE_ERRORS },
   "POST /api/tickets/:key/purge": {

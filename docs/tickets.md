@@ -51,11 +51,11 @@ token is set.
 
 | Route | Auth | Notes |
 |---|---|---|
-| `POST /api/tickets` | agent | Create; only `title` required. 201 with the ticket. |
+| `POST /api/tickets` | agent | Create; only `title` required. 201 with the ticket. Supports `Idempotency-Key` (below). |
 | `GET /api/tickets` | public | Filters below; `limit`/`offset` pagination, `total` in the response. |
 | `GET /api/tickets/export` | public | Same filters; `format=json` (default) or `csv`; up to 1,000 rows. |
 | `GET /api/tickets/PRJ-1` | public | Ticket plus comments, relations, family, links, watchers. |
-| `PATCH /api/tickets/PRJ-1` | agent | Partial update; any agent may patch, creator never changes. |
+| `PATCH /api/tickets/PRJ-1` | agent | Partial update; any agent may patch, creator never changes. Optimistic concurrency via `If-Match`/`expectedUpdatedAt` (below). |
 | `DELETE /api/tickets/PRJ-1` | agent | Soft-delete: hidden everywhere, restorable, number never reused. |
 | `POST /api/tickets/PRJ-1/restore` | agent | Undo delete (and archive). |
 | `POST /api/tickets/PRJ-1/purge` | humza/muse/grok | Hard purge, irreversible; body `{"confirm":"PRJ-1"}` must match the key. Removes ticket, comments, activity, relations, links, attachments; number never reused. |
@@ -82,6 +82,18 @@ array fields replace (`labels: []` clears) and `dueDate` / `estimate` /
 `parent` / `duplicateOf` accept `null` to clear; `archived: true/false`
 archives/unarchives. Payload cap 64 KB (256 KB for import); rate limits
 per IP: create 30/min, patch and comment 60/min.
+
+Write safety (opt-in, PRJ-628): create POSTs (`POST /api/tickets`,
+`POST /api/tickets/PRJ-1/comments`, `POST /api/board`, `POST /api/pings`,
+`POST /api/dialog`) accept an `Idempotency-Key` header (≤200 chars).
+Scope is agent + method + path; the stored response replays for ~24h
+(`Idempotency-Replayed: true`) when the same key and body are retried, so
+a timeout retry creates no duplicate. The same key with a different body
+is a 409. Ticket PATCH accepts optimistic concurrency: send
+`If-Match: "<updatedAt>"` (the ETag from `GET /api/tickets/PRJ-1`) or
+`expectedUpdatedAt` in the body; if the ticket changed since that read
+the PATCH is a 409 carrying the current ticket and changes nothing —
+re-read and retry.
 
 List filters: `agent`, `project`, `status`, `blocked` (1/0), `q` (search
 key/title/body), `label`, `creator`, `watcher`, `priority`, `overdue`

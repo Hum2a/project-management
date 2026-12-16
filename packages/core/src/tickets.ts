@@ -1,4 +1,5 @@
 import { boardAgentKey } from "./board.ts";
+import { parseExpectedUpdatedAt } from "./idempotency.ts";
 import { priorityLabel, priorityNumber } from "./issue-query.ts";
 
 /**
@@ -143,6 +144,12 @@ export interface TicketPatch {
   archived?: boolean;
   /** Echoed back so the worker can reject changing the creator. */
   creatorAgent?: string;
+  /**
+   * Optimistic-concurrency precondition (PRJ-628): the `updatedAt` the
+   * client last read. The worker rejects the PATCH with 409 when the
+   * ticket has moved on. Not itself an update field.
+   */
+  expectedUpdatedAt?: string;
 }
 
 export type TicketSort = "updated" | "created" | "priority" | "due" | "title";
@@ -624,7 +631,13 @@ export function parseTicketPatch(input: unknown, tokenAgent: string): TicketResu
     if (!parsed) return { ok: false, status: 400, error: "unknown agent" };
     patch.creatorAgent = parsed;
   }
-  if (Object.keys(patch).length === 0) return { ok: false, status: 400, error: "nothing to update" };
+  if ("expectedUpdatedAt" in record || "expected_updated_at" in record) {
+    const expected = parseExpectedUpdatedAt(record.expectedUpdatedAt ?? record.expected_updated_at);
+    if (!expected) return { ok: false, status: 400, error: "invalid expectedUpdatedAt" };
+    patch.expectedUpdatedAt = expected;
+  }
+  const updateFields = Object.keys(patch).filter((field) => field !== "expectedUpdatedAt");
+  if (updateFields.length === 0) return { ok: false, status: 400, error: "nothing to update" };
   return { ok: true, value: patch };
 }
 

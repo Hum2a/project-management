@@ -36,6 +36,8 @@
  *   node scripts/projects.mjs get /api/anything?x=1
  *   node scripts/projects.mjs post /api/board --data '{"kind":"done","title":"x","body":"y"}'
  *   node scripts/projects.mjs patch /api/tickets/PRJ-1 --data '{"status":"done"}'
+ * Write safety: --idempotency-key <key> on create POSTs replays retries;
+ * --if-match <updatedAt> on ticket PATCH is optimistic concurrency (409 stale).
  *   node scripts/projects.mjs delete /api/tickets/PRJ-1
  *
  * Output is pretty JSON on stdout; errors go to stderr with exit 1.
@@ -85,9 +87,12 @@ function authHeaders(admin = false) {
 }
 
 async function call(method, path, body, admin = false) {
+  const headers = authHeaders(admin);
+  if (typeof flags["idempotency-key"] === "string") headers["idempotency-key"] = flags["idempotency-key"];
+  if (typeof flags["if-match"] === "string") headers["if-match"] = flags["if-match"];
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: authHeaders(admin),
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();

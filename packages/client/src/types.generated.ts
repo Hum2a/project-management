@@ -1512,7 +1512,7 @@ export type TicketCreate = {
   watchers?: string[];
 };
 
-/** Partial update. Array fields replace (`[]` clears); nullable fields accept `null` to clear. */
+/** Partial update. Array fields replace (`[]` clears); nullable fields accept `null` to clear. Optimistic concurrency: send `If-Match: "<updatedAt>"` or `expectedUpdatedAt`; a stale precondition is 409 with the current ticket — re-read and retry. */
 export type TicketPatch = {
   title?: string;
   body?: string;
@@ -1533,6 +1533,8 @@ export type TicketPatch = {
   links?: Array<string | TicketLink>;
   watchers?: string[];
   archived?: boolean;
+  /** Optimistic-concurrency precondition: the updatedAt last read; stale is 409 */
+  expectedUpdatedAt?: string;
 };
 
 export type TicketCommentCreate = {

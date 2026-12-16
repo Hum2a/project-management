@@ -35,6 +35,8 @@ import {
   parseTicketKey,
   parseTicketListQuery,
   parseTicketPatch,
+  parseIdempotencyKey,
+  parseIfMatchUpdatedAt,
   TICKET_LIMITS,
   linearWorkspaceBySlug,
   linearWorkspaceFromPayload,
@@ -113,6 +115,14 @@ import { PingError, createPings, listBlockedPings, listPings, markPingsRead, pin
 import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { createDialog, listDialog } from "./dialog.ts";
 import { resolveAgentAuth, type AgentAuth } from "./agent-auth.ts";
+import {
+  IDEMPOTENT_SCOPES,
+  claimIdempotencyKey,
+  completeIdempotencyKey,
+  hashRequestBody,
+  releaseIdempotencyKey,
+  type IdempotencyClaim,
+} from "./idempotency.ts";
 import {
   TicketError,
   addTicketComment,
@@ -248,8 +258,8 @@ app.use("*", async (c, next) => {
     // so any origin may call the API from a browser.
     c.header("access-control-allow-origin", "*");
     c.header("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
-    c.header("access-control-allow-headers", "Authorization, Content-Type, X-Agent, If-None-Match");
-    c.header("access-control-expose-headers", "ETag, X-Request-Id");
+    c.header("access-control-allow-headers", "Authorization, Content-Type, X-Agent, If-None-Match, If-Match, Idempotency-Key");
+    c.header("access-control-expose-headers", "ETag, X-Request-Id, Idempotency-Replayed");
     c.header("access-control-max-age", "86400");
     if (c.req.method === "OPTIONS") return c.body(null, 204);
   }
@@ -731,6 +741,9 @@ app.get("/api/tickets/:key", async (c) => {
   try {
     const ticket = await getTicket(getSql(c.env.DATABASE_URL), number);
     if (!ticket) return c.json({ error: "not found" }, 404);
+    // The ETag is the ticket version: send it back as If-Match on PATCH
+    // for optimistic concurrency (PRJ-628).
+    if (ticket.updatedAt) c.header("etag", `"${ticket.updatedAt}"`);
     return c.json(ticket);
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
@@ -833,12 +846,21 @@ app.patch("/api/tickets/:key", (c) => agentWrite(c, "ticket-patch", 60, async (s
   if (number == null) return { status: 404, body: { error: "not found" } };
   const parsed = parseTicketPatch(body, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  // Optimistic concurrency (PRJ-628): If-Match carries the updatedAt/ETag
+  // the client last read; expectedUpdatedAt in the body is the fallback.
+  const ifMatchRaw = c.req.header("if-match");
+  const precondition = ifMatchRaw == null ? null : parseIfMatchUpdatedAt(ifMatchRaw);
+  if (ifMatchRaw != null && !precondition) {
+    return { status: 400, body: { error: "invalid If-Match" } };
+  }
   try {
-    const ticket = await patchTicket(sql, number, parsed.value, auth);
+    const ticket = await patchTicket(sql, number, parsed.value, auth, precondition);
     await sweepBlockerPingsSafe(sql);
     return { status: 200, body: ticket };
   } catch (error) {
-    if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
+    if (error instanceof TicketError) {
+      return { status: error.status, body: { error: error.message, ...(error.body ?? {}) } };
+    }
     throw error;
   }
 }, TICKET_LIMITS.payloadBytes));
@@ -1665,8 +1687,49 @@ async function agentWrite(
     const sql = getSql(c.env.DATABASE_URL);
     const auth = await resolveAgentAuth(sql, c.req.raw);
     if (!auth.ok) return c.json({ error: auth.error }, auth.status);
-    const result = await run(sql, auth.value.agent, body, auth.value);
-    return c.json(result.body, result.status);
+
+    // Idempotency-Key (PRJ-628): opt-in on create POSTs. A retry with the
+    // same key + body replays the stored response instead of duplicating
+    // the resource; the same key with a different body is a 409.
+    let claim: IdempotencyClaim | null = null;
+    const keyRaw = c.req.raw.headers.get("idempotency-key");
+    if (keyRaw != null && c.req.raw.method === "POST" && IDEMPOTENT_SCOPES.has(scope)) {
+      const key = parseIdempotencyKey(keyRaw);
+      if (!key) return c.json({ error: "invalid Idempotency-Key" }, 400);
+      claim = {
+        agent: auth.value.agent,
+        method: c.req.raw.method,
+        path: new URL(c.req.raw.url).pathname,
+        key,
+        requestHash: await hashRequestBody(raw),
+      };
+      const outcome = await claimIdempotencyKey(sql, claim);
+      if (outcome.kind === "conflict") return c.json({ error: outcome.error }, 409);
+      if (outcome.kind === "replay") {
+        c.header("idempotency-replayed", "true");
+        return c.json(outcome.body, outcome.status);
+      }
+    }
+
+    try {
+      const result = await run(sql, auth.value.agent, body, auth.value);
+      if (claim) {
+        if (result.status >= 500) {
+          await releaseIdempotencyKey(sql, claim);
+        } else {
+          await completeIdempotencyKey(sql, claim, result.status, result.body);
+          c.header("idempotency-replayed", "false");
+        }
+      }
+      const resultBody = result.body as { key?: unknown; updatedAt?: unknown } | null;
+      if (resultBody && typeof resultBody.key === "string" && typeof resultBody.updatedAt === "string") {
+        c.header("etag", `"${resultBody.updatedAt}"`);
+      }
+      return c.json(result.body, result.status);
+    } catch (error) {
+      if (claim) await releaseIdempotencyKey(sql, claim).catch(() => undefined);
+      throw error;
+    }
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
   }
