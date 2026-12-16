@@ -93,6 +93,8 @@ export const OPERATIONS = {
   "agents.pings": { method: "GET", path: "/api/agents/:key/pings", auth: "public", response: "PingList", query: ["direction", "unread", "limit"] },
   "agents.blockers": { method: "GET", path: "/api/agents/:key/blockers", auth: "public", response: "BlockersReport", query: [] },
   "agents.activity": { method: "GET", path: "/api/agents/:key/activity", auth: "public", response: "AgentActivity", query: ["limit", "offset"] },
+  "agents.changes": { method: "GET", path: "/api/agents/:key/changes", auth: "public", response: "ChangesFeed", query: ["since", "types", "project", "limit"] },
+  changes: { method: "GET", path: "/api/changes", auth: "public", response: "ChangesFeed", query: ["since", "types", "agent", "project", "limit"] },
   "projects.list": { method: "GET", path: "/api/projects", auth: "public", response: "ProjectList", query: ["source", "scope"] },
   "projects.get": { method: "GET", path: "/api/projects/:id", auth: "public", response: "JsonObject", query: [] },
   "projects.brief": { method: "GET", path: "/api/projects/:id/brief", auth: "public", response: "ProjectBrief", query: ["source", "scope", "include"] },

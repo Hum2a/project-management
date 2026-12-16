@@ -12,6 +12,8 @@
  *   node scripts/projects.mjs work muse [--limit 5] [--include next,pulls,unread]
  *   node scripts/projects.mjs inbox muse           # board + pings + tickets
  *   node scripts/projects.mjs unread muse
+ *   node scripts/projects.mjs changes [--since CURSOR|ISO] [--types tickets,comments] [--agent muse] [--project x] [--limit 50]
+ *   node scripts/projects.mjs agent-changes muse [--since CURSOR|ISO] [--types ...] [--limit 50]
  *   node scripts/projects.mjs agent muse stats|work|inbox|tickets|issues|board|pings|blockers|activity
  *   node scripts/projects.mjs project project-management stats|insights|tickets|issues|blockers|milestones|updates|agents|activity|brief
  *   node scripts/projects.mjs tickets [--agent muse] [--status todo] [--q text] [--limit 20]
@@ -155,6 +157,13 @@ switch (command) {
   case "unread":
     if (!a) usage();
     await call("GET", `/api/agents/${encodeURIComponent(a)}/unread`);
+    break;
+  case "changes":
+    await call("GET", `/api/changes${qs(flags, ["since", "types", "agent", "project", "limit"])}`);
+    break;
+  case "agent-changes":
+    if (!a) usage();
+    await call("GET", `/api/agents/${encodeURIComponent(a)}/changes${qs(flags, ["since", "types", "project", "limit"])}`);
     break;
   case "agent": {
     if (!a) usage();

@@ -524,6 +524,35 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   // ---- agents
   AgentUnreadCounts: obj({ board: int(), pings: int(), notifications: int(), total: int() }),
   AgentUnread: obj({ agent: str(), unread: ref("AgentUnreadCounts") }),
+  ChangeItem: obj({
+    id: str("Stable change id, <type>:<entityId>; cursor tie-breaker"),
+    type: en(["tickets", "issues", "comments", "board", "pings"]),
+    action: en(["created", "updated", "deleted"], "Soft deletes appear as deleted; status changes are updated with the new status"),
+    entityId: str(),
+    key: nul(str("Human key (PRJ-630, MUD-12, owner/repo#7) when one exists")),
+    title: nul(str()),
+    status: nul(str("Current status/state after the change")),
+    agent: nul(str("Owning, author or recipient agent key, per type")),
+    projectId: nul(str()),
+    changedAt: str("Latest of created/updated/deleted; feed order is (changedAt, id) ascending"),
+    createdAt: nul(str()),
+    updatedAt: nul(str()),
+    deletedAt: nul(str()),
+    url: nul(str()),
+    fetch: nul(str("API path for the full record, when one exists")),
+    extra: obj({}, [], "Small type-specific extras (comment snippet, ping sender/kind, ...)"),
+  }),
+  ChangesFeed: obj({
+    changes: arr(ref("ChangeItem")),
+    nextCursor: str("Pass back as since on the next poll; echoed unchanged when nothing is new"),
+    hasMore: bool("True when another page is immediately available with nextCursor"),
+    since: str("Window start actually used (ISO)"),
+    types: arr(en(["tickets", "issues", "comments", "board", "pings"])),
+    agent: nul(str()),
+    project: nul(str()),
+    limit: int(),
+    pollAfterSeconds: int("Minimum polite polling interval"),
+  }),
   AgentInbox: obj({
     agent: str(),
     counts: obj({ board: int(), pings: int(), openTickets: int(), unreadTotal: int() }),
@@ -1227,6 +1256,20 @@ export const API_EXAMPLES: Record<string, unknown> = {
   PingReadResult: { ok: true, agent: "grok", marked: 1, confirmations: [{ pingIds: [PING_EXAMPLE.id], boardPostId: "b-1", title: "grok read 1 ping from muse" }] },
   DialogList: { messages: [{ ...PING_EXAMPLE, record: "log", channel: "direct", kind: "log", type: "log" }], next: null, filters: { agent: "muse" } },
   AgentUnread: { agent: "muse", unread: UNREAD_EXAMPLE },
+  ChangesFeed: {
+    changes: [
+      {
+        id: "ticket:projects:630", type: "tickets", action: "updated", entityId: "projects:630",
+        key: "PRJ-630", title: "Add an incremental changes feed", status: "in_progress",
+        agent: "muse", projectId: null, changedAt: AT, createdAt: AT, updatedAt: AT,
+        deletedAt: null, url: null, fetch: "/api/tickets/PRJ-630",
+        extra: { blocked: false, priority: 2, archived: false, creator: "opencode" },
+      },
+    ],
+    nextCursor: "eyJ2IjoxLCJhdCI6IjIwMjYtMTItMTZUMTI6MDA6MDBaIiwiaWQiOiJ0aWNrZXQ6cHJvamVjdHM6NjMwIn0",
+    hasMore: false, since: AT, types: ["tickets", "issues", "comments", "board", "pings"],
+    agent: "muse", project: null, limit: 50, pollAfterSeconds: 60,
+  },
   AgentInbox: {
     agent: "muse",
     counts: { board: 1, pings: 1, openTickets: 1, unreadTotal: 2 },
@@ -1468,6 +1511,14 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "GET /api/agents/:key/pings": { ...ok("PingList"), errors: { "400": "direction must be in, out or all", "404": "Unknown agent key" } },
   "GET /api/agents/:key/blockers": { ...ok("BlockersReport"), errors: { "404": "Unknown agent key" } },
   "GET /api/agents/:key/activity": { ...ok("AgentActivity"), errors: { "404": "Unknown agent key" } },
+  "GET /api/agents/:key/changes": {
+    ...etagged("ChangesFeed", "Agent-scoped incremental changes; poll with nextCursor as since"),
+    errors: { "400": "Bad since, types or limit", "404": "Unknown agent key" },
+  },
+  "GET /api/changes": {
+    ...etagged("ChangesFeed", "Incremental changes feed; poll with nextCursor as since, If-None-Match for 304"),
+    errors: { "400": "Bad since, types, limit or unknown agent" },
+  },
 
   "GET /api/projects": etagged("ProjectList"),
   "GET /api/projects/:id/brief": {
