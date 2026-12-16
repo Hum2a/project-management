@@ -101,6 +101,7 @@ export interface IssueListQuery {
   tz?: string;
   completedFrom?: string;
   completedTo?: string;
+  completedRange?: string;
   sort?: string;
   dir?: string;
   page?: string;
@@ -294,6 +295,11 @@ export function issueFilterSql(query: IssueListQuery): IssueFilterSql {
   if (bounds.to) where.push(`i.created_at < ${bind(bounds.to)}::timestamptz`);
   if (query.completedFrom && /^\d{4}-\d{2}-\d{2}/.test(query.completedFrom)) where.push(`i.completed_at >= ${bind(query.completedFrom)}::timestamptz`);
   if (query.completedTo && /^\d{4}-\d{2}-\d{2}/.test(query.completedTo)) where.push(`i.completed_at < ${bind(query.completedTo)}::timestamptz`);
+  if (query.completedRange && ["7d", "30d", "90d", "year"].includes(query.completedRange)) {
+    const completedBounds = resolveScope({ range: query.completedRange, timeZone: query.tz });
+    if (completedBounds.from) where.push(`i.completed_at >= ${bind(completedBounds.from)}::timestamptz`);
+    if (completedBounds.to) where.push(`i.completed_at < ${bind(completedBounds.to)}::timestamptz`);
+  }
 
   const sortKey = query.sort && SORT_COLUMNS[query.sort] ? query.sort : "updated";
   const direction = query.dir === "asc" ? "ASC" : "DESC";

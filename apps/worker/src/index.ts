@@ -102,7 +102,7 @@ import {
 import { isMonday, mondayOf } from "@pm/core";
 import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
-import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, updateSavedView } from "./saved-views.ts";
+import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, seedStarterViews, updateSavedView } from "./saved-views.ts";
 import { exportArchive } from "./archive.ts";
 import { boardInbox, createBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
 import { desk } from "./desk.ts";
@@ -1106,6 +1106,10 @@ app.post("/api/saved-views/reorder", (c) => savedViewWrite(c, async (sql, body) 
   const parsed = readReorderBody(body);
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
   return { status: 200, body: await reorderSavedViews(sql, parsed.ids) };
+}));
+app.post("/api/saved-views/starters", (c) => savedViewWrite(c, async (sql) => {
+  const result = await seedStarterViews(sql);
+  return { status: result.created.length > 0 ? 201 : 200, body: result };
 }));
 app.post("/api/saved-views", (c) => savedViewWrite(c, async (sql, body) => {
   const parsed = readSavedViewBody(body, "create");

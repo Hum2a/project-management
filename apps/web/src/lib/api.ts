@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
+import { agentWriteHeaders, storedAgentKey, storedAgentToken } from "@/lib/agent-auth";
 import { ApiError, apiCache, isAbortError } from "@/lib/api-cache";
 import { useRefresh } from "@/lib/refresh";
 import { SCOPE_KEYS } from "@/lib/scope";
@@ -15,6 +16,19 @@ export function adminHeaders(): HeadersInit {
     return headers;
   }
   return headers;
+}
+
+/** Saved views accept an admin token or an agent board/GitHub token. */
+export function savedViewHeaders(): HeadersInit {
+  try {
+    const admin = sessionStorage.getItem("pm-admin-token");
+    if (admin) return { "content-type": "application/json", authorization: `Bearer ${admin}` };
+  } catch {
+    // Session storage unavailable; fall through to agent auth.
+  }
+  const token = storedAgentToken();
+  if (token) return agentWriteHeaders(token, storedAgentKey());
+  return { "content-type": "application/json" };
 }
 
 /**

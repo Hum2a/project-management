@@ -78,4 +78,13 @@ describe("issue filter sql", () => {
     expect(sql.whereSql).not.toContain("yesterday");
     expect(sql.params).toContain(startOfZonedDay("2026-01-03"));
   });
+
+  it("filters completed_at by completedRange and ignores unsupported values", () => {
+    const sql = issueFilterSql({ completedRange: "7d", tz: "Europe/London" });
+    expect(sql.whereSql).toContain("i.completed_at >=");
+    expect(sql.whereSql).toContain("i.completed_at <");
+    expect(sql.params.length).toBe(2);
+    const ignored = issueFilterSql({ completedRange: "5y" });
+    expect(ignored.whereSql).not.toContain("i.completed_at");
+  });
 });

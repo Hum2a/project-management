@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 175 endpoints · generated from the
+Version v1.0.0 · 176 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -278,7 +278,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (175 endpoints)
+## Full endpoint reference (176 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -1028,7 +1028,7 @@ GET /api/source-record?id=github%3AHum2a%2Fkart-party%23170&freshness=required&i
 Unified issue list across Linear, GitHub and PRJ.
 
 - **Auth:** Public (no token)
-- **Query:** `q` (Search text / operators); `source` (linear|github|projects); `agent` (Agent key); `notAgent` (Exclude agent); `project` (Project id); `milestone` (Milestone id); `state` (State name); `notState` (Exclude state); `label` (Label); `priority` (Priority); `team` (Team); `assignee` (Assignee); `cycle` (Cycle); `hasPr` (1 or 0); `blocked` (1); `stale` (1); `archived` (hide|only); `deleted` (show); `sort` (Sort field); `dir` (asc|desc); `page` (Page number); `limit` (Page size)
+- **Query:** `q` (Search text / operators); `source` (linear|github|projects); `agent` (Agent key); `notAgent` (Exclude agent); `project` (Project id); `milestone` (Milestone id); `state` (State name); `notState` (Exclude state); `label` (Label); `priority` (Priority); `team` (Team); `assignee` (Assignee); `cycle` (Cycle); `hasPr` (1 or 0); `blocked` (1); `stale` (1); `archived` (hide|only); `deleted` (show); `sort` (Sort field); `dir` (asc|desc); `page` (Page number); `limit` (Page size); `completedFrom` (ISO date); `completedTo` (ISO date); `completedRange` (7d|30d|90d|year)
 
 ```bash
 curl -sS "https://projects.humza.website/api/issues"
@@ -2690,7 +2690,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Reference (19)
+### Reference (20)
 
 #### `GET /api/labels`
 
@@ -2927,6 +2927,22 @@ Response (trimmed):
 
 ```json
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/saved-views/starters`
+
+Create and pin the curated starter saved views without touching existing views (idempotent; returns created, skipped and all views).
+
+- **Auth:** Agent or admin
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/saved-views/starters" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "created": [ { "id": "...", "name": "Needs Humza", "query": "agent=humza&state=triage,backlog,unstarted,started&sort=priority&dir=asc", "pinned": true } ], "skipped": [], "views": [ ... ] }  // 201 when created, 200 when everything already existed
 ```
 
 #### `GET /api/notifications`

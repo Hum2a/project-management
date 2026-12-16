@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { API_ENDPOINTS } from "@pm/core";
+import { API_ENDPOINTS, STARTER_VIEWS } from "@pm/core";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
 
@@ -383,6 +383,57 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       expect(badStatus.status).toBe(400);
     } finally {
       await client.query("DELETE FROM agent_board_tokens WHERE id = 'test:botapi:muse'");
+      await client.end();
+    }
+  });
+
+  it("seeds starter saved views idempotently without touching existing views", async () => {
+    const pg = (await import("pg")).default;
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    const starterNames = STARTER_VIEWS.map((view) => view.name);
+    const headers = { authorization: "Bearer test-admin", "content-type": "application/json" };
+    try {
+      await client.query("DELETE FROM saved_views WHERE name = ANY($1)", [starterNames]);
+      await client.query(
+        "INSERT INTO saved_views (id, name, query, pinned, sort_order) VALUES ('test:starter:existing', 'Needs Humza', 'agent=humza', false, 999)",
+      );
+      const first = await dbCall("/api/saved-views/starters", { method: "POST", headers, body: "{}" });
+      expect(first.status).toBe(201);
+      const body = (await first.json()) as {
+        created: { name: string; pinned: boolean; query: string }[];
+        skipped: { name: string; query: string; reason: string }[];
+        views: { id: string; name: string; query: string; pinned: boolean }[];
+      };
+      expect(body.created.map((view) => view.name)).toEqual(
+        STARTER_VIEWS.filter((view) => view.name !== "Needs Humza").map((view) => view.name),
+      );
+      expect(body.created.every((view) => view.pinned)).toBe(true);
+      expect(body.skipped).toContainEqual({
+        name: "Needs Humza",
+        query: expect.any(String),
+        reason: "name already exists",
+      });
+      expect(body.views.find((view) => view.name === "Needs Humza")).toMatchObject({
+        id: "test:starter:existing",
+        query: "agent=humza",
+        pinned: false,
+      });
+
+      const second = await dbCall("/api/saved-views/starters", { method: "POST", headers, body: "{}" });
+      expect(second.status).toBe(200);
+      const again = (await second.json()) as { created: unknown[]; skipped: unknown[] };
+      expect(again.created).toEqual([]);
+      expect(again.skipped.length).toBe(STARTER_VIEWS.length);
+
+      const anonymous = await dbCall("/api/saved-views/starters", {
+        method: "POST",
+        headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.44" },
+        body: "{}",
+      });
+      expect(anonymous.status).toBe(401);
+    } finally {
+      await client.query("DELETE FROM saved_views WHERE name = ANY($1)", [starterNames]);
       await client.end();
     }
   });

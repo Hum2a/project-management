@@ -160,7 +160,7 @@ curl -sS -X POST "https://projects.humza.website/api/tickets" \
 
 | Method | Path | Auth | Description |
 | --- | --- | :---: | --- |
-| `GET` | `/api/issues` | Public | Paginated unified list across Linear, GitHub & PRJ (`q`, `source`, `agent`, `notAgent`, `project`, `milestone`, `state`, `notState`, `label`, `priority`, `notPriority`, `estimate`, `team`, `assignee`, `cycle`, `hasPr`, `blocked`, `stale`, `archived`, `deleted`, `range`, `from`, `to`, `sort`, `dir`, `page`, `limit`). |
+| `GET` | `/api/issues` | Public | Paginated unified list across Linear, GitHub & PRJ (`q`, `source`, `agent`, `notAgent`, `project`, `milestone`, `state`, `notState`, `label`, `priority`, `notPriority`, `estimate`, `team`, `assignee`, `cycle`, `hasPr`, `blocked`, `stale`, `archived`, `deleted`, `range`, `from`, `to`, `completedFrom`, `completedTo`, `completedRange`, `sort`, `dir`, `page`, `limit`). |
 | `GET` | `/api/issues/:id` | Public | Unified detail by UUID, `LAB-1`, `PRJ-1`, or `github:owner/repo#1`. |
 | `GET` | `/api/issues/:id/export` | Public | Download full JSON snapshot of an issue. |
 | `GET` | `/api/issues.csv` | Public | Download filtered issues as CSV. |
@@ -276,7 +276,7 @@ flowchart TD
 
 ---
 
-## Complete endpoint index (175)
+## Complete endpoint index (176)
 
 Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /api`, OpenAPI, llms.txt and the [agent guide](agent-api-guide.md) (which has params, body fields, curl and a trimmed response per endpoint). Conventions: errors are `{ "error": "..." }`; lists take `limit`/`offset` (issues: `page`/`limit`); CORS is `*` on `/api/*` with OPTIONS preflight; writes are rate/size-limited per the guide.
 
@@ -474,7 +474,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/search/all` | public | Global search: everything /api/search returns plus board posts, dialog, saved views, labels |
 | `POST` | `/api/ask` | public | Natural-language archive query (deterministic read templates) |
 
-### Reference (19)
+### Reference (20)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
@@ -492,6 +492,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `PATCH` | `/api/saved-views/:id` | agent-or-admin | Update a saved view |
 | `DELETE` | `/api/saved-views/:id` | agent-or-admin | Delete a saved view |
 | `POST` | `/api/saved-views/reorder` | agent-or-admin | Reorder saved views |
+| `POST` | `/api/saved-views/starters` | agent-or-admin | Create and pin curated starter views without touching existing views (idempotent) |
 | `GET` | `/api/notifications` | public | Workspace notifications plus rule states |
 | `GET` | `/api/notifications/unread` | public | Unread notification count and latest unread |
 | `POST` | `/api/notifications/read` | public | Mark notifications read (one id, or all when omitted) |

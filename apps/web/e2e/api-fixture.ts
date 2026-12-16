@@ -438,6 +438,9 @@ export async function fulfillApi(route: Route) {
       ],
     });
   }
+  if (path === "/api/saved-views/starters" && route.request().method() === "POST") {
+    return json(route, { created: [], skipped: [], views: [] });
+  }
   if (path === "/api/sync" && route.request().method() === "GET") {
     return json(route, {
       phase: "done",
