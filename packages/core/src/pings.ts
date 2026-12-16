@@ -342,3 +342,147 @@ export function pingReceiptDraft(pings: readonly PingReceiptInput[], nowMs = Dat
     expiresAt: new Date(nowMs + 7 * 24 * 3_600_000).toISOString(),
   };
 }
+
+/**
+ * Automatic blocker pings.
+ *
+ * When an open ticket owned by an agent blocks other open tickets, that agent
+ * gets one automated `blocked` ping naming the blocker and what it holds up.
+ * State is kept per (blocker ticket, recipient) with the blocked issue ids
+ * already announced, so sweeps are idempotent: the same blocked set never
+ * pings twice, a newly blocked ticket pings again (after a short cooldown),
+ * and the state is cleared once the ticket stops blocking so a future
+ * regression notifies fresh. The sender is humza (system voice, excluded
+ * from receipt confirmations); if humza owns the blocker, muse is the sender.
+ */
+export const BLOCKER_PING_COOLDOWN_MS = 30 * 60_000;
+export const BLOCKER_PING_MAX_LISTED = 8;
+
+export interface BlockerPingBlocked {
+  id: string;
+  key: string;
+  title: string | null;
+}
+
+export interface BlockerPingTarget {
+  blockerId: string;
+  blockerKey: string;
+  blockerTitle: string | null;
+  agent: string;
+  blocked: BlockerPingBlocked[];
+}
+
+export interface BlockerPingState {
+  blockerIssueId: string;
+  recipient: string;
+  notifiedBlockedIds: string[];
+  notifiedAt: string | null;
+}
+
+export interface BlockerPingStateUpdate {
+  blockerIssueId: string;
+  recipient: string;
+  notifiedBlockedIds: string[];
+}
+
+export interface BlockerPingStateClear {
+  blockerIssueId: string;
+  recipient: string;
+}
+
+export interface BlockerPingPlan {
+  send: BlockerPingTarget[];
+  update: BlockerPingStateUpdate[];
+  clear: BlockerPingStateClear[];
+}
+
+export function blockerPingSender(recipient: string): string {
+  return recipient === "humza" ? "muse" : "humza";
+}
+
+/** Short actionable message naming the blocker ticket and the work it holds up. */
+export function blockerPingMessage(target: Pick<BlockerPingTarget, "blockerKey" | "blocked">): string {
+  if (target.blocked.length === 0) {
+    return `Your ticket ${target.blockerKey} is not blocking any open tickets.`.slice(0, PING_LIMITS.message);
+  }
+  const keys = [...new Set(target.blocked.map((item) => item.key).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const count = keys.length;
+  const noun = count === 1 ? "open ticket" : "open tickets";
+  const head = `Your ticket ${target.blockerKey} is blocking ${count} ${noun}: `;
+  const tail = ". Unblocking it clears work for others.";
+  const budget = Math.max(0, PING_LIMITS.message - head.length - tail.length);
+  const listed: string[] = [];
+  let used = 0;
+  let remaining = 0;
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index] ?? "";
+    const suffix = index === keys.length - 1 ? "" : ", ";
+    if (used + key.length + suffix.length > budget) {
+      remaining = keys.length - index;
+      break;
+    }
+    listed.push(key);
+    used += key.length + suffix.length;
+  }
+  const more = remaining > 0 ? `${listed.length > 0 ? ", " : ""}+${remaining} more` : "";
+  return `${head}${listed.join(", ")}${more}${tail}`.slice(0, PING_LIMITS.message);
+}
+
+function blockerStateKey(blockerId: string, recipient: string): string {
+  return `${blockerId}\0${recipient}`;
+}
+
+function uniqueSortedIds(ids: readonly string[]): string[] {
+  return [...new Set(ids.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
+function sameIds(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((id, index) => id === right[index]);
+}
+
+export function planBlockerPings(
+  targets: readonly BlockerPingTarget[],
+  states: readonly BlockerPingState[],
+  nowMs = Date.now(),
+  cooldownMs = BLOCKER_PING_COOLDOWN_MS,
+): BlockerPingPlan {
+  const stateByKey = new Map<string, BlockerPingState>();
+  for (const state of states) stateByKey.set(blockerStateKey(state.blockerIssueId, state.recipient), state);
+
+  const seenTargets = new Set<string>();
+  const currentKeys = new Set<string>();
+  const send: BlockerPingTarget[] = [];
+  const update: BlockerPingStateUpdate[] = [];
+  const clear: BlockerPingStateClear[] = [];
+
+  for (const raw of targets) {
+    if (!raw.blockerId || !raw.agent) continue;
+    const key = blockerStateKey(raw.blockerId, raw.agent);
+    if (seenTargets.has(key)) continue;
+    seenTargets.add(key);
+    const blocked = raw.blocked.filter((item) => item.id);
+    if (blocked.length === 0) continue;
+    currentKeys.add(key);
+    const blockedIds = uniqueSortedIds(blocked.map((item) => item.id));
+    const state = stateByKey.get(key);
+    const notified = uniqueSortedIds(state?.notifiedBlockedIds ?? []);
+    const newIds = blockedIds.filter((id) => !notified.includes(id));
+    if (newIds.length > 0) {
+      const notifiedAt = state?.notifiedAt ? Date.parse(state.notifiedAt) : null;
+      const coolingDown = state != null && notifiedAt != null && Number.isFinite(notifiedAt) && nowMs - notifiedAt < cooldownMs;
+      if (!coolingDown) send.push({ ...raw, blocked: blocked.slice().sort((a, b) => a.key.localeCompare(b.key)) });
+      continue;
+    }
+    if (!state || !sameIds(blockedIds, notified)) {
+      update.push({ blockerIssueId: raw.blockerId, recipient: raw.agent, notifiedBlockedIds: blockedIds });
+    }
+  }
+
+  for (const state of states) {
+    const key = blockerStateKey(state.blockerIssueId, state.recipient);
+    if (!currentKeys.has(key)) clear.push({ blockerIssueId: state.blockerIssueId, recipient: state.recipient });
+  }
+
+  send.sort((a, b) => a.blockerKey.localeCompare(b.blockerKey) || a.agent.localeCompare(b.agent));
+  return { send, update, clear };
+}

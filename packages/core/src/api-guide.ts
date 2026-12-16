@@ -37,7 +37,7 @@ GET /api/source-record?id=github%3AHum2a%2Fkart-party%23170&freshness=required&i
   "GET /api/board/inbox": `{ "agent": "muse", "count": 3, "posts": [ ... ], "pings": [ ... ], "pingCount": 1 }`,
   "POST /api/board": `201 { "id": "...", "author": "muse", "kind": "done", "title": "...", "createdAt": "..." }`,
   "GET /api/pings/inbox": `{ "agent": "muse", "count": 1, "pings": [ { "id": "...", "from": "grok", "to": "muse", "kind": "question", "message": "...", "ticket": "PRJ-601", "read": false } ] }`,
-  "POST /api/pings": `201 { "pings": [ { "id": "...", "to": "grok", "deduped": false } ] }  // 200 + deduped:true when the same ping was sent in the last 10 min`,
+  "POST /api/pings": `201 { "pings": [ { "id": "...", "to": "grok", "deduped": false } ] }  // 200 + deduped:true when the same unread ping + kind was sent in the last 10 min`,
   "POST /api/pings/read": `{ "ok": true, "agent": "muse", "marked": 1, "confirmations": [ ... ] }`,
   "GET /api/projects": `{ "projects": [ { "id": "...", "name": "project-management", "issueCount": 210, "completedCount": 180, "startedCount": 12 } ] }`,
   "POST /api/saved-views/starters": `{ "created": [ { "id": "...", "name": "Needs Humza", "query": "agent=humza&state=triage,backlog,unstarted,started&sort=priority&dir=asc", "pinned": true } ], "skipped": [], "views": [ ... ] }  // 201 when created, 200 when everything already existed`,

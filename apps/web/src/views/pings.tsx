@@ -31,6 +31,7 @@ interface Ping {
   readAt: string | null;
   receiptConfirmedAt?: string | null;
   receiptBoardPostId?: string | null;
+  autoSource?: string | null;
 }
 
 interface PingsResponse {
@@ -142,6 +143,7 @@ export function PingsPage() {
                     <Badge variant={direction === "inbox" ? "default" : "outline"}>Unread</Badge>
                   )}
                   {ping.receiptBoardPostId ? <Badge variant="secondary">Receipt confirmed to humza</Badge> : null}
+                  {ping.autoSource ? <Badge variant="outline">Auto · {ping.autoSource}</Badge> : null}
                   {ping.depth > 0 ? <span className="text-xs text-muted-foreground">reply depth {ping.depth}</span> : null}
                   <time className="text-xs text-muted-foreground tabular-nums sm:ml-auto" dateTime={ping.createdAt}>
                     {formatStamp(ping.createdAt)}
@@ -200,13 +202,26 @@ function ComposePing() {
         headers: headers(),
         body: JSON.stringify({ to, kind, priority, message: message.trim(), ticket: ticket.trim() || undefined }),
       });
-      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        pings?: { deduped?: boolean }[];
+        rejected?: { to: string; error: string }[];
+      };
       if (!response.ok) {
         setStatus(writeAuthError(response.status, body.error ?? `Ping failed (${response.status}).`));
         return;
       }
+      if (body.rejected?.length) {
+        setStatus(`Rejected: ${body.rejected.map((item) => item.error).join("; ")}`);
+        return;
+      }
       setMessage("");
-      setStatus(`Ping sent to ${agentLabel(to)}. Reload to see it in their inbox.`);
+      const deduped = body.pings?.some((ping) => ping.deduped);
+      setStatus(
+        deduped
+          ? `The same unread ping to ${agentLabel(to)} already exists — not sent twice.`
+          : `Ping sent to ${agentLabel(to)}. Reload to see it in their inbox.`,
+      );
     } catch {
       setStatus("Ping failed — network error.");
     } finally {
