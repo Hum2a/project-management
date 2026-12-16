@@ -56,6 +56,7 @@ test("needs humza inbox replies on the ticket and marks the ping read (PRJ-616)"
   await expect(page.getByText("Which layout do you want?")).toBeVisible();
 
   await signIn(page);
+  await page.getByRole("button", { name: "Detail + actions" }).first().click();
   await page.getByRole("button", { name: "Reply on PRJ-615" }).first().click();
   await page.getByLabel(/Reply to question from muse/).fill("The two-column one, please.");
   await page.getByRole("button", { name: "Send reply" }).click();

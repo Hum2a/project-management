@@ -21,6 +21,7 @@ import { useApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
 import type { DeskIssue, DeskPull, DeskResponse } from "@/lib/desk";
 import { formatWhen, formatWhenTime } from "@/lib/format";
+import { fixIssueHref, needsDecision } from "@/lib/qol";
 import { useRefresh } from "@/lib/refresh";
 
 const PRIORITY_LABELS: Record<number, string> = { 1: "Urgent", 2: "High", 3: "Medium", 4: "Low" };
@@ -188,9 +189,15 @@ export function DeskPage() {
           {inboxPreview.map((item) => (
             <li key={item.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 first:pt-0 last:pb-0">
               <Badge variant="secondary" className="capitalize">{item.channel}</Badge>
-              <Link to={item.href} className="min-w-40 flex-1 truncate text-sm hover:underline">
-                {item.title}
+              {needsDecision(item) ? <Badge>Decide</Badge> : null}
+              <Link to={`/inbox?item=${encodeURIComponent(item.id)}`} className="min-w-40 flex-1 truncate text-sm hover:underline">
+                {item.title.replace(/^linear:/i, "")}
               </Link>
+              {item.ticketRef ? (
+                <Link to={fixIssueHref(item.href, item.ticketRef)} className="rounded-full border bg-muted/40 px-2 py-0.5 font-mono text-xs hover:bg-accent">
+                  {item.ticketRef.replace(/^linear:/i, "")}
+                </Link>
+              ) : null}
               {item.from ? <span className="text-xs text-muted-foreground">{agentLabel(item.from)}</span> : null}
               <span className="text-xs text-muted-foreground tabular-nums">{formatWhen(item.createdAt)}</span>
             </li>

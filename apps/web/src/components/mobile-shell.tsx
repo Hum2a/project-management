@@ -6,6 +6,7 @@ import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
 import { IdentityChip } from "@/components/write-auth";
+import { NavBadge, useUnreadCounts } from "@/components/unread-badges";
 // Lazy so the quick-add dialog deps stay out of the entry/shared chunk (bundle budget).
 const QuickAddTicket = lazy(() =>
   import("@/components/quick-add-ticket").then((module) => ({ default: module.QuickAddTicket })),
@@ -67,6 +68,7 @@ export function MobileShell() {
   const detail = isDetail(pathname);
   const { refresh } = useRefresh();
   const moreRecent = recentPages.filter((item) => !MOBILE_TAB_PATHS.has(item.path)).slice(0, 4);
+  const unreadCounts = useUnreadCounts();
 
   useEffect(() => {
     const entry = resolveRouteRecent(pathname);
@@ -145,7 +147,14 @@ export function MobileShell() {
                   )
                 }
               >
-                <tab.icon className="size-5" size={20} />
+                <span className="relative">
+                  <tab.icon className="size-5" size={20} />
+                  {unreadCounts[tab.to] ? (
+                    <span className="absolute -top-1.5 -right-3 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold text-primary-foreground tabular-nums">
+                      {(unreadCounts[tab.to] ?? 0) > 99 ? "99+" : unreadCounts[tab.to]}
+                    </span>
+                  ) : null}
+                </span>
                 {tab.label}
               </NavLink>
             ))}
@@ -207,6 +216,7 @@ export function MobileShell() {
                         onClick={() => setMoreOpen(false)}
                       >
                         {item.label}
+                        <NavBadge count={unreadCounts[item.to]} />
                       </NavLink>
                     ))}
                   </div>
