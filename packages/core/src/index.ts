@@ -352,7 +352,7 @@ export {
   routeQuestion,
 } from "./ask.ts";
 export type { AskContext, AskEvidence, AskPlan, AskQueryId } from "./ask.ts";
-export { NOTIFICATION_RULES, isNotificationRule, notificationDrafts } from "./notifications.ts";
+export { NOTIFICATION_RULES, RECOMMENDED_NOTIFICATION_RULE_IDS, isNotificationRule, notificationDrafts } from "./notifications.ts";
 export type { NoticeIssue, InsightSnapshot, NotificationDraft, NotificationRuleId } from "./notifications.ts";
 export {
   addDays,

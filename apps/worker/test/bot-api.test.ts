@@ -45,6 +45,45 @@ describe("bot API discovery and conventions", () => {
     expect(keys.aliases.turtwig).toBe("muse");
   });
 
+  it("notification rules are agent-or-admin, not ADMIN_TOKEN-only (PRJ-617)", async () => {
+    const json = { "content-type": "application/json" };
+    // Anonymous: no dead-end ambiguity, a plain 401 the bell can explain.
+    const anonToggle = await call("/api/notification-rules/blocked_work", {
+      method: "POST",
+      headers: { ...json, "cf-connecting-ip": "198.51.100.61" },
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(anonToggle.status).toBe(401);
+    const anonRecommended = await call("/api/notification-rules/recommended", {
+      method: "POST",
+      headers: { ...json, "cf-connecting-ip": "198.51.100.62" },
+      body: "{}",
+    });
+    expect(anonRecommended.status).toBe(401);
+    // A bogus bearer token is not an agent identity.
+    const bogus = await call("/api/notification-rules/blocked_work", {
+      method: "POST",
+      headers: { ...json, authorization: "Bearer not-a-real-token", "cf-connecting-ip": "198.51.100.63" },
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(bogus.status).toBe(401);
+    // The admin token still works: auth passes and only the missing
+    // test database stops it (503, not 401). Agent board/GitHub tokens
+    // take the same isAdminOrAgent path as saved views.
+    const admin = await call("/api/notification-rules/blocked_work", {
+      method: "POST",
+      headers: { ...json, authorization: "Bearer test-admin", "cf-connecting-ip": "198.51.100.64" },
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(admin.status).toBe(503);
+    const adminRecommended = await call("/api/notification-rules/recommended", {
+      method: "POST",
+      headers: { ...json, authorization: "Bearer test-admin", "cf-connecting-ip": "198.51.100.65" },
+      body: "{}",
+    });
+    expect(adminRecommended.status).toBe(503);
+  });
+
   it("whoami is anonymous without a token and explains auth", async () => {
     const response = await call("/api/whoami");
     expect(response.status).toBe(200);

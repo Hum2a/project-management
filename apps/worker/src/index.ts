@@ -94,6 +94,8 @@ import {
   agentStandup,
   answerQuestion,
   listDigests,
+  enableRecommendedNotificationRules,
+  evaluateNotifications,
   listNotifications,
   markNotificationRead,
   projectSummary,
@@ -1493,14 +1495,32 @@ app.post("/api/notifications/read", async (c) => {
   });
 });
 
+// PRJ-617: notification rules are agent-or-admin, not ADMIN_TOKEN-only.
+// A human signed in via the header identity chip (board token, or GitHub
+// token + X-Agent) can manage them; the admin token keeps working.
+// Enabling evaluates immediately so useful notifications appear now
+// instead of waiting for the next cron tick.
+app.post("/api/notification-rules/recommended", async (c) => {
+  if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (limited(c.req.raw, "notification-rules", 30)) return c.json({ error: "rate limited" }, 429);
+  return withDb(c, async (sql) => {
+    const enabled = await enableRecommendedNotificationRules(sql);
+    const created = await evaluateNotifications(sql);
+    return { ok: true, enabled, created };
+  });
+});
+
 app.post("/api/notification-rules/:id", async (c) => {
-  if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (limited(c.req.raw, "notification-rules", 30)) return c.json({ error: "rate limited" }, 429);
   const body = await readJsonObject(c.req.raw);
   if (!body.ok) return c.json({ error: body.error }, 400);
   if (typeof body.value.enabled !== "boolean") return c.json({ error: "enabled must be boolean" }, 400);
   return withDb(c, async (sql) => {
     const updated = await setNotificationRule(sql, c.req.param("id"), body.value.enabled === true);
-    return updated ? { ok: true } : { error: "unknown rule" };
+    if (!updated) return { error: "unknown rule" };
+    const created = body.value.enabled === true ? await evaluateNotifications(sql) : 0;
+    return { ok: true, created };
   });
 });
 

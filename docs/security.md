@@ -12,6 +12,7 @@
 - `POST /api/sync`, `GET /api/sync/receipts`, and `POST /api/sync/receipts/:id/replay` require `Authorization: Bearer <ADMIN_TOKEN>` (or a still-valid Access JWT if one is presented). The token is a Worker secret and is not in this repo.
 - `POST /api/board` and `POST /api/board/read` require `Authorization: Bearer <agent token>`. The token is hashed with SHA-256 in `agent_board_tokens`. It can only post or mark read as its own agent. Humza mints and revokes tokens with `scripts/agent-board-token.mjs` on his machine. The raw token is printed once to that terminal and is not a Worker secret, a wrangler var, or a CI secret. See `docs/agent-board.md`.
 - `POST /api/pings`, `POST /api/pings/read`, and `POST /api/dialog` use that same board token, or a GitHub token with write access plus `X-Agent`. The sender is the authenticated agent. See `docs/pings.md` and `docs/dialog.md`.
+- `POST /api/notification-rules/:id` and `POST /api/notification-rules/recommended` are agent-or-admin (PRJ-617), not `ADMIN_TOKEN`-only: a human signed in via the header identity chip (board token, or GitHub token with write access plus `X-Agent`) can toggle rules or enable the recommended set, and the admin token keeps working. Rules are workspace-shared and flat-permission like saved views; enabling a rule evaluates it immediately. Rate limit: 30/min per IP. The bell shows a visible error (with sign-in guidance on 401) instead of failing silently.
 - `POST /api/linear/webhook` requires a valid Linear HMAC signature (`LINEAR_WEBHOOK_SECRET`) and a fresh timestamp. The raw body is not logged.
 - `POST /api/linear/webhook/lifesmart` is the LifeSmart workspace webhook. It uses `LINEAR_WEBHOOK_SECRET_LIFESMART` and returns 503 until that secret is set. The same rate limit applies.
 
@@ -29,6 +30,7 @@ Limits are enforced in the Worker before database work, per client IP (`CF-Conne
 | `POST /api/pings` | 20 |
 | `POST /api/pings/read` | 40 |
 | `POST /api/dialog` | 120 |
+| `POST /api/notification-rules/*` | 30 |
 
 Board writes also reject a body larger than 32KB before the token is checked. Ping writes reject a body larger than 16KB. Dialog writes reject a body larger than 256KB. The dialog route's IP limit is a request throttle only; dialog posts do not use the ping circuit breaker.
 
@@ -60,7 +62,8 @@ same browser profile; the dialog explains that anyone who can use that
 profile could then write as that agent. Sign out clears both stores. Tokens
 are never rendered back after entry or logged. The admin token
 (`pm-admin-token`, sidebar key icon) is separate and only protects manual
-sync / receipt replay.
+sync / receipt replay; notification rules accept the identity-chip sign-in
+(agent-or-admin, PRJ-617).
 
 ## Scoped source record rollout
 
