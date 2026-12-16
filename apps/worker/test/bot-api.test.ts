@@ -153,10 +153,45 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
     const projects = (await (await dbCall("/api/projects")).json()) as { projects: { id: string }[] };
     const projectId = projects.projects[0]?.id;
     expect(projectId).toBeTruthy();
-    for (const sub of ["stats", "tickets", "issues", "blockers", "milestones", "updates", "agents", "activity"]) {
+    for (const sub of ["stats", "tickets", "issues", "blockers", "milestones", "updates", "agents", "activity", "brief"]) {
       const response = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/${sub}`);
       expect(response.status, sub).toBe(200);
     }
+    const brief = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/brief`);
+    const briefBody = (await brief.json()) as {
+      generatedAt: string;
+      project: { id: string; name: string };
+      health: { level: string; score: number; reasons: string[] };
+      eta: { remaining: number };
+      counts: { open: number; blocked: number; stale: number; done: number };
+      next: unknown[];
+      blockers: { totals: { blocked: number; blocking: number }; roots: unknown[]; waiting: unknown[] };
+      staleWip: unknown[];
+      activeAgents: unknown[];
+      recentlyCompleted: unknown[];
+      pulls: { counts: { open: number; ready: number; failing: number }; items: unknown[] };
+      links: unknown[];
+      documents: unknown[];
+      updates: unknown[];
+      recentComments: unknown[];
+      suggestedNextActions: string[];
+    };
+    expect(briefBody.generatedAt).toBeTruthy();
+    expect(briefBody.project.id).toBe(projectId);
+    expect(briefBody.health.score).toBeGreaterThanOrEqual(0);
+    expect(briefBody.counts.open).toBeGreaterThanOrEqual(0);
+    expect(Array.isArray(briefBody.next)).toBe(true);
+    expect(Array.isArray(briefBody.suggestedNextActions)).toBe(true);
+    expect(JSON.stringify(briefBody).length).toBeLessThan(100_000);
+    expect(brief.headers.get("etag")).toBeTruthy();
+    expect(brief.headers.get("cache-control")).toContain("private");
+    const briefAgain = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/brief`, {
+      headers: { "if-none-match": brief.headers.get("etag") ?? "" },
+    });
+    expect(briefAgain.status).toBe(304);
+    const filteredBrief = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/brief?source=linear&include=narrative`);
+    expect(filteredBrief.status).toBe(200);
+    expect((await dbCall("/api/projects/nope-not-real/brief")).status).toBe(404);
     expect((await dbCall("/api/projects/nope-not-real/stats")).status).toBe(404);
     expect((await dbCall("/api/board/nope-not-real")).status).toBe(404);
     expect((await dbCall("/api/pings/nope-not-real")).status).toBe(404);

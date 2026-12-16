@@ -198,6 +198,7 @@ flowchart TD
 | `GET` | `/api/overview` | Workspace KPIs, weekly series, streak, orphans, GitHub stats. |
 | `GET` | `/api/projects` | All projects with completion counts and progress. |
 | `GET` | `/api/projects/:id` | Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked. |
+| `GET` | `/api/projects/:id/brief` | Compact structured project brief for agents (health, next work, blockers, stale WIP, agents, PRs/CI, links, updates, suggested actions). `source`, `scope`, `include=narrative` (cached AI only). |
 | `GET` | `/api/projects/:id/summary` | Structured & AI project summary (`?refresh=1` to regenerate). |
 | `GET` | `/api/agents` | Agent leaderboard: done, WIP, this/last week, cycle/lead medians, PRs. |
 | `GET` | `/api/agents/:key` | Agent profile: heatmap, throughput, cycle/lead buckets, projects, WIP, completions, handoffs, PRs. |
@@ -261,7 +262,7 @@ flowchart TD
 
 ---
 
-## Complete endpoint index (168)
+## Complete endpoint index (169)
 
 Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /api`, OpenAPI, llms.txt and the [agent guide](agent-api-guide.md) (which has params, body fields, curl and a trimmed response per endpoint). Conventions: errors are `{ "error": "..." }`; lists take `limit`/`offset` (issues: `page`/`limit`); CORS is `*` on `/api/*` with OPTIONS preflight; writes are rate/size-limited per the guide.
 
@@ -349,12 +350,13 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/agents/:key/blockers` | public | Blocker report filtered to one agent (roots they own, waiting, blocked pings) |
 | `GET` | `/api/agents/:key/activity` | public | Recent issue updates and completions for an agent |
 
-### Projects (11)
+### Projects (12)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
 | `GET` | `/api/projects` | public | All projects with completion counts and progress |
 | `GET` | `/api/projects/:id` | public | Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked |
+| `GET` | `/api/projects/:id/brief` | public | Compact structured project brief for agents; no AI call and bounded payload |
 | `GET` | `/api/projects/:id/summary` | public | Structured and AI project summary |
 | `GET` | `/api/projects/:id/stats` | public | Project counts by state, agent and source; blocked/overdue/stale |
 | `GET` | `/api/projects/:id/tickets` | public | Native PRJ tickets in a project |

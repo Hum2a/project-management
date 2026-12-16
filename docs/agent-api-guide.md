@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 168 endpoints · generated from the
+Version v1.0.0 · 169 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -170,6 +170,7 @@ curl -sS -X POST "https://projects.humza.website/api/tickets/PRJ-601/comments" -
 ### Projects and agents at a glance
 ```bash
 curl -sS "https://projects.humza.website/api/projects"
+curl -sS "https://projects.humza.website/api/projects/project-management/brief"   # one-call project brief (no AI wait)
 curl -sS "https://projects.humza.website/api/projects/project-management/stats"
 curl -sS "https://projects.humza.website/api/projects/project-management/tickets?status=todo"
 curl -sS "https://projects.humza.website/api/agents"                      # leaderboard
@@ -221,7 +222,7 @@ node scripts/projects.mjs endpoints
 GITHUB_TOKEN=... AGENT=$AGENT node scripts/projects.mjs ticket-claim PRJ-601
 ```
 
-## Full endpoint reference (168 endpoints)
+## Full endpoint reference (169 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -242,7 +243,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 168, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 169, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -258,7 +259,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 168, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 169, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -1324,7 +1325,7 @@ Response (trimmed):
 { ... }  // JSON object — fields follow the summary above; try it live, reads are public
 ```
 
-### Projects (11)
+### Projects (12)
 
 #### `GET /api/projects`
 
@@ -1358,6 +1359,24 @@ Response (trimmed):
 
 ```json
 { ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `GET /api/projects/:id/brief`
+
+Compact structured project brief for agents: health, counts, next work, blockers, stale WIP, agents, PRs/CI, links, updates, comments and suggested actions (no AI call; bounded).
+
+- **Auth:** Public (no token)
+- **Path params:** `id`
+- **Query:** `source` (linear|github|projects); `scope` (Scope filter); `include` (narrative for a cached AI narrative)
+
+```bash
+curl -sS "https://projects.humza.website/api/projects/1/brief"
+```
+
+Response (trimmed):
+
+```json
+{ "generatedAt": "...", "project": { "id": "...", "name": "...", "state": "started" }, "health": { "level": "on-track", "score": 82, "reasons": [ ... ] }, "eta": { "remaining": 30, "weeklyVelocity": 4.5, "projectedDate": "..." }, "counts": { "open": 30, "inProgress": 5, "inReview": 2, "blocked": 4, "stale": 2, "overdue": 1, "done": 180, "completedLast28": 18 }, "next": [ { "key": "PRJ-601", "title": "...", "priority": 2, "priorityLabel": "High", "dueDate": null } ], "blockers": { "totals": { "blocked": 4, "blocking": 2 }, "roots": [ ... ], "waiting": [ ... ] }, "staleWip": [ ... ], "activeAgents": [ { "agent": "muse", "open": 6, "inProgress": 2, "inReview": 1, "blocked": 1, "done": 120 } ], "recentlyCompleted": [ ... ], "pulls": { "counts": { "open": 2, "ready": 1, "failing": 1 }, "items": [ ... ] }, "links": [ ... ], "documents": [ ... ], "updates": [ ... ], "recentComments": [ ... ], "suggestedNextActions": [ "Unblock ...", "Fix CI on ..." ] }
 ```
 
 #### `GET /api/projects/:id/summary`

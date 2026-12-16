@@ -205,6 +205,9 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   // ---- Projects -----------------------------------------------------------
   e("GET", "/api/projects", "Projects", "All projects with completion counts and progress", "public", ["source=linear|github|projects", "scope=Scope filter"]),
   e("GET", "/api/projects/:id", "Projects", "Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked"),
+  e("GET", "/api/projects/:id/brief", "Projects", "Compact structured project brief for agents: health, counts, next work, blockers, stale WIP, agents, PRs/CI, links, updates, comments and suggested actions (no AI call; bounded)", "public", [
+    "source=linear|github|projects", "scope=Scope filter", "include=narrative for a cached AI narrative",
+  ]),
   e("GET", "/api/projects/:id/summary", "Projects", "Structured and AI project summary", "public", ["refresh=1 to regenerate"]),
   e("GET", "/api/projects/:id/stats", "Projects", "Project counts by state, agent and source; blocked/overdue/stale"),
   e("GET", "/api/projects/:id/tickets", "Projects", "Native PRJ tickets in a project", "public", ["status=Ticket status", "agent=Agent key", ...PAGE]),
