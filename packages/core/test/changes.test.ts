@@ -34,11 +34,14 @@ describe("changes cursor", () => {
 describe("parseChangesQuery", () => {
   const now = new Date("2026-12-16T12:00:00.000Z");
 
-  it("defaults to the last 24h, all types, limit 50", () => {
-    const parsed = parseChangesQuery({}, now);
+  it("defaults to roughly the last 24h (hour-floored for a stable ETag), all types, limit 50", () => {
+    const parsed = parseChangesQuery({}, new Date("2026-12-16T12:34:56.000Z"));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(parsed.value.cursor).toEqual({ at: "2026-12-15T12:00:00.000Z", id: "" });
+    expect(parsed.value.cursor).toEqual({ at: "2026-12-15T13:00:00.000Z", id: "" });
+    // Same hour, later minute: identical default window.
+    const again = parseChangesQuery({}, new Date("2026-12-16T12:59:00.000Z"));
+    expect(again.ok && again.value.cursor).toEqual(parsed.value.cursor);
     expect(parsed.value.explicitSince).toBe(false);
     expect(parsed.value.types).toEqual(["tickets", "issues", "comments", "board", "pings"]);
     expect(parsed.value.limit).toBe(50);

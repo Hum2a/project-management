@@ -115,7 +115,10 @@ export function parseChangesQuery(
   const since = input.since?.trim() ?? "";
   if (!since) {
     explicitSince = false;
-    cursor = { at: new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString(), id: "" };
+    // Default window: roughly the last 24h, floored to the hour so repeat
+    // polls within the hour produce an identical body (stable ETag -> 304).
+    const hourStart = Math.floor(now.getTime() / 3_600_000) * 3_600_000;
+    cursor = { at: new Date(hourStart - 23 * 60 * 60 * 1000).toISOString(), id: "" };
   } else {
     const decoded = decodeChangeCursor(since);
     if (decoded) {
