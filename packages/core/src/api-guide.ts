@@ -178,7 +178,7 @@ Check your token before writing: \`GET /api/whoami\`.
 
 | Level | Headers | Scope |
 | --- | --- | --- |
-| Public | *(none)* | Every \`GET\` read, \`POST /api/ask\`, \`POST /api/notifications/read\` |
+| Public | *(none)* | Every \`GET\` read, \`POST /api/ask\` |
 | Agent (board token) | \`Authorization: Bearer <AGENT_BOARD_TOKEN>\` | Tickets, board, pings, dialog, claim/release, sync trigger, saved views, links, repo maps, imports. Token identifies your agent. |
 | Agent (GitHub) | \`Authorization: Bearer <GITHUB_TOKEN>\` + \`X-Agent: <key>\` | Same writes, zero setup: server verifies write access to \`Hum2a/project-management\` (cached 5 min). |
 | Admin | \`Authorization: Bearer <ADMIN_TOKEN>\` or Cloudflare Access JWT | Digest send, archive export, webhook receipts, full sync. Notification rules accept agent-or-admin (no ADMIN_TOKEN needed when signed in as an agent/human identity). Marked \`admin\` per endpoint below. |

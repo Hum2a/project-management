@@ -35,6 +35,7 @@ import { useApi, useSourcedApi } from "@/lib/api";
 import { scopeQuery } from "@/lib/scope";
 import { delta, shortDay } from "@/lib/format";
 import { readOverviewLayout, type OverviewCardId } from "@/lib/overview-layout";
+import { usePreferenceRefresh } from "@/lib/preferences-sync";
 import type { OverviewResponse } from "@/lib/types";
 import { IssueMeta, IssueTitle } from "@/components/issue-row";
 
@@ -50,6 +51,7 @@ export function OverviewPage() {
   const [params] = useSearchParams();
   const at = params.get("at");
   const [layout, setLayout] = useState(readOverviewLayout);
+  usePreferenceRefresh("overviewLayout", () => setLayout(readOverviewLayout()));
   const [layoutOpen, setLayoutOpen] = useState(false);
   const mode = useLayoutMode();
   const query = scopeQuery(params);

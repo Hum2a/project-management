@@ -14,7 +14,7 @@ import { nullableNum, text } from "./db.ts";
  * Inbox QoL worker layer (PRJ-698/699/700): rich ticket-context enrichment
  * for pings/board posts (including vague legacy blocker pings, enriched on
  * read), bulk snooze/archive/star/pin/read state, board reactions, and
- * per-agent notification preferences. Additive over migration 0905.
+ * per-agent notification preferences. Additive over migration 0906.
  */
 
 type Row = Record<string, unknown>;

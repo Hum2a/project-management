@@ -178,7 +178,7 @@ describe("bot API discovery and conventions", () => {
       body: JSON.stringify({ action: "delete", ids: ["n-1"] }),
       headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.90" },
     });
-    expect(badState.status).toBe(400);
+    expect(badState.status).toBe(401);
 
     const missing = await call("/api/definitely-not-a-route");
     expect(missing.status).toBe(404);

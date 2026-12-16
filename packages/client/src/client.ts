@@ -193,6 +193,8 @@ export function createClient(options: ClientOptions = {}) {
       get: (key: string, opts?: RequestOptions) => call("tickets.get", { path: [key], options: opts }),
       /** GET /api/tickets/{key}/context: one-call pickup bundle (comments, blocker chain, PRs/CI, suggested action). */
       context: (key: string, query?: QueryOf<"tickets.context">, opts?: RequestOptions) => call("tickets.context", { path: [key], query, options: opts }),
+      /** GET /api/tickets/{key}/prompt: the ticket page's "Copy agent prompt" text. */
+      prompt: (key: string, opts?: RequestOptions) => call("tickets.prompt", { path: [key], options: opts }),
       /** PATCH /api/tickets/{key}: partial update; arrays replace, nullable fields accept null. */
       update: (key: string, body: TicketPatch, opts?: RequestOptions) => call("tickets.update", { path: [key], body, options: opts }),
       /** DELETE /api/tickets/{key}: soft delete (restorable). */
@@ -244,6 +246,12 @@ export function createClient(options: ClientOptions = {}) {
 
     /** GET /api/desk?agent=humza: Your desk / Needs Humza aggregation. */
     desk: (query?: QueryOf<"desk">, opts?: RequestOptions) => call("desk", { query, options: opts }),
+    preferences: {
+      /** GET /api/preferences: shared UI preferences (favourites, columns, layout, appearance). */
+      get: (opts?: RequestOptions) => call("preferences.get", { options: opts }),
+      /** PATCH /api/preferences: set keys; null resets one to its default. */
+      update: (body: Record<string, unknown>, opts?: RequestOptions) => call("preferences.update", { body, options: opts }),
+    },
     /** GET /api/changes: incremental changes feed; poll with nextCursor as since (≥60s, ETag/304). */
     changes: (query?: QueryOf<"changes">, opts?: RequestOptions) => call("changes", { query, options: opts }),
 
@@ -275,6 +283,12 @@ export function createClient(options: ClientOptions = {}) {
       brief: (id: string, query?: QueryOf<"projects.brief">, opts?: RequestOptions) => call("projects.brief", { path: [id], query, options: opts }),
       /** GET /api/projects/{id}/insights: compact project slice for health, burndown, forecast and scope charts. */
       insights: (id: string, query?: QueryOf<"projects.insights">, opts?: RequestOptions) => call("projects.insights", { path: [id], query, options: opts }),
+      /** GET /api/projects/{id}/charts: burndown, Monte Carlo forecast and scope change. */
+      charts: (id: string, query?: QueryOf<"projects.charts">, opts?: RequestOptions) => call("projects.charts", { path: [id], query, options: opts }),
+      /** POST /api/projects/{id}/favourite: pin to the shared favourites. */
+      favourite: (id: string, opts?: RequestOptions) => call("projects.favourite", { path: [id], options: opts }),
+      /** DELETE /api/projects/{id}/favourite: unpin from the shared favourites. */
+      unfavourite: (id: string, opts?: RequestOptions) => call("projects.unfavourite", { path: [id], options: opts }),
       summary: (id: string, query?: QueryOf<"projects.summary">, opts?: RequestOptions) => call("projects.summary", { path: [id], query, options: opts }),
       stats: (id: string, opts?: RequestOptions) => call("projects.stats", { path: [id], options: opts }),
       tickets: (id: string, query?: QueryOf<"projects.tickets">, opts?: RequestOptions) => call("projects.tickets", { path: [id], query, options: opts }),

@@ -116,9 +116,11 @@ import {
   setNotificationRule,
   storeWeek,
 } from "./narratives.ts";
-import { isMonday, mondayOf } from "@pm/core";
+import { filterInbox, filterProjects, parseInboxQuery, parseProjectListQuery, ticketAgentPrompt } from "@pm/core";
+import { ANALYTICS_METRICS, ANALYTICS_QUERY, analyticsMetric, computeAchievements, isMonday, mondayOf, parsePreferencesPatch, projectCharts, widenProjectIssues } from "@pm/core";
 import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
+import { patchPreferences, readPreferences, setProjectFavourite } from "./preferences.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, seedStarterViews, updateSavedView } from "./saved-views.ts";
 import { exportArchive } from "./archive.ts";
 import { boardInbox, createBoardPost, getBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
@@ -353,7 +355,14 @@ app.get("/api/overview", (c) => withDb(c, (sql) => overview(sql, readScope(c), f
 app.get("/api/desk", (c) => {
   const agent = boardAgentKey(c.req.query("agent") ?? "humza");
   if (!agent) return c.json({ error: "unknown agent" }, 404);
-  return withDb(c, (sql) => desk(sql, agent));
+  // Same inbox filters as the Needs-<agent> page: channel, project, unread, maxAgeDays.
+  const inboxFilter = parseInboxQuery(c.req.query());
+  if (!inboxFilter.ok) return c.json({ error: inboxFilter.error }, 400);
+  return withDb(c, async (sql) => {
+    const body = await desk(sql, agent);
+    if (!inboxFilter.value) return body;
+    return { ...body, inbox: filterInbox(body.inbox, inboxFilter.value), inboxFilter: inboxFilter.value };
+  });
 });
 app.get("/api/history/meta", (c) => withDb(c, (sql) => historyMeta(sql)));
 app.get("/api/history/completions", (c) => withDb(c, (sql) => historyCompletions(sql, filterOf(c))));
@@ -467,7 +476,18 @@ app.get("/api/agents/:key/changes", (c) => {
 });
 app.get("/api/velocity", (c) => withDb(c, (sql) => velocity(sql, readScope(c), c.req.query("unit") === "points" ? "points" : "issues")));
 app.get("/api/cycle-time", (c) => withDb(c, (sql) => cycleTime(sql, readScope(c))));
-app.get("/api/projects", (c) => withDb(c, (sql) => projects(sql, filterOf(c))));
+// Same filters and sort as the /projects page (q, state, agent, show, sort);
+// favourites come from the shared preferences and pin to the top.
+app.get("/api/projects", (c) =>
+  withDb(c, async (sql) => {
+    const [list, prefs] = await Promise.all([projects(sql, filterOf(c)), readPreferences(sql)]);
+    const favourites = prefs.preferences.projectFavourites ?? [];
+    const parsed = parseProjectListQuery(c.req.query(), favourites);
+    if (!parsed.ok) return { error: parsed.error };
+    const marked = list.projects.map((project) => ({ ...project, favourite: favourites.includes(project.id) }));
+    return { ...list, projects: parsed.value ? filterProjects(marked, parsed.value) : marked };
+  }),
+);
 app.get("/api/projects/:id", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const detail = await projectDetail(getSql(c.env.DATABASE_URL), c.req.param("id"), filterOf(c));
@@ -478,6 +498,18 @@ app.get("/api/projects/:id/insights", (c) =>
   withDb(c, async (sql) => {
     const data = await projectInsights(sql, c.req.param("id"), filterOf(c));
     return data ?? { error: "not found" };
+  }),
+);
+// Project page charts: burndown, Monte Carlo forecast and scope change.
+app.get("/api/projects/:id/charts", (c) =>
+  withDb(c, async (sql) => {
+    const filter = filterOf(c);
+    const slice = await projectInsights(sql, c.req.param("id"), filter);
+    if (!slice) return { error: "not found" };
+    const detail = await projectDetail(sql, slice.project.id, filter);
+    const remaining = Number((detail as { eta?: { remaining?: number } } | null)?.eta?.remaining ?? 0);
+    const result = projectCharts({ project: slice.project, issues: widenProjectIssues(slice.issues) }, remaining, c.req.query(), new Date());
+    return result.ok ? result.value : { error: result.error };
   }),
 );
 app.get("/api/projects/:id/brief", (c) =>
@@ -531,6 +563,23 @@ app.get("/api/projects/:id/activity", (c) =>
 );
 app.get("/api/heatmap", (c) => withDb(c, (sql) => heatmap(sql, filterOf(c))));
 app.get("/api/insights", (c) => withDb(c, (sql) => insights(sql, filterOf(c))));
+// Every Analytics tab and Compare, computed server-side with the same
+// @pm/core functions the web uses, so agents never re-implement them.
+app.get("/api/analytics", (c) => c.json({ metrics: ANALYTICS_METRICS, query: ANALYTICS_QUERY }));
+app.get("/api/analytics/:metric", (c) =>
+  withDb(c, async (sql) => {
+    const data = await insights(sql, filterOf(c));
+    const result = analyticsMetric(c.req.param("metric"), data, c.req.query(), new Date());
+    return result.ok ? result.value : { error: result.error };
+  }),
+);
+app.get("/api/achievements", (c) =>
+  withDb(c, async (sql) => {
+    const [summary, roster] = await Promise.all([overview(sql), agents(sql)]);
+    const achievements = computeAchievements(summary, roster.agents);
+    return { achievements, unlocked: achievements.filter((item) => item.unlockedAt).length };
+  }),
+);
 app.get("/api/blockers", (c) => {
   const parsed = parseBlockerFilters({ agent: c.req.query("agent"), project: c.req.query("project") });
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
@@ -717,8 +766,9 @@ app.post("/api/board/state", (c) => agentWrite(c, "board-state", 60, async (sql,
   return { status: 200, body: await applyBoardState(sql, parsed.value) };
 }));
 app.post("/api/notifications/state", async (c) => {
-  // Public like POST /api/notifications/read (the bell has no agent token);
-  // rate-limited, and state is workspace-global like the notifications.
+  // Agent-or-admin like POST /api/notifications/read: bulk state changes
+  // shared workspace notifications, so anonymous callers cannot archive them.
+  if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   if (limited(c.req.raw, "notification-state", 60)) return c.json({ error: "rate limited" }, 429);
   const body = await readJsonObject(c.req.raw);
   if (!body.ok) return c.json({ error: body.error }, 400);
@@ -1041,6 +1091,28 @@ app.get("/api/tickets/:key", async (c) => {
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
   }
+});
+// The "Copy agent prompt" text from the ticket page, built server-side.
+app.get("/api/tickets/:key/prompt", (c) => {
+  const number = parseTicketKey(c.req.param("key"));
+  if (number == null) return c.json({ error: "not found" }, 404);
+  const key = `PRJ-${number}`;
+  const origin = new URL(c.req.url).origin;
+  return withDb(c, async (sql) => {
+    const issue = await issueDetail(sql, key);
+    if (!issue || !issue.native) return { error: "not found" };
+    const prompt = ticketAgentPrompt({
+      key,
+      title: issue.title ?? null,
+      body: issue.description ?? null,
+      agent: issue.agentKey ?? null,
+      status: issue.native.status ?? null,
+      priority: typeof issue.priority === "number" ? issue.priority : null,
+      url: `${origin}/issues/${key}`,
+      links: issue.attachments.filter((item) => item.url && !item.deletedAt).map((item) => item.url as string),
+    });
+    return { key, prompt };
+  });
 });
 app.get("/api/tickets/:key/context", (c) => {
   const number = parseTicketKey(c.req.param("key"));
@@ -1506,6 +1578,23 @@ app.delete("/api/saved-views/:id", (c) => savedViewWrite(c, async (sql) => {
   if (!removed) return { status: 404, body: { error: "not found" } };
   return { status: 200, body: { ok: true } };
 }));
+// Workspace preferences: everything the web app used to keep only in the
+// browser (favourites, issue columns, overview layout, appearance, command
+// recents) so agents can read and change it too.
+app.get("/api/preferences", (c) => withDb(c, (sql) => readPreferences(sql)));
+app.patch("/api/preferences", (c) => savedViewWrite(c, async (sql, body) => {
+  const parsed = parsePreferencesPatch(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 200, body: await patchPreferences(sql, parsed.value) };
+}, "preferences"));
+app.post("/api/projects/:id/favourite", (c) => savedViewWrite(c, async (sql) => {
+  const result = await setProjectFavourite(sql, c.req.param("id"), true);
+  return result ? { status: 200, body: result } : { status: 404, body: { error: "not found" } };
+}, "preferences"));
+app.delete("/api/projects/:id/favourite", (c) => savedViewWrite(c, async (sql) => {
+  const result = await setProjectFavourite(sql, c.req.param("id"), false);
+  return result ? { status: 200, body: result } : { status: 404, body: { error: "not found" } };
+}, "preferences"));
 app.get("/api/recap/:year", (c) => {
   const year = Number.parseInt(c.req.param("year"), 10);
   return withDb(c, (sql) => yearRecap(sql, year, resolveTimeZone(c.req.query("tz"))));
@@ -1849,7 +1938,11 @@ app.get("/api/notifications", (c) =>
   ),
 );
 
+// Marking read changes shared state, so it takes the same agent-or-admin
+// identity as notification rules (it used to accept anonymous callers).
 app.post("/api/notifications/read", async (c) => {
+  if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
+  if (limited(c.req.raw, "notifications-read", 60)) return c.json({ error: "rate limited" }, 429);
   const body = await readJsonObject(c.req.raw);
   if (!body.ok) return c.json({ error: body.error }, 400);
   const id = typeof body.value.id === "string" ? body.value.id : null;
@@ -1999,9 +2092,10 @@ async function readJsonObject(request: Request): Promise<{ ok: true; value: Reco
 async function savedViewWrite(
   c: { req: { raw: Request; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
   run: (sql: ReturnType<typeof getSql>, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>,
+  scope = "saved-views",
 ) {
   if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
-  if (limited(c.req.raw, "saved-views", 30)) return c.json({ error: "rate limited" }, 429);
+  if (limited(c.req.raw, scope, 30)) return c.json({ error: "rate limited" }, 429);
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const parsed = await readJsonObject(c.req.raw);
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);

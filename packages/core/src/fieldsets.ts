@@ -77,11 +77,11 @@ export const PULL_FIELDSET: FieldsetSpec = {
     "id", "displayId", "identifier", "title", "stateName", "stateType", "draft",
     "agentKey", "projectId", "projectName", "createdAt", "updatedAt", "author",
     "linkedTicket", "mergedAt", "additions", "deletions", "ciStatus", "repo",
-    "url", "reviewState", "headBranch", "mergeMs",
+    "url", "reviewState", "headBranch", "mergeMs", "reviewBucket", "reviewChecklist",
   ],
   compact: [
     "id", "displayId", "title", "stateName", "draft", "agentKey", "repo",
-    "ciStatus", "reviewState", "linkedTicket", "updatedAt", "url",
+    "ciStatus", "reviewState", "reviewBucket", "linkedTicket", "updatedAt", "url",
   ],
   aliases: { key: "displayId", agent: "agentKey", status: "stateName" },
 };

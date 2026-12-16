@@ -517,3 +517,58 @@ export {
 export type { ContextQuery, RankableWork, TicketContextState, WorkQuery, WorkSection } from "./agent-work.ts";
 export type { DecisionItem, ProjectSignals, PullBucket } from "./desk.ts";
 export { collectRefs, resolveSchemaRef, validateJson } from "./api-validate.ts";
+export {
+  ACCENTS,
+  DENSITIES,
+  ISSUE_COLUMNS,
+  OVERVIEW_CARDS,
+  PREFERENCE_DEFAULTS,
+  PREFERENCE_KEYS,
+  parsePreferencesPatch,
+  preferencesFromRows,
+  toggleFavourite,
+} from "./preferences.ts";
+export type { CommandRecentPreference, OverviewLayoutPreference, PreferenceKey, Preferences, PreferencesPatch } from "./preferences.ts";
+export { computeAchievements } from "./achievements.ts";
+export type { Achievement, AchievementAgent, AchievementOverview } from "./achievements.ts";
+export {
+  ANALYTICS_METRICS,
+  ANALYTICS_QUERY,
+  LEADERBOARD_PERIODS,
+  LEADERBOARD_SORTS,
+  analyticsMetric,
+  knownAgents,
+  projectCharts,
+  sortLeaderboard,
+  widenProjectIssues,
+} from "./analytics-api.ts";
+export type { AnalyticsData, AnalyticsMetric, AnalyticsResult, ProjectChartData } from "./analytics-api.ts";
+export {
+  INBOX_CHANNELS,
+  PROJECT_CHIPS,
+  PROJECT_LIST_QUERY,
+  PROJECT_SORTS,
+  REVIEW_BUCKETS,
+  bucketCounts,
+  bucketPulls,
+  ciTone,
+  filterInbox,
+  filterProjects,
+  isOpenPull,
+  parseInboxQuery,
+  parseProjectListQuery,
+  reviewBucket,
+  reviewChecklist,
+} from "./list-filters.ts";
+export type {
+  InboxFilters,
+  InboxListItem,
+  ProjectChip,
+  ProjectFilters,
+  ProjectListRow,
+  ProjectSort,
+  ReviewBucket,
+  ReviewPull,
+} from "./list-filters.ts";
+export { ticketAgentPrompt } from "./ticket-prompt.ts";
+export type { TicketPromptInput } from "./ticket-prompt.ts";
