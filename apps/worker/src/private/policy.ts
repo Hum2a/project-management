@@ -28,7 +28,7 @@ export async function budget(db: pg.PoolClient, bucket: string, max: number) {
   if (rows[0].hits > max) throw new Denied(429);
 }
 
-export async function tenant(db: pg.PoolClient, company: string, space: string) {
+export async function tenant(db: pg.ClientBase, company: string, space: string) {
   await db.query("select set_config('pm.company',$1,true),set_config('pm.space',$2,true)", [company, space]);
 }
 
