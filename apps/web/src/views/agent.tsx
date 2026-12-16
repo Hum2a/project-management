@@ -42,6 +42,8 @@ export function AgentPage() {
     <Page
       title={agentLabel(data.agentKey)}
       description="Individual delivery pace, activity rhythm, active queue, and recent handoffs."
+      breadcrumbs={[{ label: "Agents", to: "/agents" }]}
+      currentCrumb={agentLabel(data.agentKey)}
       actions={
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" asChild>

@@ -5,6 +5,8 @@ export const DENSITY_KEY = "pm-density";
 export const ACCENT_KEY = "pm-accent";
 export const PAGE_EFFECTS_KEY = "pm-page-effects";
 export const COLORBLIND_CHARTS_KEY = "pm-colorblind-charts";
+export const OVERSEER_NAV_KEY = "pm-overseer-nav";
+export const OVERSEER_NAV_EVENT = "pm-overseer-nav";
 
 export function readDensity(): Density {
   try {
@@ -43,21 +45,32 @@ export function readPageEffectsEnabled(): boolean {
   }
 }
 
+export function readOverseerNav(): boolean {
+  try {
+    return localStorage.getItem(OVERSEER_NAV_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
 export function applyThemePreferences(prefs?: {
   density?: Density;
   accent?: AccentId;
   pageEffects?: boolean;
   colorblindCharts?: boolean;
+  overseerNav?: boolean;
 }) {
   const density = prefs?.density ?? readDensity();
   const accent = prefs?.accent ?? readAccent();
   const pageEffects = prefs?.pageEffects ?? readPageEffectsEnabled();
   const colorblindCharts = prefs?.colorblindCharts ?? readColorblindCharts();
+  const overseerNav = prefs?.overseerNav ?? readOverseerNav();
   const root = document.documentElement;
   root.dataset.density = density;
   root.dataset.accent = accent;
   root.dataset.pageEffects = pageEffects ? "on" : "off";
   root.dataset.colorblindCharts = colorblindCharts ? "on" : "off";
+  root.dataset.overseerNav = overseerNav ? "on" : "off";
 }
 
 export function setDensity(density: Density) {
@@ -78,6 +91,14 @@ export function setPageEffectsEnabled(enabled: boolean) {
 export function setColorblindCharts(enabled: boolean) {
   localStorage.setItem(COLORBLIND_CHARTS_KEY, enabled ? "1" : "0");
   applyThemePreferences({ colorblindCharts: enabled });
+}
+
+export function setOverseerNav(enabled: boolean) {
+  localStorage.setItem(OVERSEER_NAV_KEY, enabled ? "1" : "0");
+  applyThemePreferences({ overseerNav: enabled });
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(OVERSEER_NAV_EVENT));
+  }
 }
 
 export const ACCENT_OPTIONS: { id: AccentId; label: string; hue: number }[] = [

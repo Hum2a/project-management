@@ -34,6 +34,8 @@ export function IssuePage() {
   return (
     <Page
       title={`${data.identifier ?? ""} ${data.title ?? ""}`.trim()}
+      breadcrumbs={[{ label: "Issues", to: "/issues" }]}
+      currentCrumb={data.identifier ?? data.displayId ?? data.id}
       actions={
         <>
           <Button size="sm" variant="outline" asChild>

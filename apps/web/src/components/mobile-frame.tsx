@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router";
+import { ChevronRight } from "lucide-react";
+import { Link, useNavigate } from "react-router";
 import { Search } from "@/components/animate-ui/icons/search";
 import { Button } from "@/components/ui/button";
 import { useChrome } from "@/components/mobile-shell";
+import type { BreadcrumbItem } from "@/components/page";
 import { pullOffset, shouldRefresh } from "@/lib/pull";
 import { useRefresh } from "@/lib/refresh";
 import { cn } from "@/lib/utils";
@@ -11,11 +13,15 @@ export function MobileFrame({
   title,
   description,
   back,
+  breadcrumbs,
+  currentCrumb,
   children,
 }: {
   title: string;
   description?: string;
   back?: boolean;
+  breadcrumbs?: BreadcrumbItem[];
+  currentCrumb?: string;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -76,6 +82,22 @@ export function MobileFrame({
           </Button>
         ) : null}
         <div className="min-w-0 flex-1">
+          {breadcrumbs && breadcrumbs.length > 0 ? (
+            <nav aria-label="Breadcrumb" className="mb-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+              {breadcrumbs.map((crumb) => (
+                <span key={crumb.to} className="inline-flex items-center gap-1">
+                  <Link
+                    to={crumb.to}
+                    className="rounded px-1 py-0.5 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {crumb.label}
+                  </Link>
+                  <ChevronRight className="size-3 shrink-0" aria-hidden />
+                </span>
+              ))}
+              {currentCrumb ? <span className="truncate font-medium text-foreground">{currentCrumb}</span> : null}
+            </nav>
+          ) : null}
           <h1 className={cn("font-semibold tracking-tight break-words", compact ? "truncate text-base" : "line-clamp-2 text-2xl leading-8")}>{title}</h1>
           {!compact && description ? <p className="mt-1 line-clamp-3 text-sm break-words text-muted-foreground">{description}</p> : null}
         </div>
