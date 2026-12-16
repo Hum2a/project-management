@@ -843,6 +843,32 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     suggestedNextAction: str(),
   }),
 
+  Heatmap: obj({
+    cells: arr(obj({ date: str(), count: int() })),
+    streaks: arr(obj({
+      agentKey: nul(str()), currentDays: int(), longestDays: int(), completed: int(),
+    })),
+  }),
+  ProjectInsightIssue: obj({
+    id: str(), identifier: nul(str()), displayId: nul(str()), title: nul(str()),
+    stateName: nul(str()), stateType: nul(str()), estimate: nul(int()), projectId: nul(str()),
+    blocked: bool(), createdAt: nul(str()), startedAt: nul(str()), completedAt: nul(str()),
+    updatedAt: nul(str()), deletedAt: nul(str()),
+  }),
+  ProjectInsights: obj({
+    project: obj({
+      id: str(), name: nul(str()), state: nul(str()), startDate: nul(str()), targetDate: nul(str()),
+      archivedAt: nul(str()), updatedAt: nul(str()), url: nul(str()),
+    }),
+    milestones: arr(obj({
+      id: str(), projectId: nul(str()), projectName: nul(str()), name: nul(str()), targetDate: nul(str()),
+    })),
+    issues: arr(ref("ProjectInsightIssue")),
+    projectUpdates: arr(obj({
+      id: str(), projectId: nul(str()), body: nul(str()), health: nul(str()), url: nul(str()), createdAt: nul(str()),
+    })),
+  }),
+
   // ---- search
   SearchResult: obj({
     mode: en(["fulltext", "prefix", "empty"]),
@@ -1447,6 +1473,11 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
     ...etagged("ProjectBrief", "Compact structured project brief for agents; no Workers AI call unless a cached narrative is requested"),
     errors: { "404": "Project not found" },
   },
+  "GET /api/projects/:id/insights": {
+    ...etagged("ProjectInsights", "Compact project-scoped chart slice"),
+    errors: { "404": "Project not found" },
+  },
+  "GET /api/heatmap": etagged("Heatmap", "Overview completion heatmap and streaks"),
 
   "GET /api/board": etagged("BoardList", "Live (unexpired) posts, newest first"),
   "POST /api/board": {

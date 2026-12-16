@@ -208,6 +208,7 @@ flowchart TD
 | `GET` | `/api/projects` | All projects with completion counts and progress. |
 | `GET` | `/api/projects/:id` | Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked. |
 | `GET` | `/api/projects/:id/brief` | Compact structured project brief for agents (health, next work, blockers, stale WIP, agents, PRs/CI, links, updates, suggested actions). `source`, `scope`, `include=narrative` (cached AI only). |
+| `GET` | `/api/projects/:id/insights` | Compact project slice for health, burndown, forecast and scope charts (`source`, `scope`). |
 | `GET` | `/api/projects/:id/summary` | Structured & AI project summary (`?refresh=1` to regenerate). |
 | `GET` | `/api/agents` | Agent leaderboard: done, WIP, this/last week, cycle/lead medians, PRs. |
 | `GET` | `/api/agents/:key` | Agent profile: heatmap, throughput, cycle/lead buckets, projects, WIP, completions, handoffs, PRs. |
@@ -218,6 +219,7 @@ flowchart TD
 | `GET` | `/api/flow` | Cumulative flow, throughput, backlog age, aging WIP, stale, blocked. |
 | `GET` | `/api/velocity` | Weekly velocity by agent (`unit=issues` or `unit=points`). |
 | `GET` | `/api/cycle-time` | Weekly cycle/lead p50/p85/p95 and completed issue scatter. |
+| `GET` | `/api/heatmap` | Compact completion heatmap cells and streaks for Overview (`source`, `scope`). |
 | `GET` | `/api/insights` | Full analytics dataset (leaderboards, health, handoffs, rework, effort, workload, labels, cycles). |
 | `GET` | `/api/activity` | Event stream (`before`, `limit` ≤ 80). |
 | `GET` | `/api/patterns` | Hour-of-day and day-of-week activity distribution. |
@@ -271,7 +273,7 @@ flowchart TD
 
 ---
 
-## Complete endpoint index (173)
+## Complete endpoint index (175)
 
 Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /api`, OpenAPI, llms.txt and the [agent guide](agent-api-guide.md) (which has params, body fields, curl and a trimmed response per endpoint). Conventions: errors are `{ "error": "..." }`; lists take `limit`/`offset` (issues: `page`/`limit`); CORS is `*` on `/api/*` with OPTIONS preflight; writes are rate/size-limited per the guide.
 
@@ -362,13 +364,14 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/agents/:key/blockers` | public | Blocker report filtered to one agent (roots they own, waiting, blocked pings) |
 | `GET` | `/api/agents/:key/activity` | public | Recent issue updates and completions for an agent |
 
-### Projects (12)
+### Projects (13)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
 | `GET` | `/api/projects` | public | All projects with completion counts and progress |
 | `GET` | `/api/projects/:id` | public | Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked |
 | `GET` | `/api/projects/:id/brief` | public | Compact structured project brief for agents; no AI call and bounded payload |
+| `GET` | `/api/projects/:id/insights` | public | Compact project slice for health, burndown, forecast and scope charts |
 | `GET` | `/api/projects/:id/summary` | public | Structured and AI project summary |
 | `GET` | `/api/projects/:id/stats` | public | Project counts by state, agent and source; blocked/overdue/stale |
 | `GET` | `/api/projects/:id/tickets` | public | Native PRJ tickets in a project |
@@ -432,11 +435,12 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `POST` | `/api/links` | agent-or-admin | Manually link two tickets |
 | `DELETE` | `/api/links` | agent-or-admin | Suppress a ticket link |
 
-### Analytics (22)
+### Analytics (23)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
 | `GET` | `/api/overview` | public | Workspace KPIs, weekly series, streak, orphans, GitHub stats |
+| `GET` | `/api/heatmap` | public | Overview completion heatmap cells and streaks (compact) |
 | `GET` | `/api/flow` | public | Cumulative flow, throughput, backlog age, aging WIP, stale, blocked |
 | `GET` | `/api/velocity` | public | Weekly velocity by agent |
 | `GET` | `/api/cycle-time` | public | Weekly cycle/lead p50/p85/p95 and completed scatter |

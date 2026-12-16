@@ -96,6 +96,7 @@ export const OPERATIONS = {
   "projects.list": { method: "GET", path: "/api/projects", auth: "public", response: "ProjectList", query: ["source", "scope"] },
   "projects.get": { method: "GET", path: "/api/projects/:id", auth: "public", response: "JsonObject", query: [] },
   "projects.brief": { method: "GET", path: "/api/projects/:id/brief", auth: "public", response: "ProjectBrief", query: ["source", "scope", "include"] },
+  "projects.insights": { method: "GET", path: "/api/projects/:id/insights", auth: "public", response: "ProjectInsights", query: ["source", "scope"] },
   "projects.summary": { method: "GET", path: "/api/projects/:id/summary", auth: "public", response: "JsonObject", query: ["refresh"] },
   "projects.stats": { method: "GET", path: "/api/projects/:id/stats", auth: "public", response: "JsonObject", query: [] },
   "projects.tickets": { method: "GET", path: "/api/projects/:id/tickets", auth: "public", response: "JsonObject", query: ["status", "agent", "limit", "offset"] },

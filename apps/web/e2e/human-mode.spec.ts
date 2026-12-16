@@ -149,7 +149,9 @@ test("overseer nav defaults, Fun group, breadcrumbs, recent pages, and shortcuts
   const more = page.getByTestId("mobile-more");
   await expect(more.getByText("Human work", { exact: true })).toBeVisible();
   await expect(more.getByText("Fun", { exact: true })).toBeVisible();
-  await expect(more.getByRole("link", { name: "Galaxy" })).toBeVisible();
+  // Galaxy was visited earlier, so it also appears under Recent; the
+  // Fun-group link is the last match.
+  await expect(more.getByRole("link", { name: "Galaxy" }).last()).toBeVisible();
   await expect(more.getByTestId("mobile-more-recent")).toContainText("PRJ-620");
   await expectNoOverflow(page);
 

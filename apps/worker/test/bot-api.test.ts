@@ -145,6 +145,7 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       "/api/agents/muse/tickets", "/api/agents/muse/issues", "/api/agents/muse/board",
       "/api/agents/muse/pings", "/api/agents/muse/pings?direction=all",
       "/api/agents/muse/blockers", "/api/agents/muse/activity",
+      "/api/heatmap",
       "/api/tickets/stats", "/api/tickets/labels", "/api/tickets/stale", "/api/tickets/overdue",
       "/api/board/stats", "/api/board/search?q=test", "/api/pings/stats",
       "/api/pings/sent?from=muse", "/api/pings/receipts", "/api/dialog/stats",
@@ -182,10 +183,37 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
     expect(typeof projects.projects[0]?.needsAttention).toBe("boolean");
     const projectId = projects.projects[0]?.id;
     expect(projectId).toBeTruthy();
-    for (const sub of ["stats", "tickets", "issues", "blockers", "milestones", "updates", "agents", "activity", "brief"]) {
+    for (const sub of ["stats", "tickets", "issues", "blockers", "milestones", "updates", "agents", "activity", "brief", "insights"]) {
       const response = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/${sub}`);
       expect(response.status, sub).toBe(200);
     }
+    const heat = await dbCall("/api/heatmap");
+    expect(heat.status).toBe(200);
+    const heatBody = (await heat.json()) as { cells: { date: string; count: number }[]; streaks: { currentDays: number }[] };
+    expect(Array.isArray(heatBody.cells)).toBe(true);
+    expect(Array.isArray(heatBody.streaks)).toBe(true);
+    expect(heat.headers.get("etag")).toBeTruthy();
+    const heatAgain = await dbCall("/api/heatmap", { headers: { "if-none-match": heat.headers.get("etag") ?? "" } });
+    expect(heatAgain.status).toBe(304);
+    const projectInsights = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/insights`);
+    expect(projectInsights.status).toBe(200);
+    const slice = (await projectInsights.json()) as {
+      project: { id: string };
+      issues: { projectId: string | null }[];
+      milestones: unknown[];
+      projectUpdates: unknown[];
+    };
+    expect(slice.project.id).toBe(projectId);
+    expect(Array.isArray(slice.issues)).toBe(true);
+    expect(slice.issues.every((issue) => issue.projectId === projectId)).toBe(true);
+    expect(Array.isArray(slice.milestones)).toBe(true);
+    expect(Array.isArray(slice.projectUpdates)).toBe(true);
+    expect(JSON.stringify(slice).length).toBeLessThan(100_000);
+    const sliceAgain = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/insights`, {
+      headers: { "if-none-match": projectInsights.headers.get("etag") ?? "" },
+    });
+    expect(sliceAgain.status).toBe(304);
+    expect((await dbCall("/api/projects/nope-not-real/insights")).status).toBe(404);
     const brief = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/brief`);
     const briefBody = (await brief.json()) as {
       project: { id: string; name: string };

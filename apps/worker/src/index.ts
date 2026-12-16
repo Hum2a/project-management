@@ -101,7 +101,7 @@ import {
 } from "./narratives.ts";
 import { isMonday, mondayOf } from "@pm/core";
 import { readFilter } from "./filter.ts";
-import { insights } from "./insights.ts";
+import { heatmap, insights, projectInsights } from "./insights.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, updateSavedView } from "./saved-views.ts";
 import { exportArchive } from "./archive.ts";
 import { boardInbox, createBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
@@ -415,6 +415,12 @@ app.get("/api/projects/:id", async (c) => {
   if (!detail) return c.json({ error: "not found" }, 404);
   return c.json(detail);
 });
+app.get("/api/projects/:id/insights", (c) =>
+  withDb(c, async (sql) => {
+    const data = await projectInsights(sql, c.req.param("id"), filterOf(c));
+    return data ?? { error: "not found" };
+  }),
+);
 app.get("/api/projects/:id/brief", (c) =>
   withDb(c, async (sql) => {
     const includeNarrative = (c.req.query("include") ?? "")
@@ -464,6 +470,7 @@ app.get("/api/projects/:id/agents", (c) =>
 app.get("/api/projects/:id/activity", (c) =>
   withProject(c, (sql, project) => projectActivity(sql, String(project.id), parsePage(c.req.query()))),
 );
+app.get("/api/heatmap", (c) => withDb(c, (sql) => heatmap(sql, filterOf(c))));
 app.get("/api/insights", (c) => withDb(c, (sql) => insights(sql, filterOf(c))));
 app.get("/api/blockers", (c) => {
   const parsed = parseBlockerFilters({ agent: c.req.query("agent"), project: c.req.query("project") });

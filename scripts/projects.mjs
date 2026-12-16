@@ -13,7 +13,7 @@
  *   node scripts/projects.mjs inbox muse           # board + pings + tickets
  *   node scripts/projects.mjs unread muse
  *   node scripts/projects.mjs agent muse stats|work|inbox|tickets|issues|board|pings|blockers|activity
- *   node scripts/projects.mjs project project-management stats|tickets|issues|blockers|milestones|updates|agents|activity|brief
+ *   node scripts/projects.mjs project project-management stats|insights|tickets|issues|blockers|milestones|updates|agents|activity|brief
  *   node scripts/projects.mjs tickets [--agent muse] [--status todo] [--q text] [--limit 20]
  *   node scripts/projects.mjs ticket PRJ-1 [context|relations|watchers|links|children|comments|activity]
  *   node scripts/projects.mjs ticket-create "Title" [--project x] [--priority high] [--status todo] [--body ...]
@@ -304,6 +304,7 @@ switch (command) {
     await call("GET", `/api/pending${qs(flags, ["repo", "state", "agent", "label"])}`);
     break;
   case "overview":
+  case "heatmap":
   case "flow":
   case "velocity":
   case "cycle-time":
@@ -352,7 +353,7 @@ Search      search "query" [--all] | ask "question"
 Ops         sync-status | sync-trigger [--source id] [--restart] | linear-capacity | linear-stats
             pulls [--stats] | ci [--stats] | pending | repos | sources
 Reference   labels | teams | users | milestones | cycles | documents | comments | saved-views | notifications
-Analytics   overview | flow | velocity | cycle-time | insights | activity | patterns | quality | meta
+Analytics   overview | heatmap | flow | velocity | cycle-time | insights | activity | patterns | quality | meta
 Raw         get|post|patch|delete /api/path [--data '{...}'] [--admin]
 
 Full reference: ${base}/api-docs · ${base}/api (index) · ${base}/llms.txt`;

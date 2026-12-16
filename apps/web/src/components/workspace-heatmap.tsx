@@ -1,10 +1,9 @@
 import { useNavigate } from "react-router";
-import { agentStreaks, completionHeatmap } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
 import { Heatmap } from "@/components/heatmap";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { agentLabel } from "@/lib/agents";
-import { useInsights } from "@/lib/insights";
+import { useHeatmap } from "@/lib/insights";
 
 function nextDay(date: string): string {
   const parsed = new Date(`${date}T00:00:00Z`);
@@ -13,11 +12,10 @@ function nextDay(date: string): string {
 }
 
 export function WorkspaceHeatmap() {
-  const { data } = useInsights();
+  const { data } = useHeatmap();
   const navigate = useNavigate();
   if (!data) return null;
-  const cells = completionHeatmap(data.issues);
-  const streaks = agentStreaks(data.issues, new Date());
+  const { cells, streaks } = data;
   return (
     <Card>
       <CardHeader>
