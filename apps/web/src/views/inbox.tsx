@@ -1,21 +1,40 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { CheckCheck, MessageSquareReply, RefreshCw } from "lucide-react";
+import { Ban, CheckCheck, ChevronDown, ChevronUp, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { AgentMark } from "@/components/agent-mark";
 import { FilterChip } from "@/components/filter-chip";
+import { ItemActions, useLocalItemState } from "@/components/item-actions";
+import { Markdown } from "@/components/markdown";
 import { Page } from "@/components/page";
+import { TicketContextCard, TicketRefChip } from "@/components/ticket-context";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { StatusDot, ToolbarCard } from "@/components/ui-kit";
-import { SignInPrompt, useWriteAuth, type WriteAuth } from "@/components/write-auth-context";
+import { SignInPrompt, useWriteAuth } from "@/components/write-auth-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { api, useApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
-import { filterInbox, replyTicketKey, type DeskResponse, type InboxItem } from "@/lib/desk";
+import type { DeskResponse } from "@/lib/desk";
 import { formatWhenTime } from "@/lib/format";
+import {
+  EMPTY_FILTERS,
+  filterInboxQol,
+  fixIssueHref,
+  groupAutoBlockerPings,
+  groupInbox,
+  isHidden,
+  isTypingTarget,
+  moveIndex,
+  needsDecision,
+  normalizeTicketRef,
+  parseBlockerMessage,
+  type GroupBy,
+  type QolFilters,
+  type QolInboxItem,
+} from "@/lib/qol";
 import { useRefresh } from "@/lib/refresh";
 
 const CHANNELS = [
@@ -27,33 +46,84 @@ const CHANNELS = [
   { value: "ticket", label: "Owner tickets" },
 ] as const;
 
+const GROUP_OPTIONS: [GroupBy, string][] = [
+  ["none", "No grouping"],
+  ["channel", "By channel"],
+  ["kind", "By kind"],
+  ["agent", "By sender"],
+  ["project", "By project"],
+  ["day", "By day"],
+];
+
 export function InboxPage() {
   const [params, setParams] = useSearchParams();
   const { data, error, loading } = useApi<DeskResponse>("/api/desk?agent=humza");
   const { refresh } = useRefresh();
   const auth = useWriteAuth();
   const [doneIds, setDoneIds] = useState<ReadonlySet<string>>(new Set());
+  const [localState, setLocalState] = useLocalItemState();
+  const [filters, setFilters] = useState<QolFilters>(EMPTY_FILTERS);
+  const [groupBy, setGroupBy] = useState<GroupBy>("none");
+  const [showHidden, setShowHidden] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(params.get("item"));
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [focusIndex, setFocusIndex] = useState(-1);
+  const [busy, setBusy] = useState(false);
+  const cardRefs = useRef(new Map<string, HTMLElement>());
 
   const channel = params.get("channel") ?? "all";
   const project = params.get("project") ?? "all";
   const age = params.get("age") ?? "all";
   const unreadOnly = params.get("unread") === "1";
 
+  const all = useMemo(() => (data?.inbox ?? []) as QolInboxItem[], [data]);
   const projects = useMemo(
-    () => [...new Set((data?.inbox ?? []).map((item) => item.projectName).filter((name): name is string => Boolean(name)))].sort(),
-    [data],
+    () => [...new Set(all.map((item) => item.projectName).filter((name): name is string => Boolean(name)))].sort(),
+    [all],
   );
-  const items = useMemo(
-    () =>
-      filterInbox(data?.inbox ?? [], {
-        channel,
-        project,
-        unreadOnly,
-        maxAgeDays: age === "all" ? null : Number(age),
-      }).filter((item) => !doneIds.has(item.id) || !unreadOnly),
-    [data, channel, project, age, unreadOnly, doneIds],
+  const senders = useMemo(
+    () => [...new Set(all.map((item) => item.from).filter((name): name is string => Boolean(name)))].sort(),
+    [all],
   );
-  const unreadCount = (data?.inbox ?? []).filter((item) => item.unread && !doneIds.has(item.id)).length;
+  const kinds = useMemo(
+    () => [...new Set(all.map((item) => item.kind).filter((name): name is string => Boolean(name)))].sort(),
+    [all],
+  );
+
+  const items = useMemo(() => {
+    const aged = all.filter((item) => {
+      if (age === "all") return true;
+      const at = item.createdAt ? Date.parse(item.createdAt) : Number.NaN;
+      return Number.isFinite(at) && Date.now() - at <= Number(age) * 86_400_000;
+    });
+    return filterInboxQol(aged, {
+      ...filters,
+      kind: filters.kind !== "all" ? filters.kind : channel,
+      project: filters.project !== "all" ? filters.project : project,
+      read: unreadOnly ? "unread" : filters.read,
+    }).filter(
+      (item) =>
+        (showHidden || item.id === expandedId || !isHidden(item, localState)) &&
+        (!doneIds.has(item.id) || !unreadOnly),
+    );
+  }, [all, age, filters, channel, project, unreadOnly, showHidden, expandedId, localState, doneIds]);
+
+  const groupedPings = useMemo(
+    () => groupAutoBlockerPings(items.map((item) => ({ ...item, message: item.body ?? "", ticket: item.ticketRef }))),
+    [items],
+  );
+  const autoIds = useMemo(() => new Set(groupedPings.autoBlocker.map((item) => item.id)), [groupedPings]);
+  const regular = useMemo(() => items.filter((item) => !autoIds.has(item.id)), [items, autoIds]);
+  const autoItems = useMemo(() => items.filter((item) => autoIds.has(item.id)), [items, autoIds]);
+  const groups = useMemo(() => groupInbox(regular, groupBy), [regular, groupBy]);
+  const flat = useMemo(
+    () => [...groups.flatMap((group) => group.items), ...(autoOpen ? autoItems : [])],
+    [groups, autoOpen, autoItems],
+  );
+  const unreadCount = all.filter((item) => item.unread && !doneIds.has(item.id) && !isHidden(item, localState)).length;
+  const hiddenCount = all.filter((item) => isHidden(item, localState)).length;
+  const decisionCount = items.filter((item) => needsDecision(item)).length;
 
   function setParam(key: string, value: string) {
     const next = new URLSearchParams(params);
@@ -72,6 +142,80 @@ export function InboxPage() {
     return query ? `/inbox?${query}` : "/inbox";
   }
 
+  function toggleExpand(id: string) {
+    setExpandedId((current) => {
+      const next = current === id ? null : id;
+      const nextParams = new URLSearchParams(params);
+      if (next) nextParams.set("item", next);
+      else nextParams.delete("item");
+      setParams(nextParams, { replace: true });
+      return next;
+    });
+  }
+
+  async function bulkMarkRead(targets: QolInboxItem[]) {
+    const pingIds = targets.map((item) => item.pingId).filter((id): id is string => Boolean(id));
+    const boardIds = targets.map((item) => item.boardId).filter((id): id is string => Boolean(id));
+    if (pingIds.length + boardIds.length === 0) {
+      toast.error("Nothing selected can be marked read (owner tickets clear when the ticket moves).");
+      return;
+    }
+    if (!auth.signedIn) {
+      toast.error("Sign in as Humza first so mark-read clears Humza's queue.");
+      auth.openSignIn();
+      return;
+    }
+    setBusy(true);
+    try {
+      if (pingIds.length) {
+        await api("/api/pings/read", { method: "POST", headers: auth.headers(), body: JSON.stringify({ ping_ids: pingIds }) });
+      }
+      if (boardIds.length) {
+        await api("/api/board/read", { method: "POST", headers: auth.headers(), body: JSON.stringify({ post_ids: boardIds }) });
+      }
+      setDoneIds((current) => new Set([...current, ...targets.map((item) => item.id)]));
+      setSelected(new Set());
+      toast.success(`Marked ${pingIds.length + boardIds.length} read`);
+      refresh();
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "Mark read failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;
+      if (event.key === "j" || event.key === "k") {
+        event.preventDefault();
+        setFocusIndex((current) => {
+          const next = moveIndex(current, event.key === "j" ? 1 : -1, flat.length);
+          const item = flat[next];
+          if (item) cardRefs.current.get(item.id)?.scrollIntoView({ block: "center" });
+          return next;
+        });
+      } else if (event.key === "e" && flat[focusIndex]) {
+        toggleExpand(flat[focusIndex].id);
+      } else if (event.key === "r" && flat[focusIndex]) {
+        const item = flat[focusIndex];
+        if (expandedId !== item.id) toggleExpand(item.id);
+        window.setTimeout(() => document.getElementById(`reply-${item.id}`)?.focus(), 80);
+      } else if (event.key === "x" && flat[focusIndex]) {
+        const id = flat[focusIndex].id;
+        setSelected((current) => {
+          const next = new Set(current);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flat, focusIndex, expandedId, params]);
+
   if (loading && !data) return <PageSkeleton />;
   if (error || !data) {
     return (
@@ -81,10 +225,39 @@ export function InboxPage() {
     );
   }
 
+  const renderItem = (item: QolInboxItem) => (
+    <InboxCard
+      key={item.id}
+      item={item}
+      handled={doneIds.has(item.id)}
+      expanded={expandedId === item.id}
+      focused={flat[focusIndex]?.id === item.id}
+      selected={selected.has(item.id)}
+      onToggleExpand={() => toggleExpand(item.id)}
+      onToggleSelect={() =>
+        setSelected((current) => {
+          const next = new Set(current);
+          if (next.has(item.id)) next.delete(item.id);
+          else next.add(item.id);
+          return next;
+        })
+      }
+      onHandled={() => {
+        setDoneIds((current) => new Set(current).add(item.id));
+        refresh();
+      }}
+      onLocalState={setLocalState}
+      cardRef={(element) => {
+        if (element) cardRefs.current.set(item.id, element);
+        else cardRefs.current.delete(item.id);
+      }}
+    />
+  );
+
   return (
     <Page
       title="Needs Humza"
-      description={`Pings, board posts, mentions, DMs and owner tickets in one queue. ${unreadCount} unread. Reply in place; replies stay passive where they can.`}
+      description={`Pings, board posts, mentions, DMs and owner tickets in one queue. ${unreadCount} unread${decisionCount ? ` · ${decisionCount} need a decision` : ""}. Keys: j/k move · e expand · r reply · x select.`}
       actions={
         <>
           <Button size="sm" variant="outline" onClick={refresh}>
@@ -109,19 +282,56 @@ export function InboxPage() {
               Unread only
             </FilterChip>
           </nav>
+          <label className="relative block">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              aria-label="Search inbox"
+              placeholder="Search title, body, ticket, sender…"
+              className="pl-9"
+              value={filters.query}
+              onChange={(event) => setFilters({ ...filters, query: event.target.value })}
+            />
+          </label>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            {kinds.length > 0 ? (
+              <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                Kind
+                <select aria-label="Kind" value={filters.kind} onChange={(event) => setFilters({ ...filters, kind: event.target.value })}>
+                  <option value="all">All kinds</option>
+                  {kinds.map((kind) => (
+                    <option key={kind} value={kind}>{kind}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              From
+              <select aria-label="From" value={filters.agent} onChange={(event) => setFilters({ ...filters, agent: event.target.value })}>
+                <option value="all">All senders</option>
+                {senders.map((sender) => (
+                  <option key={sender} value={sender}>{agentLabel(sender)}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               Project
               <select aria-label="Project" value={project} onChange={(event) => setParam("project", event.target.value)}>
                 <option value="all">All projects</option>
                 {projects.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
+                  <option key={name} value={name}>{name}</option>
                 ))}
               </select>
             </label>
-            <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              Priority
+              <select aria-label="Priority" value={filters.priority} onChange={(event) => setFilters({ ...filters, priority: event.target.value })}>
+                <option value="all">All priorities</option>
+                {["urgent", "high", "normal", "low"].map((priority) => (
+                  <option key={priority} value={priority}>{priority}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               Age
               <select aria-label="Age" value={age} onChange={(event) => setParam("age", event.target.value)}>
                 <option value="all">Any age</option>
@@ -130,9 +340,45 @@ export function InboxPage() {
                 <option value="30">Last 30 days</option>
               </select>
             </label>
+            <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              Group
+              <select aria-label="Group by" value={groupBy} onChange={(event) => setGroupBy(event.target.value as GroupBy)}>
+                {GROUP_OPTIONS.map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
             <Badge variant={unreadCount > 0 ? "default" : "outline"} className="tabular-nums sm:ml-auto">
               {unreadCount} unread
             </Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5">
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {items.length} shown{hiddenCount > 0 ? ` · ${hiddenCount} snoozed/archived` : ""}
+            </span>
+            {hiddenCount > 0 ? (
+              <Button size="sm" variant="ghost" onClick={() => setShowHidden((value) => !value)}>
+                {showHidden ? "Hide" : "Show"} snoozed/archived
+              </Button>
+            ) : null}
+            {selected.size > 0 ? (
+              <>
+                <span className="text-xs font-medium">{selected.size} selected</span>
+                <Button size="sm" disabled={busy} onClick={() => void bulkMarkRead(items.filter((item) => selected.has(item.id)))}>
+                  <CheckCheck className="size-3.5" /> Mark selected read
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
+              </>
+            ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              className="sm:ml-auto"
+              disabled={busy || items.every((item) => !item.unread || !(item.pingId || item.boardId))}
+              onClick={() => void bulkMarkRead(items.filter((item) => item.unread))}
+            >
+              <CheckCheck className="size-3.5" /> Mark all shown read
+            </Button>
           </div>
           <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2.5">
             <SignInPrompt action="reply and mark read" />
@@ -150,18 +396,44 @@ export function InboxPage() {
             description="Try clearing a filter, or enjoy inbox zero — new pings, mentions and owner tickets land in this queue."
           />
         ) : (
-          items.map((item) => (
-            <InboxCard
-              key={item.id}
-              item={item}
-              auth={auth}
-              handled={doneIds.has(item.id)}
-              onHandled={() => {
-                setDoneIds((current) => new Set(current).add(item.id));
-                refresh();
-              }}
-            />
-          ))
+          <>
+            {groups.map((group) => (
+              <section key={group.label || "all"} aria-label={group.label || undefined} className="flex flex-col gap-3">
+                {group.label ? (
+                  <h2 className="flex items-center gap-2 text-sm font-semibold capitalize">
+                    {group.label}
+                    <Badge variant={group.unread > 0 ? "default" : "outline"} className="tabular-nums">
+                      {group.items.length}{group.unread > 0 ? ` · ${group.unread} unread` : ""}
+                    </Badge>
+                  </h2>
+                ) : null}
+                {group.items.map(renderItem)}
+              </section>
+            ))}
+            {autoItems.length > 0 ? (
+              <section aria-label="Automatic blocker pings" className="flex flex-col gap-3 rounded-xl border border-dashed p-3">
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-wrap items-center gap-2 text-left"
+                  aria-expanded={autoOpen}
+                  onClick={() => setAutoOpen((value) => !value)}
+                >
+                  <Ban className="size-4 shrink-0 text-destructive" />
+                  <span className="text-sm font-semibold">
+                    {autoItems.length} automatic blocker ping{autoItems.length === 1 ? "" : "s"}
+                  </span>
+                  <Badge variant={groupedPings.unreadAuto > 0 ? "default" : "outline"} className="tabular-nums">
+                    {groupedPings.unreadAuto} unread
+                  </Badge>
+                  <span className="text-xs text-muted-foreground">
+                    holding up {groupedPings.downstreamCount} downstream ticket{groupedPings.downstreamCount === 1 ? "" : "s"}
+                  </span>
+                  {autoOpen ? <ChevronUp className="ml-auto size-4" /> : <ChevronDown className="ml-auto size-4" />}
+                </button>
+                {autoOpen ? autoItems.map(renderItem) : null}
+              </section>
+            ) : null}
+          </>
         )}
       </div>
     </Page>
@@ -170,97 +442,44 @@ export function InboxPage() {
 
 function InboxCard({
   item,
-  auth,
   handled,
+  expanded,
+  focused,
+  selected,
+  onToggleExpand,
+  onToggleSelect,
   onHandled,
+  onLocalState,
+  cardRef,
 }: {
-  item: InboxItem;
-  auth: WriteAuth;
+  item: QolInboxItem;
   handled: boolean;
+  expanded: boolean;
+  focused: boolean;
+  selected: boolean;
+  onToggleExpand: () => void;
+  onToggleSelect: () => void;
   onHandled: () => void;
+  onLocalState: (id: string, entry: { snoozedUntil?: string; archived?: boolean; at: string } | null) => void;
+  cardRef: (element: HTMLElement | null) => void;
 }) {
-  const [replyOpen, setReplyOpen] = useState(false);
-  const [reply, setReply] = useState("");
-  const [busy, setBusy] = useState(false);
-  const ticketKey = replyTicketKey(item);
-  const canMarkRead = Boolean(item.pingId || item.boardId);
-  const canReply = Boolean(ticketKey || item.channel === "ping" || item.channel === "dialog");
-
-  async function act(action: () => Promise<void>, done: string) {
-    if (!auth.signedIn) {
-      toast.error("Sign in to write first — one sign-in covers replies and mark-read.");
-      auth.openSignIn();
-      return;
-    }
-    setBusy(true);
-    try {
-      await action();
-      toast.success(done);
-      onHandled();
-    } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : "Action failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const markRead = () =>
-    act(async () => {
-      if (item.pingId) {
-        await api("/api/pings/read", { method: "POST", headers: auth.headers(), body: JSON.stringify({ ping_ids: [item.pingId] }) });
-      } else if (item.boardId) {
-        await api("/api/board/read", { method: "POST", headers: auth.headers(), body: JSON.stringify({ post_ids: [item.boardId] }) });
-      }
-    }, "Marked read");
-
-  const sendReply = () =>
-    act(async () => {
-      const body = reply.trim();
-      if (!body) throw new Error("Write a reply first.");
-      if (ticketKey) {
-        // Passive: a ticket comment, no new ping loop.
-        await api(`/api/tickets/${ticketKey}/comments`, {
-          method: "POST",
-          headers: auth.headers(),
-          body: JSON.stringify({ body }),
-        });
-      } else if (item.channel === "dialog" && item.from) {
-        await api("/api/dialog", {
-          method: "POST",
-          headers: auth.headers(),
-          body: JSON.stringify({ to: item.from, channel: "inbox", message: body, ticket: item.ticketRef ?? undefined }),
-        });
-      } else if (item.channel === "ping" && item.from) {
-        await api("/api/pings", {
-          method: "POST",
-          headers: auth.headers(),
-          body: JSON.stringify({
-            to: item.from,
-            kind: "heads-up",
-            message: body.slice(0, 500),
-            ticket: item.ticketRef ?? undefined,
-            replyTo: item.pingId ?? undefined,
-          }),
-        });
-      }
-      if (item.pingId) {
-        await api("/api/pings/read", { method: "POST", headers: auth.headers(), body: JSON.stringify({ ping_ids: [item.pingId] }) });
-      }
-      if (item.boardId) {
-        await api("/api/board/read", { method: "POST", headers: auth.headers(), body: JSON.stringify({ post_ids: [item.boardId] }) });
-      }
-      setReply("");
-      setReplyOpen(false);
-    }, ticketKey ? `Replied on ${ticketKey}` : "Reply sent");
+  const href = fixIssueHref(item.href, item.ticketRef);
+  const ref = normalizeTicketRef(item.ticketRef);
+  const blocker = parseBlockerMessage(item.body, item.ticketRef);
+  const decision = needsDecision(item);
+  const title =
+    blocker && item.channel === "ping"
+      ? `${blocker.blocker.key} is blocking ${blocker.downstream.map((entry) => entry.key).join(", ") || "downstream work"}`
+      : item.title.replace(/^linear:/i, "");
 
   return (
-    <Card className={item.unread && !handled ? "border-l-2 border-l-primary" : undefined}>
+    <Card ref={cardRef} className={`${item.unread && !handled ? "border-l-2 border-l-primary" : ""} ${focused ? "ring-2 ring-ring" : ""}`}>
       <CardHeader className="pb-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <input type="checkbox" aria-label={`Select ${item.title}`} checked={selected} onChange={onToggleSelect} className="size-4 shrink-0" />
           {item.unread && !handled ? <StatusDot tone="info" /> : null}
-          <Badge variant="secondary" className="capitalize">
-            {item.channel}
-          </Badge>
+          <Badge variant="secondary" className="capitalize">{item.kind ?? item.channel}</Badge>
+          {decision ? <Badge>Needs decision</Badge> : null}
           {item.from ? (
             <span className="inline-flex items-center gap-1.5 text-sm font-medium">
               <AgentMark agentKey={item.from} className="size-4 text-[8px]" />
@@ -273,46 +492,65 @@ function InboxCard({
             {formatWhenTime(item.createdAt)}
           </time>
         </div>
-        <Link to={item.href} className="min-w-0 text-sm font-medium break-words hover:underline">
-          {item.title}
+        <Link to={href} className="min-w-0 text-sm font-medium break-words hover:underline">
+          {title}
         </Link>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
-        {item.body ? <p className="min-w-0 text-sm leading-6 break-words whitespace-pre-wrap">{item.body}</p> : null}
-        <div className="flex flex-wrap items-center gap-2">
-          {canReply ? (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => setReplyOpen((open) => !open)}>
-              <MessageSquareReply className="size-3.5" />
-              {ticketKey ? `Reply on ${ticketKey}` : "Reply"}
-            </Button>
-          ) : null}
-          {canMarkRead && item.unread && !handled ? (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void markRead()}>
-              <CheckCheck className="size-3.5" />
-              Mark read
-            </Button>
-          ) : null}
-          <Button size="sm" variant="ghost" asChild>
-            <Link to={item.href}>Open</Link>
-          </Button>
-        </div>
-        {replyOpen ? (
-          <div className="flex flex-col gap-2">
-            <Textarea
-              aria-label={`Reply to ${item.title}`}
-              placeholder={ticketKey ? `Comment on ${ticketKey}…` : "Reply…"}
-              value={reply}
-              onChange={(event) => setReply(event.target.value)}
-              rows={3}
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" disabled={busy || !reply.trim()} onClick={() => void sendReply()}>
-                Send reply
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                {ticketKey ? "Posts a ticket comment; no ping loop." : "Sends one reply and marks this read."}
-              </span>
+        {item.body ? (
+          expanded ? (
+            <div className="min-w-0 break-words text-sm">
+              <Markdown value={item.body} />
             </div>
+          ) : (
+            <p className="line-clamp-3 min-w-0 text-sm leading-6 break-words whitespace-pre-wrap">{item.body}</p>
+          )
+        ) : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {item.ticketRef ? <TicketRefChip value={item.ticketRef} title={item.ticketTitle} /> : null}
+          {blocker?.downstream.map((entry) => <TicketRefChip key={entry.key} value={entry.raw} />)}
+          <span className="ml-auto flex gap-1">
+            <Button size="sm" variant="ghost" asChild>
+              <Link to={href}>Open</Link>
+            </Button>
+            <Button size="sm" variant="outline" aria-expanded={expanded} onClick={onToggleExpand}>
+              {expanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+              {expanded ? "Hide detail" : "Detail + actions"}
+            </Button>
+          </span>
+        </div>
+        {!expanded && decision ? (
+          <ItemActions
+            templatesOnly
+            itemId={item.id}
+            pingId={item.pingId}
+            boardId={item.boardId}
+            from={item.from}
+            ticketRef={item.ticketRef}
+            title={title}
+            body={item.body}
+            unread={item.unread && !handled}
+            decision={decision}
+            onHandled={onHandled}
+            onLocalState={onLocalState}
+          />
+        ) : null}
+        {expanded ? (
+          <div className="flex flex-col gap-3 border-t border-border/60 pt-3">
+            {ref && ref.source !== "url" && item.ticketRef ? <TicketContextCard value={item.ticketRef} /> : null}
+            <ItemActions
+              itemId={item.id}
+              pingId={item.pingId}
+              boardId={item.boardId}
+              from={item.from}
+              ticketRef={item.ticketRef}
+              title={title}
+              body={item.body}
+              unread={item.unread && !handled}
+              decision={decision}
+              onHandled={onHandled}
+              onLocalState={onLocalState}
+            />
           </div>
         ) : null}
       </CardContent>

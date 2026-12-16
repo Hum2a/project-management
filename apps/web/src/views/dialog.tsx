@@ -4,6 +4,7 @@ import { BOARD_AGENTS } from "@pm/core";
 import { ArrowRight } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { Page } from "@/components/page";
+import { TicketRefChip } from "@/components/ticket-context";
 import { ToolbarCard } from "@/components/ui-kit";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
@@ -194,11 +195,7 @@ export function DialogPage() {
                     <pre data-testid="dialog-body" className="m-0 min-w-0 whitespace-pre-wrap break-words font-sans text-sm leading-5">{message.message}</pre>
                     {message.ticket ? (
                       <div>
-                        {/^https?:\/\//i.test(message.ticket) ? (
-                          <a className="inline-flex rounded-full border bg-background px-2.5 py-0.5 text-xs hover:bg-accent" href={message.ticket} target="_blank" rel="noreferrer">{message.ticket}</a>
-                        ) : (
-                          <Link className="inline-flex rounded-full border bg-background px-2.5 py-0.5 font-mono text-xs font-medium hover:bg-accent" to={`/issues/${encodeURIComponent(message.ticket)}`}>{message.ticket}</Link>
-                        )}
+                        <TicketRefChip value={message.ticket} />
                       </div>
                     ) : null}
                   </article>

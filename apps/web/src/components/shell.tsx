@@ -51,6 +51,7 @@ import {
 } from "lucide-react";
 import { Kanban } from "@/components/animate-ui/icons/kanban";
 import { NotificationBell } from "@/components/notification-bell";
+import { NavBadge, useUnreadCounts } from "@/components/unread-badges";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
 import { useRefresh } from "@/lib/refresh";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
@@ -87,6 +88,7 @@ function DesktopShell() {
   const health = useApi<{ freshness?: string; lastError?: string | null; alerts?: { message: string }[] }>("/api/sync");
   const saved = useApi<{ views: SavedView[] }>(viewTick ? `/api/saved-views?t=${viewTick}` : "/api/saved-views");
   const meta = useApi<MetaResponse>("/api/meta");
+  const unreadCounts = useUnreadCounts();
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -190,6 +192,7 @@ function DesktopShell() {
                           <NavLink to={item.scoped ? withScope(item.to, params) : item.to} end={item.end}>
                             <item.icon className="size-4 shrink-0" />
                             <span>{item.label}</span>
+                            <NavBadge count={unreadCounts[item.to]} />
                           </NavLink>
                         </SidebarMenuButton>
                       </SidebarMenuItem>
@@ -269,6 +272,7 @@ function DesktopShell() {
                               <NavLink to={item.scoped ? withScope(item.to, params) : item.to} end={item.end}>
                                 <item.icon className="size-4 shrink-0" />
                                 <span>{item.label}</span>
+                                <NavBadge count={unreadCounts[item.to]} />
                               </NavLink>
                             </SidebarMenuButton>
                           </SidebarMenuItem>
