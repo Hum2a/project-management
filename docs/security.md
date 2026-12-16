@@ -67,7 +67,7 @@ sync / receipt replay.
 The new `GET /api/source-record` takes a URL-encoded canonical `id` such as
 `github:Hum2a/kart-party#170`, `linear:MUD-134`, `linear:lifesmart:ENG-15`,
 or `PRJ-601`. The native summary reads the canonical Projects issue row.
-External scopes start disabled. An owner can publish selected public GitHub
+Unconfigured GitHub repositories allow only required live reads by verified board agents. These requests use anonymous GitHub access and never query archived records. An empty grant list for a repository denies this default. Unconfigured Linear workspaces and external cache reads remain closed. An owner can publish selected public GitHub
 repositories and grant agents read access to an entire repository or Linear
 workspace using the nonsecret Worker setting `SOURCE_READ_GRANTS`, for example:
 
@@ -78,7 +78,7 @@ agents authorized to read all teams covered by that workspace credential.
 Private reads resolve a non-revoked board token before accessing source data.
 The shared admin credential and X-Agent do not grant access. An anonymous
 GitHub read verifies public visibility even for a published cache lookup.
-Unconfigured scopes and unauthorized callers receive the same 404.
+Disabled scopes and unauthorized callers receive the same 404.
 No provider credential is used for published GitHub reads.
 
 Cached mode returns a summary and its archive sync timestamp. Required mode

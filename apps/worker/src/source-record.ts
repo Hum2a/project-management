@@ -22,7 +22,13 @@ function matches(value: unknown, agent: string) {
 export async function sourceRecord(request: Request, env: Env, database: () => Sql, send = fetch) {
   const query = new URL(request.url).searchParams;
   const id = query.get("id") ?? "";
+  const mode = query.get("freshness") ?? "cached";
+  const includes = [...new Set(query.get("include")?.split(",") ?? [])];
+  if (!["cached", "required"].includes(mode) || includes.some(k => !sections.has(k))) {
+    return Response.json({ error: "invalid_request" }, { status: 400 });
+  }
   if (id === "lifesmart:engineering") {
+    if (includes.length) return Response.json({ error: "invalid_request" }, { status: 400 });
     const token = bearerToken(request.headers.get("authorization"));
     if (!env.LIFESMART_ENGINEERING_QUEUE || !token || token === env.ADMIN_TOKEN || token.length > 500) return denied();
     try {
@@ -39,10 +45,8 @@ export async function sourceRecord(request: Request, env: Env, database: () => S
   }
   const parsed = parseDisplayId(id);
   const native = /^PRJ-[1-9]\d{0,8}$/.test(id);
-  const mode = query.get("freshness") ?? "cached";
-  const includes = [...new Set(query.get("include")?.split(",") ?? [])];
-  if ((!native && !parsed) || id.length > 180 || !["cached", "required"].includes(mode)
-      || includes.some(k => !sections.has(k)) || parsed?.repo?.split("/").some(p => p === "." || p === "..")
+  if ((!native && !parsed) || id.length > 180
+      || parsed?.repo?.split("/").some(p => p === "." || p === "..")
       || (parsed?.repo && (!Number.isSafeInteger(parsed.number) || !parsed.number))) {
     return Response.json({ error: "invalid_request" }, { status: 400 });
   }
@@ -51,17 +55,20 @@ export async function sourceRecord(request: Request, env: Env, database: () => S
   const provider = native ? "projects" : repo ? "github" : "linear";
   const scope = repo ? `github:${repo}` : parsed?.workspace ? `linear:${parsed.workspace}` : provider;
   try {
-    const grants = JSON.parse(env.SOURCE_READ_GRANTS ?? "{}")?.[scope];
+    const policy = JSON.parse(env.SOURCE_READ_GRANTS ?? "{}");
+    if (!policy || typeof policy !== "object" || Array.isArray(policy)) return denied();
+    const publicLive = !!repo && mode === "required" && !Object.hasOwn(policy, scope);
+    const grants = policy[scope];
     const published = !!repo && matches(grants, "*");
     if (!native && (!published || mode === "required")) {
       const token = bearerToken(request.headers.get("authorization"));
-      if (!Array.isArray(grants) || !token || token === env.ADMIN_TOKEN || token.length > 500) return denied();
+      if ((!publicLive && !Array.isArray(grants)) || !token || token === env.ADMIN_TOKEN || token.length > 500) return denied();
       const agent = await findBoardTokenAgent(database(), await hashBoardToken(token));
-      if (!agent || (!published && !matches(grants, agent))) return denied();
+      if (!agent || (!publicLive && !published && !matches(grants, agent))) return denied();
     }
     const github = (path: string) => send(`https://api.github.com/repos/${repo}/${path}`, {
       redirect: "error", signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Projects", Accept: "application/vnd.github+json",
-        ...(!published && env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}) },
+        ...(!publicLive && !published && env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}) },
     });
     const linear = linearWorkspaceSpecs(env.LINEAR_WORKSPACES).find(s => s.id === scope);
     if (provider === "linear" && !linear?.urlKey) return denied();

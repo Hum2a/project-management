@@ -1159,7 +1159,7 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "POST /api/tickets/:key/watch": { ...ok("TicketWatchers", "Watchers after the change"), errors: TICKET_WRITE_ERRORS },
   "DELETE /api/tickets/:key/watch": { ...ok("TicketWatchers", "Watchers after the change"), errors: TICKET_WRITE_ERRORS },
 
-  "GET /api/source-record": { ...ok("SourceRead"), errors: { "404": "Absent or unauthorized", "429": "Rate limited", "503": "Source unavailable" } },
+  "GET /api/source-record": { ...ok("SourceRead"), errors: { "400": "Invalid canonical ID, freshness or include", "404": "Absent or unauthorized", "429": "Rate limited", "503": "Source unavailable" } },
   "GET /api/issues": etagged("IssueList", "One page of unified issues (page/pageSize, not offset)"),
   "GET /api/issues.csv": text("CSV download of the filtered issues", "csv"),
   "GET /api/issues/:id": { ...ok("IssueDetail"), errors: { "404": "Issue not found" } },

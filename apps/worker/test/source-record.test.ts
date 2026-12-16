@@ -122,3 +122,31 @@ it("rejects anonymous live requests and disabled engineering intake at the Worke
     expect(await response.json()).toEqual({ error: "not_found" });
   }
 });
+
+it("reads unconfigured GitHub live only with verified identity and anonymous upstream access", async () => {
+  const config = { ...env, SOURCE_READ_GRANTS: undefined };
+  const db = Object.assign(vi.fn().mockResolvedValue([{ agent: "dot" }]), { query: vi.fn() });
+  const send = vi.fn().mockResolvedValueOnce(Response.json({ ...issue, pull_request: null, html_url: link.replace("/pull/", "/issues/") }))
+    .mockResolvedValueOnce(new Response(null, { status: 404 }));
+  const run = (request: Request, policy: { SOURCE_READ_GRANTS?: string } = config) => sourceRecord(request, policy as never, () => db as never, send);
+  expect(await (await run(req())).json()).toMatchObject({ provider: "github", freshness: "live" });
+  expect((await run(req())).status).toBe(404);
+  for (const request of [req(undefined, ""), req(undefined, "freshness=required", ""), req("linear:lifesmart:ENG-1")]) {
+    expect((await run(request)).status).toBe(404);
+  }
+  for (const allowed of [[], ["muse"]]) {
+    expect((await run(req(), { ...env, SOURCE_READ_GRANTS: JSON.stringify({ [scope]: allowed }) })).status).toBe(404);
+  }
+  expect(send).toHaveBeenCalledTimes(2);
+  for (const [, init] of send.mock.calls) expect(new Headers(init.headers).has("authorization")).toBe(false);
+  expect(db.query).not.toHaveBeenCalled();
+});
+
+it("documents and returns a JSON error envelope for invalid source parameters", async () => {
+  const response = await worker.fetch(req("lifesmart:engineering", "freshness=invalid"), env as never);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ error: "invalid_request" });
+  const spec = await (await worker.fetch(new Request("https://projects.test/api/openapi.json"), env as never)).json();
+  expect(spec.paths["/api/source-record"].get.responses["400"].content["application/json"].schema)
+    .toEqual({ $ref: "#/components/schemas/Error" });
+});

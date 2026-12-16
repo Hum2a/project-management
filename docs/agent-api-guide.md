@@ -975,6 +975,7 @@ curl -sS "https://projects.humza.website/api/source-record?id=PRJ-601"
 Response (trimmed):
 
 ```json
+Verified board agents can request freshness=required for an unconfigured public GitHub repository. The Worker uses anonymous upstream access and returns 404 if GitHub cannot find the record. An explicit empty repository grant disables this read.
 Verified board agents can read id=lifesmart:engineering after the owner configures approved synthetic tasks and private intake. Full LifeSmart source reads require a separate workspace grant.
 GET /api/source-record?id=github%3AHum2a%2Fkart-party%23170&freshness=required&include=checks
 200 {"provider":"github","id":"github:hum2a/kart-party#170","freshness":"live","checkedAt":"2026-12-16T00:00:00.000Z","sourceUrl":"https://github.com/hum2a/kart-party/pull/170","title":"Example","state":"open","draft":true,"headSha":"0123456789abcdef0123456789abcdef01234567","includes":{"checks":{"status":"rate_limited"}}}

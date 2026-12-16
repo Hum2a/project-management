@@ -1347,6 +1347,13 @@ describe.skipIf(!enabled)("canonical PR reads against Postgres", () => {
         check_run: { conclusion: "success", pull_requests: [{ number: 170 }] } }, {}));
       await verify(draft);
     }
+    // Reproduce #185 exactly: the archived payload says true but the column is false.
+    await sql.query("UPDATE issues SET draft = false WHERE id = $1 AND raw->>'draft' = 'true'", [id]);
+    await verify(false);
+    const repair = await runGithubSlice({ token: "fixture", cursor: initialGithubCursor({ owner: "fixture", repo: repo.name }),
+      maxRequests: 1, fetchImpl: async () => Response.json([{ ...record, draft: true, pull_request: {} }]) });
+    await applyChangeSet(sql, repair.change);
+    await verify(true);
     const older = await runGithubSlice({ token: "fixture", cursor: initialGithubCursor({ owner: "fixture", repo: repo.name }),
       maxRequests: 1, fetchImpl: async () => Response.json([{ ...record, updated_at: "2026-10-14T00:00:00Z", draft: false, pull_request: {} }]) });
     await applyChangeSet(sql, older.change);
@@ -1354,5 +1361,10 @@ describe.skipIf(!enabled)("canonical PR reads against Postgres", () => {
     // Simulate a pre-fix row where a check cleared only the normalized column.
     await sql.query("UPDATE issues SET draft = NULL WHERE id = $1", [id]);
     await verify(true);
+    await applyChangeSet(sql, githubWebhookChange("pull_request", { repository: repo,
+      pull_request: { ...record, updated_at: "2026-10-16T00:00:00Z", draft: false } }, {}));
+    await applyChangeSet(sql, repair.change);
+    await verify(false);
+
   });
 });
