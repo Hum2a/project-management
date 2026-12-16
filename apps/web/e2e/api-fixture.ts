@@ -189,8 +189,35 @@ export async function fulfillApi(route: Route) {
       blocked: [],
     });
   }
+  if (path === "/api/whoami") {
+    const auth = route.request().headers()["authorization"] ?? "";
+    if (auth.includes("fixture-token")) {
+      return json(route, { authenticated: true, agent: "muse", login: "Hum2a", via: "github" });
+    }
+    return json(route, { authenticated: false, agent: null });
+  }
   if (path === "/api/issues") return json(route, apiBodies.issues);
-  if (path.startsWith("/api/issues/")) return json(route, apiBodies.issue);
+  if (path.startsWith("/api/issues/")) {
+    if (path.includes("PRJ-")) {
+      return json(route, {
+        ...apiBodies.issue,
+        id: "projects:PRJ-620",
+        identifier: "PRJ-620",
+        displayId: "PRJ-620",
+        title: "Fixture native ticket",
+        description: "## Acceptance\n- [ ] Quick actions work",
+        agentKey: "muse",
+        priority: 3,
+        native: {
+          key: "PRJ-620", number: 620, creatorAgent: "opencode", creatorLogin: null,
+          authVia: "board-token", status: "todo", origin: "api", originRepo: null,
+          originNumber: null, originUrl: null, labels: ["ui"], watchers: ["muse"],
+          parent: null, children: [],
+        },
+      });
+    }
+    return json(route, apiBodies.issue);
+  }
   if (path === "/api/meta") return json(route, apiBodies.meta);
   if (path === "/api/search") return json(route, apiBodies.search);
   if (path === "/api/search/all") {
@@ -414,6 +441,23 @@ export async function fulfillApi(route: Route) {
           ciStatus: "success",
           headBranch: "cursor/mobile-chart-layouts",
           mergeMs: 86_400_000,
+        },
+        {
+          id: "pull-2", displayId: "Hum2a/project-management#2", title: "Ready fixture PR",
+          stateName: "Open", draft: false, agentKey: "muse", projectName: "Ledger",
+          createdAt: "2026-12-14T12:00:00.000Z", updatedAt: "2026-12-15T12:00:00.000Z",
+          mergedAt: null, repo: "Hum2a/project-management",
+          url: "https://github.com/Hum2a/project-management/pull/2", ciStatus: "success",
+          headBranch: "muse/ready", mergeMs: null, author: "Hum2a",
+          linkedTicket: { key: "PRJ-624", title: "Review queue" },
+        },
+        {
+          id: "pull-3", displayId: "Hum2a/project-management#3", title: "Failing fixture PR",
+          stateName: "Open", draft: false, agentKey: "dot", projectName: "Ledger",
+          createdAt: "2026-12-13T12:00:00.000Z", updatedAt: "2026-12-15T12:00:00.000Z",
+          mergedAt: null, repo: "Hum2a/project-management",
+          url: "https://github.com/Hum2a/project-management/pull/3", ciStatus: "failure",
+          headBranch: "dot/failing", mergeMs: null, author: "Hum2a", linkedTicket: null,
         },
       ],
       weeks: [{ week: "2026-11-02", opened: 2, merged: 1 }],

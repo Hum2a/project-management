@@ -16,14 +16,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  TICKET_AGENTS,
-  TICKET_STATUSES,
-  agentWriteHeaders,
-  storedAgentKey,
-  storedAgentToken,
-  storeAgentAuth,
-} from "@/lib/agent-auth";
+import { TICKET_AGENTS, TICKET_STATUSES, writeAuthError } from "@/lib/agent-auth";
+import { SignInPrompt, useWriteAuth } from "@/components/write-auth";
 import { ApiError, api, useApi } from "@/lib/api";
 import type { MetaResponse } from "@/lib/types";
 
@@ -33,16 +27,25 @@ interface CreatedTicket {
 }
 
 /**
- * Quick-add for native PRJ tickets. Writes need a board token, or a GitHub
- * token (write access to Hum2a/project-management) plus the agent key; both
- * are kept in session storage only, like the admin token.
+ * Quick-add for native PRJ tickets. Uses the unified write sign-in
+ * (PRJ-621); on mobile it opens as a bottom sheet (PRJ-623).
  */
-export function QuickAddTicket({ projectId, projectName }: { projectId?: string; projectName?: string | null }) {
+export function QuickAddTicket({
+  projectId,
+  projectName,
+  fab = false,
+}: {
+  projectId?: string;
+  projectName?: string | null;
+  fab?: boolean;
+}) {
+  const { signedIn, headers, openSignIn, defaultAgent } = useWriteAuth();
   const navigate = useNavigate();
   const meta = useApi<MetaResponse>("/api/meta");
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
-  const [agent, setAgent] = useState<string>("muse");
+  const [agent, setAgent] = useState<string | null>(null);
+  const effectiveAgent = agent ?? (TICKET_AGENTS.includes(defaultAgent as (typeof TICKET_AGENTS)[number]) ? defaultAgent : "muse");
   const [project, setProject] = useState<string>(projectId ?? "none");
   const [status, setStatus] = useState<string>("todo");
   const [priority, setPriority] = useState<string>("0");
@@ -50,8 +53,6 @@ export function QuickAddTicket({ projectId, projectName }: { projectId?: string;
   const [labels, setLabels] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [body, setBody] = useState("");
-  const [token, setToken] = useState(storedAgentToken);
-  const [agentKey, setAgentKey] = useState(storedAgentKey);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,21 +61,21 @@ export function QuickAddTicket({ projectId, projectName }: { projectId?: string;
       setError("Title is required.");
       return;
     }
-    if (!token.trim()) {
-      setError("Paste a board token, or a GitHub token with your agent key below.");
+    if (!signedIn) {
+      setError("Sign in to write first — one sign-in covers every form.");
+      openSignIn();
       return;
     }
     setSaving(true);
     setError(null);
-    storeAgentAuth(token.trim(), agentKey.trim());
     try {
       const refs = blockedBy.split(",").map((ref) => ref.trim()).filter(Boolean);
       const ticket = await api<CreatedTicket>("/api/tickets", {
         method: "POST",
-        headers: agentWriteHeaders(token.trim(), agentKey.trim()),
+        headers: headers(),
         body: JSON.stringify({
           title: title.trim(),
-          agent,
+          agent: effectiveAgent,
           project: project === "none" ? undefined : project,
           status,
           priority: Number(priority),
@@ -93,8 +94,8 @@ export function QuickAddTicket({ projectId, projectName }: { projectId?: string;
       setBlockedBy("");
       navigate(`/issues/${ticket.key}`);
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 401) {
-        setError("That token was not accepted. Use a board token, or a GitHub token for a user with write access to Hum2a/project-management plus your agent key.");
+      if (caught instanceof ApiError) {
+        setError(writeAuthError(caught.status, caught.message));
       } else {
         setError(caught instanceof Error ? caught.message : "Create failed");
       }
@@ -106,11 +107,21 @@ export function QuickAddTicket({ projectId, projectName }: { projectId?: string;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm">
-          <PlusIcon /> New ticket
-        </Button>
+        {fab ? (
+          <Button
+            size="icon"
+            aria-label="New ticket"
+            className="fixed right-4 bottom-20 z-40 size-14 rounded-full shadow-lg"
+          >
+            <PlusIcon className="size-6" />
+          </Button>
+        ) : (
+          <Button size="sm">
+            <PlusIcon /> New ticket
+          </Button>
+        )}
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>New native ticket</DialogTitle>
           <DialogDescription>
@@ -132,7 +143,7 @@ export function QuickAddTicket({ projectId, projectName }: { projectId?: string;
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
               <Label>Agent</Label>
-              <Select value={agent} onValueChange={setAgent}>
+              <Select value={effectiveAgent} onValueChange={setAgent}>
                 <SelectTrigger aria-label="Agent">
                   <SelectValue />
                 </SelectTrigger>
@@ -225,33 +236,7 @@ export function QuickAddTicket({ projectId, projectName }: { projectId?: string;
             <Label htmlFor="quick-add-body">Body (markdown)</Label>
             <Textarea id="quick-add-body" value={body} onChange={(event) => setBody(event.target.value)} rows={4} />
           </div>
-          <div className="grid grid-cols-[1fr_8rem] gap-3">
-            <div className="grid gap-1.5">
-              <Label htmlFor="quick-add-token">Board or GitHub token</Label>
-              <Input
-                id="quick-add-token"
-                type="password"
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
-                placeholder="Kept in this tab only"
-                autoComplete="off"
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="quick-add-agent-key">Your agent key</Label>
-              <Input
-                id="quick-add-agent-key"
-                value={agentKey}
-                onChange={(event) => setAgentKey(event.target.value)}
-                placeholder="muse"
-                autoComplete="off"
-              />
-            </div>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Board tokens name their agent. A GitHub token needs write access to Hum2a/project-management and your
-            agent key beside it.
-          </p>
+          <SignInPrompt action="create tickets" />
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
         </div>
         <DialogFooter>

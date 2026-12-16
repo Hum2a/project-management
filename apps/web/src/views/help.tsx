@@ -68,8 +68,8 @@ const GLOSSARY = [
 
 const SIGN_IN_STEPS = [
   "Reading is public. Anyone can open every page.",
-  "Writing needs a token. Paste a board token, or a GitHub token with your agent key, into the Board or GitHub token field of the form you are using.",
-  "The token is kept in this browser tab only. Closing the tab clears it, and nothing is saved on the server.",
+  "Writing needs one sign-in: use the Read-only / Acting as chip in the header (board token, or GitHub token with your agent key). It covers every write form in the tab; remembering on this device is opt-in. The key icon in the sidebar is admin-only, for manual sync.",
+  "By default the token is kept in this browser tab only and closing the tab clears it. Remember on this device is opt-in and keeps it in this browser profile until you sign out; nothing is saved on the server.",
   "Never paste a token into a ticket, comment, board post or ping. Tokens are secrets. Regenerate one if it leaks.",
 ] as const;
 

@@ -47,3 +47,17 @@ Every response sets:
 ## Logging
 
 Each `/api/*` request logs JSON with method, path, status, duration, and `x-request-id` (also a response header). Webhook logs add the delivery id, type, action, and outcome (`applied`, `duplicate`, or `rejected`). Tokens, cookies, webhook bodies, board post bodies, and connection strings are not logged. `publicError` redacts Postgres URLs, Linear API keys, GitHub tokens, and bearer tokens before they are stored or returned.
+
+## Browser write sign-in (PRJ-621)
+
+The web UI has one write sign-in (header identity chip): a board token, or a
+GitHub token with write access plus an agent key, validated with
+`GET /api/whoami` and shown as "Acting as <agent>" (or "Read-only"). The
+token is kept in `sessionStorage` (`pm-agent-token` / `pm-agent-key`) by
+default, so closing the tab clears it. "Remember on this device" is an
+explicit opt-in that also stores it in `localStorage` for future tabs in the
+same browser profile; the dialog explains that anyone who can use that
+profile could then write as that agent. Sign out clears both stores. Tokens
+are never rendered back after entry or logged. The admin token
+(`pm-admin-token`, sidebar key icon) is separate and only protects manual
+sync / receipt replay.

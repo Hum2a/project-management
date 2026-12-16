@@ -256,7 +256,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   // ---- Blockers, PRs, CI, pending, repos ----------------------------------
   e("GET", "/api/blockers", "Operations", "Open blocker graph: root blockers, waiting tickets, blocked pings", "public", ["agent=Agent key", "project=Project id"]),
   e("GET", "/api/blockers/stats", "Operations", "Blocker counts by agent and project"),
-  e("GET", "/api/pulls", "Operations", "Pull request dashboard and merge metrics", "public", ["repo=owner/repo", "agent=Agent key", "state=open|merged|closed", "source=Source filter"]),
+  e("GET", "/api/pulls", "Operations", "Pull request dashboard and merge metrics; each pull includes repo, author, agent, CI status, review state, created/updated times and linkedTicket {key,title} for the review queue", "public", ["repo=owner/repo", "agent=Agent key", "state=open|merged|closed", "source=Source filter"]),
   e("GET", "/api/pulls/stats", "Operations", "PR totals by state, repo and agent"),
   e("GET", "/api/ci", "Operations", "Latest CI conclusion and pass-rate history per repo", "public", ["repo=owner/repo"]),
   e("GET", "/api/ci/stats", "Operations", "CI conclusion counts by repo"),
