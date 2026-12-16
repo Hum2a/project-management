@@ -200,14 +200,13 @@ test("native ticket editor saves fields, comments, archives and restores", async
   await expect(page.getByText("E2E comment edited")).toBeVisible();
 
   page.on("dialog", (dialog) => void dialog.accept());
-  page.on("response", (response) => {
-    if (response.url().includes("/comments/") || response.url().includes("/api/issues/")) {
-      console.log(`[e2e] ${response.request().method()} ${response.url()} -> ${response.status()}`);
-    }
-  });
   await page.getByRole("button", { name: "Delete comment" }).click();
   await expect(page.getByText("Comment deleted")).toBeVisible();
-  await expect(page.getByText("E2E comment edited")).toHaveCount(0);
+  // Soft-delete: the comment stays in the audit view struck through,
+  // but its edit/delete actions are gone. (This used to pass by racing
+  // the refetch; the PRJ-611 cache refetches deterministically.)
+  await expect(page.getByRole("button", { name: "Delete comment" })).toHaveCount(0);
+  await expect(page.getByText("E2E comment edited")).toBeVisible();
 
   await page.getByRole("button", { name: "Archive" }).click();
   await expect(page.getByText("Archived").first()).toBeVisible();
