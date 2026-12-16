@@ -725,6 +725,51 @@ export type AgentUnread = {
   unread: AgentUnreadCounts;
 };
 
+export type ChangeItem = {
+  /** Stable change id, <type>:<entityId>; cursor tie-breaker */
+  id: string;
+  type: "tickets" | "issues" | "comments" | "board" | "pings";
+  /** Soft deletes appear as deleted; status changes are updated with the new status */
+  action: "created" | "updated" | "deleted";
+  entityId: string;
+  /** Human key (PRJ-630, MUD-12, owner/repo#7) when one exists */
+  key: string | null;
+  title: string | null;
+  /** Current status/state after the change */
+  status: string | null;
+  /** Owning, author or recipient agent key, per type */
+  agent: string | null;
+  projectId: string | null;
+  /** Latest of created/updated/deleted; feed order is (changedAt, id) ascending */
+  changedAt: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  deletedAt: string | null;
+  url: string | null;
+  /** API path for the full record, when one exists */
+  fetch: string | null;
+  /** Small type-specific extras (comment snippet, ping sender/kind, ...) */
+  extra: {
+
+  };
+};
+
+export type ChangesFeed = {
+  changes: ChangeItem[];
+  /** Pass back as since on the next poll; echoed unchanged when nothing is new */
+  nextCursor: string;
+  /** True when another page is immediately available with nextCursor */
+  hasMore: boolean;
+  /** Window start actually used (ISO) */
+  since: string;
+  types: Array<"tickets" | "issues" | "comments" | "board" | "pings">;
+  agent: string | null;
+  project: string | null;
+  limit: number;
+  /** Minimum polite polling interval */
+  pollAfterSeconds: number;
+};
+
 export type AgentInbox = {
   agent: string;
   counts: {
@@ -1706,6 +1751,8 @@ export interface SchemaMap {
   DialogCreateResult: DialogCreateResult;
   AgentUnreadCounts: AgentUnreadCounts;
   AgentUnread: AgentUnread;
+  ChangeItem: ChangeItem;
+  ChangesFeed: ChangesFeed;
   AgentInbox: AgentInbox;
   AgentStats: AgentStats;
   AgentActivity: AgentActivity;

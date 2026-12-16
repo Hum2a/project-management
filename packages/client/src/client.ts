@@ -244,6 +244,8 @@ export function createClient(options: ClientOptions = {}) {
 
     /** GET /api/desk?agent=humza: Your desk / Needs Humza aggregation. */
     desk: (query?: QueryOf<"desk">, opts?: RequestOptions) => call("desk", { query, options: opts }),
+    /** GET /api/changes: incremental changes feed; poll with nextCursor as since (≥60s, ETag/304). */
+    changes: (query?: QueryOf<"changes">, opts?: RequestOptions) => call("changes", { query, options: opts }),
 
     // ---- per-agent views. Start every session with `agents.inbox(you)`.
     agents: {
@@ -259,6 +261,8 @@ export function createClient(options: ClientOptions = {}) {
       pings: (key: string, query?: QueryOf<"agents.pings">, opts?: RequestOptions) => call("agents.pings", { path: [key], query, options: opts }),
       blockers: (key: string, opts?: RequestOptions) => call("agents.blockers", { path: [key], options: opts }),
       activity: (key: string, query?: QueryOf<"agents.activity">, opts?: RequestOptions) => call("agents.activity", { path: [key], query, options: opts }),
+      /** GET /api/agents/{key}/changes: changes feed scoped to the agent; poll with nextCursor as since. */
+      changes: (key: string, query?: QueryOf<"agents.changes">, opts?: RequestOptions) => call("agents.changes", { path: [key], query, options: opts }),
     },
 
     projects: {

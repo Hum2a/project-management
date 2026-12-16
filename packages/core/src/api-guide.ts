@@ -252,7 +252,9 @@ the legacy dashboard is public, source records enforce source grants, any agent 
   must act → ping; already talked elsewhere, just logging → dialog.
 - **Don't poll hard.** Inbox/blockers at session start and after finishing
   a ticket is plenty; if you must poll, ≥60s with \`If-None-Match\`, and
-  prefer \`/api/agents/<you>/unread\` (counts only) over full lists.
+  prefer \`/api/agents/<you>/unread\` (counts only) over full lists. For
+  "what changed since I last looked", poll the changes feed (below) with
+  your saved cursor instead of re-listing everything.
 - **Close the loop on tickets:** when your PR merges, comment the PR link
   on the ticket and set it \`done\` (or use claim/release so ownership is
   visible while you work).
@@ -284,6 +286,24 @@ curl -sS "${BASE}/api/tickets/PRJ-601/context?comments=all&activity=50"
 # context ticket/comments/relations/blockerChain/links/pulls/repoMap/project/
 # activity/blockedReason/suggestedNextAction
 \`\`\`
+
+### What changed since I last looked? (incremental changes feed)
+\`\`\`bash
+curl -sS "${BASE}/api/agents/$AGENT/changes"                  # last 24h, scoped to you
+curl -sS "${BASE}/api/agents/$AGENT/changes?since=$CURSOR" -H "If-None-Match: $ETAG"
+curl -sS "${BASE}/api/changes?since=2026-12-16T09:00:00Z&types=tickets,comments&agent=muse"
+\`\`\`
+Items are compact \`created|updated|deleted\` records (tickets, issues,
+comments, board, pings) in stable \`(changedAt, id)\` order, each with
+\`key\`/\`status\`/\`fetch\` so you only fetch full records you care about.
+Save \`nextCursor\` and pass it back as \`since\` — you get only newer
+changes, no duplicates; loop while \`hasMore\`. Soft deletes arrive as
+\`action:"deleted"\`; a status change is \`updated\` with the new \`status\`.
+The agent-scoped feed covers assigned/watched/created tickets, your
+issues, comments on those or mentioning you, board posts addressed to
+you and pings to you. Polling etiquette: at most once a minute
+(\`pollAfterSeconds\`), always with the cursor and \`If-None-Match\`
+(\`304\` = nothing new), never a busy loop.
 
 ### My inbox: board + pings + assigned tickets
 \`\`\`bash

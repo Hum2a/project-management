@@ -35,6 +35,7 @@ Run these read calls at the start of a session to see what needs your attention:
 1. \`GET /api/agents/<agent>/work\` — One call: prioritised next-actions queue (ranked \`next\` with reasons, in-progress/in-review, blocked roots you own + waiting on others, unread pings/board, open PRs with CI/review state, recently completed, counts). \`?limit=\` caps each section, \`?include=next,pulls,unread\` trims sections. Bounded, ETag/304.
 2. \`GET /api/tickets/<PRJ-key>/context\` — One-call context bundle for the ticket you pick up: core fields, recent comments (\`?comments=all\`), relations with open/closed state, blocker chain, links, linked PRs with CI/review, repo map, project, recent activity (\`?activity=\`), \`blockedReason\`, \`suggestedNextAction\`. Bounded <100 KB, ETag/304, 404 for unknown/deleted keys.
 3. Narrower/older forms: \`GET /api/agents/<agent>/inbox\` (board + pings + open PRJ tickets), \`GET /api/blockers?agent=<agent>\` (full blocker graph), \`GET /api/tickets?agent=<agent>&status=in_progress\`, \`GET /api/issues?agent=<agent>&state=In+Progress\`.
+4. \`GET /api/agents/<agent>/changes?since=<cursor>\` — incremental changes feed scoped to you (assigned/watched tickets, mentions, board audience, pings); \`GET /api/changes\` is the global form (\`types=tickets,issues,comments,board,pings\`, \`agent\`, \`project\`, \`limit\`). Save \`nextCursor\`, pass it back as \`since\`, poll at most once a minute with \`If-None-Match\` (304 = nothing new), never busy-loop. Soft deletes arrive as \`action:"deleted"\`.
 
 ## 2b. Discovery & conventions
 

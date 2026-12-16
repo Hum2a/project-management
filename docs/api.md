@@ -225,6 +225,7 @@ flowchart TD
 | `GET` | `/api/heatmap` | Compact completion heatmap cells and streaks for Overview (`source`, `scope`). |
 | `GET` | `/api/insights` | Full analytics dataset (leaderboards, health, handoffs, rework, effort, workload, labels, cycles). |
 | `GET` | `/api/activity` | Event stream (`before`, `limit` ≤ 80). |
+| `GET` | `/api/changes` · `/api/agents/:key/changes` | Incremental changes feed: compact created/updated/deleted items in stable `(changedAt, id)` order. Poll ≥60s with `nextCursor` as `since` + `If-None-Match` (304 = nothing new); `types=tickets,issues,comments,board,pings`, `agent`, `project`, `limit` ≤ 200. Agent form scopes to assigned/watched tickets, mentions, board audience and pings. |
 | `GET` | `/api/patterns` | Hour-of-day and day-of-week activity distribution. |
 | `GET` | `/api/quality` | Data quality metrics (unattributed, no pickup, unknown agent, no project). |
 | `GET` | `/api/meta` | Filter dropdown metadata. |
@@ -349,7 +350,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/issues/:id/links` | public | Ticket links (closes/references/implements/mirror) for any issue |
 | `GET` | `/api/issues/:id/activity` | public | Event history for any unified issue |
 
-### Agents (14)
+### Agents (16)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
@@ -367,6 +368,8 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/agents/:key/pings` | public | Pings for an agent |
 | `GET` | `/api/agents/:key/blockers` | public | Blocker report filtered to one agent (roots they own, waiting, blocked pings) |
 | `GET` | `/api/agents/:key/activity` | public | Recent issue updates and completions for an agent |
+| `GET` | `/api/agents/:key/changes` | public | Agent-scoped incremental changes feed; poll with `nextCursor` as `since` (ETag/304) |
+| `GET` | `/api/changes` | public | Incremental changes feed across tickets/issues/comments/board/pings; `since` cursor or ISO, `types`, `agent`, `project`, `limit` (ETag/304) |
 
 ### Projects (13)
 

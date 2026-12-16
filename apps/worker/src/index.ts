@@ -21,6 +21,7 @@ import {
   parseMarkRead,
   parsePingCreate,
   parsePingListQuery,
+  parseChangesQuery,
   parseContextQuery,
   parseFieldset,
   parseUpdatedRange,
@@ -118,6 +119,7 @@ import { heatmap, insights, projectInsights } from "./insights.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, seedStarterViews, updateSavedView } from "./saved-views.ts";
 import { exportArchive } from "./archive.ts";
 import { boardInbox, createBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
+import { listChanges } from "./changes.ts";
 import { desk } from "./desk.ts";
 import { agentWork, ticketContext } from "./agent-work.ts";
 import { PingError, createPings, listBlockedPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
@@ -443,6 +445,16 @@ app.get("/api/agents/:key/blockers", (c) =>
 app.get("/api/agents/:key/activity", (c) =>
   withAgent(c, (sql, agent) => agentActivity(sql, agent, parsePage(c.req.query()))),
 );
+app.get("/api/agents/:key/changes", (c) => {
+  const agent = agentKeyOf(c);
+  if (!agent) return c.json({ error: "unknown agent" }, 404);
+  const parsed = parseChangesQuery({
+    since: c.req.query("since"), types: c.req.query("types"),
+    project: c.req.query("project"), limit: c.req.query("limit"),
+  });
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  return withDb(c, (sql) => listChanges(sql, { query: parsed.value, scopedAgent: agent }));
+});
 app.get("/api/velocity", (c) => withDb(c, (sql) => velocity(sql, readScope(c), c.req.query("unit") === "points" ? "points" : "issues")));
 app.get("/api/cycle-time", (c) => withDb(c, (sql) => cycleTime(sql, readScope(c))));
 app.get("/api/projects", (c) => withDb(c, (sql) => projects(sql, filterOf(c))));
@@ -1054,6 +1066,20 @@ app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, readScope(c), filterOf(
 app.get("/api/activity", (c) =>
   withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40), readScope(c), filterOf(c))),
 );
+app.get("/api/changes", (c) => {
+  const parsed = parseChangesQuery({
+    since: c.req.query("since"), types: c.req.query("types"), agent: c.req.query("agent"),
+    project: c.req.query("project"), limit: c.req.query("limit"),
+  });
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  if (parsed.value.agent && !boardAgentKey(parsed.value.agent)) {
+    return c.json({ error: "unknown agent" }, 400);
+  }
+  const query = parsed.value.agent
+    ? { ...parsed.value, agent: boardAgentKey(parsed.value.agent) }
+    : parsed.value;
+  return withDb(c, (sql) => listChanges(sql, { query, scopedAgent: null }));
+});
 app.get("/api/patterns", (c) => withDb(c, (sql) => patterns(sql, readScope(c), filterOf(c))));
 app.get("/api/quality", (c) => withDb(c, (sql) => dataQuality(sql)));
 app.get("/api/source-record", async (c) => {

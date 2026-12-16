@@ -205,6 +205,8 @@ export type {
   PingReceiptDraft,
   PingReceiptInput,
 } from "./pings.ts";
+export { CHANGE_TYPES, CHANGES_LIMITS, classifyChange, decodeChangeCursor, encodeChangeCursor, pageChanges, parseChangesQuery } from "./changes.ts";
+export type { ChangeAction, ChangeCursor, ChangeItem, ChangeType, ChangesPage, ChangesQuery, ChangesQueryResult } from "./changes.ts";
 export { DIALOG_DEFAULT_CHANNEL, DIALOG_LIMITS, parseDialogCreate, parseDialogListQuery } from "./dialog.ts";
 export type { DialogDraft, DialogListQuery } from "./dialog.ts";
 export { GITHUB_AUTH_REPO, decideAgentAuth, githubPermissionAllowsWrite } from "./github-auth.ts";
