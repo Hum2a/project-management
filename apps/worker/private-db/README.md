@@ -15,11 +15,13 @@ operator creates three login roles named `pm_runtime`, `pm_job` and `pm_import` 
 role memberships, superuser, create or bypass privileges. Set their passwords
 interactively with psql's password command. Keep the migration owner separate.
 
-Apply `001-auth.sql` then `002-spaces.sql`, `003-projections.sql`, `004-lifecycle.sql`, `005-project-moves.sql` and `006-archive.sql` once as the database owner with
+Apply `001-auth.sql` then `002-spaces.sql`, `003-projections.sql`, `004-lifecycle.sql`, `005-project-moves.sql`, `006-archive.sql` and `007-friends.sql` (invite-only site access and self-created workspaces; see [friends sign-in](../../../docs/friends-sign-in.md)) once as the database owner with
 `psql -X -v ON_ERROR_STOP=1 -1` and all files via `-f`. The first file is the
 compiled Better Auth 1.7.30 PostgreSQL migration with email OTP and API Key
 plugins. Check upstream schema changes when updating either pinned package.
 These files live outside the legacy migration runner by design.
+
+CI runs the same private suites with `node scripts/private-ci-db.mjs <loopback admin URL>`, which creates a throwaway database and one-run role passwords and applies every numbered file in order.
 
 The runner supplies PM_TEST_OPERATOR, PM_TEST_RUNTIME, PM_TEST_IMPORT and PM_TEST_JOB for pm_rehearsal plus a separate seeded public DATABASE_URL. Do not point these variables at a shared database.
 

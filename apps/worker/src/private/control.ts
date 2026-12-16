@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { Env } from "../env.ts";
 import type { Actor, Auth } from "./auth.ts";
 import { audit, Denied, field, identifier, noImport, permissions, tenant } from "./policy.ts";
 
@@ -12,7 +13,16 @@ export function email(value: unknown) {
   return address;
 }
 
-export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, company: string, op: string, input: Input) {
+// A space that is quarantined or holds verified snapshots cannot gain members.
+async function canExpand(db: pg.PoolClient, company: string, space: string) {
+  await noImport(db, company);
+  await tenant(db, company, space);
+  if ((await db.query("select 1 from recovery_policy where company=$1 and space=$2 and quarantined", [company, space])).rowCount) return false;
+  return !(await db.query("select 1 from import_sources where company=$1 and space=$2 and archive_root is not null limit 1",
+    [company, space])).rowCount;
+}
+
+export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, company: string, op: string, input: Input, env?: Env) {
   if (actor.key !== null) throw new Denied();
   const who = actor.id;
   if (op === "GET me") {
@@ -23,13 +33,19 @@ export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, compa
     return { who, accounts: accounts.rows, invitations: invites.rows };
   }
   if (op === "POST accept") {
-    const result = await db.query(`delete from invitations where id=$1 and email=$2 and expires>now() returning company,role`,
+    const result = await db.query(`delete from invitations where id=$1 and email=$2 and expires>now() returning company,role,space,access`,
       [identifier(input.invite),actor.email]);
     if (!result.rowCount) throw new Denied();
-    const { company: account, role } = result.rows[0];
+    const { company: account, role, space, access } = result.rows[0];
     await db.query("insert into people values($1,$2,$3)",[account,who,role]);
-    await audit(db,actor,account,null,"accept",who);
-    return { account };
+    // The invitation's space role applies only if that space can still take members.
+    let granted: string | null = null;
+    if (space && access && await canExpand(db, account, space)) {
+      await db.query("insert into memberships values($1,$2,$3,$4)",[account,space,who,access]);
+      granted = space;
+    }
+    await audit(db,actor,account,granted,"accept",who);
+    return { account, space: granted };
   }
   // Serialize changes to ownership, grants and rotation in each account.
   const { rows } = await db.query(`select p.role from companies c join people p on c.id=p.company
@@ -64,7 +80,7 @@ export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, compa
   }
   let target: string;
   let secret;
-  let scope = null;
+  let scope: string | null = null;
   switch (op) {
     case "POST spaces":
       target = (await db.query("insert into spaces(company,name) values($1,$2) returning id",[company,field(input.name)])).rows[0].id;
@@ -74,12 +90,26 @@ export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, compa
       const role = field(input.role);
       if (!["owner","member","admin"].includes(role) || (!owner && role !== "member")) throw new Denied(403);
       const address = email(input.email);
+      // Optional: one explicit space role, granted when the invitation is accepted.
+      const invitedSpace = input.space == null || input.space === "" ? null : identifier(input.space);
+      const access = invitedSpace ? field(input.access) : null;
+      if (invitedSpace) {
+        if (!["reader","editor","admin"].includes(access!)) throw new Denied(400);
+        if (access === "admin" && !owner) throw new Denied(403);
+        if (!(await permissions(db,actor,company,invitedSpace)).has("admin")) throw new Denied(403);
+        await preventExpansion(invitedSpace);
+        scope = invitedSpace;
+      }
       if ((await db.query(`select 1 from people p join "user" u on u.id=p.person
         where p.company=$1 and u.email=$2`,[company,address])).rowCount) throw new Denied(409);
       // Renew an expired invitation with a different ID. A stale link cannot accept it.
       await db.query("delete from invitations where company=$1 and email=$2 and expires<=now()",[company,address]);
-      target = (await db.query(`insert into invitations(company,email,role) values($1,$2,$3) returning id`,
-        [company,address,role])).rows[0].id;
+      target = (await db.query(`insert into invitations(company,email,role,space,access,invited_by) values($1,$2,$3,$4,$5,$6) returning id`,
+        [company,address,role,invitedSpace,access,who])).rows[0].id;
+      if (env?.PRIVATE_LINK_MAIL) {
+        const name = (await db.query("select name from companies where id=$1",[company])).rows[0].name;
+        await env.PRIVATE_LINK_MAIL.invite(address, name, env.PRIVATE_ORIGIN + "/spaces");
+      }
       break;
     }
     case "POST cancel":
