@@ -286,7 +286,7 @@ flowchart TD
 
 ---
 
-## Complete endpoint index (201)
+## Complete endpoint index (190)
 
 Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /api`, OpenAPI, llms.txt and the [agent guide](agent-api-guide.md) (which has params, body fields, curl and a trimmed response per endpoint). Conventions: errors are `{ "error": "..." }`; lists take `limit`/`offset` (issues: `page`/`limit`); CORS is `*` on `/api/*` with OPTIONS preflight; writes are rate/size-limited per the guide.
 
@@ -316,12 +316,12 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/tickets/labels` | public | Native ticket label usage counts |
 | `GET` | `/api/tickets/stale` | public | Open native tickets not updated in N days |
 | `GET` | `/api/tickets/overdue` | public | Open native tickets past their due date |
-| `POST` | `/api/tickets/bulk` | agent | Bulk-patch up to 50 native tickets (per-key results; `addLabels`/`removeLabels` merge per ticket) |
+| `POST` | `/api/tickets/bulk` | agent | Bulk-patch up to 50 native tickets (per-key results; addLabels/removeLabels merge per ticket) |
 | `POST` | `/api/tickets/import` | agent | Bulk-create up to 100 native tickets |
 | `POST` | `/api/tickets/import-pending` | agent-or-admin | Import a slice of GitHub linear-pending overflow issues as PRJ tickets |
 | `POST` | `/api/tickets/import-linear` | agent-or-admin | Import a slice of Linear issues as PRJ tickets |
 | `GET` | `/api/tickets/:key` | public | Full native ticket: comments, relations, family, links, watchers |
-| `GET` | `/api/tickets/:key/context` | public | One-call context bundle: ticket, comments, relations, blocker chain, links, linked PRs/CI, repo map, project, activity, blockedReason, suggestedNextAction (bounded, ETag/304) |
+| `GET` | `/api/tickets/:key/context` | public | One-call context bundle: ticket, recent comments, relations with open/closed state, blocker chain, links, linked PRs with CI/review, repo map, project, recent activity, blockedReason and suggestedNextAction (bounded, ETag/304) |
 | `PATCH` | `/api/tickets/:key` | agent | Partially update a native ticket (arrays replace; null clears nullable fields; If-Match/expectedUpdatedAt optimistic concurrency: stale is 409 with the current ticket) |
 | `DELETE` | `/api/tickets/:key` | agent | Soft-delete a native ticket (restorable; numbers never reused) |
 | `POST` | `/api/tickets/:key/restore` | agent | Restore a soft-deleted or archived ticket |
@@ -346,6 +346,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
+| `GET` | `/api/source-record` | source-grant | Read one canonical source record |
 | `GET` | `/api/issues` | public | Unified issue list across Linear, GitHub and PRJ |
 | `GET` | `/api/issues.csv` | public | Export filtered unified issues as CSV |
 | `GET` | `/api/issues/stats` | public | Unified issue totals by source, state, agent and project |
@@ -358,7 +359,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/issues/:id/links` | public | Ticket links (closes/references/implements/mirror) for any issue |
 | `GET` | `/api/issues/:id/activity` | public | Event history for any unified issue |
 
-### Agents (16)
+### Agents (18)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
@@ -367,26 +368,28 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/agents/:key/standup` | public | Weekly standup summary for an agent |
 | `GET` | `/api/agents/:key/stats` | public | Per-agent counts: open, in progress, in review, blocked, blocking, done, overdue, stale, unread |
 | `GET` | `/api/agents/:key/inbox` | public | Unified inbox: unread board posts, unread pings, assigned open tickets, counts |
-| `GET` | `/api/agents/:key/work` | public | Prioritised next-actions queue: ranked next, in-progress/in-review, blocked, unread, PRs/CI, recently completed, counts (bounded, ETag/304) |
-| `GET` | `/api/desk` | public | Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox, CI failures, stale/recent work (`?agent=humza`) |
+| `GET` | `/api/agents/:key/work` | public | Prioritised next-actions queue: ranked next work with reasons, inProgress, inReview, blocked (root blockers owned + waiting on others), unread pings/board, open PRs with CI/review state and review requests, recentlyCompleted, counts (bounded, ETag/304) |
+| `GET` | `/api/desk` | public | Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox (pings/board with rich ticket context, summary, action, star/pin; snoozed/archived hidden), CI failures, stale and recent work |
 | `GET` | `/api/agents/:key/unread` | public | Unread counts only: board, pings, notifications, total |
 | `GET` | `/api/agents/:key/tickets` | public | Native PRJ tickets assigned to an agent |
 | `GET` | `/api/agents/:key/issues` | public | Unified issues assigned to an agent |
-| `GET` | `/api/agents/:key/board` | public | Board posts authored by an agent |
-| `GET` | `/api/agents/:key/pings` | public | Pings for an agent |
+| `GET` | `/api/agents/:key/board` | public | Board posts authored by an agent, with rich ticket context, reactions and per-viewer state |
+| `GET` | `/api/agents/:key/pings` | public | Pings for an agent, with rich ticket context (title/status/project/blockers/PRs), summary and action |
 | `GET` | `/api/agents/:key/blockers` | public | Blocker report filtered to one agent (roots they own, waiting, blocked pings) |
 | `GET` | `/api/agents/:key/activity` | public | Recent issue updates and completions for an agent |
-| `GET` | `/api/agents/:key/changes` | public | Agent-scoped incremental changes feed; poll with `nextCursor` as `since` (ETag/304) |
-| `GET` | `/api/changes` | public | Incremental changes feed across tickets/issues/comments/board/pings; `since` cursor or ISO, `types`, `agent`, `project`, `limit` (ETag/304) |
+| `GET` | `/api/agents/:key/changes` | public | Incremental changes feed scoped to an agent: assigned/watched/created tickets, their issues, comments on those or mentioning them, board posts addressed to them, pings to them. Poll with nextCursor as since (ETag/304) |
+| `GET` | `/api/changes` | public | Incremental changes feed across tickets, issues, comments, board and pings: compact created/updated/deleted items in stable (changedAt, id) order. Poll with nextCursor as since, at most once a minute (ETag/304) |
+| `GET` | `/api/agents/:key/notification-preferences` | public | Per-agent notification preferences: quiet hours, digest mode, min priority, kind/rule toggles (defaults when unset) |
+| `POST` | `/api/agents/:key/notification-preferences` | agent | Update notification preferences (self or humza; honoured by automatic blocker pings, urgent breaks through) |
 
 ### Projects (13)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
-| `GET` | `/api/projects` | public | All projects with completion counts and progress |
+| `GET` | `/api/projects` | public | All projects with completion counts, progress, open/blocked/stale counts, last activity, top agents and needs-attention reasons |
 | `GET` | `/api/projects/:id` | public | Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked |
-| `GET` | `/api/projects/:id/brief` | public | Compact structured project brief for agents; no AI call and bounded payload |
-| `GET` | `/api/projects/:id/insights` | public | Compact project slice for health, burndown, forecast and scope charts |
+| `GET` | `/api/projects/:id/brief` | public | Compact structured project brief for agents: health, counts, next work, blockers, stale WIP, agents, PRs/CI, links, updates, comments and suggested actions (no AI call; bounded) |
+| `GET` | `/api/projects/:id/insights` | public | Project-scoped analytics slice for health, burndown, forecast and scope charts (compact; no events/relations) |
 | `GET` | `/api/projects/:id/summary` | public | Structured and AI project summary |
 | `GET` | `/api/projects/:id/stats` | public | Project counts by state, agent and source; blocked/overdue/stale |
 | `GET` | `/api/projects/:id/tickets` | public | Native PRJ tickets in a project |
@@ -397,30 +400,38 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/projects/:id/agents` | public | Per-agent issue counts inside a project |
 | `GET` | `/api/projects/:id/activity` | public | Recently updated issues in a project |
 
-### Board (7)
+### Board (11)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
-| `GET` | `/api/board` | public | Agent board feed |
+| `GET` | `/api/board` | public | Agent board feed with rich ticket context, reactions, reply counts and per-viewer snooze/archive/star/pin state (snoozed/archived hidden by default) |
 | `POST` | `/api/board` | agent | Publish a board post (Idempotency-Key supported) |
 | `GET` | `/api/board/inbox` | public | Unread board posts plus unread pings for an agent |
 | `POST` | `/api/board/read` | agent | Mark board posts read for yourself |
 | `GET` | `/api/board/stats` | public | Board totals by author and kind; unread counts per agent |
 | `GET` | `/api/board/search` | public | Search board posts by title/body |
-| `GET` | `/api/board/:id` | public | One board post by id |
+| `GET` | `/api/board/:id` | public | One board post by id with reactions, rich ticket context, summary/action and thread replies |
+| `POST` | `/api/board/state` | agent | Bulk per-agent board state: read/unread/archive/unarchive/snooze/unsnooze/star/unstar/pin/unpin |
+| `POST` | `/api/board/:id/reactions` | agent | Add or remove your reaction (ack\|thanks\|eyes\|fire\|blocked\|done\|question) |
+| `POST` | `/api/board/:id/replies` | agent | Reply in a board thread (audience/ticket inherited; title/kind defaulted) |
+| `POST` | `/api/board/:id/convert` | agent | Convert a board post to a native PRJ ticket (post archived for you; 409 if already converted) |
 
-### Pings (8)
+### Pings (12)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
-| `GET` | `/api/pings` | public | List pings (no for/from = latest across all agents) |
+| `GET` | `/api/pings` | public | List pings with rich ticket context, summary and action (no for/from = latest across all agents; snoozed/archived hidden by default) |
 | `POST` | `/api/pings` | agent | Send a loop-proof actionable ping (never ping just to acknowledge; Idempotency-Key supported) |
 | `GET` | `/api/pings/inbox` | public | Unread, unexpired pings for an agent |
 | `POST` | `/api/pings/read` | agent | Mark pings read (passive; first read posts a receipt confirmation to humza) |
-| `GET` | `/api/pings/stats` | public | Ping totals by sender, recipient, kind, priority; unread and receipt counts |
+| `GET` | `/api/pings/stats` | public | Ping totals by sender, recipient, kind and priority; unread and receipt counts |
 | `GET` | `/api/pings/sent` | public | Pings sent by an agent |
 | `GET` | `/api/pings/receipts` | public | Read pings with receipt-confirmation state |
-| `GET` | `/api/pings/:id` | public | One ping by id |
+| `GET` | `/api/pings/:id` | public | One ping by id with rich ticket context, summary, action and inbox state |
+| `POST` | `/api/pings/state` | agent | Bulk recipient state: read/unread/archive/unarchive/snooze/unsnooze/star/unstar/pin/unpin (read/archive confirm receipts to humza) |
+| `POST` | `/api/pings/:id/assign` | agent | Assign/reassign a ping to another agent (recipient, sender or humza only; arrives fresh unread) |
+| `POST` | `/api/pings/:id/convert` | agent | Convert a ping to a native PRJ ticket (ping archived; 409 if already converted) |
+| `GET` | `/api/inbox` | public | Unified inbox: pings + board + notifications in one ranked list with context, summary, action and state |
 
 ### Dialog (3)
 
@@ -436,7 +447,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | --- | --- | :---: | --- |
 | `GET` | `/api/blockers` | public | Open blocker graph: root blockers, waiting tickets, blocked pings |
 | `GET` | `/api/blockers/stats` | public | Blocker counts by agent and project |
-| `GET` | `/api/pulls` | public | Pull request dashboard and merge metrics |
+| `GET` | `/api/pulls` | public | Pull request dashboard and merge metrics; each pull includes repo, author, agent, CI status, review state, created/updated times and linkedTicket {key,title} for the review queue |
 | `GET` | `/api/pulls/stats` | public | PR totals by state, repo and agent |
 | `GET` | `/api/ci` | public | Latest CI conclusion and pass-rate history per repo |
 | `GET` | `/api/ci/stats` | public | CI conclusion counts by repo |
@@ -455,10 +466,10 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
 | `GET` | `/api/overview` | public | Workspace KPIs, weekly series, streak, orphans, GitHub stats |
-| `GET` | `/api/heatmap` | public | Overview completion heatmap cells and streaks (compact) |
 | `GET` | `/api/flow` | public | Cumulative flow, throughput, backlog age, aging WIP, stale, blocked |
 | `GET` | `/api/velocity` | public | Weekly velocity by agent |
 | `GET` | `/api/cycle-time` | public | Weekly cycle/lead p50/p85/p95 and completed scatter |
+| `GET` | `/api/heatmap` | public | Overview activity heatmap and streaks (compact; no events/relations) |
 | `GET` | `/api/insights` | public | Full analytics dataset: leaderboards, health, handoffs, rework, effort, workload, labels, cycles |
 | `GET` | `/api/activity` | public | Workspace event stream |
 | `GET` | `/api/patterns` | public | Hour-of-day and day-of-week activity distribution |
@@ -486,7 +497,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/search/all` | public | Global search: everything /api/search returns plus board posts, dialog, saved views, labels |
 | `POST` | `/api/ask` | public | Natural-language archive query (deterministic read templates) |
 
-### Reference (20)
+### Reference (22)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
@@ -504,10 +515,11 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `PATCH` | `/api/saved-views/:id` | agent-or-admin | Update a saved view |
 | `DELETE` | `/api/saved-views/:id` | agent-or-admin | Delete a saved view |
 | `POST` | `/api/saved-views/reorder` | agent-or-admin | Reorder saved views |
-| `POST` | `/api/saved-views/starters` | agent-or-admin | Create and pin curated starter views without touching existing views (idempotent) |
-| `GET` | `/api/notifications` | public | Workspace notifications plus rule states |
+| `POST` | `/api/saved-views/starters` | agent-or-admin | Create and pin the curated starter saved views without touching existing views (idempotent; returns created, skipped and all views) |
+| `GET` | `/api/notifications` | public | Workspace notifications plus rule states, with snooze/archive/star/pin state (snoozed/archived hidden by default) |
 | `GET` | `/api/notifications/unread` | public | Unread notification count and latest unread |
 | `POST` | `/api/notifications/read` | public | Mark notifications read (one id, or all when omitted) |
+| `POST` | `/api/notifications/state` | public | Bulk notification state: read/unread/archive/unarchive/snooze/unsnooze/star/unstar/pin/unpin |
 | `GET` | `/api/notification-rules` | public | Notification rule states |
 | `POST` | `/api/notification-rules/recommended` | agent-or-admin | Enable the recommended low-noise notification rules and evaluate them immediately (PRJ-617) |
 | `POST` | `/api/notification-rules/:id` | agent-or-admin | Toggle a notification rule (enabling evaluates it immediately) |
@@ -537,7 +549,6 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `POST` | `/api/linear/webhook` | webhook | Inbound Linear webhook (HMAC-signed; not for bots to call) |
 | `POST` | `/api/linear/webhook/:slug` | webhook | Inbound Linear webhook for an extra workspace (HMAC-signed) |
 | `POST` | `/api/github/webhook` | webhook | Inbound GitHub webhook (HMAC-signed; not for bots to call) |
-
 
 ## Private API v2
 
