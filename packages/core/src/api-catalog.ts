@@ -251,14 +251,14 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/agents/:key/blockers", "Agents", "Blocker report filtered to one agent (roots they own, waiting, blocked pings)"),
   e("GET", "/api/agents/:key/activity", "Agents", "Recent issue updates and completions for an agent", "public", PAGE),
   e("GET", "/api/agents/:key/changes", "Agents", "Incremental changes feed scoped to an agent: assigned/watched/created tickets, their issues, comments on those or mentioning them, board posts addressed to them, pings to them. Poll with nextCursor as since (ETag/304)", "public", [
-    "since=ISO timestamp or opaque cursor from nextCursor (default: last 24h)",
+    "since=ISO timestamp or opaque cursor from nextCursor (default: last ~24h)",
     "types=Comma-separated: tickets,issues,comments,board,pings (default all)",
     "project=Project id, slug or name (board/pings excluded when set)",
     "limit=Page size (default 50, max 200)",
     "header:If-None-Match=ETag from the previous poll: 304 when nothing changed",
   ]),
   e("GET", "/api/changes", "Agents", "Incremental changes feed across tickets, issues, comments, board and pings: compact created/updated/deleted items in stable (changedAt, id) order. Poll with nextCursor as since, at most once a minute (ETag/304)", "public", [
-    "since=ISO timestamp or opaque cursor from nextCursor (default: last 24h)",
+    "since=ISO timestamp or opaque cursor from nextCursor (default: last ~24h)",
     "types=Comma-separated: tickets,issues,comments,board,pings (default all)",
     "agent=Agent key filter",
     "project=Project id, slug or name (board/pings excluded when set)",

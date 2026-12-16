@@ -1518,7 +1518,7 @@ Incremental changes feed scoped to an agent: assigned/watched/created tickets, t
 
 - **Auth:** Public (no token)
 - **Path params:** `key`
-- **Query:** `since` (ISO timestamp or opaque cursor from nextCursor (default: last 24h)); `types` (Comma-separated: tickets,issues,comments,board,pings (default all)); `project` (Project id, slug or name (board/pings excluded when set)); `limit` (Page size (default 50, max 200))
+- **Query:** `since` (ISO timestamp or opaque cursor from nextCursor (default: last ~24h)); `types` (Comma-separated: tickets,issues,comments,board,pings (default all)); `project` (Project id, slug or name (board/pings excluded when set)); `limit` (Page size (default 50, max 200))
 
 ```bash
 curl -sS "https://projects.humza.website/api/agents/muse/changes"
@@ -1535,7 +1535,7 @@ Response (trimmed):
 Incremental changes feed across tickets, issues, comments, board and pings: compact created/updated/deleted items in stable (changedAt, id) order. Poll with nextCursor as since, at most once a minute (ETag/304).
 
 - **Auth:** Public (no token)
-- **Query:** `since` (ISO timestamp or opaque cursor from nextCursor (default: last 24h)); `types` (Comma-separated: tickets,issues,comments,board,pings (default all)); `agent` (Agent key filter); `project` (Project id, slug or name (board/pings excluded when set)); `limit` (Page size (default 50, max 200))
+- **Query:** `since` (ISO timestamp or opaque cursor from nextCursor (default: last ~24h)); `types` (Comma-separated: tickets,issues,comments,board,pings (default all)); `agent` (Agent key filter); `project` (Project id, slug or name (board/pings excluded when set)); `limit` (Page size (default 50, max 200))
 
 ```bash
 curl -sS "https://projects.humza.website/api/changes"
