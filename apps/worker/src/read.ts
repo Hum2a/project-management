@@ -1,6 +1,7 @@
 import { draftColumn } from "./draft.ts";
 import {
   agentKeysMatching,
+  applyFieldset,
   briefCiState,
   bucketDurations,
   buildBlockersReport,
@@ -13,6 +14,7 @@ import {
   likePattern,
   completionStreak,
   DEFAULT_TIME_ZONE,
+  fieldsetEcho,
   isPullRequestUrl,
   issueFilterSql,
   issuesToCsv,
@@ -33,6 +35,7 @@ import {
   type BlockersReport,
   type InsightIssue,
   type InsightProject,
+  type ParsedFieldset,
   type ResolvedScope,
 } from "@pm/core";
 import { agentSql, timeSql } from "./analytics.ts";
@@ -1271,9 +1274,11 @@ export interface IssueQuery {
   nopickup?: string;
   unknownagent?: string;
   noproject?: string;
+  updatedSince?: string;
+  updatedBefore?: string;
 }
 
-export async function issueList(sql: Sql, query: IssueQuery) {
+export async function issueList(sql: Sql, query: IssueQuery, fieldset?: ParsedFieldset) {
   const filter = issueFilterSql(query);
   const limit = issuePageSize(query);
   const offset = (filter.page - 1) * limit;
@@ -1284,7 +1289,10 @@ export async function issueList(sql: Sql, query: IssueQuery) {
     page: filter.page,
     pageSize: limit,
     total: num(counts[0]?.total),
-    issues: rows.map((row) => issueItem(row)),
+    ...fieldsetEcho(fieldset),
+    ...(query.updatedSince ? { updatedSince: query.updatedSince } : {}),
+    ...(query.updatedBefore ? { updatedBefore: query.updatedBefore } : {}),
+    issues: applyFieldset(rows.map((row) => issueItem(row)), fieldset),
   };
 }
 
@@ -1674,7 +1682,7 @@ function bindWhere(parts: string[], params: unknown[], clause: string, value: un
   parts.push(clause.replace("?", `$${params.length}`));
 }
 
-export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: string; state?: string; source?: string; scope?: string }) {
+export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: string; state?: string; source?: string; scope?: string }, fieldset?: ParsedFieldset) {
   const filter = readFilter(query);
   const where = ["COALESCE(i.kind, 'issue') = 'pull_request'", "i.deleted_at IS NULL"];
   const params: unknown[] = [];
@@ -1738,8 +1746,7 @@ export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: st
     ),
   ]);
   const size = sizes[0] ?? {};
-  return {
-    pulls: rows.map((row) => ({
+  const pulls = rows.map((row) => ({
       id: String(row.id),
       displayId: text(row.display_id),
       identifier: text(row.identifier),
@@ -1765,7 +1772,15 @@ export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: st
       reviewState: text(row.review_state),
       headBranch: text(row.head_branch),
       mergeMs: row.merged_at && row.created_at ? new Date(String(row.merged_at)).getTime() - new Date(String(row.created_at)).getTime() : null,
-    })),
+  }));
+  // view=compact also drops the dashboard aggregates; fields= alone only
+  // shapes the pull items and keeps them.
+  if (fieldset?.view === "compact") {
+    return { pulls: applyFieldset(pulls, fieldset), ...fieldsetEcho(fieldset) };
+  }
+  return {
+    pulls: applyFieldset(pulls, fieldset),
+    ...fieldsetEcho(fieldset),
     weeks: weeks.map((row) => ({ week: day(row.week) ?? "", opened: num(row.opened), merged: num(row.merged) })),
     medianMergeMs: median(medians.map((row) => num(row.ms)).filter((value) => value > 0)),
     sizes: [
@@ -1776,7 +1791,7 @@ export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: st
   };
 }
 
-export async function ciReport(sql: Sql, query: { repo?: string }) {
+export async function ciReport(sql: Sql, query: { repo?: string }, fieldset?: ParsedFieldset) {
   const params: unknown[] = [];
   const repoSql = query.repo ? (params.push(query.repo), `WHERE repo = $1`) : "";
   const latest = await sql.query(
@@ -1794,14 +1809,20 @@ export async function ciReport(sql: Sql, query: { repo?: string }) {
      ORDER BY 1, 2`,
     params,
   );
+  const repos = latest.map((row) => ({
+    repo: text(row.repo) ?? "",
+    ref: text(row.ref),
+    sha: text(row.sha),
+    conclusion: text(row.conclusion) ?? "unknown",
+    recordedAt: text(row.recorded_at),
+  }));
+  // view=compact drops the weekly history; fields= alone keeps it.
+  if (fieldset?.view === "compact") {
+    return { repos: applyFieldset(repos, fieldset), ...fieldsetEcho(fieldset) };
+  }
   return {
-    repos: latest.map((row) => ({
-      repo: text(row.repo) ?? "",
-      ref: text(row.ref),
-      sha: text(row.sha),
-      conclusion: text(row.conclusion) ?? "unknown",
-      recordedAt: text(row.recorded_at),
-    })),
+    repos: applyFieldset(repos, fieldset),
+    ...fieldsetEcho(fieldset),
     weeks: weeks.map((row) => ({
       week: day(row.week) ?? "",
       repo: text(row.repo) ?? "",
@@ -1811,7 +1832,7 @@ export async function ciReport(sql: Sql, query: { repo?: string }) {
   };
 }
 
-export async function pendingIssues(sql: Sql, query: { repo?: string; state?: string; agent?: string; label?: string }) {
+export async function pendingIssues(sql: Sql, query: { repo?: string; state?: string; agent?: string; label?: string }, fieldset?: ParsedFieldset) {
   const where = ["TRUE"];
   const params: unknown[] = [];
   if (query.repo) bindWhere(where, params, "p.repo = ?", query.repo);
@@ -1831,7 +1852,8 @@ export async function pendingIssues(sql: Sql, query: { repo?: string; state?: st
   return {
     refreshedAt: text(refreshed[0]?.synced_at),
     total: num(refreshed[0]?.total),
-    issues: rows.map((row) => ({
+    ...fieldsetEcho(fieldset),
+    issues: applyFieldset(rows.map((row) => ({
       repo: text(row.repo) ?? "",
       number: num(row.number),
       title: text(row.title),
@@ -1842,7 +1864,7 @@ export async function pendingIssues(sql: Sql, query: { repo?: string; state?: st
       labels: Array.isArray(row.labels) ? row.labels.map(String) : [],
       agentKey: text(row.agent_key),
       prjKey: row.prj_number == null ? null : `PRJ-${num(row.prj_number)}`,
-    })),
+    })), fieldset),
   };
 }
 

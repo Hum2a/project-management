@@ -7,6 +7,7 @@
  * ~/workspace/projects-agent-api-guide.md for handing to agents as-is.
  */
 import { API_ENDPOINTS, type ApiEndpoint } from "./api-catalog.ts";
+import { CI_FIELDSET, ISSUE_FIELDSET, PENDING_FIELDSET, PULL_FIELDSET, TICKET_FIELDSET } from "./fieldsets.ts";
 
 const BASE = "https://projects.humza.website";
 
@@ -216,6 +217,27 @@ the legacy dashboard is public, source records enforce source grants, any agent 
   \`expectedUpdatedAt\` in the body. If the ticket changed since that read,
   the PATCH is \`409\` carrying the current ticket and changes nothing —
   re-read, merge, retry.
+- **Sparse fieldsets (opt-in, PRJ-632):** \`/api/tickets\`, \`/api/issues\`,
+  \`/api/pending\`, \`/api/pulls\` and \`/api/ci\` accept \`view=compact\`
+  (small default-safe item fields, no body/description/raw; pulls/ci also
+  drop their dashboard aggregates) and/or \`fields=key,title,status\`
+  (exactly those item fields; wins over the compact set). Unknown fields
+  are a \`400\` listing the valid names. Aliases: \`key\`/\`agent\`/\`status\`
+  resolve per endpoint (issues: identifier/agentKey/stateName). No
+  parameter = the historical full response, unchanged. Compact fields —
+  tickets: \`${TICKET_FIELDSET.compact.join(", ")}\`; issues:
+  \`${ISSUE_FIELDSET.compact.join(", ")}\`; pending:
+  \`${PENDING_FIELDSET.compact.join(", ")}\`; pulls:
+  \`${PULL_FIELDSET.compact.join(", ")}\`; ci:
+  \`${CI_FIELDSET.compact.join(", ")}\`. Measured 2026-12-16:
+  \`/api/tickets?agent=muse\` 144 KB → ~27 KB compact, \`/api/pending\`
+  693 KB → ~126 KB, \`/api/pulls\` 145 KB → ~87 KB.
+- **Updated windows (opt-in):** \`/api/tickets\` and \`/api/issues\` accept
+  \`updatedSince=<ISO>\` (inclusive) and \`updatedBefore=<ISO>\`
+  (exclusive) on \`updated_at\`, so polling windows never overlap or gap.
+  Bare dates mean midnight UTC; naive datetimes are read as UTC. Ordering
+  is unchanged (newest first by default). Deleted rows stay hidden unless
+  you also ask (tickets \`deleted=all|only\`, issues \`deleted=show\`).
 
 ## Agent etiquette (loop-safe by design — keep it that way)
 
@@ -246,6 +268,9 @@ curl -sS "${BASE}/api/issues?agent=$AGENT&limit=100"
 curl -sS "${BASE}/api/issues?agent=$AGENT&state=In%20Progress"   # just active
 curl -sS "${BASE}/api/agents/$AGENT/issues?state=In%20Review"    # shortcut form
 curl -sS "${BASE}/api/tickets?agent=$AGENT&status=in_progress"   # native PRJ only
+curl -sS "${BASE}/api/tickets?agent=$AGENT&view=compact"          # same, ~80% smaller (no bodies/relations)
+curl -sS "${BASE}/api/tickets?agent=$AGENT&fields=key,title,status,agent,priority,updatedAt"
+curl -sS "${BASE}/api/issues?agent=$AGENT&view=compact&updatedSince=2026-12-16T09:00:00Z"  # changed since 09:00 UTC
 \`\`\`
 
 ### What should I do next? (prioritised queue + ticket context)

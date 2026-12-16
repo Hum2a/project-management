@@ -1,6 +1,8 @@
 import {
   TICKET_STATE,
+  applyFieldset,
   canonicalAgentKey,
+  fieldsetEcho,
   updatedAtMatches,
   csvCell,
   parseTicketKey,
@@ -11,6 +13,7 @@ import {
   ticketLabels,
   ticketMentions,
   ticketPriorityLabel,
+  type ParsedFieldset,
   type TicketDraft,
   type TicketLink,
   type TicketListQuery,
@@ -324,7 +327,7 @@ const TICKET_SORT_SQL: Record<TicketListQuery["sort"], string> = {
   title: "lower(i.title)",
 };
 
-export async function listTickets(sql: Sql, query: TicketListQuery) {
+export async function listTickets(sql: Sql, query: TicketListQuery, fieldset?: ParsedFieldset) {
   const where: string[] = [];
   const params: unknown[] = [];
   const bind = (value: unknown) => {
@@ -356,6 +359,10 @@ export async function listTickets(sql: Sql, query: TicketListQuery) {
   else if (query.archived === "only") where.push("i.archived_at IS NOT NULL");
   if (query.deleted === "hide") where.push("i.deleted_at IS NULL");
   else if (query.deleted === "only") where.push("i.deleted_at IS NOT NULL");
+  // PRJ-632: since inclusive, before exclusive; deleted visibility above is
+  // untouched, so tombstones need deleted=all|only to appear in a window.
+  if (query.updatedSince) where.push(`i.updated_at >= ${bind(query.updatedSince)}::timestamptz`);
+  if (query.updatedBefore) where.push(`i.updated_at < ${bind(query.updatedBefore)}::timestamptz`);
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const direction = query.order === "asc" ? "ASC" : "DESC";
   const orderSql = `ORDER BY ${TICKET_SORT_SQL[query.sort]} ${direction} NULLS LAST, n.number DESC`;
@@ -369,15 +376,26 @@ export async function listTickets(sql: Sql, query: TicketListQuery) {
       params,
     ),
   ]);
-  const tickets = await attachParents(sql, await attachLinks(sql, await attachRelations(sql, rows.map(mapTicket))));
+  // A sparse fieldset that names no relation/link/parent field skips those
+  // attach queries entirely, not just the bytes.
+  const wanted = fieldset?.fields ? new Set(fieldset.fields) : null;
+  let tickets = rows.map(mapTicket);
+  if (!wanted || ["blockedBy", "blocks", "related", "duplicateOf", "duplicates"].some((f) => wanted.has(f))) {
+    tickets = await attachRelations(sql, tickets);
+  }
+  if (!wanted || wanted.has("links")) tickets = await attachLinks(sql, tickets);
+  if (!wanted || wanted.has("parent")) tickets = await attachParents(sql, tickets);
   return {
-    tickets,
+    tickets: applyFieldset(tickets, fieldset),
     total: num(counts[0]?.total),
+    ...fieldsetEcho(fieldset),
     filters: {
       agent: query.agent, project: query.project, status: query.status, blocked: query.blocked,
       q: query.q, label: query.label, creator: query.creator, watcher: query.watcher,
       priority: query.priority, overdue: query.overdue, archived: query.archived,
       deleted: query.deleted, sort: query.sort, order: query.order,
+      ...(query.updatedSince ? { updatedSince: query.updatedSince } : {}),
+      ...(query.updatedBefore ? { updatedBefore: query.updatedBefore } : {}),
     },
   };
 }

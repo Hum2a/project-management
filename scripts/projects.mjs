@@ -15,6 +15,9 @@
  *   node scripts/projects.mjs agent muse stats|work|inbox|tickets|issues|board|pings|blockers|activity
  *   node scripts/projects.mjs project project-management stats|insights|tickets|issues|blockers|milestones|updates|agents|activity|brief
  *   node scripts/projects.mjs tickets [--agent muse] [--status todo] [--q text] [--limit 20]
+ *   node scripts/projects.mjs tickets --agent muse --view compact   # no bodies/relations, ~80% smaller
+ *   node scripts/projects.mjs tickets --fields key,title,status,agent,priority,updatedAt
+ *   node scripts/projects.mjs issues --agent muse --view compact --updatedSince 2026-12-16T09:00:00Z
  *   node scripts/projects.mjs ticket PRJ-1 [context|relations|watchers|links|children|comments|activity]
  *   node scripts/projects.mjs ticket-create "Title" [--project x] [--priority high] [--status todo] [--body ...]
  *   node scripts/projects.mjs ticket-claim PRJ-1 | ticket-release PRJ-1 | ticket-status PRJ-1 done
@@ -180,7 +183,7 @@ switch (command) {
     await call("GET", "/api/projects");
     break;
   case "tickets":
-    await call("GET", `/api/tickets${qs(flags, ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset"])}`);
+    await call("GET", `/api/tickets${qs(flags, ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "view", "fields", "updatedSince", "updatedBefore"])}`);
     break;
   case "ticket": {
     if (!a) usage();
@@ -216,7 +219,7 @@ switch (command) {
     await call("POST", `/api/tickets/${encodeURIComponent(a)}/comments`, { body: positional.slice(1).join(" ") });
     break;
   case "issues":
-    await call("GET", `/api/issues${qs(flags, ["q", "source", "agent", "project", "state", "label", "priority", "blocked", "stale", "sort", "dir", "page", "limit"])}`);
+    await call("GET", `/api/issues${qs(flags, ["q", "source", "agent", "project", "state", "label", "priority", "blocked", "stale", "sort", "dir", "page", "limit", "view", "fields", "updatedSince", "updatedBefore"])}`);
     break;
   case "issue":
     if (!a) usage();
@@ -304,13 +307,13 @@ switch (command) {
     await call("POST", "/api/saved-views/starters", {});
     break;
   case "pulls":
-    await call("GET", `/api/pulls${flags.stats ? "/stats" : qs(flags, ["repo", "agent", "state"])}`);
+    await call("GET", `/api/pulls${flags.stats ? "/stats" : qs(flags, ["repo", "agent", "state", "view", "fields"])}`);
     break;
   case "ci":
-    await call("GET", `/api/ci${flags.stats ? "/stats" : qs(flags, ["repo"])}`);
+    await call("GET", `/api/ci${flags.stats ? "/stats" : qs(flags, ["repo", "view", "fields"])}`);
     break;
   case "pending":
-    await call("GET", `/api/pending${qs(flags, ["repo", "state", "agent", "label"])}`);
+    await call("GET", `/api/pending${qs(flags, ["repo", "state", "agent", "label", "view", "fields"])}`);
     break;
   case "overview":
   case "heatmap":

@@ -22,6 +22,13 @@ import {
   parsePingCreate,
   parsePingListQuery,
   parseContextQuery,
+  parseFieldset,
+  parseUpdatedRange,
+  CI_FIELDSET,
+  ISSUE_FIELDSET,
+  PENDING_FIELDSET,
+  PULL_FIELDSET,
+  TICKET_FIELDSET,
   parseWorkQuery,
   parsePingMarkRead,
   PING_LIMITS,
@@ -694,6 +701,8 @@ const ticketListQueryOf = (
       overdue: c.req.query("overdue"),
       archived: c.req.query("archived"),
       deleted: c.req.query("deleted"),
+      updatedSince: c.req.query("updatedSince"),
+      updatedBefore: c.req.query("updatedBefore"),
       sort: c.req.query("sort"),
       order: c.req.query("order"),
       limit: c.req.query("limit"),
@@ -702,10 +711,18 @@ const ticketListQueryOf = (
     maxLimit,
   );
 
+/** Sparse fieldset for a list route (PRJ-632): fields= / view=compact. */
+const fieldsetOf = (
+  c: { req: { query: (name: string) => string | undefined } },
+  spec: Parameters<typeof parseFieldset>[1],
+) => parseFieldset({ fields: c.req.query("fields"), view: c.req.query("view") }, spec);
+
 app.get("/api/tickets", (c) => {
   const parsed = ticketListQueryOf(c);
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
-  return withDb(c, (sql) => listTickets(sql, parsed.value));
+  const fieldset = fieldsetOf(c, TICKET_FIELDSET);
+  if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
+  return withDb(c, (sql) => listTickets(sql, parsed.value, fieldset.value));
 });
 app.get("/api/tickets/export", async (c) => {
   const format = (c.req.query("format") ?? "json").toLowerCase();
@@ -1049,7 +1066,21 @@ app.get("/api/source-record", async (c) => {
   response.headers.set("cache-control", "private, no-store");
   return response;
 });
-app.get("/api/issues", (c) => withDb(c, (sql) => issueList(sql, c.req.query())));
+app.get("/api/issues", (c) => {
+  const fieldset = fieldsetOf(c, ISSUE_FIELDSET);
+  if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
+  const updated = parseUpdatedRange({
+    updatedSince: c.req.query("updatedSince"),
+    updatedBefore: c.req.query("updatedBefore"),
+  });
+  if (!updated.ok) return c.json({ error: updated.error }, updated.status);
+  const query = {
+    ...c.req.query(),
+    ...(updated.value.updatedSince ? { updatedSince: updated.value.updatedSince } : {}),
+    ...(updated.value.updatedBefore ? { updatedBefore: updated.value.updatedBefore } : {}),
+  };
+  return withDb(c, (sql) => issueList(sql, query, fieldset.value));
+});
 app.get("/api/archive.jsonl", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
@@ -1081,9 +1112,21 @@ app.get("/api/issues.csv", async (c) => {
     return c.json({ error: publicError(error) }, 500);
   }
 });
-app.get("/api/pulls", (c) => withDb(c, (sql) => pullDashboard(sql, c.req.query())));
-app.get("/api/ci", (c) => withDb(c, (sql) => ciReport(sql, c.req.query())));
-app.get("/api/pending", (c) => withDb(c, (sql) => pendingIssues(sql, c.req.query())));
+app.get("/api/pulls", (c) => {
+  const fieldset = fieldsetOf(c, PULL_FIELDSET);
+  if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
+  return withDb(c, (sql) => pullDashboard(sql, c.req.query(), fieldset.value));
+});
+app.get("/api/ci", (c) => {
+  const fieldset = fieldsetOf(c, CI_FIELDSET);
+  if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
+  return withDb(c, (sql) => ciReport(sql, c.req.query(), fieldset.value));
+});
+app.get("/api/pending", (c) => {
+  const fieldset = fieldsetOf(c, PENDING_FIELDSET);
+  if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
+  return withDb(c, (sql) => pendingIssues(sql, c.req.query(), fieldset.value));
+});
 app.get("/api/repo-maps", (c) => withDb(c, (sql) => repoMaps(sql)));
 app.post("/api/repo-maps", async (c) => {
   if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);

@@ -53,6 +53,27 @@ describe("ticket deep links and sync retry", () => {
     }
   });
 
+  it("rejects unknown sparse-fieldset fields and bad updated windows before touching the DB (PRJ-632)", async () => {
+    for (const path of [
+      "/api/tickets?fields=key,nope",
+      "/api/issues?fields=body",
+      "/api/pending?fields=raw",
+      "/api/pulls?view=tiny",
+      "/api/ci?fields=weeks",
+      "/api/tickets?updatedSince=yesterday",
+      "/api/issues?updatedSince=2026-12-17&updatedBefore=2026-12-16",
+    ]) {
+      const response = await call(path);
+      expect(response.status, path).toBe(400);
+      const body = await response.json() as { error: string };
+      expect(body.error.length, path).toBeGreaterThan(10);
+    }
+    const unknown = await call("/api/tickets?fields=key,nope");
+    const unknownBody = await unknown.json() as { error: string };
+    expect(unknownBody.error).toContain('unknown field "nope"');
+    expect(unknownBody.error).toContain("updatedAt");
+  });
+
   it("rejects a blocker agent filter that is not a key", async () => {
     const response = await call("/api/blockers?agent=bad%20key");
     expect(response.status).toBe(400);
