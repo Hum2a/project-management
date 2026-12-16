@@ -2,7 +2,11 @@ import type pg from "pg";
 import type { Actor } from "./auth.ts";
 
 export class Denied extends Error {
-  constructor(public status = 404) { super("denied"); }
+  readonly status: number;
+  constructor(status = 404) {
+    super("denied");
+    this.status = status;
+  }
 }
 
 export const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
