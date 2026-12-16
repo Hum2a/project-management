@@ -1,4 +1,5 @@
 import { KNOWN_AGENTS, canonicalAgentKey } from "./agents.ts";
+import { parseInboxSort, parseInboxState, type InboxSort, type InboxState } from "./inbox.ts";
 import { sha256Hex } from "./ai.ts";
 
 /**
@@ -42,6 +43,10 @@ export interface BoardPostDraft {
   links: string[];
   audience: BoardAudience;
   expiresAt: string | null;
+  /** Thread reply parent post id, or null for a top-level post. */
+  parentId?: string | null;
+  /** Optional ticket ref for rich context enrichment. */
+  ticket?: string | null;
 }
 
 export interface BoardListQuery {
@@ -51,6 +56,14 @@ export interface BoardListQuery {
   unread: boolean;
   since: string | null;
   limit: number;
+  q?: string | null;
+  ticket?: string | null;
+  parentId?: string | null;
+  /** true = thread replies only, false = top-level only, null = both. */
+  replies?: boolean | null;
+  state?: InboxState;
+  sort?: InboxSort;
+  context?: boolean;
 }
 
 export interface BoardPostView {
@@ -145,6 +158,21 @@ export function parseBoardPost(input: unknown, tokenAgent: string): BoardResult<
   const expiresAt = parseExpires(record.expiresAt ?? record.expires_at);
   if (!expiresAt.ok) return expiresAt;
 
+  const parentRaw = record.parentId ?? record.parent_id;
+  let parentId: string | null = null;
+  if (parentRaw != null && parentRaw !== "") {
+    if (typeof parentRaw !== "string" || !POST_ID.test(parentRaw)) return { ok: false, status: 400, error: "invalid parentId" };
+    parentId = parentRaw;
+  }
+  const ticketRaw = record.ticket ?? record.ticketRef;
+  let ticket: string | null = null;
+  if (ticketRaw != null && ticketRaw !== "") {
+    if (typeof ticketRaw !== "string" || ticketRaw.trim().length > 400 || !LINK_ID.test(ticketRaw.trim())) {
+      return { ok: false, status: 400, error: "invalid ticket" };
+    }
+    ticket = ticketRaw.trim();
+  }
+
   return {
     ok: true,
     value: {
@@ -155,6 +183,8 @@ export function parseBoardPost(input: unknown, tokenAgent: string): BoardResult<
       links: links.value,
       audience: audience.value,
       expiresAt: expiresAt.value,
+      parentId,
+      ticket,
     },
   };
 }
@@ -166,6 +196,13 @@ export function parseBoardListQuery(input: {
   since?: string | null;
   kind?: string | null;
   limit?: string | null;
+  q?: string | null;
+  ticket?: string | null;
+  parentId?: string | null;
+  replies?: string | null;
+  state?: string | null;
+  sort?: string | null;
+  context?: string | null;
 }): BoardResult<BoardListQuery> {
   const authorRaw = input.agent?.trim() ?? "";
   const author = authorRaw ? boardAgentKey(authorRaw) : null;
@@ -199,9 +236,36 @@ export function parseBoardListQuery(input: {
     if (limit < 1) return { ok: false, status: 400, error: "invalid limit" };
   }
 
+  const parentRaw = input.parentId?.trim() ?? "";
+  if (parentRaw && !POST_ID.test(parentRaw)) return { ok: false, status: 400, error: "invalid parentId" };
+  const repliesRaw = input.replies?.trim() ?? "";
+  if (repliesRaw && !["0", "1", "true", "false"].includes(repliesRaw)) {
+    return { ok: false, status: 400, error: "invalid replies" };
+  }
+  const state = parseInboxState(input.state);
+  if (!state.ok) return state;
+  if ((state.value === "unread" || state.value === "read" || state.value === "snoozed" ||
+      state.value === "archived" || state.value === "starred" || state.value === "pinned") && !viewer) {
+    return { ok: false, status: 400, error: `state=${state.value} requires for` };
+  }
+  const sort = parseInboxSort(input.sort);
+  if (!sort.ok) return sort;
+  const contextRaw = input.context?.trim() ?? "";
+  if (contextRaw && !["0", "1", "true", "false"].includes(contextRaw)) {
+    return { ok: false, status: 400, error: "invalid context" };
+  }
   return {
     ok: true,
-    value: { author, viewer, kind: kindRaw ? (kindRaw as BoardKind) : null, unread, since, limit },
+    value: {
+      author, viewer, kind: kindRaw ? (kindRaw as BoardKind) : null, unread, since, limit,
+      q: input.q?.trim().slice(0, 200) || null,
+      ticket: input.ticket?.trim().slice(0, 400) || null,
+      parentId: parentRaw || null,
+      replies: repliesRaw ? repliesRaw === "1" || repliesRaw === "true" : null,
+      state: unread && state.value === "active" ? "unread" : state.value,
+      sort: sort.value,
+      context: contextRaw !== "0" && contextRaw !== "false",
+    },
   };
 }
 

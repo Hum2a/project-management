@@ -258,12 +258,24 @@ describe("automatic blocker pings", () => {
     ...overrides,
   });
 
-  it("builds a short message naming the blocker and blocked tickets", () => {
+  it("builds a rich message with titles, action and link (PRJ-698)", () => {
     const message = blockerPingMessage(target());
-    expect(message).toContain("Your ticket PRJ-10 is blocking 2 open tickets: PRJ-11, PRJ-12");
-    expect(message).toContain("Unblocking it clears work");
-    expect(message.length).toBeLessThanOrEqual(PING_LIMITS.message);
-    expect(blockerPingMessage(target({ blocked: [{ id: "a", key: "PRJ-99", title: null }] }))).toContain("1 open ticket: PRJ-99");
+    expect(message).toContain("Action needed: your ticket PRJ-10 “Fix the migration” is blocking 2 open tickets");
+    expect(message).toContain("PRJ-11 “Release”");
+    expect(message).toContain("PRJ-12 “Deploy”");
+    expect(message).toContain("Finish, close or reassign PRJ-10");
+    expect(message).toContain("https://projects.humza.website/issues/PRJ-10");
+    expect(message.length).toBeLessThanOrEqual(PING_LIMITS.autoMessage);
+    const single = blockerPingMessage(target({
+      blockerKey: "linear:ADE-66", blockerDisplayId: "linear:ADE-66",
+      blockerTitle: "Store accounts", blockerStatus: "Todo", blockerProject: "freeparkingfinder",
+      blocked: [{ id: "b", key: "linear:ADE-70", title: "Field test", agent: "dot", status: "Todo" }],
+    }));
+    // Proper keys, never raw display ids; who is waiting is named.
+    expect(single).toContain("ADE-66 “Store accounts” (Todo · freeparkingfinder)");
+    expect(single).toContain("ADE-70 “Field test” (waiting: dot · Todo)");
+    expect(single).not.toContain("linear:ADE-66 is blocking");
+    expect(single).toContain("/issues/linear%3AADE-66");
   });
 
   it("keeps a large blocked list inside the message limit", () => {
@@ -273,7 +285,7 @@ describe("automatic blocker pings", () => {
       title: null,
     }));
     const message = blockerPingMessage(target({ blocked }));
-    expect(message.length).toBeLessThanOrEqual(PING_LIMITS.message);
+    expect(message.length).toBeLessThanOrEqual(PING_LIMITS.autoMessage);
     expect(message).toContain("blocking 80 open tickets");
     expect(message).toContain("more");
   });

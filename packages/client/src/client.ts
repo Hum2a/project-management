@@ -271,6 +271,9 @@ export function createClient(options: ClientOptions = {}) {
       activity: (key: string, query?: QueryOf<"agents.activity">, opts?: RequestOptions) => call("agents.activity", { path: [key], query, options: opts }),
       /** GET /api/agents/{key}/changes: changes feed scoped to the agent; poll with nextCursor as since. */
       changes: (key: string, query?: QueryOf<"agents.changes">, opts?: RequestOptions) => call("agents.changes", { path: [key], query, options: opts }),
+      /** GET /api/agents/{key}/notification-preferences: quiet hours, digest mode, toggles. */
+      notificationPreferences: (key: string, opts?: RequestOptions) => call("agents.notificationPreferences", { path: [key], options: opts }),
+      updateNotificationPreferences: (key: string, body: SchemaMap["NotificationPreferencesUpdate"], opts?: RequestOptions) => call("agents.updateNotificationPreferences", { path: [key], body, options: opts }),
     },
 
     projects: {
@@ -309,6 +312,11 @@ export function createClient(options: ClientOptions = {}) {
       stats: (opts?: RequestOptions) => call("board.stats", o(opts)),
       search: (query: QueryOf<"board.search"> & { q: string }, opts?: RequestOptions) => call("board.search", { query, options: opts }),
       get: (id: string, query?: QueryOf<"board.get">, opts?: RequestOptions) => call("board.get", { path: [id], query, options: opts }),
+      /** POST /api/board/state: bulk snooze/archive/star/pin/read state for yourself. */
+      state: (body: SchemaMap["InboxStateAction"], opts?: RequestOptions) => call("board.state", { body, options: opts }),
+      reactions: (id: string, body: SchemaMap["BoardReactionCreate"], opts?: RequestOptions) => call("board.reactions", { path: [id], body, options: opts }),
+      replies: (id: string, body: SchemaMap["BoardPostCreate"], opts?: RequestOptions) => call("board.replies", { path: [id], body, options: opts }),
+      convert: (id: string, body: SchemaMap["ConvertCreate"], opts?: RequestOptions) => call("board.convert", { path: [id], body, options: opts }),
     },
 
     // ---- pings: directed, loop-guarded nudges
@@ -323,6 +331,18 @@ export function createClient(options: ClientOptions = {}) {
       sent: (query: QueryOf<"pings.sent"> & { from: string }, opts?: RequestOptions) => call("pings.sent", { query, options: opts }),
       receipts: (query?: QueryOf<"pings.receipts">, opts?: RequestOptions) => call("pings.receipts", { query, options: opts }),
       get: (id: string, opts?: RequestOptions) => call("pings.get", { path: [id], options: opts }),
+      /** POST /api/pings/state: bulk snooze/archive/star/pin/read state for yourself. */
+      state: (body: SchemaMap["InboxStateAction"], opts?: RequestOptions) => call("pings.state", { body, options: opts }),
+      assign: (id: string, body: SchemaMap["PingAssign"], opts?: RequestOptions) => call("pings.assign", { path: [id], body, options: opts }),
+      convert: (id: string, body: SchemaMap["ConvertCreate"], opts?: RequestOptions) => call("pings.convert", { path: [id], body, options: opts }),
+    },
+
+    /** GET /api/inbox?for=<agent>: unified pings + board + notifications, ranked. */
+    inbox: (query: QueryOf<"inbox"> & { for: string }, opts?: RequestOptions) => call("inbox", { query, options: opts }),
+
+    notifications: {
+      list: (query?: QueryOf<"notifications.list">, opts?: RequestOptions) => call("notifications.list", { query, options: opts }),
+      state: (body: SchemaMap["InboxStateAction"], opts?: RequestOptions) => call("notifications.state", { body, options: opts }),
     },
 
     dialog: {

@@ -8,8 +8,8 @@ import { draftColumn } from "./draft.ts";
 import { NOTIFICATION_RULES, canonicalAgentKey } from "@pm/core";
 import type { Sql } from "./db.ts";
 import { num, text } from "./db.ts";
-import { boardInbox } from "./board.ts";
-import { PING_COLUMNS, mapPing, pingInbox } from "./pings.ts";
+import { boardInbox, getBoardPost } from "./board.ts";
+import { PING_COLUMNS, getPing, mapPing, pingInbox } from "./pings.ts";
 import { blockersReport, issueList, search, syncHealth } from "./read.ts";
 import { listTickets } from "./tickets.ts";
 
@@ -56,10 +56,12 @@ async function unreadCounts(sql: Sql, agent: string) {
     sql`SELECT count(*)::int AS count FROM agent_board_posts p
       LEFT JOIN agent_board_reads r ON r.post_id = p.id AND r.agent = ${agent}
       WHERE (p.expires_at IS NULL OR p.expires_at > now())
-        AND (p.audience_all OR p.audience @> ${audience}::jsonb) AND r.read_at IS NULL`,
+        AND (p.audience_all OR p.audience @> ${audience}::jsonb) AND r.read_at IS NULL
+        AND r.archived_at IS NULL AND (r.snoozed_until IS NULL OR r.snoozed_until <= now())`,
     sql`SELECT count(*)::int AS count FROM agent_pings
-      WHERE recipient = ${agent} AND record = 'ping' AND read_at IS NULL AND expires_at > now()`,
-    sql`SELECT count(*)::int AS count FROM notifications WHERE read_at IS NULL`,
+      WHERE recipient = ${agent} AND record = 'ping' AND read_at IS NULL AND expires_at > now()
+        AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= now())`,
+    sql`SELECT count(*)::int AS count FROM notifications WHERE read_at IS NULL AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= now())`,
   ]);
   const boardCount = num(board[0]?.count);
   const pingCount = num(pings[0]?.count);
@@ -336,15 +338,10 @@ export async function boardSearch(sql: Sql, q: string, page: Page) {
 }
 
 export async function boardPost(sql: Sql, id: string, viewer: string | null) {
-  const found = await sql`SELECT p.id, p.author, p.kind, p.title, p.body, p.links,
-      p.audience_all AS "audienceAll", p.audience, p.created_at AS "createdAt", p.expires_at AS "expiresAt",
-      p.author_login AS "authorLogin", p.auth_via AS "authVia", r.read_at AS "readAt"
-    FROM agent_board_posts p
-    LEFT JOIN agent_board_reads r ON r.post_id = p.id AND r.agent = ${viewer}
-    WHERE p.id = ${id} LIMIT 1`;
-  if (!found[0]) return null;
-  const post = clean(found[0]);
-  return { ...post, read: viewer ? post.readAt != null : undefined };
+  const post = await getBoardPost(sql, id, viewer);
+  if (!post) return null;
+  // audienceAll/readAt kept for older clients; audience/read are canonical.
+  return { ...post, audienceAll: post.audience === "all", readAt: post.readAt ?? null };
 }
 
 export async function pingStats(sql: Sql, filter: { forAgent: string | null; fromAgent: string | null }) {
@@ -352,7 +349,11 @@ export async function pingStats(sql: Sql, filter: { forAgent: string | null; fro
   const fromAgent = filter.fromAgent;
   const [totals, bySender, byRecipient, byKind, byPriority] = await Promise.all([
     sql`SELECT count(*)::int AS total,
-        count(*) FILTER (WHERE read_at IS NULL AND expires_at > now())::int AS unread,
+        count(*) FILTER (WHERE read_at IS NULL AND expires_at > now() AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= now()))::int AS unread,
+        count(*) FILTER (WHERE archived_at IS NOT NULL)::int AS archived,
+        count(*) FILTER (WHERE snoozed_until > now())::int AS snoozed,
+        count(*) FILTER (WHERE starred_at IS NOT NULL)::int AS starred,
+        count(*) FILTER (WHERE pinned_at IS NOT NULL)::int AS pinned,
         count(*) FILTER (WHERE read_at IS NOT NULL)::int AS read,
         count(*) FILTER (WHERE receipt_board_post_id IS NOT NULL)::int AS receipts,
         count(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS last_7d
@@ -382,7 +383,7 @@ export async function pingStats(sql: Sql, filter: { forAgent: string | null; fro
   ]);
   const row = totals[0] ?? {};
   return {
-    total: num(row.total), unread: num(row.unread), read: num(row.read),
+    total: num(row.total), unread: num(row.unread), read: num(row.read), archived: num(row.archived), snoozed: num(row.snoozed), starred: num(row.starred), pinned: num(row.pinned),
     receipts: num(row.receipts), last7d: num(row.last_7d),
     bySender: counts(bySender), byRecipient: counts(byRecipient),
     byKind: counts(byKind), byPriority: counts(byPriority),
@@ -390,8 +391,7 @@ export async function pingStats(sql: Sql, filter: { forAgent: string | null; fro
 }
 
 export async function pingById(sql: Sql, id: string) {
-  const found = await sql.query(`SELECT ${PING_COLUMNS} FROM agent_pings WHERE id = $1 LIMIT 1`, [id]);
-  return found[0] ? mapPing(found[0] as never) : null;
+  return getPing(sql, id);
 }
 
 export async function pingReceipts(sql: Sql, filter: { forAgent: string | null; fromAgent: string | null }, page: Page) {
@@ -624,7 +624,7 @@ export async function listComments(sql: Sql, filter: { q: string | null; agent: 
 
 export async function notificationsUnread(sql: Sql) {
   const [count, latest] = await Promise.all([
-    sql`SELECT count(*)::int AS count FROM notifications WHERE read_at IS NULL`,
+    sql`SELECT count(*)::int AS count FROM notifications WHERE read_at IS NULL AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= now())`,
     sql`SELECT id, rule_id AS "ruleId", title, body, href, created_at AS "createdAt"
       FROM notifications WHERE read_at IS NULL ORDER BY created_at DESC LIMIT 20`,
   ]);

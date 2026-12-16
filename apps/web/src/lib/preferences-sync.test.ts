@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PREFERENCE_KEYS } from "@pm/core";
-import { PREFERENCE_STORAGE, applyServerPreferences } from "@/lib/preferences-sync";
+import { PREFERENCE_STORAGE, applyServerPreferences, pushPreference } from "@/lib/preferences-sync";
 
 function memoryStorage() {
   const map = new Map<string, string>();
@@ -32,5 +32,18 @@ describe("preferences sync", () => {
     expect(JSON.parse(storage.map.get("pm-command-recent") ?? "[]")).toEqual([
       { label: "Issues", path: "/issues", group: "Views", id: "Views:/issues" },
     ]);
+  });
+});
+
+describe("pushPreference", () => {
+  it("does not push anonymously (the server requires agent-or-admin)", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      pushPreference("commandRecent", [{ label: "Issues", path: "/issues", group: "Views" }]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

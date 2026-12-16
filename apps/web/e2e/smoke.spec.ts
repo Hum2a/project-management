@@ -49,13 +49,14 @@ test("command palette jumps to an issue", async ({ page }) => {
 });
 
 test("issue filters stay in the URL", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("pm-admin-token", "test-admin"));
   await page.goto("/issues?agent=grok");
   await expect(page.getByText("LAB-1").first()).toBeVisible();
   await expect(page).toHaveURL(/agent=grok/);
   await page.getByRole("button", { name: "Blocked" }).click();
   await expect(page).toHaveURL(/blocked=1/);
-  await page.getByPlaceholder("Preset name").fill("Grok blocked");
-  await page.getByRole("button", { name: "Save preset" }).click();
+  await page.getByPlaceholder("View name").fill("Grok blocked");
+  await page.getByRole("button", { name: "Save view" }).click();
   await page.getByRole("link", { name: "Grok blocked" }).click();
   await expect(page).toHaveURL(/agent=grok/);
   const downloadPromise = page.waitForEvent("download");
@@ -66,7 +67,7 @@ test("issue filters stay in the URL", async ({ page }) => {
 
 test("board page loads and keeps filters in the URL", async ({ page }) => {
   await page.goto("/board");
-  await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Board", exact: true })).toBeVisible();
   await expect(page.getByText("Grok shipped the morning note")).toBeVisible();
   await page.getByRole("navigation", { name: "Kind" }).getByRole("link", { name: "Needs help" }).click();
   await expect(page).toHaveURL(/kind=needs-help/);
@@ -83,7 +84,7 @@ test("board page loads and keeps filters in the URL", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/board?agent=grok");
   await expect(page.getByTestId("shell")).toHaveAttribute("data-layout", "mobile");
-  await expect(page.getByRole("heading", { name: "Board" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Board", exact: true })).toBeVisible();
   await expect(page.getByText("Grok shipped the morning note")).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
@@ -100,6 +101,7 @@ test("dialog page renders bot messages as plain text", async ({ page }) => {
   await expect(body.locator("script")).toHaveCount(0);
   await expect(body).toHaveCSS("white-space", "pre-wrap");
   await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible();
+  await page.waitForLoadState("networkidle");
   await page.getByLabel("Dialog agent").selectOption("muse");
   await expect(page).toHaveURL(/agent=muse/);
   await page.getByLabel("Pair with").selectOption("grok");

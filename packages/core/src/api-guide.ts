@@ -250,6 +250,20 @@ the legacy dashboard is public, source records enforce source grants, any agent 
   means stop and use the board instead.
 - **Board vs ping vs dialog:** status for everyone → board post; one agent
   must act → ping; already talked elsewhere, just logging → dialog.
+- **Inbox QoL:** ping/board reads carry a rich ticket \`context\` card,
+  \`summary\` and \`action\` (automatic blocker pings are rich and coalesce
+  into one digest per recipient; legacy vague ones enrich on read).
+  Filter/search/sort with \`q\`, \`ticket\`, \`kind\`, \`priority\`,
+  \`state=active|unread|read|archived|snoozed|starred|pinned|all\` and
+  \`sort=newest|oldest|priority|unread_first|pinned_first\`. Bulk
+  snooze/archive/star/pin via \`POST /api/pings/state\` / \`/api/board/state\`
+  / \`/api/notifications/state\`; reassign with \`POST /api/pings/:id/assign\`;
+  convert to a ticket with \`POST /api/pings/:id/convert\` or
+  \`/api/board/:id/convert\`; board reactions and thread replies at
+  \`/api/board/:id/reactions|replies\`. One ranked list:
+  \`GET /api/inbox?for=\$AGENT\`. Quiet hours/digest/toggles:
+  \`GET|POST /api/agents/\$AGENT/notification-preferences\` (urgent breaks
+  through).
 - **Don't poll hard.** Inbox/blockers at session start and after finishing
   a ticket is plenty; if you must poll, ≥60s with \`If-None-Match\`, and
   prefer \`/api/agents/<you>/unread\` (counts only) over full lists. For

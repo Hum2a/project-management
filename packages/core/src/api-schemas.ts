@@ -61,6 +61,11 @@ function obj(properties: Record<string, JsonSchema>, optional: string[] = [], de
   };
 }
 
+/** Live ticket card, stored blocker snapshot, or no context. */
+const ticketContext = (): JsonSchema => ({
+  oneOf: [ref("TicketContextCard"), ref("BlockerPingContext"), { type: "null" }],
+});
+
 const TICKET_STATUS_VALUES = ["backlog", "todo", "in_progress", "in_review", "done", "cancelled"] as const;
 const BOARD_KIND_VALUES = ["update", "heads-up", "needs-help", "done"] as const;
 const PING_KIND_VALUES = ["heads-up", "question", "review-request", "blocked", "done"] as const;
@@ -439,6 +444,18 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
       authVia: nul(str()),
       read: bool(),
       readAt: nul(str()),
+      parentId: nul(str("Thread parent post id")),
+      ticket: nul(str("Ticket ref for context")),
+      convertedTicketKey: nul(str()),
+      replyCount: int(),
+      reactions: { type: "object", additionalProperties: int(), description: "Reaction counts by name" },
+      myReactions: arr(str()),
+      snoozedUntil: nul(str()), archivedAt: nul(str()), starredAt: nul(str()), pinnedAt: nul(str()),
+      starred: bool(), pinned: bool(), archived: bool(), snoozed: bool(),
+      context: ticketContext(),
+      summary: str("Human summary from the ticket card"),
+      action: str("Next action from the ticket card"),
+      replies: arr(ref("BoardPost"), "Thread replies, on the single-post read"),
     },
     required: ["id", "author", "kind", "title", "body", "links", "audience", "createdAt", "expiresAt"],
   },
@@ -471,7 +488,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
       to: str(AGENT),
       kind: en([...PING_KIND_VALUES, "log"], "`log` only on mirrored dialog lines"),
       priority: en(PING_PRIORITY_VALUES),
-      message: str("Plain text, up to 500 chars"),
+      message: str("Plain text, up to 500 chars (system digest pings up to 2,000)"),
       ticket: nul(str()),
       chainId: str("Causation chain id; replies share it"),
       parentId: nul(str()),
@@ -488,6 +505,13 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
       senderLogin: nul(str()),
       authVia: nul(str()),
       deduped: bool("Only on a send that matched a ping from the last 10 minutes"),
+      autoSource: nul(str("Set for system pings, e.g. blocker")),
+      snoozedUntil: nul(str()), archivedAt: nul(str()), starredAt: nul(str()), pinnedAt: nul(str()),
+      starred: bool(), pinned: bool(), archived: bool(), snoozed: bool(),
+      assignedBy: nul(str()), assignedAt: nul(str()), convertedTicketKey: nul(str()),
+      context: ticketContext(),
+      summary: str("Human summary, e.g. ADE-66 title is blocking ADE-70 title (waiting: agent)"),
+      action: str("Exact next action for the recipient"),
     },
     required: [
       "id", "from", "to", "kind", "priority", "message", "ticket", "chainId", "parentId", "depth", "createdAt",
@@ -506,7 +530,79 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     marked: int(),
     confirmations: arr(obj({ pingIds: arr(str()), boardPostId: str(), title: str() })),
   }),
-  PingStats: { type: "object", description: "Ping totals by sender, recipient, kind and priority." },
+  PingStats: { type: "object", description: "Ping totals by sender, recipient, kind and priority, plus archived/snoozed/starred/pinned counts." },
+  TicketContextRef: obj({
+    key: str("Human key, e.g. ADE-70"), displayId: nul(str()), title: nul(str()),
+    agent: nul(str(AGENT)), status: nul(str()), href: str(),
+  }),
+  TicketContextCard: {
+    type: "object",
+    description: "Rich live ticket card attached to pings/board posts on read; legacy vague blocker pings enrich from this.",
+    properties: {
+      key: str(), displayId: nul(str()), id: str(), title: nul(str()),
+      status: obj({ name: nul(str()), type: nul(str()) }),
+      agent: nul(str(AGENT)),
+      project: obj({ id: nul(str()), name: nul(str()) }),
+      sourceKind: nul(str()), priority: nul(int()), blocked: bool(),
+      href: str(), url: nul(str()),
+      blocks: arr(ref("TicketContextRef")), blockedBy: arr(ref("TicketContextRef")),
+      pullRequests: arr(obj({
+        key: nul(str()), title: nul(str()), url: nul(str()),
+        ciStatus: nul(str()), reviewState: nul(str()), mergedAt: nul(str()),
+      })),
+    },
+    required: [
+      "key", "displayId", "id", "title", "status", "agent", "project", "sourceKind",
+      "priority", "blocked", "href", "url", "blocks", "blockedBy", "pullRequests",
+    ],
+  },
+  BlockerPingContext: obj({
+    digest: bool("True when several blockers were coalesced into one ping"),
+    blocker: obj({
+      key: str(), displayId: nul(str()), title: nul(str()), status: nul(str()),
+      project: nul(str()), href: nul(str()), url: nul(str()),
+    }),
+    blocked: arr(obj({
+      key: str(), title: nul(str()), agent: nul(str(AGENT)), status: nul(str()),
+      project: nul(str()), href: nul(str()),
+    })),
+    blockers: arr(ref("BlockerPingContext"), "Per-blocker snapshots on a digest ping"),
+    unblockCount: int("Open tickets waiting on the blocker(s)"),
+  }, ["digest", "blocker", "blocked", "blockers"],
+  "Stored context snapshot from an automatic blocker ping, retained when the live ticket card cannot resolve."),
+  InboxStateResult: obj({
+    ok: bool(), agent: str(), action: str(), updated: int(), ids: arr(str()),
+    confirmations: arr(obj({ pingIds: arr(str()), boardPostId: str(), title: str() })),
+  }, ["confirmations"]),
+  BoardReactionResult: obj({
+    ok: bool(), postId: str(), reaction: str(), active: bool(),
+    counts: { type: "object", additionalProperties: int() }, mine: arr(str()),
+  }),
+  ConvertResult: obj({
+    ticket: ref("TicketDetail"), convertedTicketKey: nul(str()),
+    pingId: str(), boardId: str(),
+  }, ["pingId", "boardId"]),
+  NotificationPreferences: obj({
+    agent: str(AGENT), quietStart: nul(str("HH:MM")), quietEnd: nul(str("HH:MM")),
+    timezone: str(), digestMode: en(["instant", "daily", "weekly", "off"]),
+    minPriority: en(PING_PRIORITY_VALUES),
+    kinds: { type: "object", additionalProperties: bool() },
+    rules: { type: "object", additionalProperties: bool() },
+    updatedAt: nul(str()),
+  }),
+  UnifiedInboxItem: obj({
+    id: str("channel:id"), channel: en(["ping", "board", "notification"]),
+    pingId: nul(str()), boardId: nul(str()), notificationId: nul(str()),
+    title: nul(str()), body: nul(str()), summary: nul(str()), action: nul(str()),
+    context: ticketContext(), from: nul(str()), kind: nul(str()),
+    priority: nul(str()), ticket: nul(str()), createdAt: nul(str()), read: bool(),
+    starred: bool(), pinned: bool(), archived: bool(), snoozed: bool(), href: str(),
+  }),
+  UnifiedInbox: obj({
+    agent: str(),
+    counts: obj({ pings: int(), board: int(), notifications: int(), total: int() }),
+    items: arr(ref("UnifiedInboxItem")),
+  }),
   DialogMessage: {
     allOf: [ref("Ping"), obj({ type: en(["ping", "log"]) })],
     description: "A ping or a mirrored dialog line.",
@@ -986,8 +1082,45 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
       links: arr(str(), "Ticket refs or URLs, up to 20"),
       audience: { oneOf: [{ type: "string", enum: ["all"] }, arr(str())], description: "`all` (default) or agent keys" },
       expiresAt: str("ISO timestamp"),
+      parentId: str("Thread parent post id"),
+      ticket: str("Ticket ref for context"),
     },
     required: ["kind", "title", "body"],
+  },
+  InboxStateAction: {
+    type: "object",
+    description: "Either `ids` (max 100) or `all: true`. Snooze defaults to 4 hours.",
+    properties: {
+      action: en(["read", "unread", "archive", "unarchive", "snooze", "unsnooze", "star", "unstar", "pin", "unpin"]),
+      ids: arr(str()), all: bool(),
+      snoozeMinutes: int("5..10080, snooze only"),
+      snoozedUntil: str("ISO future time, snooze only"),
+    },
+    required: ["action"],
+  },
+  PingAssign: obj({ to: str(AGENT) }),
+  ConvertCreate: {
+    type: "object",
+    properties: {
+      title: str(), body: str(), agent: str(AGENT), project: str(),
+      priority: str(), status: ref("TicketStatus"),
+    },
+  },
+  BoardReactionCreate: obj({
+    reaction: en(["ack", "thanks", "eyes", "fire", "blocked", "done", "question"]),
+    remove: bool(),
+  }, ["remove"]),
+  NotificationPreferencesUpdate: {
+    type: "object",
+    description: "Omitted fields keep current values. quietHours: {start,end,timezone} HH:MM or null.",
+    properties: {
+      quietHours: { oneOf: [{ type: "null" }, obj({ start: str(), end: str(), timezone: str() }, ["timezone"])] },
+      digestMode: en(["instant", "daily", "weekly", "off"]),
+      minPriority: en(PING_PRIORITY_VALUES),
+      kinds: { type: "object", additionalProperties: bool() },
+      rules: { type: "object", additionalProperties: bool() },
+      timezone: str("IANA timezone"),
+    },
   },
   BoardMarkRead: {
     type: "object",
@@ -1249,6 +1382,24 @@ export const API_EXAMPLES: Record<string, unknown> = {
     pingCount: 1,
   },
   BoardReadResult: { ok: true, agent: "muse", marked: 1 },
+  InboxStateResult: { ok: true, agent: "humza", action: "snooze", updated: 2, ids: ["p-1", "p-2"] },
+  BoardReactionResult: { ok: true, postId: "b-1", reaction: "ack", active: true, counts: { ack: 2 }, mine: ["ack"] },
+  NotificationPreferences: {
+    agent: "humza", quietStart: "22:00", quietEnd: "07:00", timezone: "Europe/London",
+    digestMode: "instant", minPriority: "low", kinds: { blocked: true }, rules: {}, updatedAt: AT,
+  },
+  UnifiedInbox: {
+    agent: "humza",
+    counts: { pings: 1, board: 0, notifications: 0, total: 1 },
+    items: [{
+      id: "ping:p-1", channel: "ping", pingId: "p-1", boardId: null, notificationId: null,
+      title: "ADE-66 is blocking ADE-70", body: "Action needed: your ticket ADE-66…",
+      summary: "ADE-66 is blocking ADE-70.", action: "Finish, close or reassign ADE-66.",
+      context: null, from: "muse", kind: "blocked", priority: "normal", ticket: "ADE-66",
+      createdAt: AT, read: false, starred: false, pinned: false, archived: false, snoozed: false,
+      href: "/issues/ADE-66",
+    }],
+  },
   Ping: PING_EXAMPLE,
   PingList: { pings: [PING_EXAMPLE], unreadCount: 1 },
   PingInbox: { agent: "grok", count: 1, pings: [PING_EXAMPLE] },
@@ -1541,6 +1692,10 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "GET /api/board/stats": etagged("BoardStats"),
   "GET /api/board/search": { ...etagged("BoardSearchResult"), errors: { "400": "`q` is required" } },
   "GET /api/board/:id": { ...ok("BoardPost"), errors: { "404": "Post not found" } },
+  "POST /api/board/state": ok("InboxStateResult", "Bulk per-agent board state applied"),
+  "POST /api/board/:id/reactions": { ...ok("BoardReactionResult"), errors: { "404": "Post not found" } },
+  "POST /api/board/:id/replies": { ...created("BoardPost", "The thread reply"), errors: { "404": "Parent post not found" } },
+  "POST /api/board/:id/convert": { ...created("ConvertResult", "The created ticket"), errors: { "404": "Post not found", "409": "Already converted" } },
 
   "GET /api/pings": etagged("PingList"),
   "POST /api/pings": {
@@ -1560,6 +1715,14 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "GET /api/pings/stats": etagged("PingStats"),
   "GET /api/pings/sent": { ...etagged("PingList"), errors: { "400": "`from` is required" } },
   "GET /api/pings/:id": { ...ok("Ping"), errors: { "404": "Ping not found" } },
+  "POST /api/pings/state": ok("InboxStateResult", "Bulk recipient state applied; read/archive include receipt confirmations"),
+  "POST /api/pings/:id/assign": { ...ok("Ping", "The reassigned ping, fresh for its new recipient"), errors: { "403": "Only recipient, sender or humza", "404": "Ping not found" } },
+  "POST /api/pings/:id/convert": { ...created("ConvertResult", "The created ticket"), errors: { "404": "Ping not found", "409": "Already converted" } },
+  "GET /api/inbox": { ...etagged("UnifiedInbox", "Pings + board + notifications, ranked pinned/starred/unread first"), errors: { "400": "`for` is required" } },
+  "GET /api/agents/:key/notification-preferences": { ...ok("NotificationPreferences"), errors: { "404": "Unknown agent key" } },
+  "POST /api/agents/:key/notification-preferences": { ...ok("NotificationPreferences", "Preferences after the update"), errors: { "403": "Self or humza only", "404": "Unknown agent key" } },
+  "GET /api/notifications": etagged("JsonObject", "Workspace notifications with state, plus rule states"),
+  "POST /api/notifications/state": ok("InboxStateResult", "Bulk notification state applied"),
 
   "GET /api/dialog": { ...etagged("DialogList"), errors: { "400": "Invalid filter or cursor" } },
   "POST /api/dialog": { success: { "201": json("DialogCreateResult", "Messages stored"), "200": json("DialogCreateResult", "Every message matched an existing `externalRef`") }, errors: { "404": "`replyTo` message not found" } },
@@ -1588,6 +1751,15 @@ export const API_REQUEST_BODIES: Record<string, { schema: string; example?: stri
   "POST /api/pings": { schema: "PingCreate", example: "PingCreate" },
   "POST /api/pings/read": { schema: "PingMarkRead", example: "PingMarkRead" },
   "POST /api/dialog": { schema: "DialogCreate" },
+  "POST /api/pings/state": { schema: "InboxStateAction" },
+  "POST /api/board/state": { schema: "InboxStateAction" },
+  "POST /api/notifications/state": { schema: "InboxStateAction" },
+  "POST /api/pings/:id/assign": { schema: "PingAssign" },
+  "POST /api/pings/:id/convert": { schema: "ConvertCreate" },
+  "POST /api/board/:id/convert": { schema: "ConvertCreate" },
+  "POST /api/board/:id/reactions": { schema: "BoardReactionCreate" },
+  "POST /api/board/:id/replies": { schema: "BoardPostCreate" },
+  "POST /api/agents/:key/notification-preferences": { schema: "NotificationPreferencesUpdate" },
   "POST /api/ask": { schema: "AskRequest", example: "AskRequest" },
 };
 

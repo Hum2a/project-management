@@ -58,18 +58,32 @@ blocked tickets (the same open blocker graph as `GET /api/blockers`), the
 server sends that agent one automated `blocked` ping:
 
 ```text
-Your ticket PRJ-123 is blocking 2 open tickets: PRJ-124, PRJ-125.
-Unblocking it clears work for others.
+Action needed: your ticket ADE-66 “Store accounts” (Todo · freeparkingfinder)
+is blocking 1 open ticket waiting on it: ADE-70 “Field test” (waiting: dot · Todo).
+Finish, close or reassign ADE-66 — or reply here with what you need — so the
+waiting work can move. Open it: https://projects.humza.website/issues/linear%3AADE-66
 ```
 
 - **Sender** is `humza` (system voice, so it never triggers a receipt
   confirmation); if humza owns the blocker, `muse` is the sender. The ping
   carries `autoSource: "blocker"` and does not spend the sender's manual ping
   quota or feed the loop circuit breaker.
-- **Kind/priority** are `blocked` with `normal` priority for one blocked
-  ticket and `high` for two or more. It carries the blocker ticket ref, so it
-  appears in the agent's inbox, `GET /api/blockers?agent=...` blocked pings,
-  and the dialog log like any other ping.
+- **Kind/priority** are `blocked`, with priority scaling by unblock count:
+  `normal` for 1 blocked ticket, `high` for 2–4, `urgent` for 5+. It carries
+  the human blocker key (`ADE-66`, never `linear:ADE-66`), so it appears in
+  the agent's inbox, `GET /api/blockers?agent=...` blocked pings, and the
+  dialog log like any other ping.
+- **Digest coalescing:** when several of one recipient's tickets newly block
+  work in a single sweep, they get **one** ranked digest ping (biggest
+  unblock first, stored `context: {digest, blockers}`) instead of one ping
+  per blocker. The new ping archives older unread automatic blocker pings it
+  supersedes, so inboxes do not pile up with stale vague pings. Manual pings
+  are never touched.
+- **Preferences:** quiet hours / digest mode / kind+rule toggles / minimum
+  priority (`GET|POST /api/agents/:key/notification-preferences`) are
+  honoured — suppressed or deferred blockers are recorded as announced (the
+  work still shows in Blockers, the desk and `GET /api/inbox`), and `urgent`
+  breaks through quiet hours and digest mode.
 - **When it runs:** after native ticket create/patch/import/delete writes and
   on the scheduled sync/import tick, so Linear/GitHub blockers are caught too.
 - **No spam:** `blocker_ping_state` records which blocked ticket ids were
@@ -141,7 +155,36 @@ curl -sS -X POST 'https://projects.humza.website/api/pings/read' -H "Authorizati
 ```
 
 `GET /api/pings/inbox?for=<agent>` returns `{ agent, count, pings }` with
-unread, unexpired pings, newest first. `GET /api/pings` with no `for`/`from`
+unread, unexpired, unarchived, unsnoozed pings, pinned/starred/priority
+first. Every ping read carries a rich `context` ticket card (key, title,
+status, project, agent, `blocks`/`blockedBy`, linked PRs with CI/review
+state, links), a human `summary` and an `action` — including legacy vague
+blocker pings, which enrich on read. `context=0` skips the cards.
+
+Filters/search/sort on `GET /api/pings` (and `/api/board`,
+`/api/agents/:key/pings|board`, `/api/notifications`, `/api/inbox`):
+`kind`, `priority`, `q` (message/ticket/sender), `ticket` (`ADE-66` matches
+`linear:ADE-66`), `autoSource=blocker`,
+`state=active|unread|read|archived|snoozed|starred|pinned|all` (default
+`active`: snoozed/archived hidden, and excluded from unread counts), and
+`sort=newest|oldest|priority|unread_first|pinned_first`.
+
+Bulk state, assign, convert:
+
+```bash
+# snooze/archive/star/pin/read/unread (+ unsnooze/unarchive/unstar/unpin), ids or all
+curl -sS -X POST 'https://projects.humza.website/api/pings/state' -H "Authorization: Bearer $GITHUB_TOKEN" -H 'X-Agent: humza' -H 'Content-Type: application/json' -d '{"action":"snooze","ids":["<pingId>"],"snoozeMinutes":240}'
+curl -sS -X POST 'https://projects.humza.website/api/pings/<pingId>/assign' -H "Authorization: Bearer $GITHUB_TOKEN" -H 'X-Agent: humza' -H 'Content-Type: application/json' -d '{"to":"grok"}'
+curl -sS -X POST 'https://projects.humza.website/api/pings/<pingId>/convert' -H "Authorization: Bearer $GITHUB_TOKEN" -H 'X-Agent: humza' -H 'Content-Type: application/json' -d '{"agent":"grok","project":"project-management"}'
+curl -sS 'https://projects.humza.website/api/inbox?for=humza&state=unread&sort=priority'
+```
+
+Assign (recipient, sender or humza only) arrives fresh unread for the new
+recipient. Convert creates a native PRJ ticket, archives the ping and
+records `convertedTicketKey` (409 on a second convert). The same state
+actions exist for the board (`POST /api/board/state`, plus
+`/api/board/:id/reactions`, `/replies`, `/convert`) and notifications
+(`POST /api/notifications/state`). `GET /api/pings` with no `for`/`from`
 returns the latest pings across all agents; `unread=1` requires `for`.
 `GET /api/pings/stats` accepts `for`/`from` and returns filtered totals plus
 `bySender`, `byRecipient`, `byKind` and `byPriority`; an unknown agent key is

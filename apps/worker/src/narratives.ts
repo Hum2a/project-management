@@ -479,11 +479,48 @@ export async function evaluateNotifications(sql: Sql, now = new Date()): Promise
   return inserted;
 }
 
-export async function listNotifications(sql: Sql) {
+export interface NotificationListQuery {
+  q?: string | null;
+  state?: string;
+  sort?: string;
+  agent?: string | null;
+  ruleId?: string | null;
+  limit?: number;
+}
+
+export async function listNotifications(sql: Sql, query: NotificationListQuery = {}) {
+  const state = query.state ?? "active";
+  const stateSql = {
+    unread: "AND read_at IS NULL AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= now())",
+    read: "AND read_at IS NOT NULL AND archived_at IS NULL",
+    archived: "AND archived_at IS NOT NULL",
+    snoozed: "AND snoozed_until > now() AND archived_at IS NULL",
+    starred: "AND starred_at IS NOT NULL AND archived_at IS NULL",
+    pinned: "AND pinned_at IS NOT NULL AND archived_at IS NULL",
+    all: "",
+    active: "AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= now())",
+  }[state] ?? "";
+  const sortSql = query.sort === "oldest"
+    ? "created_at ASC"
+    : query.sort === "pinned_first"
+      ? "(pinned_at IS NULL) ASC, (starred_at IS NULL) ASC, created_at DESC"
+      : query.sort === "unread_first"
+        ? "(read_at IS NOT NULL) ASC, (pinned_at IS NULL) ASC, created_at DESC"
+        : "created_at DESC";
+  const q = query.q ? `%${query.q.replace(/[%_\\]/g, "\\$&")}%` : null;
+  const limit = Math.min(100, Math.max(1, query.limit ?? 50));
   const [rows, unread, rules] = await Promise.all([
-    sql`SELECT id, rule_id, title, body, href, created_at, read_at
-      FROM notifications ORDER BY created_at DESC LIMIT 50`,
-    sql`SELECT count(*)::int AS count FROM notifications WHERE read_at IS NULL`,
+    sql`SELECT id, rule_id, title, body, href, agent, created_at, read_at,
+        snoozed_until, archived_at, starred_at, pinned_at, context
+      FROM notifications
+      WHERE (${q}::text IS NULL OR title ILIKE ${q} OR body ILIKE ${q} OR rule_id ILIKE ${q})
+        AND (${query.agent ?? null}::text IS NULL OR agent = ${query.agent ?? null} OR agent IS NULL)
+        AND (${query.ruleId ?? null}::text IS NULL OR rule_id = ${query.ruleId ?? null})
+        ${sql.unsafe(stateSql)}
+      ORDER BY ${sql.unsafe(sortSql)} LIMIT ${limit}`,
+    sql`SELECT count(*)::int AS count FROM notifications
+      WHERE read_at IS NULL AND archived_at IS NULL
+        AND (snoozed_until IS NULL OR snoozed_until <= now())`,
     sql`SELECT id, enabled FROM notification_rules ORDER BY id`,
   ]);
   const known = new Map(rules.map((row) => [text(row.id), row.enabled === true]));
@@ -495,8 +532,21 @@ export async function listNotifications(sql: Sql) {
       title: text(row.title),
       body: text(row.body),
       href: text(row.href),
+      agent: text(row.agent),
       createdAt: text(row.created_at),
       readAt: text(row.read_at),
+      read: text(row.read_at) != null,
+      snoozedUntil: text(row.snoozed_until),
+      archivedAt: text(row.archived_at),
+      starredAt: text(row.starred_at),
+      pinnedAt: text(row.pinned_at),
+      starred: text(row.starred_at) != null,
+      pinned: text(row.pinned_at) != null,
+      archived: text(row.archived_at) != null,
+      context: row.context && typeof row.context === "object" && !Array.isArray(row.context)
+        && Object.keys(row.context as Record<string, unknown>).length > 0
+        ? row.context
+        : null,
     })),
     rules: NOTIFICATION_RULES.map((rule) => ({ ...rule, enabled: known.get(rule.id) ?? false })),
   };

@@ -15,6 +15,7 @@ import {
 import type { Sql } from "./db.ts";
 import { text } from "./db.ts";
 import { createBoardPost } from "./board.ts";
+import { enrichWithTicketContext } from "./inbox.ts";
 
 export interface PingJson {
   id: string;
@@ -43,6 +44,23 @@ export interface PingJson {
   /** Set for system-generated pings (e.g. "blocker") so they are not manual quota. */
   autoSource?: string | null;
   deduped?: boolean;
+  /** Per-recipient inbox state (PRJ-699). */
+  snoozedUntil: string | null;
+  archivedAt: string | null;
+  starredAt: string | null;
+  pinnedAt: string | null;
+  starred: boolean;
+  pinned: boolean;
+  archived: boolean;
+  snoozed: boolean;
+  assignedBy: string | null;
+  assignedAt: string | null;
+  convertedTicketKey: string | null;
+  /** Stored rich-context snapshot for system digest pings. */
+  context?: Record<string, unknown> | null;
+  /** Human summary/action derived from the ticket card on read. */
+  summary?: string;
+  action?: string;
 }
 
 export class PingError extends Error {
@@ -75,11 +93,21 @@ interface PingRow {
   sender_login?: unknown;
   auth_via?: unknown;
   auto_source?: unknown;
+  snoozed_until?: unknown;
+  archived_at?: unknown;
+  starred_at?: unknown;
+  pinned_at?: unknown;
+  context?: unknown;
+  assigned_by?: unknown;
+  assigned_at?: unknown;
+  converted_ticket_key?: unknown;
 }
 
 const COLUMNS = `id, sender, recipient, kind, priority, message, ticket, chain_id,
   parent_id, depth, created_at, expires_at, read_at, receipt_confirmed_at, receipt_board_post_id,
-  record, channel, external_ref, sender_login, auth_via, auto_source`;
+  record, channel, external_ref, sender_login, auth_via, auto_source,
+  snoozed_until, archived_at, starred_at, pinned_at, context, assigned_by, assigned_at,
+  converted_ticket_key`;
 
 export function mapPing(row: PingRow): PingJson {
   const readAt = text(row.read_at);
@@ -107,6 +135,21 @@ export function mapPing(row: PingRow): PingJson {
     senderLogin: text(row.sender_login),
     authVia: text(row.auth_via),
     autoSource: text(row.auto_source),
+    snoozedUntil: text(row.snoozed_until),
+    archivedAt: text(row.archived_at),
+    starredAt: text(row.starred_at),
+    pinnedAt: text(row.pinned_at),
+    starred: text(row.starred_at) != null,
+    pinned: text(row.pinned_at) != null,
+    archived: text(row.archived_at) != null,
+    snoozed: (() => { const until = text(row.snoozed_until); return until != null && Date.parse(until) > Date.now(); })(),
+    assignedBy: text(row.assigned_by),
+    assignedAt: text(row.assigned_at),
+    convertedTicketKey: text(row.converted_ticket_key),
+    context: row.context && typeof row.context === "object" && !Array.isArray(row.context)
+      && Object.keys(row.context as Record<string, unknown>).length > 0
+      ? (row.context as Record<string, unknown>)
+      : null,
   };
 }
 
@@ -157,7 +200,7 @@ export async function createPings(
   const rejected: { to: string; status: number; error: string }[] = [];
 
   for (const recipient of recipients) {
-    const dedupeKey = pingDedupeKey(draft.sender, recipient, draft.message, draft.ticket);
+    const dedupeKey = pingDedupeKey(draft.sender, recipient, draft.message, draft.ticket ?? null);
     // Only an unread ping with the same kind dedupes: once the recipient has
     // read the earlier one, re-sending the same message is a new action, not
     // a duplicate. A different kind (e.g. ready ΓåÆ blocked) is never swallowed.
@@ -186,7 +229,7 @@ export async function createPings(
         WHERE record = 'ping' AND auto_source IS NULL
           AND ((sender = ${draft.sender} AND recipient = ${recipient}) OR (sender = ${recipient} AND recipient = ${draft.sender}))
           AND created_at > now() - interval '10 minutes'`),
-      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND recipient = ${recipient} AND read_at IS NULL AND expires_at > now()`),
+      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND recipient = ${recipient} AND read_at IS NULL AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= now()) AND expires_at > now()`),
       sql`SELECT pair_key FROM agent_ping_breakers WHERE pair_key = ${key} AND paused_until > now() LIMIT 1`,
     ]);
 
@@ -213,7 +256,7 @@ export async function createPings(
         (id, sender, recipient, kind, priority, message, ticket, chain_id, parent_id, depth,
          dedupe_key, expires_at, sender_login, auth_via, record, channel)
       VALUES (${id}, ${draft.sender}, ${recipient}, ${draft.kind}, ${draft.priority}, ${draft.message},
-        ${draft.ticket}, ${chainId}, ${draft.replyTo}, ${depth}, ${dedupeKey}, ${draft.expiresAt},
+        ${draft.ticket ?? null}, ${chainId}, ${draft.replyTo}, ${depth}, ${dedupeKey}, ${draft.expiresAt},
         ${auth?.login ?? null}, ${auth?.via ?? null}, 'ping', 'ping')
       RETURNING ${sql.unsafe(COLUMNS)}`;
     if (rows[0]) pings.push(mapPing(rows[0] as PingRow));
@@ -262,27 +305,70 @@ async function tripBreaker(sql: Sql, sender: string, recipient: string, reason: 
   });
 }
 
+const PRIORITY_ORDER = `CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`;
+
+function pingStateSql(state: string): string {
+  switch (state) {
+    case "unread": return "AND read_at IS NULL AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= now())";
+    case "read": return "AND read_at IS NOT NULL AND archived_at IS NULL";
+    case "archived": return "AND archived_at IS NOT NULL";
+    case "snoozed": return "AND snoozed_until > now() AND archived_at IS NULL";
+    case "starred": return "AND starred_at IS NOT NULL AND archived_at IS NULL";
+    case "pinned": return "AND pinned_at IS NOT NULL AND archived_at IS NULL";
+    case "all": return "";
+    default: return "AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= now())";
+  }
+}
+
+function pingSortSql(sort: string): string {
+  switch (sort) {
+    case "oldest": return "created_at ASC, id ASC";
+    case "priority": return `${PRIORITY_ORDER} ASC, created_at DESC, id DESC`;
+    case "unread_first": return `(read_at IS NOT NULL) ASC, ${PRIORITY_ORDER} ASC, created_at DESC, id DESC`;
+    case "pinned_first": return "(pinned_at IS NULL) ASC, (starred_at IS NULL) ASC, created_at DESC, id DESC";
+    default: return "created_at DESC, id DESC";
+  }
+}
+
 export async function listPings(sql: Sql, query: PingListQuery): Promise<{ pings: PingJson[]; unreadCount: number | null }> {
+  const state = query.state ?? (query.unread ? "unread" : "active");
+  const q = query.q ? `%${query.q.replace(/[%_\\]/g, "\\$&")}%` : null;
   const rows = await sql`SELECT ${sql.unsafe(COLUMNS)} FROM agent_pings
     WHERE record = 'ping'
       AND expires_at > now()
       AND (${query.viewer}::text IS NULL OR recipient = ${query.viewer})
       AND (${query.sender}::text IS NULL OR sender = ${query.sender})
-      AND (${query.unread}::boolean = false OR read_at IS NULL)
-    ORDER BY created_at DESC, id DESC
+      AND (${query.kind ?? null}::text IS NULL OR kind = ${query.kind ?? null})
+      AND (${query.priority ?? null}::text IS NULL OR priority = ${query.priority ?? null})
+      AND (${query.ticket ?? null}::text IS NULL OR ticket = ${query.ticket ?? null}
+        OR ticket LIKE ${query.ticket ? `%:${query.ticket}` : null})
+      AND (${query.autoSource ?? null}::text IS NULL OR auto_source = ${query.autoSource ?? null})
+      AND (${q}::text IS NULL OR message ILIKE ${q} OR coalesce(ticket, '') ILIKE ${q}
+        OR sender ILIKE ${q} OR recipient ILIKE ${q})
+      ${sql.unsafe(pingStateSql(state))}
+    ORDER BY ${sql.unsafe(pingSortSql(query.sort ?? "newest"))}
     LIMIT ${query.limit}`;
   let unreadCount: number | null = null;
   if (query.viewer) {
     unreadCount = await count(
       sql,
-      sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND recipient = ${query.viewer} AND read_at IS NULL AND expires_at > now()`,
+      sql`SELECT count(*)::int AS count FROM agent_pings
+        WHERE record = 'ping' AND recipient = ${query.viewer} AND read_at IS NULL
+          AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= now())
+          AND expires_at > now()`,
     );
   }
-  return { pings: rows.map((row) => mapPing(row as PingRow)), unreadCount };
+  const pings = rows.map((row) => mapPing(row as PingRow));
+  return {
+    pings: query.context === false ? pings : await enrichWithTicketContext(sql, pings),
+    unreadCount,
+  };
 }
 
 export async function pingInbox(sql: Sql, agent: string): Promise<{ agent: string; count: number; pings: PingJson[] }> {
-  const { pings, unreadCount } = await listPings(sql, { viewer: agent, sender: null, unread: true, limit: PING_LIMITS.listMax });
+  const { pings, unreadCount } = await listPings(sql, {
+    viewer: agent, sender: null, unread: true, limit: PING_LIMITS.listMax, sort: "unread_first",
+  });
   return { agent, count: unreadCount ?? pings.length, pings };
 }
 
@@ -396,11 +482,13 @@ export async function listBlockedPings(sql: Sql, agent: string | null): Promise<
     WHERE record = 'ping'
       AND kind = 'blocked'
       AND read_at IS NULL
+      AND archived_at IS NULL
+      AND (snoozed_until IS NULL OR snoozed_until <= now())
       AND expires_at > now()
       AND (${agent}::text IS NULL OR recipient = ${agent})
-    ORDER BY created_at DESC, id DESC
+    ORDER BY ${sql.unsafe(PRIORITY_ORDER)} ASC, created_at DESC, id DESC
     LIMIT ${PING_LIMITS.listMax}`;
-  return rows.map((row) => mapPing(row as PingRow));
+  return enrichWithTicketContext(sql, rows.map((row) => mapPing(row as PingRow)));
 }
 
 export interface AutomaticPingInput {
@@ -412,6 +500,8 @@ export interface AutomaticPingInput {
   ticket: string | null;
   ttlHours?: number;
   autoSource?: string;
+  /** Rich-context snapshot stored with the ping (digest detail). */
+  context?: Record<string, unknown> | null;
 }
 
 export interface AutomaticPingResult {
@@ -431,7 +521,7 @@ export async function createAutomaticPing(sql: Sql, input: AutomaticPingInput): 
   if (!sender || !recipient) return { ping: null, skipped: "unknown_agent" };
   if (sender === recipient) return { ping: null, skipped: "self" };
   const message = input.message.trim();
-  if (message.length < 1 || message.length > PING_LIMITS.message) return { ping: null, skipped: "invalid" };
+  if (message.length < 1 || message.length > PING_LIMITS.autoMessage) return { ping: null, skipped: "invalid" };
   const ticket = input.ticket?.trim() || null;
   const autoSource = input.autoSource?.trim() || "system";
 
@@ -449,7 +539,7 @@ export async function createAutomaticPing(sql: Sql, input: AutomaticPingInput): 
 
   const key = pairKey(sender, recipient);
   const [unread, breaker] = await Promise.all([
-    count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND recipient = ${recipient} AND read_at IS NULL AND expires_at > now()`),
+    count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND recipient = ${recipient} AND read_at IS NULL AND archived_at IS NULL AND (snoozed_until IS NULL OR snoozed_until <= now()) AND expires_at > now()`),
     sql`SELECT pair_key FROM agent_ping_breakers WHERE pair_key = ${key} AND paused_until > now() LIMIT 1`,
   ]);
   if (breaker.length > 0) return { ping: null, skipped: "breaker_paused" };
@@ -464,11 +554,51 @@ export async function createAutomaticPing(sql: Sql, input: AutomaticPingInput): 
   const chainId = crypto.randomUUID();
   const rows = await sql`INSERT INTO agent_pings
       (id, sender, recipient, kind, priority, message, ticket, chain_id, parent_id, depth,
-       dedupe_key, expires_at, sender_login, auth_via, record, channel, auto_source)
+       dedupe_key, expires_at, sender_login, auth_via, record, channel, auto_source, context)
     VALUES (${id}, ${sender}, ${recipient}, ${input.kind}, ${input.priority}, ${message},
       ${ticket}, ${chainId}, ${null}, 0, ${dedupeKey}, ${expiresAt},
-      ${null}, ${null}, 'ping', 'ping', ${autoSource})
+      ${null}, ${null}, 'ping', 'ping', ${autoSource},
+      ${JSON.stringify(input.context ?? {})}::jsonb)
     RETURNING ${sql.unsafe(COLUMNS)}`;
   const ping = rows[0] ? mapPing(rows[0] as PingRow) : null;
   return ping ? { ping } : { ping: null, skipped: "not_stored" };
+}
+
+/**
+ * Assign/reassign a ping to another agent (PRJ-699). Only the current
+ * recipient, the sender, or humza may move it. The new recipient gets it
+ * fresh: unread, unarchived, unsnoozed; star/pin are the old owner's and
+ * are cleared. Returns null when the ping does not exist.
+ */
+export async function assignPing(
+  sql: Sql,
+  pingId: string,
+  actor: string,
+  to: string,
+): Promise<PingJson> {
+  const found = await sql`SELECT ${sql.unsafe(COLUMNS)} FROM agent_pings
+    WHERE id = ${pingId} AND record = 'ping' LIMIT 1`;
+  const existing = found[0] ? mapPing(found[0] as PingRow) : null;
+  if (!existing) throw new PingError(404, "ping not found");
+  if (actor !== existing.to && actor !== existing.from && actor !== "humza") {
+    throw new PingError(403, "only the recipient, sender or humza can reassign a ping");
+  }
+  if (to === existing.from) throw new PingError(400, "cannot assign a ping back to its sender");
+  if (to === existing.to) return existing;
+  const rows = await sql`UPDATE agent_pings
+    SET recipient = ${to}, read_at = NULL, archived_at = NULL, snoozed_until = NULL,
+        starred_at = NULL, pinned_at = NULL, assigned_by = ${actor}, assigned_at = now(),
+        receipt_confirmed_at = NULL, receipt_board_post_id = NULL
+    WHERE id = ${pingId} AND record = 'ping'
+    RETURNING ${sql.unsafe(COLUMNS)}`;
+  const updated = rows[0] ? mapPing(rows[0] as PingRow) : existing;
+  const [enriched] = await enrichWithTicketContext(sql, [updated]);
+  return enriched ?? updated;
+}
+
+export async function getPing(sql: Sql, pingId: string): Promise<PingJson | null> {
+  const rows = await sql`SELECT ${sql.unsafe(COLUMNS)} FROM agent_pings WHERE id = ${pingId} LIMIT 1`;
+  if (!rows[0]) return null;
+  const [enriched] = await enrichWithTicketContext(sql, [mapPing(rows[0] as PingRow)]);
+  return enriched ?? null;
 }
