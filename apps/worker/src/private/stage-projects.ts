@@ -30,10 +30,10 @@ function chunks<T>(rows:T[]) {
   return parts;
 }
 
-export async function prepare(p:Project) {
-  shape(p,"company space provider authority scope project records links errors");
-  const company = canonical(p.company), space = canonical(p.space);
-  requireValid(Array.isArray(p.errors) && !p.errors.length && typeof p.scope==="string" && typeof p.authority==="string");
+export type Source = Pick<Project,"provider"|"authority"|"scope"|"project">;
+
+export function sourceKey(p:Source) {
+  requireValid(typeof p.scope==="string" && typeof p.authority==="string");
   if (p.provider==="github") {
     requireValid(/^[1-9][0-9]{0,19}$/.test(p.authority) &&
       /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9_.-]*$/.test(p.scope) && !p.scope.endsWith(".git") && !p.scope.endsWith(".") && !p.scope.includes("..") && p.scope.length<=140);
@@ -44,7 +44,14 @@ export async function prepare(p:Project) {
     requireValid((p.provider==="linear" && /^[a-z0-9][a-z0-9-]*$/.test(p.scope)) ||
       (p.provider==="native" && p.scope===p.authority));
   }
-  const upstream = p.provider+":"+p.authority+"/"+identity(p.project);
+  return p.provider+":"+p.authority+"/"+identity(p.project);
+}
+
+export async function prepare(p:Project) {
+  shape(p,"company space provider authority scope project records links errors");
+  const company = canonical(p.company), space = canonical(p.space);
+  requireValid(Array.isArray(p.errors) && !p.errors.length);
+  const upstream = sourceKey(p);
   const source = (await checksum(upstream)).slice(0,32);
   const scope = p.scope;
   requireValid(Array.isArray(p.records) && p.records.length<=2000 && Array.isArray(p.links) && p.links.length<=4000);
@@ -139,9 +146,13 @@ export async function manifest(input:Project[]) {
   return plans;
 }
 
+export function stageCheckpoint(plans:Prepared[]) {
+  return checksum(plans.map(p=>[p.archive,p.linkHash,p.withheld,p.duplicates]));
+}
+
 export async function stage(db:pg.Client, input:Project[], expected?:string) {
   const plans = await manifest(input);
-  const checkpoint = await checksum(plans.map(p=>[p.archive,p.linkHash,p.withheld,p.duplicates]));
+  const checkpoint = await stageCheckpoint(plans);
   requireValid(expected===undefined || expected===checkpoint);
   await requireRole(db,"pm_import");
   const company = plans[0]!.archive.company;

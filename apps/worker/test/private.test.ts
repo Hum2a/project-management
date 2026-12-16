@@ -908,3 +908,26 @@ describe.skipIf(!local(runtime) || !local(operator) || !local(process.env.PM_TES
     } finally { await db.end(); }
   },30000);
 });
+
+it.skipIf(!local(runtime) || !local(operator) || !local(process.env.PM_TEST_IMPORT))(
+  "matches the inventory checkpoint through a separately reviewed staging dry run without persisting any project",async()=>{
+    const {inventoryFixture}=await import("./inventory-fixture.ts");
+    const {planInventory}=await import("../src/private/inventory.ts");
+    const {review:attest}=await import("./archive-fixture.ts");
+    const {stage}=await import("../src/private/stage-projects.ts");
+    const a=await company();
+    const {review,pinned,read}=await inventoryFixture(a.id,[a.space],a.person);
+    const plan=await planInventory(review,pinned,read);
+    const {projects}=plan.privateReview();
+    const db=new pg.Client(process.env.PM_TEST_IMPORT);
+    await db.connect();
+    try {
+      await expect(stage(db,projects)).rejects.toThrow();
+      for (const project of projects) await attest(sql,project,a.person);
+      const dry=await stage(db,projects);
+      expect(dry).toMatchObject({rolledBack:true,projects:3,records:9,inserted:0,matched:0,links:0,checkpoint:plan.report.checkpoint});
+      expect((await planInventory(review,pinned,read,dry.checkpoint)).report).toEqual(plan.report);
+      expect((await ok(a.path+"records",a.owner)).records).toHaveLength(0);
+      expect((await sql.query("select 1 from provenance where company=$1",[a.id])).rowCount).toBe(0);
+    } finally { await db.end(); }
+  },30000);

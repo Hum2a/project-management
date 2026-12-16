@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
 import { localMail } from "./local-mail.ts";
 import { review,fixture } from "../../worker/test/archive-fixture.ts";
@@ -20,15 +20,7 @@ test("disabled release links to the public guide without accepting credentials",
   await expect(page.locator("body")).toContainText("/api/v2/openapi.json");
 });
 
-test("invited owner signs in, moves a project, switches spaces and rotates and revokes scoped keys", async ({page,baseURL})=>{
-  test.skip(!local(runtime) || !local(operator) || !local(process.env.PM_TEST_IMPORT),"Needs disposable private PostgreSQL");
-  const email = crypto.randomUUID()+"@example.invalid";
-  const db = new pg.Client(operator);
-  await db.connect();
-  try {
-    await db.query(`with c as (insert into companies(name) values('Mobile') returning id)
-      insert into invitations(company,email,role) select id,$1,'owner' from c`,[email]);
-  } finally { await db.end(); }
+async function signIn(page:Page,baseURL:string|undefined,email:string) {
   const mail = await localMail(email);
   const env = { PRIVATE_SPACES_ENABLED:"true", PRIVATE_ORIGIN:baseURL, PRIVATE_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),
     PRIVATE_DATABASE_URL:runtime, PRIVATE_MAIL:mail.binding };
@@ -53,6 +45,19 @@ test("invited owner signs in, moves a project, switches spaces and rotates and r
     expect(()=>mail.take()).toThrow("No delivery");
   } finally { await mail.close(); }
   await button("Verify code").click();
+  return {button,errors};
+}
+
+test("invited owner signs in, moves a project, switches spaces and rotates and revokes scoped keys", async ({page,baseURL})=>{
+  test.skip(!local(runtime) || !local(operator) || !local(process.env.PM_TEST_IMPORT),"Needs disposable private PostgreSQL");
+  const email = crypto.randomUUID()+"@example.invalid";
+  const db = new pg.Client(operator);
+  await db.connect();
+  try {
+    await db.query(`with c as (insert into companies(name) values('Mobile') returning id)
+      insert into invitations(company,email,role) select id,$1,'owner' from c`,[email]);
+  } finally { await db.end(); }
+  const {button,errors} = await signIn(page,baseURL,email);
   await button("Accept invitation").click();
   await page.getByRole("combobox",{name:"Account",exact:true}).selectOption({label:"Mobile"});
   const space = page.getByRole("combobox",{name:"Space",exact:true});
@@ -182,6 +187,76 @@ test("invited owner signs in, moves a project, switches spaces and rotates and r
   await expect(page.getByText(/POST revoke/)).toBeVisible();
   await expect(page.getByText(/project\.move/)).toHaveCount(2);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await button("Sign out").click();
+  await expect(page.getByLabel("Invited email")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("one sign-in switches between independent owner accounts without sharing space access",async({page,baseURL})=>{
+  test.skip(!local(runtime) || !local(operator),"Needs disposable private PostgreSQL");
+  const email=crypto.randomUUID()+"@example.invalid";
+  const db=new pg.Client(operator);
+  const [a,b,other,restricted]=Array.from({length:4},()=>crypto.randomUUID());
+  await db.connect();
+  try {
+    await db.query("insert into companies(id,name) values($1,'North'),($2,'South'),($3,'Uninvited')",[a,b,other]);
+    await db.query("insert into invitations(company,email,role) values($1,$3,'owner'),($2,$3,'owner')",[a,b,email]);
+    await db.query("insert into spaces(company,id,name) values($1,$2,'No membership')",[b,restricted]);
+  } finally { await db.end(); }
+  const {button,errors}=await signIn(page,baseURL,email);
+  const account=page.getByRole("combobox",{name:"Account",exact:true});
+  const space=page.getByRole("combobox",{name:"Space",exact:true});
+  await expect(button("Accept invitation")).toHaveCount(2);
+  await button("Accept invitation").first().click();
+  await expect(button("Accept invitation")).toHaveCount(1);
+  await button("Accept invitation").click();
+  await expect(account.locator("option")).toHaveText(["Choose an account","North","South"]);
+  const who=()=>page.evaluate(async()=>(await (await fetch("/api/v2/me")).json()).who);
+  const person=await who();
+  expect(person).toBeTruthy();
+  async function create(company:string,label:string) {
+    await account.selectOption(company);
+    await expect(space).toHaveValue("");
+    await page.getByLabel("Space name").fill("Same");
+    await button("Create space").click();
+    await space.selectOption({label:"Same"});
+    await expect(page.getByText("No records in this space.")).toBeVisible();
+    await page.getByLabel("Record type").selectOption("project");
+    await page.getByLabel("Title",{exact:true}).fill(label);
+    await page.getByLabel("Description").fill("Generated");
+    await button("Create project").click();
+    await expect(page.getByRole("article",{name:label})).toBeVisible();
+    return space.inputValue();
+  }
+  const first=await create(a,"North only");
+  const second=await create(b,"South only");
+  await expect(page.getByText("North only",{exact:true})).toHaveCount(0);
+  await space.selectOption(restricted);
+  await expect(page.getByRole("article")).toHaveCount(0);
+  await expect(button("Create issue")).toHaveCount(0);
+  await account.selectOption(a);
+  await expect(space).toHaveValue("");
+  await space.selectOption(first);
+  await expect(page.getByRole("article",{name:"North only"})).toBeVisible();
+  await expect(page.getByText("South only",{exact:true})).toHaveCount(0);
+  await button("Move project").press("Enter");
+  await expect(page.getByText("No other eligible spaces.")).toBeVisible();
+  expect(await who()).toBe(person);
+  const statuses=await page.evaluate(async({a,b,other,restricted,first,second})=>{
+    const prefix=(company:string,id:string)=>"/api/v2/accounts/"+company+"/spaces/"+id+"/";
+    const src=prefix(a,first);
+    const id=(await (await fetch(src+"records")).json()).records[0].id;
+    const post=(body:object)=>({method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+    return [
+      (await fetch("/api/v2/accounts/"+other+"/account")).status,
+      (await fetch(prefix(b,restricted)+"records")).status,
+      (await fetch(prefix(a,second)+"records")).status,
+      (await fetch(prefix(b,second)+"detail?id="+id)).status,
+      (await fetch(src+"previewMove",post({id,destination:second}))).status,
+      (await fetch(src+"move",post({id,destination:second,approved:true,checkpoint:"stale"}))).status,
+    ];
+  },{a,b,other,restricted,first,second});
+  expect(statuses).toEqual([404,404,404,404,404,404]);
   await button("Sign out").click();
   await expect(page.getByLabel("Invited email")).toBeVisible();
   expect(errors).toEqual([]);

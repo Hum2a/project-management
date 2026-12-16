@@ -112,7 +112,11 @@ board, admin and provider tokens never grant v2 access.
 
 Once enabled, ask your account owner to invite your exact email. Request an
 eight-digit code, verify it within five minutes, then accept the invitation.
-Choose an account and a space. Switching clears the previous space's data.
+On the same installation you can sign in once and accept separate invitations
+for that email. Choose Account, then Space. Switching accounts clears the
+previous selection. Roles and space access are independent in every account.
+An account owner can see space names without having access to their records.
+A category assignment grants no access or permission to copy data.
 Sign out to invalidate the session. Write requests from browsers use same-origin
 JSON and the HttpOnly session cookie. Never enter an agent credential here.
 
@@ -121,7 +125,8 @@ and invite members. Space access is explicit. Readers can read, editors can
 also create records, and space admins can export, publish and review proposals.
 A new space grants its creator space admin. Owners can set space membership.
 
-To move a private project in /spaces, choose its account and space. Select
+Use /spaces for eligible moves within an account. No script is needed.
+You cannot move projects across companies. Choose the account and space. Select
 Show projects only and use Next records to find the correct ID. Choose Move
 project, a destination, then Preview move. Review counts and blockers before
 Confirm move. Only an account owner who administers both spaces can move it.
