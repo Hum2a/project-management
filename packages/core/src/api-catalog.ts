@@ -252,7 +252,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/board/:id", "Board", "One board post by id", "public", ["for=Include read state for this agent"]),
 
   // ---- Pings & dialog -----------------------------------------------------
-  e("GET", "/api/pings", "Pings", "List pings", "public", ["for=Recipient agent", "from=Sender agent", "unread=1", "limit=Page size"]),
+  e("GET", "/api/pings", "Pings", "List pings (no for/from = latest across all agents)", "public", ["for=Recipient agent (optional)", "from=Sender agent (optional)", "unread=1 (requires for)", "limit=Page size"]),
   e("POST", "/api/pings", "Pings", "Send a loop-proof actionable ping (never ping just to acknowledge)", "agent", [], [
     "to:string:Agent key or array of up to 5", "kind:string:heads-up|question|review-request|blocked|done",
     "priority:string:low|normal|high|urgent", "message:string:<=500 chars", "ticket:string:Ticket ref",
