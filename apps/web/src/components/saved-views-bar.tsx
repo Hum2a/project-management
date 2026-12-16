@@ -31,8 +31,8 @@ export function SavedViewsBar({ query }: { query: string }) {
     if (fetched) setViews((current) => mergeSavedViews(fetched, current));
   }, [remote.data]);
 
-  function publish(next: SavedView[]) {
-    setViews(next);
+  function publish(next: SavedView[] | ((current: SavedView[]) => SavedView[])) {
+    setViews((current) => (typeof next === "function" ? next(current) : next));
     window.dispatchEvent(new Event("pm-saved-views"));
   }
 
@@ -46,7 +46,7 @@ export function SavedViewsBar({ query }: { query: string }) {
         headers: savedViewHeaders(),
         body: JSON.stringify({ name: trimmed, query, pinned }),
       });
-      publish([...views, created]);
+      publish((current) => mergeSavedViews([...current, created], current));
       setName("");
       toast.success("Saved view");
     } catch (error) {
@@ -113,7 +113,7 @@ export function SavedViewsBar({ query }: { query: string }) {
       }
       localStorage.setItem(IMPORTED_KEY, "1");
       setImported(true);
-      publish([...views, ...created]);
+      publish((current) => mergeSavedViews([...current, ...created], current));
       toast.success("Imported browser presets");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Import needs an admin token or an agent token");

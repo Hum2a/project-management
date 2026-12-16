@@ -53,16 +53,23 @@ test("issue filters stay in the URL", async ({ page }) => {
   await page.goto("/issues?agent=grok");
   await expect(page.getByText("LAB-1").first()).toBeVisible();
   await expect(page).toHaveURL(/agent=grok/);
-  await page.getByRole("button", { name: "Blocked" }).click();
+  await page.getByRole("button", { name: "Blocked", exact: true }).click();
   await expect(page).toHaveURL(/blocked=1/);
-  await page.getByPlaceholder("View name").fill("Grok blocked");
+  // Unique name: reruns/parallel workers share one seeded DB, and a
+  // pre-existing "Grok blocked" view makes locators ambiguous.
+  const viewName = `Grok blocked ${Date.now()}`;
+  await page.getByPlaceholder("View name").fill(viewName);
   await page.getByRole("button", { name: "Save view" }).click();
-  await page.getByRole("link", { name: "Grok blocked" }).click();
+  await expect(page.getByText("Saved view")).toBeVisible();
+  await expect(page.getByRole("link", { name: viewName })).toBeVisible();
+  await page.getByRole("link", { name: viewName }).click();
   await expect(page).toHaveURL(/agent=grok/);
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export CSV" }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe("issues.csv");
+  await page.getByRole("button", { name: `Delete ${viewName}` }).click();
+  await expect(page.getByRole("link", { name: viewName })).toHaveCount(0);
 });
 
 test("board page loads and keeps filters in the URL", async ({ page }) => {
