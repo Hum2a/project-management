@@ -1,3 +1,5 @@
+import { pushPreference } from "@/lib/preferences-sync";
+
 export type OverviewCardId =
   | "stats-primary"
   | "stats-mini"
@@ -60,8 +62,10 @@ export function readOverviewLayout(): OverviewLayout {
 
 export function saveOverviewLayout(layout: OverviewLayout) {
   localStorage.setItem(KEY, JSON.stringify(layout));
+  pushPreference("overviewLayout", layout);
 }
 
 export function resetOverviewLayout() {
   localStorage.removeItem(KEY);
+  pushPreference("overviewLayout", null);
 }

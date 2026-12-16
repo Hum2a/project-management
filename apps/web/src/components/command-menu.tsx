@@ -3,14 +3,14 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { SearchSnippet } from "@/components/search-snippet";
-import { api } from "@/lib/api";
+import { api, useApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
 import { normalizeTicketRef } from "@/lib/qol";
 import { COMMAND_RECENT_EVENT, pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
 import { COMMAND_PAGES } from "@/lib/nav-config";
 import { withScope } from "@/lib/scope";
 import { readOverseerNav, setOverseerNav } from "@/lib/theme-preferences";
-import type { SearchResponse } from "@/lib/types";
+import type { SavedView, SearchResponse } from "@/lib/types";
 import {
   Command,
   CommandDialog,
@@ -22,7 +22,6 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 
-const ISSUE_PRESETS_KEY = "pm-issue-presets";
 
 const EMPTY_RESULTS: SearchResponse = {
   issues: [],
@@ -35,15 +34,6 @@ const EMPTY_RESULTS: SearchResponse = {
   savedViews: [],
   labels: [],
 };
-
-function readSavedViews(): { name: string; search: string }[] {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(ISSUE_PRESETS_KEY) ?? "[]") as { name: string; search: string }[];
-    return Array.isArray(parsed) ? parsed.filter((row) => row?.name && row?.search) : [];
-  } catch {
-    return [];
-  }
-}
 
 function daysAgoIso(days: number): string {
   const date = new Date();
@@ -113,10 +103,12 @@ export function CommandMenu({
     return () => window.clearTimeout(handle);
   }, [query]);
 
+  // Server-side saved views (the same list agents manage via /api/saved-views).
+  const remoteViews = useApi<{ views: SavedView[] }>(open ? "/api/saved-views" : null);
   const savedViews = useMemo(() => {
     if (query.trim()) return [];
-    return readSavedViews();
-  }, [query, open]);
+    return (remoteViews.data?.views ?? []).map((view) => ({ name: view.name, search: view.query }));
+  }, [query, remoteViews.data]);
 
   const quickFilters = useMemo(() => buildQuickFilters(query), [query]);
 

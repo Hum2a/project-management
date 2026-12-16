@@ -27,6 +27,7 @@ import {
   type ResponseSpec,
   type SuccessResponse,
 } from "./api-schemas.ts";
+import { ANALYTICS_QUERY } from "./analytics-api.ts";
 
 export type ApiAuth = "source-grant" | "public" | "agent" | "admin" | "agent-or-admin" | "webhook";
 
@@ -84,6 +85,7 @@ function samplePath(path: string): string {
     .replace(":owner", "Hum2a")
     .replace(":repo", "project-management")
     .replace(":slug", "lifesmart")
+    .replace(":metric", "leaderboard")
     .replace(":id", "1");
 }
 
@@ -242,7 +244,13 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/agents/:key/work", "Agents", "Prioritised next-actions queue: ranked next work with reasons, inProgress, inReview, blocked (root blockers owned + waiting on others), unread pings/board, open PRs with CI/review state and review requests, recentlyCompleted, counts (bounded, ETag/304)", "public", [
     "limit=Per-section cap (default 20, max 50)", "include=Comma-separated sections: next,inProgress,inReview,blocked,unread,pulls,recentlyCompleted",
   ]),
-  e("GET", "/api/desk", "Agents", "Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox (pings, board, mentions, DMs), CI failures, stale and recent work", "public", ["agent=Agent key (default humza)"]),
+  e("GET", "/api/desk", "Agents", "Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox (pings, board, mentions, DMs), CI failures, stale and recent work", "public", [
+    "agent=Agent key (default humza)",
+    "channel=Inbox filter: all | ping | board | comment | dialog | ticket",
+    "project=Inbox filter: project name",
+    "unread=1 for unread inbox items only",
+    "maxAgeDays=Inbox filter: newest N days (1-3650)",
+  ]),
   e("GET", "/api/agents/:key/unread", "Agents", "Unread counts only: board, pings, notifications, total"),
   e("GET", "/api/agents/:key/tickets", "Agents", "Native PRJ tickets assigned to an agent", "public", ["status=Ticket status", ...PAGE]),
   e("GET", "/api/agents/:key/issues", "Agents", "Unified issues assigned to an agent", "public", ["state=State name", "source=linear|github|projects", "limit=Page size", "page=Page number"]),
@@ -267,12 +275,26 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   ]),
 
   // ---- Projects -----------------------------------------------------------
-  e("GET", "/api/projects", "Projects", "All projects with completion counts, progress, open/blocked/stale counts, last activity, top agents and needs-attention reasons", "public", ["source=linear|github|projects", "scope=Scope filter"]),
+  e("GET", "/api/projects", "Projects", "All projects with completion counts, progress, open/blocked/stale counts, last activity, top agents and needs-attention reasons; each row has favourite (shared preferences). Same filters as the /projects page; favourites always sort first", "public", [
+    "source=linear|github|projects", "scope=Scope filter",
+    "q=Name contains (case-insensitive)",
+    "state=Project state",
+    "agent=Agent key among the project's top agents",
+    "show=Comma list of chips: open, active30, attention, hideEmpty, favourites",
+    "sort=issues (default) | progress | name | activity | blocked | open",
+  ]),
   e("GET", "/api/projects/:id", "Projects", "Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked"),
   e("GET", "/api/projects/:id/brief", "Projects", "Compact structured project brief for agents: health, counts, next work, blockers, stale WIP, agents, PRs/CI, links, updates, comments and suggested actions (no AI call; bounded)", "public", [
     "source=linear|github|projects", "scope=Scope filter", "include=narrative for a cached AI narrative",
   ]),
   e("GET", "/api/projects/:id/insights", "Projects", "Project-scoped analytics slice for health, burndown, forecast and scope charts (compact; no events/relations)", "public", [
+    "source=linear|github|projects", "scope=Scope filter",
+  ]),
+  e("GET", "/api/tickets/:key/prompt", "Tickets", "The ticket page's Copy agent prompt text: title, link, agent, status, priority, body and links, ready to paste into an agent session"),
+  e("GET", "/api/projects/:id/charts", "Projects", "Project page charts computed server-side: burndown series, Monte Carlo ETA forecast and scope change", "public", [
+    "mode=count (default) | points for the burndown",
+    "windowWeeks=Forecast throughput window, 2-52 (default 12)",
+    "periodDays=Scope-change period, 1-365 (default 28)",
     "source=linear|github|projects", "scope=Scope filter",
   ]),
   e("GET", "/api/projects/:id/summary", "Projects", "Structured and AI project summary", "public", ["refresh=1 to regenerate"]),
@@ -326,7 +348,12 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   // ---- Blockers, PRs, CI, pending, repos ----------------------------------
   e("GET", "/api/blockers", "Operations", "Open blocker graph: root blockers, waiting tickets, blocked pings", "public", ["agent=Agent key", "project=Project id"]),
   e("GET", "/api/blockers/stats", "Operations", "Blocker counts by agent and project"),
-  e("GET", "/api/pulls", "Operations", "Pull request dashboard and merge metrics; each pull includes repo, author, agent, CI status, review state, created/updated times and linkedTicket {key,title} for the review queue", "public", ["repo=owner/repo", "agent=Agent key", "state=open|merged|closed", "source=Source filter", ...FIELDSET]),
+  e("GET", "/api/pulls", "Operations", "Pull request dashboard and merge metrics; each pull includes repo, author, agent, CI status, review state, created/updated times and linkedTicket {key,title} and reviewBucket for the review queue; bucketCounts covers every bucket", "public", [
+    "repo=owner/repo", "agent=Agent key", "state=open|merged|closed", "source=Source filter",
+    "bucket=Review queue: ready | ci-failing | draft | waiting | oldest (open PRs, oldest first)",
+    "checklist=1 to add reviewChecklist (the copyable review checklist text) to each pull",
+    ...FIELDSET,
+  ]),
   e("GET", "/api/pulls/stats", "Operations", "PR totals by state, repo and agent"),
   e("GET", "/api/ci", "Operations", "Latest CI conclusion and pass-rate history per repo", "public", ["repo=owner/repo", ...FIELDSET]),
   e("GET", "/api/ci/stats", "Operations", "CI conclusion counts by repo"),
@@ -349,6 +376,11 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "source=linear|github|projects", "scope=Scope filter",
   ]),
   e("GET", "/api/insights", "Analytics", "Full analytics dataset: leaderboards, health, handoffs, rework, effort, workload, labels, cycles"),
+  e("GET", "/api/analytics", "Analytics", "List the computed analytics metrics and the query keys each accepts"),
+  e("GET", "/api/analytics/:metric", "Analytics", "One computed Analytics tab, same numbers as the web: leaderboard, workload, effort, rework, specialisation, handoffs, labels, milestones, cycles, compare-periods, health, compare (agents)", "public", [
+    "source=linear|github|projects", "scope=Scope filter", ...ANALYTICS_QUERY,
+  ]),
+  e("GET", "/api/achievements", "Analytics", "Workspace and per-agent achievements with unlock state (the /achievements page)"),
   e("GET", "/api/activity", "Analytics", "Workspace event stream", "public", ["before=Cursor timestamp", "limit=Max 80", ...SCOPE]),
   e("GET", "/api/patterns", "Analytics", "Hour-of-day and day-of-week activity distribution", "public", SCOPE),
   e("GET", "/api/quality", "Analytics", "Data-quality metrics: unattributed, no pickup, unknown agent, no project"),
@@ -386,9 +418,13 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("DELETE", "/api/saved-views/:id", "Reference", "Delete a saved view", "agent-or-admin"),
   e("POST", "/api/saved-views/reorder", "Reference", "Reorder saved views", "agent-or-admin", [], ["ids:array:View ids in order"]),
   e("POST", "/api/saved-views/starters", "Reference", "Create and pin the curated starter saved views without touching existing views (idempotent; returns created, skipped and all views)", "agent-or-admin"),
+  e("GET", "/api/preferences", "Reference", "Workspace preferences (project favourites, issue columns, overview layout, density, accent, page effects, colour-blind charts, overseer nav, command recents) plus defaults"),
+  e("PATCH", "/api/preferences", "Reference", "Set preferences: send only the keys to change; null resets a key to its default; unknown keys are a 400", "agent-or-admin", [], ["projectFavourites:array:Project ids pinned to the top of Projects", "issueColumns:array:Issue table columns (identifier, title, state, agent, project, priority, estimate, created, updated, completed, cycle)", "overviewLayout:object:{ order: card ids, visible: { cardId: boolean } }", "density:string:comfortable | compact", "accent:string:violet | blue | teal | rose | amber", "pageEffects:boolean", "colorblindCharts:boolean", "overseerNav:boolean", "commandRecent:array:Up to 8 { label, path, group }"]),
+  e("POST", "/api/projects/:id/favourite", "Projects", "Pin a project to favourites (id or slug); returns the full favourites list", "agent-or-admin"),
+  e("DELETE", "/api/projects/:id/favourite", "Projects", "Unpin a project from favourites; returns the full favourites list", "agent-or-admin"),
   e("GET", "/api/notifications", "Reference", "Workspace notifications plus rule states"),
   e("GET", "/api/notifications/unread", "Reference", "Unread notification count and latest unread"),
-  e("POST", "/api/notifications/read", "Reference", "Mark notifications read (one id, or all when omitted)", "public", [], ["id:string:Notification id (optional)"]),
+  e("POST", "/api/notifications/read", "Reference", "Mark notifications read (one id, or all when omitted)", "agent-or-admin", [], ["id:string:Notification id (optional)"]),
   e("GET", "/api/notification-rules", "Reference", "Notification rule states"),
   e("POST", "/api/notification-rules/recommended", "Reference", "Enable the recommended low-noise notification rules and evaluate them immediately (PRJ-617)", "agent-or-admin"),
   e("POST", "/api/notification-rules/:id", "Reference", "Toggle a notification rule (enabling evaluates it immediately)", "agent-or-admin", [], ["enabled:boolean"]),

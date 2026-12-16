@@ -89,25 +89,8 @@ export interface DeskResponse {
   watching: { stale: DeskIssue[]; recentlyCompleted: DeskIssue[] };
 }
 
-export interface InboxFilters {
-  channel: string;
-  project: string;
-  unreadOnly: boolean;
-  maxAgeDays: number | null;
-}
-
-export function filterInbox(items: readonly InboxItem[], filters: InboxFilters, now = Date.now()): InboxItem[] {
-  return items.filter((item) => {
-    if (filters.channel !== "all" && item.channel !== filters.channel) return false;
-    if (filters.project !== "all" && item.projectName !== filters.project) return false;
-    if (filters.unreadOnly && !item.unread) return false;
-    if (filters.maxAgeDays != null) {
-      const at = item.createdAt ? Date.parse(item.createdAt) : Number.NaN;
-      if (!Number.isFinite(at) || now - at > filters.maxAgeDays * 86_400_000) return false;
-    }
-    return true;
-  });
-}
+// Shared with GET /api/desk (channel, project, unread, maxAgeDays).
+export { filterInbox, type InboxFilters } from "@pm/core";
 
 /** Native PRJ key a reply can be posted to, or null (Linear/GitHub/ping-only). */
 export function replyTicketKey(item: Pick<InboxItem, "ticketRef">): string | null {
@@ -128,61 +111,8 @@ export function readFavourites(storage: Pick<Storage, "getItem"> | null): string
   }
 }
 
-export type ProjectChip = "open" | "active30" | "attention" | "hideEmpty" | "favourites";
-export type ProjectSort = "issues" | "progress" | "name" | "activity" | "blocked" | "open";
-
-export interface ProjectFilters {
-  query: string;
-  state: string;
-  agent: string;
-  chips: ReadonlySet<ProjectChip>;
-  favourites: ReadonlySet<string>;
-  sort: ProjectSort;
-}
-
-function projectProgress(project: ProjectRow): number {
-  const ratio = project.issueCount === 0 ? 0 : Math.round((project.completedCount / project.issueCount) * 100);
-  return project.progress == null ? ratio : project.progress <= 1 ? Math.round(project.progress * 100) : Math.round(project.progress);
-}
-
-export function filterProjects(projects: readonly ProjectRow[], filters: ProjectFilters, now = Date.now()): ProjectRow[] {
-  const query = filters.query.trim().toLowerCase();
-  const kept = projects.filter((project) => {
-    if (filters.state !== "all" && (project.state ?? "") !== filters.state) return false;
-    if (query && !(project.name ?? "").toLowerCase().includes(query)) return false;
-    if (filters.agent !== "all" && !(project.topAgents ?? []).some((entry) => entry.agentKey === filters.agent)) return false;
-    if (filters.chips.has("open") && (project.openCount ?? 0) === 0) return false;
-    if (filters.chips.has("hideEmpty") && project.issueCount === 0) return false;
-    if (filters.chips.has("attention") && !project.needsAttention) return false;
-    if (filters.chips.has("favourites") && !filters.favourites.has(project.id)) return false;
-    if (filters.chips.has("active30")) {
-      const at = project.lastActivityAt ? Date.parse(project.lastActivityAt) : Number.NaN;
-      if (!Number.isFinite(at) || now - at > 30 * 86_400_000) return false;
-    }
-    return true;
-  });
-  const byName = (a: ProjectRow, b: ProjectRow) => (a.name ?? "").localeCompare(b.name ?? "");
-  return kept.sort((a, b) => {
-    // Favourites always pin above the rest, whatever the sort.
-    const pinA = filters.favourites.has(a.id) ? 0 : 1;
-    const pinB = filters.favourites.has(b.id) ? 0 : 1;
-    if (pinA !== pinB) return pinA - pinB;
-    switch (filters.sort) {
-      case "name":
-        return byName(a, b);
-      case "progress":
-        return projectProgress(b) - projectProgress(a) || byName(a, b);
-      case "activity":
-        return (b.lastActivityAt ?? "").localeCompare(a.lastActivityAt ?? "") || byName(a, b);
-      case "blocked":
-        return (b.blockedCount ?? 0) - (a.blockedCount ?? 0) || byName(a, b);
-      case "open":
-        return (b.openCount ?? 0) - (a.openCount ?? 0) || byName(a, b);
-      default:
-        return b.issueCount - a.issueCount || byName(a, b);
-    }
-  });
-}
+// Shared with GET /api/projects (q, state, agent, show, sort) so agents filter the same way.
+export { filterProjects, type ProjectChip, type ProjectFilters, type ProjectSort } from "@pm/core";
 
 // ---- Bulk triage (PRJ-619) --------------------------------------------------
 

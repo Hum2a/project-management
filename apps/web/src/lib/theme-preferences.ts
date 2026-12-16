@@ -1,3 +1,5 @@
+import { pushPreference } from "@/lib/preferences-sync";
+
 export type Density = "comfortable" | "compact";
 export type AccentId = "violet" | "blue" | "teal" | "rose" | "amber";
 
@@ -76,26 +78,31 @@ export function applyThemePreferences(prefs?: {
 export function setDensity(density: Density) {
   localStorage.setItem(DENSITY_KEY, density);
   applyThemePreferences({ density });
+  pushPreference("density", density);
 }
 
 export function setAccent(accent: AccentId) {
   localStorage.setItem(ACCENT_KEY, accent);
   applyThemePreferences({ accent });
+  pushPreference("accent", accent);
 }
 
 export function setPageEffectsEnabled(enabled: boolean) {
   localStorage.setItem(PAGE_EFFECTS_KEY, enabled ? "1" : "0");
   applyThemePreferences({ pageEffects: enabled });
+  pushPreference("pageEffects", enabled);
 }
 
 export function setColorblindCharts(enabled: boolean) {
   localStorage.setItem(COLORBLIND_CHARTS_KEY, enabled ? "1" : "0");
   applyThemePreferences({ colorblindCharts: enabled });
+  pushPreference("colorblindCharts", enabled);
 }
 
 export function setOverseerNav(enabled: boolean) {
   localStorage.setItem(OVERSEER_NAV_KEY, enabled ? "1" : "0");
   applyThemePreferences({ overseerNav: enabled });
+  pushPreference("overseerNav", enabled);
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(OVERSEER_NAV_EVENT));
   }
