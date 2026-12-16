@@ -66,7 +66,7 @@ describe("OpenAPI document (PRJ-634)", () => {
         }
       } else {
         expect(operation.security.length).toBeGreaterThan(0);
-        expect(statuses).toContain("401");
+        expect(statuses).toContain(endpoint.auth === "source-grant" ? "404" : "401");
         expect(statuses).toContain("429");
       }
       if (endpoint.auth === "agent") expect(statuses).toContain("403");

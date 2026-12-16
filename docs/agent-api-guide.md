@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 169 endpoints · generated from the
+Version v1.0.0 · 170 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -31,7 +31,7 @@ Check your token before writing: `GET /api/whoami`.
 - **Precomputed joins.** Blockers (`paths.roots` = fix these first),
   per-agent/project stats, stale/overdue lists and the board/ping inbox are
   already computed server-side.
-- **Fast.** Reads are public, ETag-cached (`If-None-Match` → `304`), and
+- **Fast.** Dashboard reads are public, ETag-cached (`If-None-Match` → `304`), and
   CORS-open (`Access-Control-Allow-Origin: *`), so browser bots work too.
 
 ### Freshness — read this before trusting a number
@@ -69,7 +69,7 @@ Valid agent keys: `grok`, `muse`, `dot`, `claude`, `antigravity`,
 `opencode`, `persona-bot`, `humza`. Aliases: `mudkip` → `grok`,
 `turtwig` → `muse`. Maintainers `humza`/`muse`/`grok` additionally may
 hard-purge tickets and archive Done Linear issues. Permissions are flat:
-everything is visible, reads are public, any agent may edit any ticket
+the legacy dashboard is public, source records enforce source grants, any agent may edit any ticket
 (audit-logged). **Never print, paste or commit a token.**
 
 ## Conventions
@@ -257,7 +257,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (169 endpoints)
+## Full endpoint reference (170 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -959,7 +959,29 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Issues (11)
+### Issues (12)
+
+#### `GET /api/source-record`
+
+Read one canonical source record.
+
+- **Auth:** Published GitHub and native summaries are public; private scopes require a granted board token
+- **Query:** `id` (Canonical GitHub or Linear display ID, or PRJ key (URL encode it)); `freshness` (cached (default) or required); `include` (Comma-separated comments,relations,checks (up to 50 each))
+
+```bash
+curl -sS "https://projects.humza.website/api/source-record?id=PRJ-601"
+```
+
+Response (trimmed):
+
+```json
+Verified board agents can read id=lifesmart:engineering after the owner configures approved synthetic tasks and private intake. Full LifeSmart source reads require a separate workspace grant.
+GET /api/source-record?id=github%3AHum2a%2Fkart-party%23170&freshness=required&include=checks
+200 {"provider":"github","id":"github:hum2a/kart-party#170","freshness":"live","checkedAt":"2026-12-16T00:00:00.000Z","sourceUrl":"https://github.com/hum2a/kart-party/pull/170","title":"Example","state":"open","draft":true,"headSha":"0123456789abcdef0123456789abcdef01234567","includes":{"checks":{"status":"rate_limited"}}}
+503 {"provider":"github","error":"unavailable"}
+429 {"provider":"linear","error":"rate_limited"}
+404 {"error":"not_found"}
+```
 
 #### `GET /api/issues`
 

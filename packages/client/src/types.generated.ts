@@ -2,6 +2,76 @@
 // Source: packages/core/src/api-schemas.ts (the same schemas /api/openapi.json serves).
 // Regenerate: npm run generate -w @pm/client
 
+export type SourceRead = SourceRecord | EngineeringQueue;
+
+export type EngineeringQueue = {
+  provider: "projects";
+  id: "lifesmart:engineering";
+  freshness: "authoritative";
+  checkedAt: string;
+  items: Array<{
+    key: string;
+    area: "accessibility" | "test-coverage" | "performance";
+    permittedWork: "synthetic-local-tests";
+  }>;
+};
+
+export type SourceComments = {
+  status: "ok";
+  truncated: boolean;
+  items: Array<{
+    id: string | number;
+    body: string | null;
+  }>;
+} | {
+  status: "unsupported" | "unavailable" | "rate_limited";
+};
+
+export type SourceChecks = {
+  status: "ok";
+  truncated: boolean;
+  items: Array<{
+    name: string;
+    status: string;
+    conclusion: string | null;
+  }>;
+} | {
+  status: "unsupported" | "unavailable" | "rate_limited";
+};
+
+export type SourceRelations = {
+  status: "ok";
+  truncated: boolean;
+  items: Array<{
+    type: string;
+    relatedId: string | null;
+  } | {
+    type: string;
+    relatedIssue: {
+      identifier: string;
+    };
+  }>;
+} | {
+  status: "unsupported" | "unavailable" | "rate_limited";
+};
+
+export type SourceRecord = {
+  provider: "github" | "linear" | "projects";
+  id: string;
+  freshness: "live" | "cached" | "authoritative";
+  checkedAt: string | null;
+  sourceUrl: string;
+  title: string | null;
+  state: string | null;
+  draft: boolean | null;
+  headSha?: string | null;
+  includes: {
+    comments?: SourceComments;
+    checks?: SourceChecks;
+    relations?: SourceRelations;
+  };
+};
+
 /** Every non-2xx JSON response from the Worker. 404 for an unknown /api route also carries `hint`. */
 export type ErrorEnvelope = {
   /** Human-readable message. Secrets are redacted. */
@@ -341,7 +411,7 @@ export type Issue = {
   updatedAt: string | null;
   pickedUpAt: string | null;
   mergedAt: string | null;
-  draft: boolean;
+  draft: boolean | null;
   reviewState: string | null;
   ciStatus: string | null;
 };
@@ -369,7 +439,7 @@ export type IssueDetailLink = {
   mergedAt: string | null;
   url: string | null;
   sourceKind: string | null;
-  draft: boolean;
+  draft: boolean | null;
   ciStatus: string | null;
 };
 
@@ -730,7 +800,7 @@ export type DeskPull = {
   repo: string | null;
   url: string | null;
   href: string;
-  draft: boolean;
+  draft: boolean | null;
   ciStatus: string | null;
   reviewState: string | null;
   bucket: "ready" | "failing" | "draft" | "pending";
@@ -1094,6 +1164,12 @@ export type AskRequest = {
 
 /** Schema name (as used in the OpenAPI document and the operation table) to its type. */
 export interface SchemaMap {
+  SourceRead: SourceRead;
+  EngineeringQueue: EngineeringQueue;
+  SourceComments: SourceComments;
+  SourceChecks: SourceChecks;
+  SourceRelations: SourceRelations;
+  SourceRecord: SourceRecord;
   Error: ErrorEnvelope;
   JsonObject: JsonObject;
   Health: Health;

@@ -251,7 +251,7 @@ export function mapGithubIssue(
   const lifecycle = asRecord(options.lifecycle) ?? (isPr ? asRecord(record.pull_request) : null);
   const merged = bool(record.merged) === true || bool(lifecycle?.merged) === true || timestamp(record.merged_at) != null || timestamp(lifecycle?.merged_at) != null;
   const state = str(record.state) ?? "open";
-  const draft = bool(record.draft) === true;
+  const draft = isPr ? bool(lifecycle?.draft) ?? bool(record.draft) : null;
   let stateName = "Open";
   let stateType = "started";
   if (isPr && merged) {

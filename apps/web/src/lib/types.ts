@@ -36,7 +36,7 @@ export interface IssueItem {
   updatedAt: string | null;
   pickedUpAt: string | null;
   mergedAt?: string | null;
-  draft?: boolean;
+  draft?: boolean | null;
   reviewState?: string | null;
   ciStatus?: string | null;
 }
@@ -290,7 +290,7 @@ export interface IssueDetail extends IssueItem {
     mergedAt: string | null;
     url: string | null;
     sourceKind: string | null;
-    draft: boolean;
+    draft: boolean | null;
     ciStatus?: string | null;
   }[];
 }

@@ -5,7 +5,7 @@ export interface ReviewPull {
   displayId: string | null;
   title: string | null;
   stateName: string | null;
-  draft: boolean;
+  draft: boolean | null;
   agentKey: string | null;
   createdAt: string | null;
   updatedAt?: string | null;
@@ -50,7 +50,7 @@ export function pullBucket(pull: ReviewPull): Exclude<ReviewBucket, "oldest"> | 
   if (pull.draft) return "draft";
   const tone = ciTone(pull.ciStatus);
   if (tone === "failing") return "ci-failing";
-  if (tone === "green") return "ready";
+  if (tone === "green" && pull.draft === false) return "ready";
   return "waiting";
 }
 

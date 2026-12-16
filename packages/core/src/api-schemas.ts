@@ -73,7 +73,23 @@ const page = { limit: int(), offset: int() };
 
 // ---- component schemas -----------------------------------------------------
 
+function sourceSection(item: JsonSchema): JsonSchema {
+  return { oneOf: [
+    obj({ status: en(["ok"]), truncated: bool(), items: arr(item) }),
+    obj({ status: en(["unsupported", "unavailable", "rate_limited"]) }),
+  ] };
+}
+
 export const API_SCHEMAS: Record<string, JsonSchema> = {
+  SourceRead: { oneOf: [ref("SourceRecord"), ref("EngineeringQueue")] },
+  EngineeringQueue: obj({ provider: en(["projects"]), id: en(["lifesmart:engineering"]), freshness: en(["authoritative"]), checkedAt: str(),
+    items: arr(obj({ key: str(), area: en(["accessibility","test-coverage","performance"]), permittedWork: en(["synthetic-local-tests"]) })) }),
+  SourceComments: sourceSection(obj({ id: { type: ["string", "integer"] }, body: nul(str()) })),
+  SourceChecks: sourceSection(obj({ name: str(), status: str(), conclusion: nul(str()) })),
+  SourceRelations: sourceSection({ oneOf: [obj({ type: str(), relatedId: nul(str()) }), obj({ type: str(), relatedIssue: obj({ identifier: str() }) })] }),
+  SourceRecord: obj({ provider: en(["github","linear","projects"]), id: str(), freshness: en(["live","cached","authoritative"]),
+    checkedAt: nul(str()), sourceUrl: str(), title: nul(str()), state: nul(str()), draft: nul(bool()), headSha: nul(str()),
+    includes: obj({ comments: ref("SourceComments"), checks: ref("SourceChecks"), relations: ref("SourceRelations") }, ["comments","checks","relations"]) }, ["headSha"]),
   // ---- errors & system
   Error: {
     type: "object",
@@ -292,7 +308,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     updatedAt: nul(str()),
     pickedUpAt: nul(str()),
     mergedAt: nul(str()),
-    draft: bool(),
+    draft: nul(bool()),
     reviewState: nul(str()),
     ciStatus: nul(str()),
   }),
@@ -317,7 +333,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     mergedAt: nul(str()),
     url: nul(str()),
     sourceKind: nul(str()),
-    draft: bool(),
+    draft: nul(bool()),
     ciStatus: nul(str()),
   }),
   IssueDetailNative: obj({
@@ -546,7 +562,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   }),
   DeskPull: obj({
     id: str(), identifier: nul(str()), title: nul(str()), repo: nul(str()), url: nul(str()), href: str(),
-    draft: bool(), ciStatus: nul(str()), reviewState: nul(str()),
+    draft: nul(bool()), ciStatus: nul(str()), reviewState: nul(str()),
     bucket: en(["ready", "failing", "draft", "pending"]), agentKey: nul(str()), projectName: nul(str()),
     createdAt: nul(str()), updatedAt: nul(str()),
     ticket: nul(obj({ ref: str(), title: nul(str()), href: str() })),
@@ -1143,6 +1159,7 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "POST /api/tickets/:key/watch": { ...ok("TicketWatchers", "Watchers after the change"), errors: TICKET_WRITE_ERRORS },
   "DELETE /api/tickets/:key/watch": { ...ok("TicketWatchers", "Watchers after the change"), errors: TICKET_WRITE_ERRORS },
 
+  "GET /api/source-record": { ...ok("SourceRead"), errors: { "404": "Absent or unauthorized", "429": "Rate limited", "503": "Source unavailable" } },
   "GET /api/issues": etagged("IssueList", "One page of unified issues (page/pageSize, not offset)"),
   "GET /api/issues.csv": text("CSV download of the filtered issues", "csv"),
   "GET /api/issues/:id": { ...ok("IssueDetail"), errors: { "404": "Issue not found" } },

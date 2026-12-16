@@ -1,3 +1,4 @@
+import { draftColumn } from "./draft.ts";
 /**
  * Bot-API gap fillers (PRJ-601): per-agent / per-project subresources,
  * stats, reference data, singles and search extras that make everything
@@ -717,13 +718,14 @@ export async function repoStats(sql: Sql, repo: string) {
 }
 
 export async function repoPulls(sql: Sql, repo: string, state: string | null, page: Page) {
-  const found = await sql`SELECT id, repo, number, title, state, draft, author,
-      created_at AS "createdAt", merged_at AS "mergedAt", closed_at AS "closedAt",
-      additions, deletions, changed_files AS "changedFiles", head_branch AS "headBranch",
-      issue_id AS "issueId", updated_at AS "updatedAt"
-    FROM github_pull_requests
-    WHERE repo = ${repo} AND (${state}::text IS NULL OR state = ${state})
-    ORDER BY number DESC LIMIT ${page.limit} OFFSET ${page.offset}`;
+  const found = await sql.query(`SELECT g.id, g.repo, g.number, g.title, g.state,
+      CASE WHEN i.id IS NULL THEN g.draft ELSE ${draftColumn("i")} END AS draft, g.author,
+      g.created_at AS "createdAt", g.merged_at AS "mergedAt", g.closed_at AS "closedAt",
+      g.additions, g.deletions, g.changed_files AS "changedFiles", g.head_branch AS "headBranch",
+      g.issue_id AS "issueId", g.updated_at AS "updatedAt"
+    FROM github_pull_requests g LEFT JOIN issues i ON i.id = g.issue_id
+    WHERE g.repo = $1 AND ($2::text IS NULL OR g.state = $2)
+    ORDER BY g.number DESC LIMIT $3 OFFSET $4`, [repo, state, page.limit, page.offset]);
   return { repo, pulls: rows(found), ...page };
 }
 

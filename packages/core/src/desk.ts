@@ -14,7 +14,7 @@ export function pullBucket(pull: { draft?: boolean | null; ciStatus?: string | n
   const ci = (pull.ciStatus ?? "").trim().toLowerCase();
   if (CI_RED.has(ci)) return "failing";
   if (pull.draft) return "draft";
-  if (CI_GREEN.has(ci)) return "ready";
+  if (CI_GREEN.has(ci) && pull.draft === false) return "ready";
   return "pending";
 }
 

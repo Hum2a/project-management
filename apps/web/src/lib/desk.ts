@@ -33,7 +33,7 @@ export interface DeskPull {
   repo: string | null;
   url: string | null;
   href: string;
-  draft: boolean;
+  draft: boolean | null;
   ciStatus: string | null;
   reviewState: string | null;
   bucket: "ready" | "failing" | "draft" | "pending";

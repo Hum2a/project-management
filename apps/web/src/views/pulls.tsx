@@ -32,7 +32,7 @@ interface PullRow {
   displayId: string | null;
   title: string | null;
   stateName: string | null;
-  draft: boolean;
+  draft: boolean | null;
   agentKey: string | null;
   projectName: string | null;
   createdAt: string | null;
