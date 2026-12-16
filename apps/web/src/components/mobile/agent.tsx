@@ -16,6 +16,8 @@ export function MobileAgent({ data, summary }: { data: AgentProfile; summary?: R
       title={agentLabel(data.agentKey)}
       description={`${data.done} done · cycle ${formatDuration(data.medianCycleMs)}`}
       back
+      breadcrumbs={[{ label: "Agents", to: "/agents" }]}
+      currentCrumb={agentLabel(data.agentKey)}
     >
       <div className="mb-4 flex items-center gap-3">
         <AgentMark agentKey={data.agentKey} className="size-14 text-base" />

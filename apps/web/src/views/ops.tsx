@@ -76,7 +76,7 @@ interface PullRow {
   displayId: string | null;
   title: string | null;
   stateName: string | null;
-  draft: boolean;
+  draft: boolean | null;
   agentKey: string | null;
   projectName: string | null;
   createdAt: string | null;
@@ -655,9 +655,14 @@ export function OpsPage() {
             </div>
           </CardHeader>
           <CardContent className="flex flex-col divide-y">
-            {pings.error ? (
+            {pings.error && !pings.data ? (
               <p className="pb-2 text-sm text-muted-foreground" role="status">
                 Recent pings are unavailable. Board posts can still be shown.
+              </p>
+            ) : null}
+            {board.error && !board.data ? (
+              <p className="pb-2 text-sm text-muted-foreground" role="status">
+                Board posts are unavailable. Recent pings can still be shown.
               </p>
             ) : null}
             {comms.length === 0 ? (
@@ -672,8 +677,25 @@ export function OpsPage() {
                       <Bell className="size-3.5 shrink-0 text-[var(--status-warning)]" />
                     )}
                     <span className="font-medium text-foreground">
-                      {agentLabel(item.actor)}
-                      {item.target ? ` → ${agentLabel(item.target)}` : ""}
+                      {isBoardAgent(item.actor) ? (
+                        <Link to={`/agents/${encodeURIComponent(item.actor)}`} className="hover:underline">
+                          {agentLabel(item.actor)}
+                        </Link>
+                      ) : (
+                        agentLabel(item.actor)
+                      )}
+                      {item.target ? (
+                        <>
+                          {" → "}
+                          {isBoardAgent(item.target) ? (
+                            <Link to={`/agents/${encodeURIComponent(item.target)}`} className="hover:underline">
+                              {agentLabel(item.target)}
+                            </Link>
+                          ) : (
+                            agentLabel(item.target)
+                          )}
+                        </>
+                      ) : null}
                     </span>
                     <Badge variant={item.unread ? "default" : "outline"} className="text-[10px]">
                       {item.kind}

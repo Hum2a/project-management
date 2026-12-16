@@ -1,16 +1,15 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { scopeChange } from "@pm/core";
+import { scopeChange, type InsightIssue } from "@pm/core";
 import { TrendChart } from "@/components/series-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatWhen, shortDay } from "@/lib/format";
-import { issueLink, useInsights } from "@/lib/insights";
+import { issueLink } from "@/lib/insights";
 
-export function ProjectScope({ projectId }: { projectId: string }) {
+export function ProjectScope({ projectId, issues }: { projectId: string; issues?: readonly InsightIssue[] }) {
   const [periodDays, setPeriodDays] = useState(28);
-  const { data } = useInsights();
-  if (!data) return null;
-  const result = scopeChange(data.issues, projectId, new Date(), periodDays);
+  if (!issues) return null;
+  const result = scopeChange(issues, projectId, new Date(), periodDays);
   return (
     <Card>
       <CardHeader>

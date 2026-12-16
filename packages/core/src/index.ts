@@ -50,6 +50,20 @@ export type {
   PeriodSummary,
 } from "./insights.ts";
 export type { EventDescription } from "./timeline.ts";
+export {
+  briefCiState,
+  briefPriorityRank,
+  compareBriefWork,
+  suggestProjectNextActions,
+} from "./project-brief.ts";
+export type {
+  BriefActionIssue,
+  BriefActionPull,
+  BriefActionRoot,
+  BriefCiState,
+  BriefWorkItem,
+  ProjectBriefActionInput,
+} from "./project-brief.ts";
 export { GITHUB_PENDING_QUERY, githubSearchUrl, isPullRequestUrl, parseGithubPending } from "./github.ts";
 export {
   asGithubCursor,
@@ -145,18 +159,39 @@ export {
 } from "./board.ts";
 export type { BoardAudience, BoardKind, BoardListQuery, BoardPostDraft, BoardPostView, BoardResult, MarkReadRequest } from "./board.ts";
 export {
+  BLOCKER_PING_COOLDOWN_MS,
+  BLOCKER_PING_MAX_LISTED,
   PING_KINDS,
   PING_LIMITS,
   PING_PRIORITIES,
+  blockerPingMessage,
+  blockerPingSender,
   evaluatePingGuard,
   parsePingCreate,
   parsePingListQuery,
   parsePingMarkRead,
   pingDedupeKey,
   pingReceiptDraft,
+  planBlockerPings,
   shouldConfirmPingReceipt,
 } from "./pings.ts";
-export type { PingDraft, PingGuardDecision, PingGuardStats, PingKind, PingListQuery, PingMarkReadRequest, PingPriority, PingReceiptDraft, PingReceiptInput } from "./pings.ts";
+export type {
+  BlockerPingBlocked,
+  BlockerPingPlan,
+  BlockerPingState,
+  BlockerPingStateClear,
+  BlockerPingStateUpdate,
+  BlockerPingTarget,
+  PingDraft,
+  PingGuardDecision,
+  PingGuardStats,
+  PingKind,
+  PingListQuery,
+  PingMarkReadRequest,
+  PingPriority,
+  PingReceiptDraft,
+  PingReceiptInput,
+} from "./pings.ts";
 export { DIALOG_DEFAULT_CHANNEL, DIALOG_LIMITS, parseDialogCreate, parseDialogListQuery } from "./dialog.ts";
 export type { DialogDraft, DialogListQuery } from "./dialog.ts";
 export { GITHUB_AUTH_REPO, decideAgentAuth, githubPermissionAllowsWrite } from "./github-auth.ts";
@@ -202,6 +237,12 @@ export {
   parseSavedViewBody,
 } from "./saved-views.ts";
 export type { GroupableIssue, IssueGroup, IssueGroupBy, SavedViewDraft } from "./saved-views.ts";
+export {
+  STARTER_VIEWS,
+  normalizeIssueViewQuery,
+  validateIssueViewQuery,
+} from "./starter-views.ts";
+export type { IssueViewQueryResult, StarterView } from "./starter-views.ts";
 export type { MarkPart, SearchMode } from "./search-text.ts";
 export {
   SEARCH_HINTS,
@@ -400,6 +441,23 @@ export type {
   TicketResult,
   TicketStatus,
 } from "./tickets.ts";
-export { API_ENDPOINTS, apiIndex, catalogMarkdown, openApiSpec } from "./api-catalog.ts";
+export { API_ENDPOINTS, apiIndex, catalogMarkdown, openApiSpec, operationId } from "./api-catalog.ts";
 export type { ApiAuth, ApiEndpoint, ApiParam } from "./api-catalog.ts";
+export { API_ERROR_RESPONSES, API_EXAMPLES, API_REQUEST_BODIES, API_RESPONSES, API_SCHEMAS, STATIC_ENDPOINTS } from "./api-schemas.ts";
+export type { JsonSchema, ResponseKind, ResponseSpec, SuccessResponse } from "./api-schemas.ts";
 export { agentGuideMarkdown } from "./api-guide.ts";
+export { compareDecisionItems, nativeTicketKey, projectAttentionReasons, pullBucket, PROJECT_STALE_DAYS } from "./desk.ts";
+export {
+  WORK_SECTIONS,
+  blockedReason,
+  compareWork,
+  excerpt,
+  parseContextQuery,
+  parseWorkQuery,
+  suggestedNextAction,
+  workReasons,
+  workScore,
+} from "./agent-work.ts";
+export type { ContextQuery, RankableWork, TicketContextState, WorkQuery, WorkSection } from "./agent-work.ts";
+export type { DecisionItem, ProjectSignals, PullBucket } from "./desk.ts";
+export { collectRefs, resolveSchemaRef, validateJson } from "./api-validate.ts";

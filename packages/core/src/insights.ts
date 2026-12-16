@@ -1006,8 +1006,10 @@ export function londonDayKey(epochMs: number): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+export type HeatmapIssue = Pick<InsightIssue, "stateType" | "deletedAt" | "agentKey" | "completedAt">;
+
 export function completionHeatmap(
-  issues: readonly InsightIssue[],
+  issues: readonly HeatmapIssue[],
   agentKey?: string | null,
 ): { date: string; count: number }[] {
   const counts = new Map<string, number>();
@@ -1050,7 +1052,7 @@ function streaksFor(days: ReadonlySet<string>, todayKey: string): { currentDays:
   return { currentDays: current, longestDays: longest };
 }
 
-export function agentStreaks(issues: readonly InsightIssue[], now: Date, top = 5): StreakRow[] {
+export function agentStreaks(issues: readonly HeatmapIssue[], now: Date, top = 5): StreakRow[] {
   const todayKey = londonDayKey(now.getTime());
   const byAgent = new Map<string, { days: Set<string>; completed: number }>();
   const allDays = new Set<string>();

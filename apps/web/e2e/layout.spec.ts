@@ -169,7 +169,7 @@ test("desktop keeps the dense shell on the same API", async ({ page }) => {
 
   await page.getByRole("link", { name: "Agents", exact: true }).click();
   await page.getByRole("link", { name: /quill/i }).click();
-  await expect(page.getByText("Activity")).toBeVisible();
+  await expect(page.getByText("Activity", { exact: true })).toBeVisible();
   await expectNoOverflow(page);
   await page.screenshot({ path: "/opt/cursor/artifacts/desktop-agents-1440.png" });
 });
@@ -245,7 +245,7 @@ test("mobile projects card truncates a long unbroken name inside the screen", as
 // Design-standard regression (docs/design.md): every route stays in frame at
 // desktop and mobile widths, and the page title keeps its type-scale size.
 const ALL_ROUTES = [
-  "/", "/agents", "/agents/compare", "/projects", "/analytics", "/flow",
+  "/", "/desk", "/inbox", "/agents", "/agents/compare", "/projects", "/analytics", "/flow",
   "/activity", "/replay", "/issues", "/blockers", "/board", "/pings", "/dialog", "/sync",
   "/views", "/digest", "/digests", "/ask", "/achievements", "/galaxy",
   "/search", "/sources", "/pulls", "/ci", "/pending",
@@ -253,6 +253,7 @@ const ALL_ROUTES = [
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test(`every route stays in frame at ${viewport.width}px`, async ({ page }) => {
+    test.setTimeout(120_000);
     await installApi(page);
     await page.setViewportSize(viewport);
     for (const route of ALL_ROUTES) {

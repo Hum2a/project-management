@@ -139,13 +139,21 @@ test("blockers page keeps the agent filter in the URL", async ({ page }) => {
   await expect(page.getByRole("region", { name: "muse" })).toHaveCount(0);
 });
 
+
+async function signInToWrite(page: import("@playwright/test").Page) {
+  await page.getByRole("button", { name: /Read-only/ }).first().click();
+  await page.getByLabel("Board or GitHub token").fill("local-dev-board-token");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Acting as/ })).toBeVisible();
+}
+
 test("quick-add creates a native ticket and opens it", async ({ page }) => {
   await page.goto("/issues");
+  await signInToWrite(page);
   await page.getByRole("button", { name: "New ticket" }).click();
   await expect(page.getByRole("heading", { name: "New native ticket" })).toBeVisible();
   await page.getByLabel("Title").fill("E2E native ticket");
   await page.getByLabel("Blocked by").fill("LAB-2");
-  await page.getByLabel("Board or GitHub token").fill("local-dev-board-token");
   await page.getByRole("button", { name: "Create ticket" }).click();
   await expect(page).toHaveURL(/\/issues\/PRJ-\d+$/);
   await expect(page.getByText("E2E native ticket").first()).toBeVisible();
@@ -173,8 +181,7 @@ test("native ticket editor saves fields, comments, archives and restores", async
   await page.goto(`/issues/${ticket.key}`);
   await expect(page.getByText("Native ticket", { exact: true })).toBeVisible();
 
-  await page.getByLabel("Board or GitHub token").fill("local-dev-board-token");
-  await page.getByLabel("Your agent key").fill("muse");
+  await signInToWrite(page);
   await page.getByLabel("Labels").fill("e2e-label");
   await page.getByLabel("Due date").fill("2026-12-20");
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -182,7 +189,7 @@ test("native ticket editor saves fields, comments, archives and restores", async
   await expect(page.getByText("e2e-label", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Due 2026-12-20")).toBeVisible();
 
-  await page.getByLabel("Comment", { exact: true }).fill("E2E comment @dot");
+  await page.getByLabel("Add a comment").fill("E2E comment @dot");
   await page.getByRole("button", { name: "Post comment" }).click();
   await expect(page.getByText("Comment posted")).toBeVisible();
   await expect(page.getByText("E2E comment @dot", { exact: true })).toBeVisible();
@@ -194,7 +201,13 @@ test("native ticket editor saves fields, comments, archives and restores", async
 
   page.on("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Delete comment" }).click();
-  await expect(page.getByText("E2E comment edited")).toHaveCount(0);
+  // Toast + timeline event both read "Comment deleted".
+  await expect(page.getByText("Comment deleted").first()).toBeVisible();
+  // Soft-delete: the comment stays in the audit view struck through,
+  // but its edit/delete actions are gone. (This used to pass by racing
+  // the refetch; the PRJ-611 cache refetches deterministically.)
+  await expect(page.getByRole("button", { name: "Delete comment" })).toHaveCount(0);
+  await expect(page.getByText("E2E comment edited")).toBeVisible();
 
   await page.getByRole("button", { name: "Archive" }).click();
   await expect(page.getByText("Archived").first()).toBeVisible();
@@ -203,9 +216,21 @@ test("native ticket editor saves fields, comments, archives and restores", async
 });
 
 test("mission control and blocker dependency graph render cleanly on desktop and mobile", async ({ page }) => {
+  const failedApi: string[] = [];
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname.startsWith("/api/") && response.status() >= 400) {
+      failedApi.push(`${response.status()} ${response.url()}`);
+    }
+  });
   await page.goto("/ops");
   await expect(page.getByRole("heading", { name: "Mission control" })).toBeVisible();
   await expect(page.getByText("Fleet readiness")).toBeVisible();
+  // PRJ-607: live comms stream mixes board posts with recent pings.
+  // Smoke runs against the seeded DB (scripts/db-seed.mjs), not api-fixture.
+  await expect(page.getByText("Live comms stream")).toBeVisible();
+  await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible();
+  await expect(page.getByText("Grok shipped the morning note")).toBeVisible();
+  expect(failedApi).toEqual([]);
   await expect(page.getByText("Blocker impact graph")).toBeVisible();
   await page.getByRole("button", { name: "Paused" }).click();
   await expect(page.getByText("Auto-refresh paused")).toBeVisible();

@@ -1,76 +1,23 @@
-import { createContext, useContext, useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router";
+import { createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation, useSearchParams } from "react-router";
 import { APP_VERSION } from "@pm/core";
-import { Folder } from "@/components/animate-ui/icons/folder";
-import { Kanban } from "@/components/animate-ui/icons/kanban";
-import { LayoutDashboard } from "@/components/animate-ui/icons/layout-dashboard";
-import { Users } from "@/components/animate-ui/icons/users";
 import { CommandMenu } from "@/components/command-menu";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
+import { IdentityChip } from "@/components/write-auth";
+// Lazy so the quick-add dialog deps stay out of the entry/shared chunk (bundle budget).
+const QuickAddTicket = lazy(() =>
+  import("@/components/quick-add-ticket").then((module) => ({ default: module.QuickAddTicket })),
+);
 import { useRefresh } from "@/lib/refresh";
 import { api, useApi } from "@/lib/api";
+import { COMMAND_RECENT_EVENT, pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
+import { MOBILE_MORE_GROUPS, MOBILE_TAB_PATHS, MOBILE_TABS, resolveRouteRecent } from "@/lib/nav-config";
 import { withScope } from "@/lib/scope";
 import type { SavedView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-
-const TABS = [
-  { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
-  { to: "/issues", label: "Issues", icon: Kanban, end: false },
-  { to: "/agents", label: "Agents", icon: Users, end: false },
-  { to: "/projects", label: "Projects", icon: Folder, end: false },
-] as const;
-
-const MORE_GROUPS = [
-  {
-    label: "Operations",
-    items: [
-      { to: "/ops", label: "Mission control" },
-      { to: "/blockers", label: "Blockers" },
-      { to: "/pending", label: "Pending" },
-      { to: "/pulls", label: "Pull requests" },
-      { to: "/ci", label: "CI" },
-      { to: "/activity", label: "Activity" },
-    ],
-  },
-  {
-    label: "Collaboration",
-    items: [
-      { to: "/board", label: "Board" },
-      { to: "/pings", label: "Pings" },
-      { to: "/dialog", label: "Dialog" },
-    ],
-  },
-  {
-    label: "Insights",
-    items: [
-      { to: "/analytics", label: "Analytics" },
-      { to: "/agents/compare", label: "Compare agents" },
-      { to: "/flow", label: "Flow" },
-      { to: "/digests", label: "Weekly reports" },
-      { to: "/digest", label: "Digest" },
-      { to: "/ask", label: "Ask the archive" },
-      { to: "/replay", label: "Replay" },
-    ],
-  },
-  {
-    label: "Workspace & Explore",
-    items: [
-      { to: "/views", label: "Saved views" },
-      { to: "/sources", label: "Sources" },
-      { to: "/sync", label: "Sync" },
-      { to: "/api-docs", label: "API docs" },
-      { to: "/achievements", label: "Achievements" },
-      { to: "/galaxy", label: "Galaxy" },
-    ],
-  },
-  {
-    label: "Help",
-    items: [{ to: "/help", label: "Help and glossary" }],
-  },
-] as const;
 
 const ChromeContext = createContext<{ openSearch: () => void }>({ openSearch: () => undefined });
 
@@ -114,10 +61,23 @@ export function MobileShell() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [recentPages, setRecentPages] = useState<CommandRecentItem[]>(() => readCommandRecent());
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const detail = isDetail(pathname);
   const { refresh } = useRefresh();
+  const moreRecent = recentPages.filter((item) => !MOBILE_TAB_PATHS.has(item.path)).slice(0, 4);
+
+  useEffect(() => {
+    const entry = resolveRouteRecent(pathname);
+    if (entry) pushCommandRecent(entry);
+  }, [pathname]);
+
+  useEffect(() => {
+    const syncRecent = () => setRecentPages(readCommandRecent());
+    window.addEventListener(COMMAND_RECENT_EVENT, syncRecent);
+    return () => window.removeEventListener(COMMAND_RECENT_EVENT, syncRecent);
+  }, []);
 
   async function runSync() {
     try {
@@ -154,20 +114,25 @@ export function MobileShell() {
             shrink (min-h-0) so its own scroller works and the tab bar
             stays pinned at the bottom instead of being pushed off-screen. */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]">
-          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Linear capacity</span>
+          <IdentityChip compact />
           <LinearCapacityIndicator compact />
         </div>
         <div className="flex min-h-0 flex-1 flex-col [&>*]:min-h-0">
           <Outlet />
         </div>
+        {detail ? null : (
+          <Suspense fallback={null}>
+            <QuickAddTicket fab />
+          </Suspense>
+        )}
         {detail ? null : <PinnedViews />}
         {detail ? null : (
           <nav
             role="tablist"
             aria-label="Primary"
-            className="grid shrink-0 grid-cols-5 border-t bg-background pb-[env(safe-area-inset-bottom)]"
+            className="grid shrink-0 grid-cols-6 border-t bg-background pb-[env(safe-area-inset-bottom)]"
           >
-            {TABS.map((tab) => (
+            {MOBILE_TABS.map((tab) => (
               <NavLink
                 key={tab.to}
                 to={withScope(tab.to, params)}
@@ -206,7 +171,24 @@ export function MobileShell() {
             className="fixed inset-x-0 bottom-14 z-40 max-h-[72dvh] overflow-y-auto rounded-t-2xl border-t bg-background/95 px-4 py-4 shadow-lg backdrop-blur-md pb-[max(1rem,env(safe-area-inset-bottom))]"
           >
             <div className="flex flex-col gap-4">
-              {MORE_GROUPS.map((group) => (
+              {moreRecent.length > 0 ? (
+                <div className="flex flex-col gap-1" data-testid="mobile-more-recent">
+                  <p className="px-2 text-[11px] font-medium tracking-wider uppercase text-muted-foreground">Recent</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {moreRecent.map((item) => (
+                      <NavLink
+                        key={item.id}
+                        to={item.path}
+                        className="inline-flex min-h-9 items-center rounded-full border border-border/60 bg-card px-3 text-xs text-muted-foreground hover:text-foreground"
+                        onClick={() => setMoreOpen(false)}
+                      >
+                        <span className="max-w-44 truncate">{item.label}</span>
+                      </NavLink>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {MOBILE_MORE_GROUPS.map((group) => (
                 <div key={group.label} className="flex flex-col gap-1">
                   <p className="px-2 text-[11px] font-medium tracking-wider uppercase text-muted-foreground">{group.label}</p>
                   <div className="grid grid-cols-2 gap-1.5">
