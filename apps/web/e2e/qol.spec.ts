@@ -62,7 +62,8 @@ async function installQolApi(page: Page, calls: { path: string; body: unknown }[
     if (route.request().method() === "POST" || route.request().method() === "PATCH") {
       calls.push({ path, body: route.request().postDataJSON() });
       if (path === "/api/tickets") return json(route, { key: "PRJ-999", url: "https://projects.humza.website/issues/PRJ-999" }, 201);
-      if (path.endsWith("/state")) return json(route, { error: "not found" }, 404);
+      if (path.endsWith("/convert")) return json(route, { convertedTicketKey: "PRJ-999", ticket: { key: "PRJ-999" } }, 201);
+      if (path.endsWith("/state")) return json(route, { ok: true, updated: 1 });
       return json(route, { ok: true });
     }
     if (path === "/api/pings") return json(route, { pings: [questionPing, blockerPing], unreadCount: 2 });
@@ -198,7 +199,7 @@ test("board search, normalised chips, mark all read and convert (PRJ-703)", asyn
   await page.getByRole("button", { name: "Detail + actions" }).first().click();
   await expect(page.getByText("Signed mobile release pipeline to TestFlight and Play internal testing")).toBeVisible();
   await page.getByRole("button", { name: "Convert to ticket" }).click();
-  await expect.poll(() => calls.some((call) => call.path === "/api/tickets")).toBe(true);
+  await expect.poll(() => calls.some((call) => call.path === "/api/board/post-qol-1/convert")).toBe(true);
   await expect(page.getByRole("link", { name: "Open PRJ-999" })).toBeVisible();
   await expectNoOverflow(page);
 });

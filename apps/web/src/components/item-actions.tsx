@@ -76,7 +76,17 @@ export function ItemActions(props: ItemActionsProps) {
   const [assignTo, setAssignTo] = useState<string>(
     props.from && (TICKET_AGENTS as readonly string[]).includes(props.from) ? props.from : "muse",
   );
-  const [convertedKey, setConvertedKey] = useState<string | null>(null);
+  // Persist across remounts: a mutation invalidates the API cache, the list
+  // refetches (skeleton under load) and this component remounts — the
+  // "Open PRJ-…" link must not vanish with the old state.
+  const convertedStorageKey = `pm-converted:${props.itemId}`;
+  const [convertedKey, setConvertedKeyState] = useState<string | null>(() => {
+    try { return sessionStorage.getItem(convertedStorageKey); } catch { return null; }
+  });
+  const setConvertedKey = (key: string) => {
+    setConvertedKeyState(key);
+    try { sessionStorage.setItem(convertedStorageKey, key); } catch { /* private mode */ }
+  };
   const ref = normalizeTicketRef(props.ticketRef);
   const nativeKey = ref?.isNative ? ref.key : null;
   const canReply = Boolean(nativeKey || props.from);
@@ -143,16 +153,23 @@ export function ItemActions(props: ItemActionsProps) {
   }
 
   async function setItemState(state: "snoozed" | "archived", until?: string): Promise<string> {
-    // Tolerant: use the server state endpoint when it exists (backend
-    // PRJ-699), otherwise keep it on this device and say so.
+    // Server bulk state (PRJ-699); local state mirrors it for instant hide
+    // and as the fallback when the write fails.
     let saved = false;
     if (auth.signedIn && (props.pingId || props.boardId)) {
-      const path = props.pingId ? `/api/pings/${props.pingId}/state` : `/api/board/${props.boardId}/state`;
+      const path = props.pingId ? "/api/pings/state" : "/api/board/state";
+      const snoozeMinutes = until
+        ? Math.min(10_080, Math.max(5, Math.ceil((Date.parse(until) - Date.now()) / 60_000)))
+        : undefined;
       try {
         await api(path, {
           method: "POST",
           headers: auth.headers(),
-          body: JSON.stringify({ state, snoozedUntil: until ?? null }),
+          body: JSON.stringify({
+            action: state === "archived" ? "archive" : "snooze",
+            ids: [props.pingId ?? props.boardId],
+            ...(snoozeMinutes ? { snoozeMinutes } : {}),
+          }),
         });
         saved = true;
       } catch {
@@ -177,16 +194,30 @@ export function ItemActions(props: ItemActionsProps) {
     ]
       .filter((line): line is string => line != null)
       .join("\n");
-    const ticket = await api<{ key: string }>("/api/tickets", {
-      method: "POST",
-      headers: auth.headers(),
-      body: JSON.stringify({
-        title: props.title.slice(0, 200) || "Follow up",
-        body: source,
-        agent: assignTo,
-        labels: ["qol-convert"],
-      }),
-    });
+    // Prefer the convert endpoints (PRJ-699): they record
+    // convertedTicketKey on the source and archive it. Items without a
+    // ping/board id (ticket/comment inbox rows) create a ticket directly.
+    const convertPath = props.pingId
+      ? `/api/pings/${props.pingId}/convert`
+      : props.boardId
+        ? `/api/board/${props.boardId}/convert`
+        : null;
+    const ticket = convertPath
+      ? await api<{ convertedTicketKey: string }>(convertPath, {
+          method: "POST",
+          headers: auth.headers(),
+          body: JSON.stringify({ agent: assignTo }),
+        }).then((result) => ({ key: result.convertedTicketKey }))
+      : await api<{ key: string }>("/api/tickets", {
+          method: "POST",
+          headers: auth.headers(),
+          body: JSON.stringify({
+            title: props.title.slice(0, 200) || "Follow up",
+            body: source,
+            agent: assignTo,
+            labels: ["qol-convert"],
+          }),
+        });
     setConvertedKey(ticket.key);
     await markReadRequests().catch(() => undefined);
     return `Created ${ticket.key} for ${agentLabel(assignTo)}`;
