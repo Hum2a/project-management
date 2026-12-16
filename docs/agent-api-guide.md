@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 179 endpoints · generated from the
+Version v1.0.0 · 188 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -64,7 +64,7 @@ Check your token before writing: `GET /api/whoami`.
 
 | Level | Headers | Scope |
 | --- | --- | --- |
-| Public | *(none)* | Every `GET` read, `POST /api/ask`, `POST /api/notifications/read` |
+| Public | *(none)* | Every `GET` read, `POST /api/ask` |
 | Agent (board token) | `Authorization: Bearer <AGENT_BOARD_TOKEN>` | Tickets, board, pings, dialog, claim/release, sync trigger, saved views, links, repo maps, imports. Token identifies your agent. |
 | Agent (GitHub) | `Authorization: Bearer <GITHUB_TOKEN>` + `X-Agent: <key>` | Same writes, zero setup: server verifies write access to `Hum2a/project-management` (cached 5 min). |
 | Admin | `Authorization: Bearer <ADMIN_TOKEN>` or Cloudflare Access JWT | Digest send, archive export, webhook receipts, full sync. Notification rules accept agent-or-admin (no ADMIN_TOKEN needed when signed in as an agent/human identity). Marked `admin` per endpoint below. |
@@ -114,7 +114,7 @@ the legacy dashboard is public, source records enforce source grants, any agent 
   tickets: `key, title, agent, status, priority, blocked, project, repo, labels, origin, originRepo, originNumber, originIdentifier, createdAt, updatedAt, url`; issues:
   `identifier, displayId, title, stateName, stateType, priority, agentKey, projectName, blocked, sourceKind, kind, updatedAt, url`; pending:
   `repo, number, title, url, state, updatedAt, labels, agentKey, prjKey`; pulls:
-  `id, displayId, title, stateName, draft, agentKey, repo, ciStatus, reviewState, linkedTicket, updatedAt, url`; ci:
+  `id, displayId, title, stateName, draft, agentKey, repo, ciStatus, reviewState, reviewBucket, linkedTicket, updatedAt, url`; ci:
   `repo, ref, conclusion, recordedAt`. Measured 2026-12-16:
   `/api/tickets?agent=muse` 144 KB → ~27 KB compact, `/api/pending`
   693 KB → ~126 KB, `/api/pulls` 145 KB → ~87 KB.
@@ -333,7 +333,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (179 endpoints)
+## Full endpoint reference (188 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -501,7 +501,7 @@ Response (trimmed):
 { "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "maintainers": ["humza", "muse", "grok"] }
 ```
 
-### Tickets (32)
+### Tickets (33)
 
 #### `GET /api/tickets`
 
@@ -1053,6 +1053,23 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
+#### `GET /api/tickets/:key/prompt`
+
+The ticket page's Copy agent prompt text: title, link, agent, status, priority, body and links, ready to paste into an agent session.
+
+- **Auth:** Public (no token)
+- **Path params:** `key`
+
+```bash
+curl -sS "https://projects.humza.website/api/tickets/PRJ-601/prompt"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
 ### Issues (12)
 
 #### `GET /api/source-record`
@@ -1376,7 +1393,7 @@ Response (trimmed):
 Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox (pings, board, mentions, DMs), CI failures, stale and recent work.
 
 - **Auth:** Public (no token)
-- **Query:** `agent` (Agent key (default humza))
+- **Query:** `agent` (Agent key (default humza)); `channel` (Inbox filter: all | ping | board | comment | dialog | ticket); `project` (Inbox filter: project name); `unread` (1 for unread inbox items only); `maxAgeDays` (Inbox filter: newest N days (1-3650))
 
 ```bash
 curl -sS "https://projects.humza.website/api/desk"
@@ -1547,14 +1564,14 @@ Response (trimmed):
 { ... }  // JSON object — fields follow the summary above; try it live, reads are public
 ```
 
-### Projects (13)
+### Projects (16)
 
 #### `GET /api/projects`
 
-All projects with completion counts, progress, open/blocked/stale counts, last activity, top agents and needs-attention reasons.
+All projects with completion counts, progress, open/blocked/stale counts, last activity, top agents and needs-attention reasons; each row has favourite (shared preferences). Same filters as the /projects page; favourites always sort first.
 
 - **Auth:** Public (no token)
-- **Query:** `source` (linear|github|projects); `scope` (Scope filter)
+- **Query:** `source` (linear|github|projects); `scope` (Scope filter); `q` (Name contains (case-insensitive)); `state` (Project state); `agent` (Agent key among the project's top agents); `show` (Comma list of chips: open, active30, attention, hideEmpty, favourites); `sort` (issues (default) | progress | name | activity | blocked | open)
 
 ```bash
 curl -sS "https://projects.humza.website/api/projects"
@@ -1611,6 +1628,24 @@ Project-scoped analytics slice for health, burndown, forecast and scope charts (
 
 ```bash
 curl -sS "https://projects.humza.website/api/projects/1/insights"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `GET /api/projects/:id/charts`
+
+Project page charts computed server-side: burndown series, Monte Carlo ETA forecast and scope change.
+
+- **Auth:** Public (no token)
+- **Path params:** `id`
+- **Query:** `mode` (count (default) | points for the burndown); `windowWeeks` (Forecast throughput window, 2-52 (default 12)); `periodDays` (Scope-change period, 1-365 (default 28)); `source` (linear|github|projects); `scope` (Scope filter)
+
+```bash
+curl -sS "https://projects.humza.website/api/projects/1/charts"
 ```
 
 Response (trimmed):
@@ -1775,6 +1810,40 @@ Response (trimmed):
 
 ```json
 { ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `POST /api/projects/:id/favourite`
+
+Pin a project to favourites (id or slug); returns the full favourites list.
+
+- **Auth:** Agent or admin
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/projects/1/favourite" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/projects/:id/favourite`
+
+Unpin a project from favourites; returns the full favourites list.
+
+- **Auth:** Agent or admin
+- **Path params:** `id`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/projects/1/favourite" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
 ### Board (7)
@@ -2125,10 +2194,10 @@ Response (trimmed):
 
 #### `GET /api/pulls`
 
-Pull request dashboard and merge metrics; each pull includes repo, author, agent, CI status, review state, created/updated times and linkedTicket {key,title} for the review queue.
+Pull request dashboard and merge metrics; each pull includes repo, author, agent, CI status, review state, created/updated times and linkedTicket {key,title} and reviewBucket for the review queue; bucketCounts covers every bucket.
 
 - **Auth:** Public (no token)
-- **Query:** `repo` (owner/repo); `agent` (Agent key); `state` (open|merged|closed); `source` (Source filter); `view` (compact for a small default-safe field set (no body/description/raw; pulls/ci also drop aggregates), full (default) for the historical response); `fields` (Comma-separated item fields to return exactly (wins over view=compact; unknown field is a 400 listing valid names))
+- **Query:** `repo` (owner/repo); `agent` (Agent key); `state` (open|merged|closed); `source` (Source filter); `bucket` (Review queue: ready | ci-failing | draft | waiting | oldest (open PRs, oldest first)); `checklist` (1 to add reviewChecklist (the copyable review checklist text) to each pull); `view` (compact for a small default-safe field set (no body/description/raw; pulls/ci also drop aggregates), full (default) for the historical response); `fields` (Comma-separated item fields to return exactly (wins over view=compact; unknown field is a 400 listing valid names))
 
 ```bash
 curl -sS "https://projects.humza.website/api/pulls"
@@ -2342,7 +2411,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Analytics (23)
+### Analytics (26)
 
 #### `GET /api/overview`
 
@@ -2437,6 +2506,56 @@ Full analytics dataset: leaderboards, health, handoffs, rework, effort, workload
 
 ```bash
 curl -sS "https://projects.humza.website/api/insights"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `GET /api/analytics`
+
+List the computed analytics metrics and the query keys each accepts.
+
+- **Auth:** Public (no token)
+
+```bash
+curl -sS "https://projects.humza.website/api/analytics"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `GET /api/analytics/:metric`
+
+One computed Analytics tab, same numbers as the web: leaderboard, workload, effort, rework, specialisation, handoffs, labels, milestones, cycles, compare-periods, health, compare (agents).
+
+- **Auth:** Public (no token)
+- **Path params:** `metric`
+- **Query:** `source` (linear|github|projects); `scope` (Scope filter); `period` (leaderboard: this-week | last-week | this-month | last-30-days (default) | all-time); `sort` (leaderboard: completed (default) | points | medianCycleMs | reviewTurnaroundMs | completionRate); `excludeAgent` (leaderboard: agent key to hide (the UI's hide-humza toggle)); `days` (effort / handoffs: look-back window in days (omit for all time; handoffs defaults to 90)); `project` (effort / milestones: project id); `agent` (milestones: agent key); `agents` (compare: 2-4 comma-separated agent keys (defaults to the first two with work)); `aFrom` (compare-periods: ISO date, period A start (default 30 days ago)); `aTo` (compare-periods: ISO date, period A end inclusive (default today)); `bFrom` (compare-periods: ISO date, period B start (default 60 days ago)); `bTo` (compare-periods: ISO date, period B end inclusive (default 30 days ago))
+
+```bash
+curl -sS "https://projects.humza.website/api/analytics/leaderboard"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `GET /api/achievements`
+
+Workspace and per-agent achievements with unlock state (the /achievements page).
+
+- **Auth:** Public (no token)
+
+```bash
+curl -sS "https://projects.humza.website/api/achievements"
 ```
 
 Response (trimmed):
@@ -2780,7 +2899,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Reference (21)
+### Reference (23)
 
 #### `GET /api/labels`
 
@@ -3035,6 +3154,39 @@ Response (trimmed):
 { "created": [ { "id": "...", "name": "Needs Humza", "query": "agent=humza&state=triage,backlog,unstarted,started&sort=priority&dir=asc", "pinned": true } ], "skipped": [], "views": [ ... ] }  // 201 when created, 200 when everything already existed
 ```
 
+#### `GET /api/preferences`
+
+Workspace preferences (project favourites, issue columns, overview layout, density, accent, page effects, colour-blind charts, overseer nav, command recents) plus defaults.
+
+- **Auth:** Public (no token)
+
+```bash
+curl -sS "https://projects.humza.website/api/preferences"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `PATCH /api/preferences`
+
+Set preferences: send only the keys to change; null resets a key to its default; unknown keys are a 400.
+
+- **Auth:** Agent or admin
+- **Body (JSON):** `projectFavourites` (array — Project ids pinned to the top of Projects); `issueColumns` (array — Issue table columns (identifier, title, state, agent, project, priority, estimate, created, updated, completed, cycle)); `overviewLayout` (object — { order: card ids, visible: { cardId: boolean } }); `density` (string — comfortable | compact); `accent` (string — violet | blue | teal | rose | amber); `pageEffects` (boolean); `colorblindCharts` (boolean); `overseerNav` (boolean); `commandRecent` (array — Up to 8 { label, path, group })
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/preferences" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"projectFavourites":[],"issueColumns":[],"overviewLayout":"<overviewLayout>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
 #### `GET /api/notifications`
 
 Workspace notifications plus rule states.
@@ -3071,11 +3223,11 @@ Response (trimmed):
 
 Mark notifications read (one id, or all when omitted).
 
-- **Auth:** Public (no token)
+- **Auth:** Agent or admin
 - **Body (JSON):** `id` (string — Notification id (optional))
 
 ```bash
-curl -sS -X POST "https://projects.humza.website/api/notifications/read" -H "Content-Type: application/json" -d '{"id":"<id>"}'
+curl -sS -X POST "https://projects.humza.website/api/notifications/read" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"id":"<id>"}'
 ```
 
 Response (trimmed):

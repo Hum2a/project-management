@@ -37,6 +37,12 @@ import {
   type InsightProject,
   type ParsedFieldset,
   type ResolvedScope,
+  REVIEW_BUCKETS,
+  bucketCounts,
+  bucketPulls,
+  reviewBucket,
+  reviewChecklist,
+  type ReviewBucket,
 } from "@pm/core";
 import { agentSql, timeSql } from "./analytics.ts";
 import { day, nullableNum, num, text, type Sql } from "./db.ts";
@@ -1682,7 +1688,16 @@ function bindWhere(parts: string[], params: unknown[], clause: string, value: un
   parts.push(clause.replace("?", `$${params.length}`));
 }
 
-export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: string; state?: string; source?: string; scope?: string }, fieldset?: ParsedFieldset) {
+export async function pullDashboard(
+  sql: Sql,
+  query: { repo?: string; agent?: string; state?: string; source?: string; scope?: string; bucket?: string; checklist?: string },
+  fieldset?: ParsedFieldset,
+) {
+  const bucket = query.bucket || null;
+  if (bucket && !REVIEW_BUCKETS.some((entry) => entry.value === bucket)) {
+    return { error: `bucket must be one of ${REVIEW_BUCKETS.map((entry) => entry.value).join(", ")}` };
+  }
+  const withChecklist = query.checklist === "1" || query.checklist === "true";
   const filter = readFilter(query);
   const where = ["COALESCE(i.kind, 'issue') = 'pull_request'", "i.deleted_at IS NULL"];
   const params: unknown[] = [];
@@ -1746,7 +1761,7 @@ export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: st
     ),
   ]);
   const size = sizes[0] ?? {};
-  const pulls = rows.map((row) => ({
+  const allPulls = rows.map((row) => ({
       id: String(row.id),
       displayId: text(row.display_id),
       identifier: text(row.identifier),
@@ -1772,7 +1787,14 @@ export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: st
       reviewState: text(row.review_state),
       headBranch: text(row.head_branch),
       mergeMs: row.merged_at && row.created_at ? new Date(String(row.merged_at)).getTime() - new Date(String(row.created_at)).getTime() : null,
+  })).map((pull) => ({
+    ...pull,
+    // PRJ-624 review queue, same rules as the /pulls page buckets.
+    reviewBucket: reviewBucket(pull),
+    ...(withChecklist ? { reviewChecklist: reviewChecklist(pull) } : {}),
   }));
+  const counts = bucketCounts(allPulls);
+  const pulls = bucket ? bucketPulls(allPulls, bucket as ReviewBucket) : allPulls;
   // view=compact also drops the dashboard aggregates; fields= alone only
   // shapes the pull items and keeps them.
   if (fieldset?.view === "compact") {
@@ -1781,6 +1803,8 @@ export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: st
   return {
     pulls: applyFieldset(pulls, fieldset),
     ...fieldsetEcho(fieldset),
+    bucket,
+    bucketCounts: counts,
     weeks: weeks.map((row) => ({ week: day(row.week) ?? "", opened: num(row.opened), merged: num(row.merged) })),
     medianMergeMs: median(medians.map((row) => num(row.ms)).filter((value) => value > 0)),
     sizes: [

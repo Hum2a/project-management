@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { pushPreference, usePreferenceRefresh } from "@/lib/preferences-sync";
 import { Link, useSearchParams } from "react-router";
 import { Calendar, CheckCircle2, FolderKanban, Layers, PlayCircle, Search, Star, TriangleAlert } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
@@ -115,16 +116,20 @@ export function ProjectsPage() {
     return query ? `/projects?${query}` : "/projects";
   }
 
+  usePreferenceRefresh("projectFavourites", () =>
+    setFavourites(readFavourites(typeof localStorage === "undefined" ? null : localStorage)),
+  );
+
   function toggleFavourite(id: string) {
-    setFavourites((current) => {
-      const next = current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id];
-      try {
-        localStorage.setItem(PROJECT_FAVOURITES_KEY, JSON.stringify(next));
-      } catch {
-        // Storage unavailable; favourites still work for this visit.
-      }
-      return next;
-    });
+    const next = favourites.includes(id) ? favourites.filter((entry) => entry !== id) : [...favourites, id];
+    setFavourites(next);
+    try {
+      localStorage.setItem(PROJECT_FAVOURITES_KEY, JSON.stringify(next));
+    } catch {
+      // Storage unavailable; favourites still work for this visit.
+    }
+    // Shared with agents: POST/DELETE /api/projects/:id/favourite edit the same list.
+    pushPreference("projectFavourites", next);
   }
 
   if (loading) return <PageSkeleton />;

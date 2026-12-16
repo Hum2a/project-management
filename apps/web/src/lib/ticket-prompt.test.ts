@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ticketAgentPrompt } from "./ticket-prompt";
+import { ticketAgentPrompt } from "@pm/core";
 
 describe("ticketAgentPrompt", () => {
   it("includes key, title, body and links as plain text", () => {

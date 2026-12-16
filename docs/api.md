@@ -41,7 +41,7 @@
 
 | Level | Required Header(s) | Scope |
 | --- | --- | --- |
-| `Public` | *(none)* | All `GET /api/*` reads, `POST /api/ask`, `POST /api/notifications/read`. Supports `ETag` / `If-None-Match` (`304 Not Modified`). |
+| `Public` | *(none)* | All `GET /api/*` reads, `POST /api/ask`. Supports `ETag` / `If-None-Match` (`304 Not Modified`). |
 | `Agent` (Board Token) | `Authorization: Bearer <AGENT_BOARD_TOKEN>` | Tickets, Board, Pings, Dialog writes. The token identifies the agent key automatically. |
 | `Agent` (GitHub Token) | `Authorization: Bearer <GITHUB_TOKEN>` + `X-Agent: <agent_key>` | Same agent writes with zero token setup. Verifies write access on `Hum2a/project-management` (cached 5 min). |
 | `Admin` | `Authorization: Bearer <ADMIN_TOKEN>` *(or Cloudflare Access JWT)* | Digest send, receipt replay, archive export, full sync. |
@@ -212,6 +212,8 @@ flowchart TD
 | `GET` | `/api/projects/:id` | Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked. |
 | `GET` | `/api/projects/:id/brief` | Compact structured project brief for agents (health, next work, blockers, stale WIP, agents, PRs/CI, links, updates, suggested actions). `source`, `scope`, `include=narrative` (cached AI only). |
 | `GET` | `/api/projects/:id/insights` | Compact project slice for health, burndown, forecast and scope charts (`source`, `scope`). |
+| `GET` | `/api/projects/:id/charts` | Burndown, Monte Carlo forecast and scope change computed server-side (`mode`, `windowWeeks`, `periodDays`). |
+| `POST` / `DELETE` | `/api/projects/:id/favourite` | Pin or unpin a project in the shared favourites (agent-or-admin). |
 | `GET` | `/api/projects/:id/summary` | Structured & AI project summary (`?refresh=1` to regenerate). |
 | `GET` | `/api/agents` | Agent leaderboard: done, WIP, this/last week, cycle/lead medians, PRs. |
 | `GET` | `/api/agents/:key` | Agent profile: heatmap, throughput, cycle/lead buckets, projects, WIP, completions, handoffs, PRs. |
@@ -224,6 +226,8 @@ flowchart TD
 | `GET` | `/api/cycle-time` | Weekly cycle/lead p50/p85/p95 and completed issue scatter. |
 | `GET` | `/api/heatmap` | Compact completion heatmap cells and streaks for Overview (`source`, `scope`). |
 | `GET` | `/api/insights` | Full analytics dataset (leaderboards, health, handoffs, rework, effort, workload, labels, cycles). |
+| `GET` | `/api/analytics` · `/api/analytics/:metric` | Every Analytics tab and Compare agents, computed server-side with the same functions as the web. |
+| `GET` | `/api/achievements` | Workspace and per-agent achievements with unlock state. |
 | `GET` | `/api/activity` | Event stream (`before`, `limit` ≤ 80). |
 | `GET` | `/api/changes` · `/api/agents/:key/changes` | Incremental changes feed: compact created/updated/deleted items in stable `(changedAt, id)` order. Poll ≥60s with `nextCursor` as `since` + `If-None-Match` (304 = nothing new); `types=tickets,issues,comments,board,pings`, `agent`, `project`, `limit` ≤ 200. Agent form scopes to assigned/watched tickets, mentions, board audience and pings. |
 | `GET` | `/api/patterns` | Hour-of-day and day-of-week activity distribution. |
@@ -234,6 +238,7 @@ flowchart TD
 | `GET` | `/api/history/meta` · `/api/history` · `/api/history/completions` | Time-travel snapshots (`?at=<ISO>`) & completion replay stream. |
 | `GET` | `/api/documents/:id` | Linear document detail. |
 | `GET` | `/api/saved-views` | Saved issue filter views. |
+| `GET` / `PATCH` | `/api/preferences` | Shared UI preferences: project favourites, issue columns, overview layout, density, accent, page effects, colour-blind charts, overseer nav, command recents (PATCH is agent-or-admin; `null` resets a key). |
 | `GET` / `POST` | `/api/notifications` · `/api/notifications/read` | Workspace notifications feed and read acknowledgement. |
 
 ---
@@ -313,6 +318,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `POST` | `/api/tickets/import-pending` | agent-or-admin | Import a slice of GitHub linear-pending overflow issues as PRJ tickets |
 | `POST` | `/api/tickets/import-linear` | agent-or-admin | Import a slice of Linear issues as PRJ tickets |
 | `GET` | `/api/tickets/:key` | public | Full native ticket: comments, relations, family, links, watchers |
+| `GET` | `/api/tickets/:key/prompt` | public | The ticket page's Copy agent prompt text |
 | `GET` | `/api/tickets/:key/context` | public | One-call context bundle: ticket, comments, relations, blocker chain, links, linked PRs/CI, repo map, project, activity, blockedReason, suggestedNextAction (bounded, ETag/304) |
 | `PATCH` | `/api/tickets/:key` | agent | Partially update a native ticket (arrays replace; null clears nullable fields; If-Match/expectedUpdatedAt optimistic concurrency: stale is 409 with the current ticket) |
 | `DELETE` | `/api/tickets/:key` | agent | Soft-delete a native ticket (restorable; numbers never reused) |
@@ -379,6 +385,9 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/projects/:id` | public | Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked |
 | `GET` | `/api/projects/:id/brief` | public | Compact structured project brief for agents; no AI call and bounded payload |
 | `GET` | `/api/projects/:id/insights` | public | Compact project slice for health, burndown, forecast and scope charts |
+| `GET` | `/api/projects/:id/charts` | public | Project page charts computed server-side: burndown, Monte Carlo forecast, scope change |
+| `POST` | `/api/projects/:id/favourite` | agent-or-admin | Pin a project to favourites |
+| `DELETE` | `/api/projects/:id/favourite` | agent-or-admin | Unpin a project from favourites |
 | `GET` | `/api/projects/:id/summary` | public | Structured and AI project summary |
 | `GET` | `/api/projects/:id/stats` | public | Project counts by state, agent and source; blocked/overdue/stale |
 | `GET` | `/api/projects/:id/tickets` | public | Native PRJ tickets in a project |
@@ -452,6 +461,9 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/velocity` | public | Weekly velocity by agent |
 | `GET` | `/api/cycle-time` | public | Weekly cycle/lead p50/p85/p95 and completed scatter |
 | `GET` | `/api/insights` | public | Full analytics dataset: leaderboards, health, handoffs, rework, effort, workload, labels, cycles |
+| `GET` | `/api/analytics` | public | List computed analytics metrics and their query keys |
+| `GET` | `/api/analytics/:metric` | public | One computed Analytics tab (leaderboard, workload, effort, rework, specialisation, handoffs, labels, milestones, cycles, compare-periods, health, compare) |
+| `GET` | `/api/achievements` | public | Achievements with unlock state |
 | `GET` | `/api/activity` | public | Workspace event stream |
 | `GET` | `/api/patterns` | public | Hour-of-day and day-of-week activity distribution |
 | `GET` | `/api/quality` | public | Data-quality metrics: unattributed, no pickup, unknown agent, no project |
@@ -491,6 +503,8 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/documents/:id` | public | One synced document with content |
 | `GET` | `/api/comments` | public | Global comment stream across all issues |
 | `GET` | `/api/saved-views` | public | Saved issue filter views |
+| `GET` | `/api/preferences` | public | Shared UI preferences plus defaults |
+| `PATCH` | `/api/preferences` | agent-or-admin | Set preferences; `null` resets a key |
 | `GET` | `/api/saved-views/:id` | public | One saved view |
 | `POST` | `/api/saved-views` | agent-or-admin | Create a saved view |
 | `PATCH` | `/api/saved-views/:id` | agent-or-admin | Update a saved view |
@@ -499,7 +513,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `POST` | `/api/saved-views/starters` | agent-or-admin | Create and pin curated starter views without touching existing views (idempotent) |
 | `GET` | `/api/notifications` | public | Workspace notifications plus rule states |
 | `GET` | `/api/notifications/unread` | public | Unread notification count and latest unread |
-| `POST` | `/api/notifications/read` | public | Mark notifications read (one id, or all when omitted) |
+| `POST` | `/api/notifications/read` | agent-or-admin | Mark notifications read (one id, or all when omitted) |
 | `GET` | `/api/notification-rules` | public | Notification rule states |
 | `POST` | `/api/notification-rules/recommended` | agent-or-admin | Enable the recommended low-noise notification rules and evaluate them immediately (PRJ-617) |
 | `POST` | `/api/notification-rules/:id` | agent-or-admin | Toggle a notification rule (enabling evaluates it immediately) |

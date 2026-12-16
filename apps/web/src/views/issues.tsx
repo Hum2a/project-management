@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { applySearchToParams, groupIssues, isIssueGroup, priorityLabel, SEARCH_HINTS, type IssueGroupBy } from "@pm/core";
 import { ChevronDown, ChevronUp, Columns3, Download, Kanban, LayoutList, RotateCcw, Search, SlidersHorizontal, Table2, X } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
@@ -10,6 +10,7 @@ import { SavedViewsBar } from "@/components/saved-views-bar";
 import { IssuePeekSheet } from "@/components/issue-peek-sheet";
 import { BulkTriageBar, IssueSelectCheckbox } from "@/components/bulk-triage";
 import { toggleSelection } from "@/lib/desk";
+import { pushPreference, usePreferenceRefresh } from "@/lib/preferences-sync";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { MobileFrame } from "@/components/mobile-frame";
 import { MobileIssues } from "@/components/mobile/issues";
@@ -38,7 +39,6 @@ import { agentLabel } from "@/lib/agents";
 import { formatDuration, formatWhen } from "@/lib/format";
 import type { IssueItem, MetaResponse } from "@/lib/types";
 
-const PRESET_KEY = "pm-issue-presets";
 const COLUMN_KEY = "pm-issue-columns";
 
 const COLUMNS = [
@@ -89,11 +89,6 @@ const ALL_FILTER_KEYS = [
   ...ADVANCED_FILTER_KEYS,
 ] as const;
 
-interface Preset {
-  name: string;
-  search: string;
-}
-
 export function IssuesPage() {
   const navigate = useNavigate();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -103,9 +98,8 @@ export function IssuesPage() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [peekOpen, setPeekOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
-  const [presetName, setPresetName] = useState("");
-  const [presets, setPresets] = useState<Preset[]>(() => readPresets());
   const [columns, setColumns] = useState<ColumnKey[]>(() => readColumns());
+  usePreferenceRefresh("issueColumns", () => setColumns(readColumns()));
   const [hintsOpen, setHintsOpen] = useState(false);
   const [bulkIds, setBulkIds] = useState<ReadonlySet<string>>(new Set());
   const [bulkAnchor, setBulkAnchor] = useState<number | null>(null);
@@ -429,6 +423,7 @@ export function IssuesPage() {
                       const unique = COLUMNS.map((item) => item.key).filter((key) => next.includes(key));
                       setColumns(unique);
                       localStorage.setItem(COLUMN_KEY, JSON.stringify(unique));
+                      pushPreference("issueColumns", unique);
                     }}
                     onSelect={(event) => event.preventDefault()}
                   >
@@ -531,29 +526,8 @@ export function IssuesPage() {
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5">
+          {/* Views save through /api/saved-views only, so agents can create the same views. */}
           <SavedViewsBar query={query} />
-          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-            <Input className="w-36" placeholder="Preset name" value={presetName} onChange={(event) => setPresetName(event.target.value)} />
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                const name = presetName.trim();
-                if (!name) return;
-                const next = [...presets.filter((preset) => preset.name !== name), { name, search: params.toString() }];
-                setPresets(next);
-                localStorage.setItem(PRESET_KEY, JSON.stringify(next));
-                setPresetName("");
-              }}
-            >
-              Save preset
-            </Button>
-            {presets.map((preset) => (
-              <Button key={preset.name} size="sm" variant="ghost" asChild>
-                <Link to={`/issues?${preset.search}`}>{preset.name}</Link>
-              </Button>
-            ))}
-          </div>
         </div>
       </ToolbarCard>
 
@@ -807,15 +781,6 @@ function Filter({
 function announceIssue(issue: IssueItem | undefined, setAnnouncement: (value: string) => void) {
   if (!issue) return;
   setAnnouncement(`${issue.identifier ?? "Issue"}: ${issue.title ?? "Untitled"}`);
-}
-
-function readPresets(): Preset[] {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(PRESET_KEY) ?? "[]") as Preset[];
-    return Array.isArray(parsed) ? parsed.filter((preset) => preset && typeof preset.name === "string") : [];
-  } catch {
-    return [];
-  }
 }
 
 function readColumns(): ColumnKey[] {

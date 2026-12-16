@@ -53,7 +53,7 @@ export function NotificationBell() {
     return run("mark that read", () =>
       api("/api/notifications/read", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: agentOrAdminHeaders(),
         body: JSON.stringify(id ? { id } : {}),
       }),
     );

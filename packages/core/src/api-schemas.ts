@@ -1594,6 +1594,7 @@ export const API_REQUEST_BODIES: Record<string, { schema: string; example?: stri
 /** Endpoints that need no database, so they never answer 503. */
 export const STATIC_ENDPOINTS: ReadonlySet<string> = new Set([
   "GET /api",
+  "GET /api/analytics",
   "GET /api/health",
   "GET /api/version",
   "GET /api/agent-keys",
