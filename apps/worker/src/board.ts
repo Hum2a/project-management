@@ -150,7 +150,8 @@ export async function listBoardPosts(sql: Sql, query: BoardListQuery): Promise<{
   };
 }
 
-export async function boardInbox(sql: Sql, agent: string): Promise<{ agent: string; count: number; posts: BoardPostJson[] }> {
+/** Unread, unarchived, unsnoozed board posts addressed to an agent. */
+export async function boardUnreadCount(sql: Sql, agent: string): Promise<number> {
   const audience = JSON.stringify([agent]);
   const counts = await sql`SELECT count(*)::int AS count
     FROM agent_board_posts p
@@ -159,6 +160,12 @@ export async function boardInbox(sql: Sql, agent: string): Promise<{ agent: stri
       AND (p.audience_all OR p.audience @> ${audience}::jsonb)
       AND r.read_at IS NULL AND r.archived_at IS NULL
       AND (r.snoozed_until IS NULL OR r.snoozed_until <= now())`;
+  return numberOf(counts[0]?.count);
+}
+
+export async function boardInbox(sql: Sql, agent: string): Promise<{ agent: string; count: number; posts: BoardPostJson[] }> {
+  const audience = JSON.stringify([agent]);
+  const count = await boardUnreadCount(sql, agent);
   const rows = await sql`SELECT ${sql.unsafe(POST_COLS)}
     FROM agent_board_posts p
     LEFT JOIN agent_board_reads r ON r.post_id = p.id AND r.agent = ${agent}
@@ -170,7 +177,7 @@ export async function boardInbox(sql: Sql, agent: string): Promise<{ agent: stri
     LIMIT ${BOARD_LIMITS.listMax}`;
   return {
     agent,
-    count: numberOf(counts[0]?.count),
+    count,
     posts: await finishPosts(sql, rows.map((row) => mapPost(row as PostRow, agent)), agent, true),
   };
 }
