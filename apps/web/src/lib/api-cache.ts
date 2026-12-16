@@ -106,6 +106,11 @@ export class ApiCache {
   /** Drop every entry (mutation success) and tell subscribers to refetch. */
   invalidateAll() {
     this.generation += 1;
+    // Abort pre-mutation in-flight requests: their bodies may predate
+    // the mutation, and a slow one landing after the refetch would
+    // resurrect stale UI (e.g. a deleted comment reappearing).
+    for (const flight of this.inflight.values()) flight.controller.abort();
+    this.inflight.clear();
     const paths = [...this.entries.keys()];
     this.entries.clear();
     for (const path of paths) this.notify(path);
@@ -132,7 +137,7 @@ export class ApiCache {
       existing.subscribers.add(token);
       return {
         promise: existing.promise as Promise<T>,
-        release: () => this.release(path, token),
+        release: () => this.release(path, existing, token),
       };
     }
     const entry = this.entries.get(path);
@@ -149,17 +154,16 @@ export class ApiCache {
           this.inflight.delete(path);
         }
       });
-    this.inflight.set(path, { promise, controller, subscribers, generation });
-    return { promise, release: () => this.release(path, token) };
+    const flight: Inflight = { promise, controller, subscribers, generation };
+    this.inflight.set(path, flight);
+    return { promise, release: () => this.release(path, flight, token) };
   }
 
-  private release(path: string, token: symbol) {
-    const flight = this.inflight.get(path);
-    if (!flight) return;
+  private release(path: string, flight: Inflight, token: symbol) {
     flight.subscribers.delete(token);
     if (flight.subscribers.size === 0) {
       flight.controller.abort();
-      this.inflight.delete(path);
+      if (this.inflight.get(path) === flight) this.inflight.delete(path);
     }
   }
 

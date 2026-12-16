@@ -144,6 +144,24 @@ describe("ApiCache (PRJ-611)", () => {
     expect(calls[1]?.headers["if-none-match"]).toBeUndefined();
   });
 
+  it("aborts pre-mutation in-flight requests on invalidateAll", async () => {
+    const signals: AbortSignal[] = [];
+    let resolveFetch: (response: Response) => void = () => undefined;
+    const fetchFn = vi.fn((_path: string, init?: RequestInit) => {
+      signals.push(init?.signal as AbortSignal);
+      return new Promise<Response>((resolve) => { resolveFetch = resolve; });
+    });
+    const cache = new ApiCache({ fetchFn: fetchFn as unknown as typeof fetch });
+    const stale = cache.load("/api/tickets/PRJ-1");
+    cache.invalidateAll();
+    expect(signals[0]?.aborted).toBe(true);
+    const fresh = cache.load<{ ok: number }>("/api/tickets/PRJ-1", { force: true });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    resolveFetch(jsonResponse({ ok: 2 }));
+    await expect(fresh.promise).resolves.toEqual({ ok: 2 });
+    void stale.promise.catch(() => undefined);
+  });
+
   it("keys entries by full path including scope query", async () => {
     const { cache, calls } = harness([jsonResponse({ a: 1 }), jsonResponse({ a: 2 })]);
     await cache.load("/api/issues?source=linear").promise;
