@@ -39,11 +39,13 @@ export async function requireRole(db: pg.ClientBase, expected: "pm_runtime" | "p
   if (!verified.rowCount) throw new Denied(503);
 }
 
-export async function budget(db: pg.PoolClient | pg.Pool, bucket: string, max: number) {
-  const { rows } = await db.query(`insert into request_limits values ($1,date_trunc('minute',now()),1)
+export async function budget(db: pg.PoolClient | pg.Pool, bucket: string, max: number, unit: "minute" | "hour" = "minute") {
+  // The column is named minute; an hourly bucket stores the hour start under its own key.
+  const key = unit === "minute" ? bucket : bucket + ":" + unit;
+  const { rows } = await db.query(`insert into request_limits values ($1,date_trunc($2,now()),1)
     on conflict(bucket) do update set minute=excluded.minute,
       hits=case when request_limits.minute=excluded.minute then request_limits.hits+1 else 1 end
-    returning hits`, [bucket]);
+    returning hits`, [key, unit]);
   if (rows[0].hits > max) throw new Denied(429);
 }
 

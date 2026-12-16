@@ -1,16 +1,23 @@
 import { guide, privateSpec } from "./contract.ts";
 import pg from "pg";
 import type { Env } from "../env.ts";
+import { signInMethods } from "@pm/core";
 import { identify, makeAuth } from "./auth.ts";
-import { control, controls, email, type Input } from "./control.ts";
+import { control, controls, type Input } from "./control.ts";
+import { signIn } from "./signin.ts";
+import { site, siteOps } from "./site.ts";
 import { records } from "./records.ts";
 import { receive } from "./providers.ts";
 import { budget, Denied, field, identifier, requireRole } from "./policy.ts";
 
-function reply(data: unknown, status = 200, cookies: string[] = []) {
+function reply(data: unknown, status = 200, cookies: string[] = [], redirect?: string) {
   const headers = new Headers({ "cache-control": "private, no-store", "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer", "cross-origin-resource-policy": "same-origin" });
   for (const cookie of cookies) headers.append("set-cookie",cookie);
+  if (redirect) {
+    headers.set("location",redirect);
+    return new Response(null,{ status:302,headers });
+  }
   return Response.json(data,{ status,headers });
 }
 
@@ -63,25 +70,8 @@ async function run(request: Request, env: Env, pool: pg.Pool, db: pg.PoolClient)
   const input: Input = JSON.parse(raw);
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Denied(400);
   if (path.startsWith("auth/")) {
-    if (request.method !== "POST" || headers.has("authorization")) throw new Denied();
-    if (path === "auth/logout") {
-      const result = await auth.api.signOut({ headers, asResponse: true });
-      return reply({ ok: result.ok },result.ok ? 200 : 401,cookies(result.headers));
-    }
-    if (path !== "auth/code" && path !== "auth/verify") throw new Denied();
-    const address = email(input.email);
-    const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(address));
-    await budget(db,"otp:" + Array.from(new Uint8Array(hash)).join("."),8);
-    const eligible = await db.query(`select 1 from invitations where email=$1 and expires>now()
-      union all select 1 from people p join "user" u on p.person=u.id where u.email=$1 and u."emailVerified" limit 1`,[address]);
-    if (path === "auth/code") {
-      if (eligible.rowCount) await auth.api.sendVerificationOTP({ body: { email: address, type: "sign-in" } });
-      return reply({ ok: true });
-    }
-    if (!eligible.rowCount) throw new Denied(401);
-    const result = await auth.api.signInEmailOTP({ body: { email: address, otp: field(input.code,8) }, asResponse: true });
-    if (!result.ok) throw new Denied(401);
-    return reply({ ok: true },200,cookies(result.headers));
+    const result = await signIn(db,auth,env,path,request.method,headers,input,url);
+    return reply(result.data,result.status,result.cookies,result.redirect);
   }
   const actor = await identify(auth,headers);
   if (!actor) throw new Denied(401);
@@ -96,10 +86,15 @@ async function run(request: Request, env: Env, pool: pg.Pool, db: pg.PoolClient)
     if (space && parts.length === 5) {
       data = await records(db,pool,env,actor,company,space,request.method+" "+parts[4],input,url.searchParams);
     } else {
-      const root = request.method === "GET" ? path === "me" : path === "accept";
-      const allowed = request.method === "GET" ? ["account","audit"] : controls;
-      if (!root && (!company || parts.length !== 3 || !allowed.includes(parts[2]!))) throw new Denied();
-      data = await control(db,auth,actor,company,request.method + " " + parts.at(-1),input);
+      const op = request.method + " " + path;
+      if (op === "GET site" || op === "POST workspaces" || (request.method === "POST" && siteOps.includes(path))) {
+        data = await site(db,env,actor,op,input);
+      } else {
+        const root = request.method === "GET" ? path === "me" : path === "accept";
+        const allowed = request.method === "GET" ? ["account","audit"] : controls;
+        if (!root && (!company || parts.length !== 3 || !allowed.includes(parts[2]!))) throw new Denied();
+        data = await control(db,auth,actor,company,request.method + " " + parts.at(-1),input,env);
+      }
     }
     await db.query("commit");
     return reply(data);
@@ -113,11 +108,12 @@ export async function privateApi(request: Request, env: Env) {
   const path = new URL(request.url).pathname;
   if (request.method === "GET" && path === "/api/v2/openapi.json") return reply(privateSpec());
   if (request.method === "GET" && path === "/api/v2/guide") return new Response(guide,{headers:{"content-type":"text/plain; charset=utf-8","x-content-type-options":"nosniff"}});
+  const methods = signInMethods(env);
   if (env.PRIVATE_SPACES_ENABLED !== "true" || !env.PRIVATE_DATABASE_URL || !env.PRIVATE_ORIGIN ||
-      typeof env.PRIVATE_MAIL?.deliver !== "function" || (env.PRIVATE_AUTH_SECRET?.trim().length ?? 0) < 32) {
+      !(methods.code || methods.link || methods.google) || (env.PRIVATE_AUTH_SECRET?.trim().length ?? 0) < 32) {
     return reply({ error: "disabled" },503);
   }
-  const pool = new pg.Pool({ connectionString: env.PRIVATE_DATABASE_URL, max: 2, connectionTimeoutMillis: 5000 });
+  const pool = new pg.Pool({ connectionString: env.PRIVATE_DATABASE_URL, max: 4, connectionTimeoutMillis: 5000 });
   try {
     const db = await pool.connect();
     try { return await run(request,env,pool,db); }
@@ -129,7 +125,3 @@ export async function privateApi(request: Request, env: Env) {
   } finally { await pool.end(); }
 }
 
-function cookies(headers: Headers) {
-  return "getAll" in headers ? headers.getAll("Set-Cookie") :
-    (headers as { getSetCookie(): string[] }).getSetCookie();
-}

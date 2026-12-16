@@ -79,7 +79,7 @@ export function HelpPage() {
       title="Help"
       description="Plain-English notes on the pages, terms and actions in this dashboard."
     >
-      <Link to="/spaces" className="underline">Private spaces · Sign in and API guide</Link>
+      <Link to="/spaces" className="underline">Private spaces · Workspaces, invite-only sign-in and API guide</Link>
       <div className="grid gap-4 md:grid-cols-2">
         <Card id="tour">
           <CardHeader>

@@ -4,7 +4,8 @@ import { operations } from "./records.ts";
 const account = "/accounts/{company}/";
 const space = account + "spaces/{space}/";
 const fields: Record<string,string[]> = {
-  code:["email"],verify:["email","code"],accept:["invite"],spaces:["name"],agents:["name"],
+  code:["email"],verify:["email","code"],link:["email"],magic:["token"],accept:["invite"],spaces:["name"],agents:["name"],
+  workspaces:["name"],invitations:["email"],suspend:["email"],restore:["email"],
   invite:["email","role"],cancel:["invite"],remove:["person"],membership:["person","space","role"],
   keys:["agent","environment","task","grants"],rotate:["agent","key"],revoke:["key"],ungrant:["agent","space"],disable:["agent"],
   binary:["title","payload"],records:["title","body"],queue:["title","body","approved"],proposals:["title","body","parent"],
@@ -22,6 +23,11 @@ function successSchema(method:string,action:string) {
   const record = {...content,created:{type:"string",format:"date-time"},kind:text};
   const named = {id:text,name:text};
   if (action==="binary") return object(method==="GET" ? {id:text,payload:{type:"string",contentEncoding:"base64"},sha256:text} : {id:text});
+  if (action==="methods") return object({code:{type:"boolean"},link:{type:"boolean"},google:{type:"boolean"}});
+  if (action==="site") return object({canCreate:{type:"boolean"},workspaces:{type:"integer"},used:{type:"integer"},admin:{type:"boolean"}});
+  if (action==="workspaces") return object({account:text,space:text});
+  if (["invitations","suspend","restore"].includes(action)) return object({email:text,ok:{type:"boolean"}});
+  if (action==="google" && method==="POST") return object({url:{...text,description:"Navigate the browser here. Google returns to /api/v2/auth/callback/google."}});
   if (action==="me") return object({who:text,accounts:list(object({...named,role:text})),invitations:list(object({...named,role:text}))});
   if (action==="destinations") return object({spaces:list(object(named))});
   if (action==="previewMove") return object({checkpoint:text,issues:{type:"integer"},related:{type:"integer"},links:{type:"integer"},imported:{type:"boolean"},blockers:list(text)});
@@ -29,7 +35,7 @@ function successSchema(method:string,action:string) {
   if (action==="account") return object({spaces:list(object({...named,role:parent}))});
   if (action==="audit") return object({events:list(object({actor:text,operation:text,occurred:text,space:parent,target:parent,credential:parent}))});
   if (action==="published") return object({items:list(object({slug:text,summary:text}))});
-  if (action==="accept") return object({account:text});
+  if (action==="accept") return object({account:text,space:parent});
   if (action==="keys" || action==="rotate") return object({id:text,secret:{...text,description:"Returned once. Never log the response."}});
   if (action==="publish") return object({slug:text});
   if (action==="detail" || action==="download") {
@@ -52,13 +58,15 @@ export function privateSpec() {
   function add(method:string,path:string,access:string) {
     const action = path.split("/").at(-1)!;
     const required = fields[action] ?? [];
-    const inputs = action === "records" ? [...required,"kind","parent","recipient"] : required;
+    const optional: Record<string,string[]> = {records:["kind","parent","recipient"],invite:["space","access"],
+      link:["next"],google:["next"],workspaces:["space"],invitations:["workspaces"]};
+    const inputs = [...required,...(optional[action] ?? [])];
     const query = ["detail","download","binary"].includes(action) ? ["id"] :
       action === "search" ? ["q","after"] : action === "records" ? ["after","kind"] : action==="export" ? ["after"] : [];
     const parameters = Array.from(path.matchAll(/\{(\w+)\}/g),m=>({
       name:m[1], in:"path", required:true, schema:{type:"string",format:"uuid"},
     }));
-    const responses = Object.fromEntries([200,400,401,403,404,409,413,429,503].map(code=>[code,{
+    const responses: Record<string,unknown> = Object.fromEntries([200,400,401,403,404,409,413,429,503].map(code=>[code,{
       description:code === 200 ? "Success" : "Request rejected",
       content:{"application/json":{schema:code === 200 ? successSchema(method,action) :
         {type:"object",properties:{error:{type:"string"}}}}},
@@ -77,10 +85,20 @@ export function privateSpec() {
       }}}} } : {}),
       responses,
     };
+    if (action==="google" && method==="GET") {
+      responses[302] = {description:"Redirect to /spaces with the session cookie, or /spaces?signin=failed"};
+    }
     (paths[path] ??= {})[method.toLowerCase()] = operation;
   }
-  for (const name of ["code","verify","logout"]) add("POST","/auth/"+name,name==="logout"?"human":"public");
+  add("GET","/auth/methods","public");
+  for (const name of ["code","verify","link","magic","google","logout","logout-all"]) {
+    add("POST","/auth/"+name,name.startsWith("logout")?"human":"public");
+  }
+  add("GET","/auth/callback/google","public");
   add("GET","/me","human");
+  add("GET","/site","human");
+  add("POST","/workspaces","human");
+  for (const op of ["invitations","suspend","restore"]) add("POST","/site/"+op,"human");
   add("POST","/accept","human");
   add("GET","/published","public");
   add("GET",account+"account","human");
@@ -110,11 +128,25 @@ schema are available for review. Until the operator enables a dedicated
 installation, sign-in, summaries and private requests return 503. Existing
 board, admin and provider tokens never grant v2 access.
 
-Once enabled, ask your account owner to invite your exact email. Request an
-eight-digit code, verify it within five minutes, then accept the invitation.
-On the same installation you can sign in once and accept separate invitations
-for that email. Choose Account, then Space. Switching accounts clears the
-previous selection. Roles and space access are independent in every account.
+Sign-in is invite-only. Either a site admin invites your exact email, which
+lets you create your own workspace, or a workspace owner invites you into
+theirs. GET /api/v2/auth/methods lists what this installation offers:
+an emailed sign-in link that works once within 15 minutes, Continue with
+Google (Google must report the same verified address), or an eight-digit code.
+Signing in never opens anyone else's workspace: you see only workspaces you
+created or whose invitation you accepted. Link scanners cannot spend a sign-in
+link; you press Continue on the page it opens.
+
+Create your own workspace and its first space in one step, then add projects:
+
+POST workspaces  {"name":"My studio","space":"Projects"}
+
+Invite collaborators from Workspace access. An invitation can carry one space
+role that is granted when they accept. On the same installation you can sign
+in once and accept separate invitations for that email. Choose Workspace,
+then Space. Switching workspaces clears the previous selection. Roles and
+space access are independent in every workspace. Sign out everywhere ends
+every session for your login at once.
 An account owner can see space names without having access to their records.
 A category assignment grants no access or permission to copy data.
 Sign out to invalidate the session. Write requests from browsers use same-origin
