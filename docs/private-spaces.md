@@ -1,6 +1,25 @@
 # ADR 202 · Account and space isolation
 
-Status: isolated rehearsal. The owner must approve any rollout. [Local database and bootstrap](../apps/worker/private-db/README.md) · [Worker entry](../apps/worker/src/private/index.ts) · [Onsite guide source](../apps/worker/src/private/contract.ts).
+The code release leaves private access disabled. Private activation requires separate owner approval. [Local database and bootstrap](../apps/worker/private-db/README.md) · [Worker entry](../apps/worker/src/private/index.ts) · [Onsite guide source](../apps/worker/src/private/contract.ts).
+
+## Code release and activation
+
+The public /spaces shell, /api/v2/guide and /api/v2/openapi.json are available for review. Without activation, sign-in, webhooks, summaries and scoped requests return HTTP 503 with `{"error":"disabled"}`. Legacy clients retain the v1 API. No board token, provider credential or legacy admin token grants v2 access.
+
+The normal main workflow runs the existing legacy migration runner. It does not read apps/worker/private-db. Neither the four standalone SQL files nor the private job and recovery helpers run on deployment. There is no configured private mail service, scheduled import, automatic publication, or storage bucket in this release.
+
+Before activating isolated staging, record approval for the origin, bootstrap owner, invitations, grant delegation, source destinations, publication review, legal holds and retention. Apply the four private schema files together to a fresh dedicated database. Confirm that pm_runtime can pause a connection but cannot change its binding or resume it. Keep the database owner and rehearsal-only pm_job and pm_import credentials out of the Worker. Stage these separate bindings with synthetic data only.
+
+| Setting | Requirement |
+|---|---|
+| PRIVATE_DATABASE_URL | Dedicated pm_runtime connection with verified transport, isolated from all legacy roles and pools |
+| PRIVATE_ORIGIN | Exact trusted HTTPS origin, with local HTTP permitted only on loopback |
+| PRIVATE_AUTH_SECRET | Independent high-entropy secret of at least 32 characters |
+| PRIVATE_MAIL | Trusted service binding with deliver(email, otp), tested for delivery and log redaction |
+| PRIVATE_SOURCES | Optional independent provider mappings with dedicated PRIVATE_TOKEN_ and PRIVATE_HOOK_ bindings, disabled until approved |
+| PRIVATE_SPACES_ENABLED | Leave unset on the public release. Only the exact string `true` enables the configured site. Set last after approval. |
+
+Verify the actual staging Worker, cookie flags and CSRF, mail delivery, database role, pool reuse, account switching, grant revocation, publication withdrawal, access logs and rollback before a production decision. The synthetic browser test uses Worker.fetch with test mail and PostgreSQL. It does not prove real mail delivery, host configuration, backup restoration or provider scope.
 
 ## Trust boundary
 
@@ -19,7 +38,7 @@ The service identity is an account-scoped agent UUID. The official API Key plugi
 | Reader | Space records, counts, search, downloads, engineering queue and private proposal submission |
 | Editor | Reader plus create records and links |
 | Space admin | Editor plus exports, source reads, replay, pause, publication and proposal review |
-| Agent | Only granted read, write, queue, propose, export, source, files and digest actions. Proposals also require queue. |
+| Agent | Only granted read, write, queue, propose, export, source, files and digest actions. Proposals also require queue. Links and child records require read and write. |
 | Import role | Local batch insert and comparison of mapped historical rows |
 
 ## Route and derived-surface inventory
@@ -80,5 +99,5 @@ The operator-only local-recovery.ts helpers are exercised on synthetic data. The
 3. Run the classified historical import rehearsal above. Exclude all unapproved records and review counts and conflicts before any larger migration.
 4. Run `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle` and `npm run test:e2e`. The browser test needs Chromium, PM_TEST_OPERATOR and PM_TEST_RUNTIME. Use a separately seeded disposable DATABASE_URL for legacy integration tests. Restrict all database URLs to local test services. Private integration tests skip without the opt-in URLs.
 5. Before rollout, obtain owner sign-off for every mapping, account owner, retention period, publication, mail configuration and provider credential. Verify authentication, least privilege, cross-company denials, export sampling, log redaction and restore on isolated staging. Issue new keys per agent. Confirm client migration before retiring old board credentials. Old keys never gain private rights.
-6. Back out by stopping issuance and ingestion, pausing each mapping, revoking grants and disabling PRIVATE_DATABASE_URL. Keep private records in the isolated database. Never feed them into legacy fallback routes or public search. Rehearse restoring to an isolated database under a migration owner, verify RLS and counts, invalidate restored sessions and keys, and obtain approval before reconnecting. Keep encrypted backups and access logs restricted. Audit events are append-only for runtime. No automated retention purge or hard-delete endpoint ships. Decide legal holds, backup expiry and account deletion policy before real data.
+6. Back out by stopping issuance and ingestion, pausing each mapping, revoking grants and unsetting PRIVATE_SPACES_ENABLED and removing the private database binding. Keep private records in the isolated database. Never feed them into legacy fallback routes or public search. Rehearse restoring to an isolated database under a migration owner, verify RLS and counts, invalidate restored sessions and keys, and obtain approval before reconnecting. Keep encrypted backups and access logs restricted. Audit events are append-only for runtime. No automated retention purge or hard-delete endpoint ships. Decide legal holds, backup expiry and account deletion policy before real data.
 7. On suspected compromise disable the principal, revoke all affected keys, invalidate sessions in the isolated database, pause provider connections, remove approved copies and review the event log. Rotate affected secrets through the operator, retest the denial matrix and reissue only approved grants. For upgrades recompile and diff the Better Auth schema, test expiry, rotation and logout, and rehearse rollback before changing pinned versions.

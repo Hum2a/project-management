@@ -30,7 +30,10 @@ async function call<T>(path: string, body?: object, signal?: AbortSignal): Promi
     headers:body ? {"content-type":"application/json"} : {}, body:JSON.stringify(body),
   });
   if (!res.ok) {
-    if (res.status === 401 && path !== "me") window.dispatchEvent(new Event("private-expired"));
+    if (res.status === 503 && path === "me" && (await res.json().catch(()=>null))?.error === "disabled") {
+      throw new Error("Private spaces are disabled on this site. The API guide is available for review.");
+    }
+    if (res.status === 401 && path !== "me" && path !== "auth/verify") window.dispatchEvent(new Event("private-expired"));
     throw new Error(messages[res.status] ?? "Check your input and try again.");
   }
   return res.json();

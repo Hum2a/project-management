@@ -9,6 +9,13 @@ it("keeps v2 disabled by default across all documented private reads and writes"
   const spec = await (await get("/api/v2/openapi.json")).json();
   const guide = await (await get("/api/v2/guide")).text();
   expect(guide).toContain("/api/v2/openapi.json");
+  expect(guide).toContain("Private spaces start disabled");
+  expect(spec.info.description).toContain("Disabled by default");
+  const account = "/accounts/{company}/spaces/{space}/";
+  expect(spec.paths[account+"binary"].get.summary).toContain("read + files");
+  expect(spec.paths[account+"links"].post.summary).toContain("write + read");
+  expect(spec.paths[account+"proposals"].post.summary).toContain("propose + queue");
+  expect((await get("/api/v2")).status).toBe(503);
   for (const [path,methods] of Object.entries(spec.paths)) {
     for (const method of Object.keys(methods)) {
       const request = new Request("https://example.invalid/api/v2"+path,{ method });

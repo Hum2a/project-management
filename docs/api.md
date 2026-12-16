@@ -528,4 +528,6 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 
 ## Private API v2
 
+Private access starts disabled. The /spaces shell and API references remain public. All v2 data and authentication routes return 503 until separately activated.
+
 [Space access, scoped keys and rollout](private-spaces.md) · [Onsite guide](/api/v2/guide) · [OpenAPI 3.1](/api/v2/openapi.json).

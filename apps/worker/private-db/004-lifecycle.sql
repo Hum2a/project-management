@@ -64,3 +64,15 @@ create policy tenant on recovery_policy using (
   company::text=current_setting('pm.company',true) and space::text=current_setting('pm.space',true)
 );
 grant select on recovery_policy to pm_runtime,pm_import;
+
+-- Only the operator pairs or resumes a provider. Runtime may pause an active
+-- mapping, never create a destination, change its identity or turn it back on.
+revoke insert,update,delete on connections from pm_runtime;
+grant update(active) on connections to pm_runtime;
+create policy pause_only on connections as restrictive for update to pm_runtime
+  using (active) with check (not active);
+revoke update on incoming from pm_runtime;
+grant update(processed) on incoming to pm_runtime;
+revoke insert,delete on companies from pm_runtime;
+revoke update,delete on spaces from pm_runtime;
+revoke update on publications from pm_runtime;

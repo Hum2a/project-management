@@ -2,7 +2,7 @@ import { guide, privateSpec } from "./contract.ts";
 import pg from "pg";
 import type { Env } from "../env.ts";
 import { identify, makeAuth } from "./auth.ts";
-import { control, email, type Input } from "./control.ts";
+import { control, controls, email, type Input } from "./control.ts";
 import { records } from "./records.ts";
 import { receive } from "./providers.ts";
 import { budget, Denied, field, identifier, requireRole } from "./policy.ts";
@@ -69,7 +69,6 @@ async function run(request: Request, env: Env, pool: pg.Pool, db: pg.PoolClient)
       return reply({ ok: result.ok },result.ok ? 200 : 401,cookies(result.headers));
     }
     if (path !== "auth/code" && path !== "auth/verify") throw new Denied();
-    if (!env.PRIVATE_MAIL) throw new Denied(503);
     const address = email(input.email);
     const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(address));
     await budget(db,"otp:" + Array.from(new Uint8Array(hash)).join("."),8);
@@ -97,7 +96,9 @@ async function run(request: Request, env: Env, pool: pg.Pool, db: pg.PoolClient)
     if (space && parts.length === 5) {
       data = await records(db,pool,env,actor,company,space,request.method+" "+parts[4],input,url.searchParams);
     } else {
-      if (company ? parts.length !== 3 : !["me","accept"].includes(path)) throw new Denied();
+      const root = request.method === "GET" ? path === "me" : path === "accept";
+      const allowed = request.method === "GET" ? ["account","audit"] : controls;
+      if (!root && (!company || parts.length !== 3 || !allowed.includes(parts[2]!))) throw new Denied();
       data = await control(db,auth,actor,company,request.method + " " + parts.at(-1),input);
     }
     await db.query("commit");
@@ -112,7 +113,8 @@ export async function privateApi(request: Request, env: Env) {
   const path = new URL(request.url).pathname;
   if (request.method === "GET" && path === "/api/v2/openapi.json") return reply(privateSpec());
   if (request.method === "GET" && path === "/api/v2/guide") return new Response(guide,{headers:{"content-type":"text/plain; charset=utf-8","x-content-type-options":"nosniff"}});
-  if (!env.PRIVATE_DATABASE_URL || !env.PRIVATE_ORIGIN || (env.PRIVATE_AUTH_SECRET?.length ?? 0) < 32) {
+  if (env.PRIVATE_SPACES_ENABLED !== "true" || !env.PRIVATE_DATABASE_URL || !env.PRIVATE_ORIGIN ||
+      typeof env.PRIVATE_MAIL?.deliver !== "function" || (env.PRIVATE_AUTH_SECRET?.trim().length ?? 0) < 32) {
     return reply({ error: "disabled" },503);
   }
   const pool = new pg.Pool({ connectionString: env.PRIVATE_DATABASE_URL, max: 2, connectionTimeoutMillis: 5000 });

@@ -1,8 +1,8 @@
+import { controls, keyActions } from "./control.ts";
 import { operations } from "./records.ts";
 
 const account = "/accounts/{company}/";
 const space = account + "spaces/{space}/";
-const controls = ["spaces","invite","cancel","remove","membership","agents","keys","rotate","revoke","ungrant","disable"];
 const fields: Record<string,string[]> = {
   code:["email"],verify:["email","code"],accept:["invite"],spaces:["name"],agents:["name"],
   invite:["email","role"],cancel:["invite"],remove:["person"],membership:["person","space","role"],
@@ -64,7 +64,7 @@ export function privateSpec() {
         type:"object",required,properties:Object.fromEntries(inputs.map(name=>[name,
           name==="payload" ? {type:"string",contentEncoding:"base64",maxLength:21848} : name==="approved" ? {const:true} : name==="grants" ? {
             type:"array",minItems:1,maxItems:48,items:{type:"object",required:["space","action"],
-              properties:{space:{type:"string",format:"uuid"},action:{enum:["read","write","export","source","queue","propose","files","digest"]}}},
+              properties:{space:{type:"string",format:"uuid"},action:{enum:keyActions}}},
           } : {type:"string"}])),
       }}}} } : {}),
       responses,
@@ -80,10 +80,10 @@ export function privateSpec() {
   for (const op of controls) add("POST",account+op,"human");
   for (const [op,action] of Object.entries(operations)) {
     const [method,name] = op.split(" ");
-    add(method!,space+name,action);
+    add(method!,space+name,action.join(" + "));
   }
   add("POST","/hooks/{company}/{space}/{connection}","hook");
-  return { openapi:"3.1.0",info:{title:"Projects private spaces",version:"2.0.0"},servers:[{url:"/api/v2"}],
+  return { openapi:"3.1.0",info:{title:"Projects private spaces",version:"2.0.0",description:"Disabled by default. Configured routes return 503 until private access is activated. Browser writes require an exact Origin header and JSON."},servers:[{url:"/api/v2"}],
     components:{securitySchemes:{
       Session:{type:"apiKey",in:"cookie",name:"__Secure-pm-private.session_token"},
       Agent:{type:"http",scheme:"bearer"},
@@ -94,7 +94,12 @@ export function privateSpec() {
 
 export const guide = `# Private spaces API v2
 
-Open /spaces. Ask your account owner to invite your exact email. Request an
+Private spaces start disabled. The /spaces page, this guide and the OpenAPI
+schema are available for review. Until the operator enables a dedicated
+installation, sign-in, summaries and private requests return 503. Existing
+board, admin and provider tokens never grant v2 access.
+
+Once enabled, ask your account owner to invite your exact email. Request an
 eight-digit code, verify it within five minutes, then accept the invitation.
 Choose an account and a space. Switching clears the previous space's data.
 Sign out to invalidate the session. Write requests from browsers use same-origin
@@ -113,7 +118,9 @@ Use queue and propose for curated engineering tasks. Submit a private proposal
 with its queue item ID as parent. Only space admins see proposals. Open
 Engineering queue in the selected space to approve a sanitized task, or to
 submit a change. Account owners can review Recent account activity and
-remove all agent grants in one space. Other actions need their own grants.
+remove all agent grants in one space. Linking records or setting a parent
+requires both read and write. Use export only for approved transfers. A source
+grant works only with a separately paired and active provider connection.
 
 GET /api/v2/openapi.json describes request fields. Substitute issued UUIDs in
 /api/v2/accounts/{company}/spaces/{space}/. Agents send the key as a bearer
@@ -129,7 +136,7 @@ GET binary?id={record}
 POST proposals  {"parent":"{queueItem}","title":"Test case","body":"Local fixtures"}
 
 Records, search and export return records and next. Pass next as after.
-Lists return at most 50 records. Public GET /api/v2/published shows only
+Record pages return up to 50 rows. Public GET /api/v2/published shows only
 separately approved summaries. The legacy dashboard uses a separate archive.
 
 Binary files use base64 JSON, at most 16 KiB of decoded data. Check the
@@ -141,7 +148,7 @@ Only the local rehearsal runs hourly issue counts. The job needs read and
 digest on the same key in one space. No production scheduler or upstream
 import is enabled. Historical imports require approved source provenance.
 On compromise revoke the key, notify the owner and pause affected sources.
-Containment withdraws summaries and blocks space access. Recovery keeps the
+In the local drill, containment withdraws summaries and blocks access. Recovery keeps the
 space quarantined. A legal hold blocks retention deletion. Operators can
 rehearse these steps with node scripts/private-rehearsal.mjs on synthetic data.
 

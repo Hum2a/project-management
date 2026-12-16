@@ -231,7 +231,7 @@ app.use("*", async (c, next) => {
   if (overlapsArchive(c.env) && c.req.path.startsWith("/api")) {
     return Response.json({error:"disabled"},{status:503,headers:{"cache-control":"no-store"}});
   }
-  if (c.req.path.startsWith("/api/v2/")) {
+  if (c.req.path === "/api/v2" || c.req.path.startsWith("/api/v2/")) {
     if (limited(c.req.raw, "v2", 180)) return Response.json({ error:"request_failed" }, { status: 429, headers: { "cache-control": "no-store" } });
     return privateApi(c.req.raw, c.env);
   }

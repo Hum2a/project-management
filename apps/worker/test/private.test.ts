@@ -10,6 +10,7 @@ const deliveries = new Map<string,string>();
 const runtime = process.env.PM_TEST_RUNTIME;
 const operator = process.env.PM_TEST_OPERATOR;
 const env = {
+  PRIVATE_SPACES_ENABLED:"true",
   PRIVATE_ORIGIN: origin,
   PRIVATE_AUTH_SECRET: crypto.randomUUID() + crypto.randomUUID(),
   PRIVATE_DATABASE_URL: runtime,
@@ -233,6 +234,16 @@ it.skipIf(!local(runtime) || !local(operator))("binds signed delivery, replay an
     expect((await call(a.path+"replay",replay,{cookie:a.owner})).status).toBe(200);
     expect(send).toHaveBeenCalledTimes(2);
     await ok(a.path+"pause",a.owner,{connection:id});
+    const restricted = new pg.Client(runtime);
+    await restricted.connect();
+    try {
+      await restricted.query("begin");
+      await restricted.query("select set_config('pm.company',$1,true),set_config('pm.space',$2,true)",[a.id,a.space]);
+      expect((await restricted.query("update connections set active=true where id=$1",[id])).rowCount).toBe(0);
+      await expect(restricted.query("update connections set binding='other' where id=$1",[id]))
+        .rejects.toMatchObject({code:"42501"});
+      await restricted.query("rollback");
+    } finally { await restricted.end(); }
     expect((await call(a.path+"replay",replay,{cookie:a.owner})).status).toBe(404);
     expect(send).toHaveBeenCalledTimes(2);
   } finally { vi.unstubAllGlobals(); }
@@ -535,4 +546,26 @@ it.skipIf(!local(runtime) || !local(operator) || !local(process.env.PM_TEST_JOB)
   let ran = false;
   worker.scheduled({} as never,collision as never,{waitUntil(){ ran=true; }} as never);
   expect(ran).toBe(false);
+},30000);
+
+it.skipIf(!local(runtime) || !local(operator))("requires explicit activation and the mail binding even with valid sessions",async()=>{
+  const a = await company();
+  for (const extra of [{PRIVATE_SPACES_ENABLED:undefined},{PRIVATE_SPACES_ENABLED:"false"},{PRIVATE_MAIL:undefined}]) {
+    for (const path of ["me","published",a.path+"records"]) {
+      const res = await worker.fetch(new Request(origin+"/api/v2/"+path,{headers:{cookie:a.owner}}),{...env,...extra} as never);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({error:"disabled"});
+      expect(res.headers.get("cache-control")).toContain("no-store");
+    }
+  }
+  expect((await request(a.account+"me",a.owner)).status).toBe(404);
+  expect((await request(a.account+"accept",a.owner,{invite:crypto.randomUUID()})).status).toBe(404);
+  const {id} = await ok(a.path+"records",a.owner,{title:"Synthetic",body:"fixture"});
+  const agent = (await ok(a.account+"agents",a.owner,{name:"Writer"})).id;
+  const key = await ok(a.account+"keys",a.owner,{agent,environment:"local",task:"test",grants:[{space:a.space,action:"write"}]});
+  const headers = {authorization:"Bearer "+key.secret};
+  for (const parent of [id,crypto.randomUUID()]) {
+    expect((await request(a.path+"records","",{title:"Child",body:"sample",parent},headers)).status).toBe(403);
+    expect((await request(a.path+"links","",{from:parent,to:id},headers)).status).toBe(403);
+  }
 },30000);

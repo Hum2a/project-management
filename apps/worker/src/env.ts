@@ -1,4 +1,5 @@
 export interface Env {
+  PRIVATE_SPACES_ENABLED?: string;
   PRIVATE_DATABASE_URL?: string;
   PRIVATE_AUTH_SECRET?: string;
   PRIVATE_ORIGIN?: string;

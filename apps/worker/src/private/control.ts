@@ -2,6 +2,9 @@ import type pg from "pg";
 import type { Actor, Auth } from "./auth.ts";
 import { audit, Denied, field, identifier, permissions } from "./policy.ts";
 
+export const controls = ["spaces","invite","cancel","remove","membership","agents","keys","rotate","revoke","ungrant","disable"];
+export const keyActions = ["read","write","queue","propose","source","export","files","digest"];
+
 export type Input = Record<string, unknown>;
 export function email(value: unknown) {
   const address = field(value, 254).toLowerCase();
@@ -141,7 +144,7 @@ export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, compa
       task = field(task);
       const distinct = new Set<string>();
       for (const grant of grants) {
-        if (!grant || !["read","write","queue","propose","source","export","files","digest"].includes(grant.action)) throw new Denied(400);
+        if (!grant || !keyActions.includes(grant.action)) throw new Denied(400);
         if (distinct.has(grant.space + ":" + grant.action)) throw new Denied(400);
         distinct.add(grant.space + ":" + grant.action);
         const space = identifier(grant.space);

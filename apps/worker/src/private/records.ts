@@ -5,13 +5,13 @@ import { audit, Denied, field, identifier, permissions } from "./policy.ts";
 import type { Env } from "../env.ts";
 import { source } from "./providers.ts";
 
-export const operations: Record<string,string> = {
-  "POST binary":"write", "GET binary":"read",
-  "GET records":"read", "GET detail":"read", "GET search":"read", "GET counts":"read",
-  "GET download":"read", "GET export":"export", "GET queue":"queue", "POST proposals":"propose",
-  "GET proposals":"admin", "POST queue":"admin", "POST publish":"admin", "POST withdraw":"admin",
-  "POST records":"write", "POST links":"write", "POST source":"source", "POST replay":"admin",
-  "GET receipts":"admin", "POST pause":"admin",
+export const operations: Record<string,string[]> = {
+  "POST binary":["write","files"], "GET binary":["read","files"],
+  "GET records":["read"], "GET detail":["read"], "GET search":["read"], "GET counts":["read"],
+  "GET download":["read"], "GET export":["export"], "GET queue":["queue"], "POST proposals":["propose","queue"],
+  "GET proposals":["admin"], "POST queue":["admin"], "POST publish":["admin"], "POST withdraw":["admin"],
+  "POST records":["write"], "POST links":["write","read"], "POST source":["source"], "POST replay":["admin"],
+  "GET receipts":["admin"], "POST pause":["admin"],
 };
 
 const shared = ["issue","comment","project","document","attachment","history","digest","board","archive"];
@@ -24,18 +24,19 @@ export async function records(db: pg.PoolClient, pool: pg.Pool, env: Env, actor:
   const action = operations[op];
   if (!action) throw new Denied();
   const actions = await permissions(db,actor,company,space);
-  if (!actions.has(action)) throw new Denied(403);
+  if (!action.every(name=>actions.has(name))) throw new Denied(403);
   const scope = [company,space];
   const identity = (actor.key ? "agent:" : "human:")+actor.id;
   const args = [company,space,shared,directed,identity];
   const log = (target?: string) => audit(db,actor,company,space,op,target);
   async function detail(id: string) {
+    // Linking or attaching a child must not grant a write-only key an existence check.
+    if (!actions.has("read")) throw new Denied(403);
     const found = await db.query(`select id,title,body,kind,parent,author,created from records where ${visible} and id=$6`,[...args,id]);
     if (!found.rowCount) throw new Denied();
     return found.rows[0];
   }
   if (op === "POST binary" || op === "GET binary") {
-    if (!actions.has("files")) throw new Denied(403);
     if (op === "POST binary") {
       const payload = field(input.payload,21848);
       if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload) || payload.length % 4) throw new Denied(400);
@@ -142,7 +143,7 @@ export async function records(db: pg.PoolClient, pool: pg.Pool, env: Env, actor:
   }
   const parent = input.parent ? field(input.parent) : null;
   if (kind === "proposal") {
-    if (!actions.has("queue") || !(await db.query("select 1 from records where company=$1 and space=$2 and id=$3 and kind='queue'",[...scope,parent])).rowCount) throw new Denied();
+    if (!(await db.query("select 1 from records where company=$1 and space=$2 and id=$3 and kind='queue'",[...scope,parent])).rowCount) throw new Denied();
   } else if (parent && (!shared.includes(kind) || !shared.includes((await detail(parent)).kind))) throw new Denied();
   const id = crypto.randomUUID();
   await db.query(`insert into records(company,space,id,kind,title,body,parent,recipient,author)

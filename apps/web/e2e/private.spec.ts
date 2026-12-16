@@ -5,10 +5,20 @@ import worker from "../../worker/src/index.ts";
 const runtime = process.env.PM_TEST_RUNTIME;
 const operator = process.env.PM_TEST_OPERATOR;
 const local = (url?: string) => url && ["localhost","127.0.0.1"].includes(new URL(url).hostname);
-test.skip(!local(runtime) || !local(operator),"Needs disposable private PostgreSQL");
 test.use({ viewport:{width:390,height:844},trace:"off",screenshot:"off",video:"off" });
 
+test("disabled release links to the public guide without accepting credentials", async ({page})=>{
+  await page.goto("/help");
+  await page.getByRole("link",{name:/Private spaces/}).click();
+  await expect(page).toHaveURL(/\/spaces$/);
+  await expect(page.getByRole("alert")).toContainText("Private spaces are disabled");
+  await expect(page.getByLabel("Invited email")).toHaveCount(0);
+  await page.getByRole("link",{name:"Private API guide"}).click();
+  await expect(page.locator("body")).toContainText("/api/v2/openapi.json");
+});
+
 test("invited owner signs in, switches spaces and rotates and revokes scoped keys", async ({page,baseURL})=>{
+  test.skip(!local(runtime) || !local(operator),"Needs disposable private PostgreSQL");
   const email = crypto.randomUUID()+"@example.invalid";
   const db = new pg.Client(operator);
   await db.connect();
@@ -17,7 +27,7 @@ test("invited owner signs in, switches spaces and rotates and revokes scoped key
       insert into invitations(company,email,role) select id,$1,'owner' from c`,[email]);
   } finally { await db.end(); }
   let otp = "";
-  const env = { PRIVATE_ORIGIN:baseURL, PRIVATE_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),
+  const env = { PRIVATE_SPACES_ENABLED:"true", PRIVATE_ORIGIN:baseURL, PRIVATE_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),
     PRIVATE_DATABASE_URL:runtime, PRIVATE_MAIL:{async deliver(to:string,value:string) { if (to===email) otp=value; }} };
   const errors:string[]=[];
   page.on("pageerror",e=>errors.push(e.name));

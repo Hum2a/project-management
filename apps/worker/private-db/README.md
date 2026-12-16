@@ -33,7 +33,8 @@ insert into invitations(company,email,role)
 select id,lower(:'owner_email'),'owner' from first_company;
 ```
 
-The Worker needs PRIVATE_DATABASE_URL for pm_runtime, PRIVATE_ORIGIN as an
+Leave PRIVATE_SPACES_ENABLED unset for a code-only release. Only the exact
+string `true` activates a separately approved instance. The Worker needs PRIVATE_DATABASE_URL for pm_runtime, PRIVATE_ORIGIN as an
 exact HTTPS origin (localhost HTTP is allowed), PRIVATE_AUTH_SECRET of at least
 32 high-entropy characters and a trusted PRIVATE_MAIL service binding exposing
 deliver(email, otp). The test binding captures synthetic codes in process.

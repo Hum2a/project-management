@@ -24,7 +24,11 @@ export function identifier(value: unknown) {
 export async function requireRole(db: pg.ClientBase, expected: "pm_runtime" | "pm_import" | "pm_job") {
   const tables = ["records","connections","publications","edges","incoming","binary_files","import_sources","provenance","digest_leases","recovery_policy"];
   const verified = await db.query(`select 1 from pg_roles r
-    where rolname=current_user and rolname=$1 and not (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb)
+    where rolname=current_user and rolname=$1 and not (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication)
+      and not has_database_privilege(current_user,current_database(),'CREATE')
+      and not has_table_privilege(current_user,'connections','INSERT,DELETE,TRUNCATE')
+      and not has_column_privilege(current_user,'connections','binding','UPDATE')
+      and not has_table_privilege(current_user,'recovery_policy','INSERT,UPDATE,DELETE,TRUNCATE')
       and not exists(select from pg_auth_members where member=r.oid)
       and not has_schema_privilege(current_user,'public','CREATE')
       and (select count(*) from pg_class c where c.relnamespace='public'::regnamespace
