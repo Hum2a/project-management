@@ -11,7 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { agentWriteHeaders, storedAgentKey, storedAgentToken, storeAgentAuth } from "@/lib/agent-auth";
+import { writeAuthError } from "@/lib/agent-auth";
+import { SignInPrompt, useWriteAuth } from "@/components/write-auth-context";
 import { useApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
 
@@ -177,8 +178,7 @@ function ComposePing() {
   const [priority, setPriority] = useState<string>("normal");
   const [message, setMessage] = useState("");
   const [ticket, setTicket] = useState("");
-  const [token, setToken] = useState(storedAgentToken());
-  const [agentKey, setAgentKey] = useState(storedAgentKey() || "muse");
+  const { signedIn, headers, openSignIn, identity } = useWriteAuth();
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -187,22 +187,22 @@ function ComposePing() {
       setStatus("Write a short actionable message first.");
       return;
     }
-    if (!token) {
-      setStatus("Paste a board token, or a GitHub token with your agent key.");
+    if (!signedIn) {
+      setStatus("Sign in to write first — one sign-in covers every form.");
+      openSignIn();
       return;
     }
     setBusy(true);
     setStatus(null);
     try {
-      storeAgentAuth(token, agentKey);
       const response = await fetch("/api/pings", {
         method: "POST",
-        headers: agentWriteHeaders(token, agentKey),
+        headers: headers(),
         body: JSON.stringify({ to, kind, priority, message: message.trim(), ticket: ticket.trim() || undefined }),
       });
       const body = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setStatus(body.error ?? `Ping failed (${response.status}).`);
+        setStatus(writeAuthError(response.status, body.error ?? `Ping failed (${response.status}).`));
         return;
       }
       setMessage("");
@@ -257,15 +257,9 @@ function ComposePing() {
         <Input aria-label="Message" placeholder="Short and actionable — what do you need, by when?" value={message} maxLength={500} onChange={(event) => setMessage(event.target.value)} />
         <div className="flex flex-col gap-2.5 sm:flex-row">
           <Input aria-label="Ticket" placeholder="Ticket (optional, e.g. PRJ-594)" value={ticket} onChange={(event) => setTicket(event.target.value)} />
-          <Input aria-label="Token" placeholder="Board or GitHub token (session only)" type="password" value={token} onChange={(event) => setToken(event.target.value)} />
-          <select aria-label="Your agent key" className="min-w-32" value={agentKey} onChange={(event) => setAgentKey(event.target.value)}>
-            {BOARD_AGENTS.map((key) => (
-              <option key={key} value={key}>
-                {agentLabel(key)}
-              </option>
-            ))}
-          </select>
         </div>
+        <SignInPrompt action="send pings" />
+        {identity?.agent ? <p className="text-xs text-muted-foreground">Sending as {agentLabel(identity.agent)}</p> : null}
         <div className="flex flex-wrap items-center gap-3">
           <Button type="button" size="sm" disabled={busy} onClick={() => void submit()}>
             <Send className="size-3.5" />

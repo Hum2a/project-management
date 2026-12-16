@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router";
 import { APP_VERSION } from "@pm/core";
 import { Folder } from "@/components/animate-ui/icons/folder";
@@ -9,6 +9,12 @@ import { CommandMenu } from "@/components/command-menu";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
+import { IdentityChip } from "@/components/write-auth";
+// Lazy so the quick-add dialog deps stay out of the entry/shared chunk (bundle budget).
+const QuickAddTicket = lazy(() =>
+  import("@/components/quick-add-ticket").then((module) => ({ default: module.QuickAddTicket })),
+);
+import { Inbox } from "lucide-react";
 import { useRefresh } from "@/lib/refresh";
 import { api, useApi } from "@/lib/api";
 import { withScope } from "@/lib/scope";
@@ -18,6 +24,7 @@ import { toast } from "sonner";
 
 const TABS = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
+  { to: "/desk", label: "Your desk", icon: Inbox, end: false },
   { to: "/issues", label: "Issues", icon: Kanban, end: false },
   { to: "/agents", label: "Agents", icon: Users, end: false },
   { to: "/projects", label: "Projects", icon: Folder, end: false },
@@ -154,18 +161,23 @@ export function MobileShell() {
             shrink (min-h-0) so its own scroller works and the tab bar
             stays pinned at the bottom instead of being pushed off-screen. */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]">
-          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Linear capacity</span>
+          <IdentityChip compact />
           <LinearCapacityIndicator compact />
         </div>
         <div className="flex min-h-0 flex-1 flex-col [&>*]:min-h-0">
           <Outlet />
         </div>
+        {detail ? null : (
+          <Suspense fallback={null}>
+            <QuickAddTicket fab />
+          </Suspense>
+        )}
         {detail ? null : <PinnedViews />}
         {detail ? null : (
           <nav
             role="tablist"
             aria-label="Primary"
-            className="grid shrink-0 grid-cols-5 border-t bg-background pb-[env(safe-area-inset-bottom)]"
+            className="grid shrink-0 grid-cols-6 border-t bg-background pb-[env(safe-area-inset-bottom)]"
           >
             {TABS.map((tab) => (
               <NavLink

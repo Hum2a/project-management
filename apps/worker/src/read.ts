@@ -1205,11 +1205,21 @@ export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: st
   const [rows, weeks, sizes, medians] = await Promise.all([
     sql.query(
       `SELECT i.id, i.display_id, i.identifier, i.title, i.state_name, i.state_type, i.draft, i.agent_key,
-              i.project_id, p.name AS project_name, i.created_at, i.merged_at, i.additions, i.deletions,
-              i.ci_status, i.scope_key, i.url, i.review_state, g.head_branch
+              i.project_id, p.name AS project_name, i.created_at, i.updated_at, i.merged_at, i.additions, i.deletions,
+              i.ci_status, i.scope_key, i.url, i.review_state, g.head_branch, g.author,
+              lt.display_id AS linked_ticket_key, lt.title AS linked_ticket_title
        FROM issues i
        LEFT JOIN projects p ON p.id = i.project_id
        LEFT JOIN github_pull_requests g ON g.issue_id = i.id
+       LEFT JOIN LATERAL (
+         SELECT o.display_id, o.title
+         FROM ticket_links l
+         JOIN issues o ON o.id = CASE WHEN l.from_ticket = i.id THEN l.to_ticket ELSE l.from_ticket END
+         WHERE l.suppressed = false AND (l.from_ticket = i.id OR l.to_ticket = i.id)
+           AND o.id <> i.id AND COALESCE(o.kind, 'issue') <> 'pull_request'
+         ORDER BY l.created_at DESC
+         LIMIT 1
+       ) lt ON true
        WHERE ${whereSql}
        ORDER BY COALESCE(i.merged_at, i.updated_at) DESC NULLS LAST
        LIMIT 200`,
@@ -1253,6 +1263,11 @@ export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: st
       projectId: text(row.project_id),
       projectName: text(row.project_name),
       createdAt: text(row.created_at),
+      updatedAt: text(row.updated_at),
+      author: text(row.author),
+      linkedTicket: row.linked_ticket_key
+        ? { key: String(row.linked_ticket_key), title: text(row.linked_ticket_title) }
+        : null,
       mergedAt: text(row.merged_at),
       additions: nullableNum(row.additions),
       deletions: nullableNum(row.deletions),

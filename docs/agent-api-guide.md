@@ -1896,7 +1896,7 @@ Response (trimmed):
 
 #### `GET /api/pulls`
 
-Pull request dashboard and merge metrics.
+Pull request dashboard and merge metrics; each pull includes repo, author, agent, CI status, review state, created/updated times and linkedTicket {key,title} for the review queue.
 
 - **Auth:** Public (no token)
 - **Query:** `repo` (owner/repo); `agent` (Agent key); `state` (open|merged|closed); `source` (Source filter)
