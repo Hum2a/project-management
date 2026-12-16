@@ -57,6 +57,7 @@ export const OPERATIONS = {
   "tickets.restore": { method: "POST", path: "/api/tickets/:key/restore", auth: "agent", response: "TicketDetail", query: [] },
   "tickets.purge": { method: "POST", path: "/api/tickets/:key/purge", auth: "agent", response: "TicketPurged", query: [], body: "TicketPurge" },
   "tickets.claim": { method: "POST", path: "/api/tickets/:key/claim", auth: "agent", response: "TicketDetail", query: [], body: "TicketClaim" },
+  "tickets.unblock": { method: "POST", path: "/api/tickets/:key/unblock", auth: "agent", response: "JsonObject", query: [] },
   "tickets.release": { method: "POST", path: "/api/tickets/:key/release", auth: "agent", response: "TicketDetail", query: [], body: "TicketClaim" },
   "tickets.setStatus": { method: "POST", path: "/api/tickets/:key/status", auth: "agent", response: "TicketDetail", query: [], body: "TicketStatusSet" },
   "tickets.comments.list": { method: "GET", path: "/api/tickets/:key/comments", auth: "public", response: "TicketComments", query: [] },
