@@ -48,6 +48,7 @@ import {
   Ban,
   BookOpen,
   CalendarRange,
+  CircleHelp,
   CircleCheck,
   Database,
   GitPullRequest,
@@ -421,6 +422,16 @@ function DesktopShell() {
             <div className="ml-auto flex items-center gap-1.5">
               <LinearCapacityIndicator />
               <NotificationBell />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button variant="ghost" size="icon" asChild aria-label="Help">
+                    <NavLink to="/help">
+                      <CircleHelp className="size-4" />
+                    </NavLink>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Help</TooltipContent>
+              </Tooltip>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button

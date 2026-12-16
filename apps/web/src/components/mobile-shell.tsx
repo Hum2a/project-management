@@ -66,6 +66,10 @@ const MORE_GROUPS = [
       { to: "/galaxy", label: "Galaxy" },
     ],
   },
+  {
+    label: "Help",
+    items: [{ to: "/help", label: "Help and glossary" }],
+  },
 ] as const;
 
 const ChromeContext = createContext<{ openSearch: () => void }>({ openSearch: () => undefined });
