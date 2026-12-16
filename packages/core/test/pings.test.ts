@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  BLOCKER_PING_COOLDOWN_MS,
   PING_LIMITS,
+  blockerPingMessage,
+  blockerPingSender,
   evaluatePingGuard,
   parsePingCreate,
   parsePingListQuery,
   parsePingMarkRead,
   pingDedupeKey,
+  planBlockerPings,
+  type BlockerPingState,
+  type BlockerPingTarget,
   type PingGuardStats,
 } from "../src/pings.ts";
 
@@ -236,5 +242,94 @@ describe("receipt confirmations to humza", () => {
     expect(draft?.body).toContain("ping ping-1");
     expect(draft?.body).toContain("ping ping-2");
     expect(pingReceiptDraft([{ ...base, from: "humza" }])).toBeNull();
+  });
+});
+
+describe("automatic blocker pings", () => {
+  const target = (overrides: Partial<BlockerPingTarget> = {}): BlockerPingTarget => ({
+    blockerId: "projects:PRJ-10",
+    blockerKey: "PRJ-10",
+    blockerTitle: "Fix the migration",
+    agent: "grok",
+    blocked: [
+      { id: "projects:PRJ-11", key: "PRJ-11", title: "Release" },
+      { id: "projects:PRJ-12", key: "PRJ-12", title: "Deploy" },
+    ],
+    ...overrides,
+  });
+
+  it("builds a short message naming the blocker and blocked tickets", () => {
+    const message = blockerPingMessage(target());
+    expect(message).toContain("Your ticket PRJ-10 is blocking 2 open tickets: PRJ-11, PRJ-12");
+    expect(message).toContain("Unblocking it clears work");
+    expect(message.length).toBeLessThanOrEqual(PING_LIMITS.message);
+    expect(blockerPingMessage(target({ blocked: [{ id: "a", key: "PRJ-99", title: null }] }))).toContain("1 open ticket: PRJ-99");
+  });
+
+  it("keeps a large blocked list inside the message limit", () => {
+    const blocked = Array.from({ length: 80 }, (_, index) => ({
+      id: `issue-${index}`,
+      key: `PRJ-${1000 + index}`,
+      title: null,
+    }));
+    const message = blockerPingMessage(target({ blocked }));
+    expect(message.length).toBeLessThanOrEqual(PING_LIMITS.message);
+    expect(message).toContain("blocking 80 open tickets");
+    expect(message).toContain("more");
+  });
+
+  it("uses humza as the system sender unless humza owns the blocker", () => {
+    expect(blockerPingSender("grok")).toBe("humza");
+    expect(blockerPingSender("humza")).toBe("muse");
+  });
+
+  it("sends once per blocked set, again only for new blocked tickets after the cooldown, and clears resolved state", () => {
+    const NOW = Date.parse("2026-12-16T09:00:00.000Z");
+    const first = planBlockerPings([target()], [], NOW);
+    expect(first.send.map((item) => item.blockerKey)).toEqual(["PRJ-10"]);
+    expect(first.update).toEqual([]);
+    expect(first.clear).toEqual([]);
+
+    const state: BlockerPingState = {
+      blockerIssueId: "projects:PRJ-10",
+      recipient: "grok",
+      notifiedBlockedIds: ["projects:PRJ-11", "projects:PRJ-12"],
+      notifiedAt: new Date(NOW - 5 * 60_000).toISOString(),
+    };
+    const steady = planBlockerPings([target()], [state], NOW);
+    expect(steady.send).toEqual([]);
+    expect(steady.update).toEqual([]);
+    expect(steady.clear).toEqual([]);
+
+    // A new ticket becomes blocked inside the cooldown: wait rather than spam.
+    const growth = target({
+      blocked: [...target().blocked, { id: "projects:PRJ-13", key: "PRJ-13", title: "New" }],
+    });
+    const cooling = planBlockerPings([growth], [state], NOW);
+    expect(cooling.send).toEqual([]);
+
+    const afterCooldown = planBlockerPings([growth], [state], NOW + BLOCKER_PING_COOLDOWN_MS);
+    expect(afterCooldown.send).toHaveLength(1);
+    expect(afterCooldown.send[0]?.blocked.map((item) => item.key)).toContain("PRJ-13");
+
+    // A blocked ticket closing shrinks the state silently, without another ping.
+    const shrunk = target({ blocked: [target().blocked[0]!] });
+    const shrink = planBlockerPings([shrunk], [state], NOW + BLOCKER_PING_COOLDOWN_MS * 2);
+    expect(shrink.send).toEqual([]);
+    expect(shrink.update).toMatchObject([{ blockerIssueId: "projects:PRJ-10", recipient: "grok", notifiedBlockedIds: ["projects:PRJ-11"] }]);
+
+    // Resolved: no longer a blocker, state is cleared so a regression notifies again.
+    const resolved = planBlockerPings([], [state], NOW);
+    expect(resolved.clear).toEqual([{ blockerIssueId: "projects:PRJ-10", recipient: "grok" }]);
+  });
+
+  it("does not ping unassigned blockers or duplicate targets", () => {
+    const plan = planBlockerPings(
+      [target({ agent: "" }), target(), target()],
+      [],
+      Date.parse("2026-12-16T09:00:00.000Z"),
+    );
+    expect(plan.send).toHaveLength(1);
+    expect(plan.send[0]?.agent).toBe("grok");
   });
 });

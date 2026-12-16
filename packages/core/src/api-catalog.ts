@@ -270,7 +270,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   ]),
   e("GET", "/api/pings/inbox", "Pings", "Unread, unexpired pings for an agent", "public", ["for=Agent key (required)"]),
   e("POST", "/api/pings/read", "Pings", "Mark pings read (passive; first read posts a receipt confirmation to humza)", "agent", [], ["ping_ids:array:Ping ids", "all:boolean:Mark everything read"]),
-  e("GET", "/api/pings/stats", "Pings", "Ping totals by sender, recipient, kind, priority; unread and receipt counts", "public", ["for=Recipient agent", "from=Sender agent"]),
+  e("GET", "/api/pings/stats", "Pings", "Ping totals by sender, recipient, kind and priority; unread and receipt counts", "public", ["for=Recipient agent", "from=Sender agent"]),
   e("GET", "/api/pings/sent", "Pings", "Pings sent by an agent", "public", ["from=Sender agent (required)", "unread=1", "limit=Page size"]),
   e("GET", "/api/pings/receipts", "Pings", "Read pings with receipt-confirmation state", "public", ["for=Recipient agent", "from=Sender agent", ...PAGE]),
   e("GET", "/api/pings/:id", "Pings", "One ping by id"),

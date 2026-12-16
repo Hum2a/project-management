@@ -108,6 +108,7 @@ import { boardInbox, createBoardPost, listBoardPosts, markBoardRead } from "./bo
 import { desk } from "./desk.ts";
 import { agentWork, ticketContext } from "./agent-work.ts";
 import { PingError, createPings, listBlockedPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
+import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { createDialog, listDialog } from "./dialog.ts";
 import { resolveAgentAuth, type AgentAuth } from "./agent-auth.ts";
 import {
@@ -374,12 +375,15 @@ app.get("/api/agents/:key/pings", (c) =>
     if (direction !== "in" && direction !== "out" && direction !== "all") {
       return Promise.resolve({ error: "direction must be in, out or all" });
     }
-    const limit = parsePage(c.req.query()).limit;
-    const unread = c.req.query("unread") === "1";
+    const unreadRaw = c.req.query("unread")?.trim() ?? "";
+    const unread = unreadRaw === "1" || unreadRaw === "true";
+    if (unreadRaw && !unread) return Promise.resolve({ error: "invalid unread" });
+    if (unread && direction === "out") return Promise.resolve({ error: "unread requires direction in or all" });
+    const limit = Math.min(PING_LIMITS.listMax, parsePage(c.req.query()).limit);
     if (direction === "all") {
       const [incoming, outgoing] = await Promise.all([
         listPings(sql, { viewer: agent, sender: null, unread, limit }),
-        listPings(sql, { viewer: null, sender: agent, unread, limit }),
+        listPings(sql, { viewer: null, sender: agent, unread: false, limit }),
       ]);
       const seen = new Set<string>();
       const pings = [...incoming.pings, ...outgoing.pings]
@@ -531,30 +535,48 @@ app.get("/api/board/:id", (c) =>
     return post ?? { error: "not found" };
   }),
 );
-app.get("/api/pings/stats", (c) =>
-  withDb(c, (sql) =>
-    pingStats(sql, {
-      forAgent: boardAgentKey(c.req.query("for")),
-      fromAgent: boardAgentKey(c.req.query("from")),
-    }),
-  ),
-);
+function agentFilterQuery(c: { req: { query: (name: string) => string | undefined } }): { ok: true; forAgent: string | null; fromAgent: string | null } | { ok: false; error: string } {
+  const forRaw = c.req.query("for")?.trim() ?? "";
+  const fromRaw = c.req.query("from")?.trim() ?? "";
+  const forAgent = forRaw ? boardAgentKey(forRaw) : null;
+  if (forRaw && !forAgent) return { ok: false, error: "unknown agent" };
+  const fromAgent = fromRaw ? boardAgentKey(fromRaw) : null;
+  if (fromRaw && !fromAgent) return { ok: false, error: "unknown agent" };
+  return { ok: true, forAgent, fromAgent };
+}
+
+function unreadQuery(c: { req: { query: (name: string) => string | undefined } }): { ok: true; unread: boolean } | { ok: false; error: string } {
+  const raw = c.req.query("unread")?.trim() ?? "";
+  if (!raw) return { ok: true, unread: false };
+  if (raw === "1" || raw === "true") return { ok: true, unread: true };
+  if (raw === "0" || raw === "false") return { ok: true, unread: false };
+  return { ok: false, error: "invalid unread" };
+}
+
+app.get("/api/pings/stats", (c) => {
+  const agents = agentFilterQuery(c);
+  if (!agents.ok) return c.json({ error: agents.error }, 400);
+  return withDb(c, (sql) => pingStats(sql, { forAgent: agents.forAgent, fromAgent: agents.fromAgent }));
+});
 app.get("/api/pings/sent", (c) => {
-  const from = boardAgentKey(c.req.query("from"));
+  const fromRaw = c.req.query("from")?.trim() ?? "";
+  const from = fromRaw ? boardAgentKey(fromRaw) : null;
   if (!from) return c.json({ error: "from is required (a valid agent key)" }, 400);
+  const unread = unreadQuery(c);
+  if (!unread.ok) return c.json({ error: unread.error }, 400);
+  const limit = Math.min(PING_LIMITS.listMax, parsePage(c.req.query()).limit);
   return withDb(c, (sql) =>
-    listPings(sql, { viewer: null, sender: from, unread: c.req.query("unread") === "1", limit: parsePage(c.req.query()).limit }),
+    listPings(sql, { viewer: null, sender: from, unread: unread.unread, limit }),
   );
 });
-app.get("/api/pings/receipts", (c) =>
-  withDb(c, (sql) =>
-    pingReceipts(
-      sql,
-      { forAgent: boardAgentKey(c.req.query("for")), fromAgent: boardAgentKey(c.req.query("from")) },
-      parsePage(c.req.query()),
-    ),
-  ),
-);
+app.get("/api/pings/receipts", (c) => {
+  const agents = agentFilterQuery(c);
+  if (!agents.ok) return c.json({ error: agents.error }, 400);
+  const page = parsePage(c.req.query());
+  return withDb(c, (sql) =>
+    pingReceipts(sql, { forAgent: agents.forAgent, fromAgent: agents.fromAgent }, { ...page, limit: Math.min(PING_LIMITS.listMax, page.limit) }),
+  );
+});
 app.get("/api/pings/inbox", (c) => {
   const parsed = parseBoardInboxQuery({ for: c.req.query("for") });
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
@@ -706,7 +728,10 @@ app.post("/api/tickets/import-pending", async (c) => {
   if (!body.ok) return c.json({ error: body.error }, 400);
   const limit = typeof body.value.limit === "number" ? body.value.limit : 100;
   try {
-    return c.json(await importPending(getSql(c.env.DATABASE_URL), limit));
+    const sql = getSql(c.env.DATABASE_URL);
+    const result = await importPending(sql, limit);
+    await sweepBlockerPingsSafe(sql);
+    return c.json(result);
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
   }
@@ -722,7 +747,10 @@ app.post("/api/tickets/import-linear", async (c) => {
     ? body.value.includeClosed
     : c.env.LINEAR_IMPORT_INCLUDE_CLOSED === "true";
   try {
-    return c.json(await importLinear(getSql(c.env.DATABASE_URL), { limit, includeClosed }));
+    const sql = getSql(c.env.DATABASE_URL);
+    const result = await importLinear(sql, { limit, includeClosed });
+    await sweepBlockerPingsSafe(sql);
+    return c.json(result);
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
   }
@@ -769,7 +797,9 @@ app.post("/api/tickets", (c) => agentWrite(c, "ticket-create", 30, async (sql, a
   const parsed = parseTicketCreate(body, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   try {
-    return { status: 201, body: await createTicket(sql, parsed.value, auth) };
+    const ticket = await createTicket(sql, parsed.value, auth);
+    await sweepBlockerPingsSafe(sql);
+    return { status: 201, body: ticket };
   } catch (error) {
     if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
     throw error;
@@ -781,7 +811,9 @@ app.patch("/api/tickets/:key", (c) => agentWrite(c, "ticket-patch", 60, async (s
   const parsed = parseTicketPatch(body, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   try {
-    return { status: 200, body: await patchTicket(sql, number, parsed.value, auth) };
+    const ticket = await patchTicket(sql, number, parsed.value, auth);
+    await sweepBlockerPingsSafe(sql);
+    return { status: 200, body: ticket };
   } catch (error) {
     if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
     throw error;
@@ -819,25 +851,32 @@ const ticketWrite = (
 app.post("/api/tickets/bulk", (c) => agentWrite(c, "ticket-bulk", 20, async (sql, agent, body, auth) => {
   const parsed = parseTicketBulk(body, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
-  return { status: 200, body: await bulkPatchTickets(sql, parsed.value.keys, parsed.value.patch, auth, parsed.value) };
+  const result = await bulkPatchTickets(sql, parsed.value.keys, parsed.value.patch, auth, parsed.value);
+  await sweepBlockerPingsSafe(sql);
+  return { status: 200, body: result };
 }, TICKET_LIMITS.payloadBytes));
 app.post("/api/tickets/import", (c) => agentWrite(c, "ticket-import-many", 10, async (sql, agent, body, auth) => {
   const parsed = parseTicketImport(body, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
-  return { status: 201, body: await importTickets(sql, parsed.value.drafts, auth) };
+  const result = await importTickets(sql, parsed.value.drafts, auth);
+  await sweepBlockerPingsSafe(sql);
+  return { status: 201, body: result };
 }, TICKET_LIMITS.importPayloadBytes));
-app.delete("/api/tickets/:key", (c) => ticketWrite(c, "ticket-delete", 30, async (sql, number, _body, auth) => ({
-  status: 200,
-  body: await deleteTicket(sql, number, auth),
-})));
-app.post("/api/tickets/:key/restore", (c) => ticketWrite(c, "ticket-restore", 30, async (sql, number, _body, auth) => ({
-  status: 200,
-  body: await restoreTicket(sql, number, auth),
-})));
-app.post("/api/tickets/:key/purge", (c) => ticketWrite(c, "ticket-purge", 10, async (sql, number, body, auth) => ({
-  status: 200,
-  body: await purgeTicket(sql, number, (body as { confirm?: unknown } | null)?.confirm, auth),
-})));
+app.delete("/api/tickets/:key", (c) => ticketWrite(c, "ticket-delete", 30, async (sql, number, _body, auth) => {
+  const result = await deleteTicket(sql, number, auth);
+  await sweepBlockerPingsSafe(sql);
+  return { status: 200, body: result };
+}));
+app.post("/api/tickets/:key/restore", (c) => ticketWrite(c, "ticket-restore", 30, async (sql, number, _body, auth) => {
+  const result = await restoreTicket(sql, number, auth);
+  await sweepBlockerPingsSafe(sql);
+  return { status: 200, body: result };
+}));
+app.post("/api/tickets/:key/purge", (c) => ticketWrite(c, "ticket-purge", 10, async (sql, number, body, auth) => {
+  const result = await purgeTicket(sql, number, (body as { confirm?: unknown } | null)?.confirm, auth);
+  await sweepBlockerPingsSafe(sql);
+  return { status: 200, body: result };
+}));
 app.get("/api/tickets/:key/comments", async (c) => {
   const number = parseTicketKey(c.req.param("key"));
   if (number == null) return c.json({ error: "not found" }, 404);
@@ -922,7 +961,9 @@ const ticketShortcut = (
     const parsed = parseTicketPatch(patchOf(agent, body), agent);
     if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
     try {
-      return { status: 200, body: await patchTicket(sql, number, parsed.value, auth) };
+      const ticket = await patchTicket(sql, number, parsed.value, auth);
+      await sweepBlockerPingsSafe(sql);
+      return { status: 200, body: ticket };
     } catch (error) {
       if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
       throw error;
@@ -1143,6 +1184,7 @@ app.post("/api/sync/receipts/:id/replay", async (c) => {
     const parsed = parseWebhook(row.payload, labelCatalog(labelRows, spec.id), stampForWorkspace(spec));
     await applyChangeSet(sql, parsed.change);
     await sql`UPDATE webhook_receipts SET applied = true WHERE id = ${id}`;
+    await sweepBlockerPingsSafe(sql);
     console.log(JSON.stringify({ route: "/api/linear/webhook", deliveryId: id, type: parsed.type, action: parsed.action, outcome: "applied" }));
     return c.json({ ok: true, type: parsed.type, action: parsed.action });
   } catch (error) {
@@ -1286,6 +1328,7 @@ app.post("/api/github/webhook", async (c) => {
     });
     await applyChangeSet(sql, change);
     await sql`UPDATE webhook_receipts SET applied = true WHERE id = ${receiptId}`;
+    await sweepBlockerPingsSafe(sql);
     return c.json({ ok: true, event });
   } catch (error) {
     console.error("github webhook failed", publicError(error));
@@ -1359,6 +1402,7 @@ async function applySignedLinearWebhook(c: Context<{ Bindings: Env }>, spec: Lin
     }
     await applyChangeSet(sql, parsed.change);
     await sql`UPDATE webhook_receipts SET applied = true WHERE id = ${receiptId}`;
+    await sweepBlockerPingsSafe(sql);
     console.log(JSON.stringify({ route: "/api/linear/webhook", workspace: spec.id, deliveryId: receiptId, type: parsed.type, action: parsed.action, outcome: "applied" }));
     return c.json({ ok: true, type: parsed.type, action: parsed.action });
   } catch (error) {
