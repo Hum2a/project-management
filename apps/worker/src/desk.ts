@@ -24,6 +24,17 @@ const ISSUE_COLS = `i.id, i.identifier, i.display_id, i.source_kind, i.title, i.
   i.priority, i.agent_key, i.project_id, p.name AS project_name, i.created_at, i.updated_at,
   i.completed_at, i.due_date, i.blocked, i.url, i.labels`;
 
+/** Legacy board posts named the ticket only in links/title/body. */
+function boardTicketRef(row: Row): string | null {
+  const explicit = text(row.ticket);
+  if (explicit) return explicit;
+  const links = Array.isArray(row.links) ? row.links.filter((link): link is string => typeof link === "string") : [];
+  const fromLinks = links.find((link) => /^[A-Za-z][A-Za-z0-9]*-\d+$/.test(link) || /^(linear|projects):/.test(link));
+  if (fromLinks) return fromLinks;
+  const haystack = `${text(row.title) ?? ""} ${text(row.body) ?? ""}`;
+  return haystack.match(/\b(?:linear:|projects:)?[A-Z][A-Z0-9]*-\d+\b/)?.[0] ?? null;
+}
+
 function labelNames(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -236,7 +247,7 @@ export async function desk(sql: Sql, agent: string) {
     title: text(row.title),
     body: excerpt(text(row.body)),
     links: Array.isArray(row.links) ? row.links.filter((link): link is string => typeof link === "string") : [],
-    ticket: text(row.ticket),
+    ticket: boardTicketRef(row),
     parentId: text(row.parent_id),
     starred: text(row.starred_at) != null,
     pinned: text(row.pinned_at) != null,

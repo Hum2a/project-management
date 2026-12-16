@@ -589,7 +589,9 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       const unified = (await (await dbCall("/api/inbox?for=humza&state=all&limit=20")).json()) as {
         counts: Record<string, number>; items: { channel: string }[];
       };
-      expect(unified.counts).toHaveProperty("total");
+      expect(unified.counts.total).toBe(
+        unified.counts.pings + unified.counts.board + unified.counts.notifications,
+      );
       expect(Array.isArray(unified.items)).toBe(true);
       // Reset prefs so other seeded tests see defaults.
       await client.query("DELETE FROM notification_preferences WHERE agent = 'humza'");

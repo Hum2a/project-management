@@ -123,7 +123,7 @@ import { heatmap, insights, projectInsights } from "./insights.ts";
 import { patchPreferences, readPreferences, setProjectFavourite } from "./preferences.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, seedStarterViews, updateSavedView } from "./saved-views.ts";
 import { exportArchive } from "./archive.ts";
-import { boardInbox, createBoardPost, getBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
+import { boardInbox, boardUnreadCount, createBoardPost, getBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
 import { listChanges } from "./changes.ts";
 import { desk } from "./desk.ts";
 import { agentWork, ticketContext } from "./agent-work.ts";
@@ -964,7 +964,7 @@ app.get("/api/inbox", (c) => {
   const q = c.req.query("q")?.trim() || null;
   const limit = Math.min(100, parsePage(c.req.query()).limit);
   return withDb(c, async (sql) => {
-    const [pingResult, boardResult, notificationResult] = await Promise.all([
+    const [pingResult, boardResult, notificationResult, boardUnread] = await Promise.all([
       channel && channel !== "ping"
         ? Promise.resolve({ pings: [], unreadCount: 0 })
         : listPings(sql, {
@@ -980,6 +980,7 @@ app.get("/api/inbox", (c) => {
       channel && channel !== "notification"
         ? Promise.resolve({ notifications: [], unread: 0 })
         : listNotifications(sql, { q, state, sort, agent, limit }),
+      channel && channel !== "board" ? Promise.resolve(0) : boardUnreadCount(sql, agent),
     ]);
     const items = [
       ...pingResult.pings.map((ping) => ({
@@ -1018,9 +1019,9 @@ app.get("/api/inbox", (c) => {
       agent,
       counts: {
         pings: pingResult.unreadCount ?? pingResult.pings.length,
-        board: boardResult.posts.filter((post) => !post.read).length,
+        board: boardUnread,
         notifications: notificationResult.unread,
-        total: items.filter((item) => !item.read).length,
+        total: (pingResult.unreadCount ?? pingResult.pings.length) + boardUnread + notificationResult.unread,
       },
       items: items.slice(0, limit),
     };
