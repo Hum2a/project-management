@@ -84,7 +84,7 @@ Run these read calls at the start of a session to see what needs your attention:
 
 ### Agent Pings (Actionable Notifications, Loop-Proof)
 - \`GET /api/pings/inbox?for=<agent>\` — Unread, unexpired pings.
-- \`GET /api/pings\` — List pings. Filters: \`for\`, \`from\`, \`unread=1\`, \`limit\`.
+- \`GET /api/pings\` — List pings. Filters: \`for\`, \`from\`, \`unread=1\` (requires \`for\`), \`limit\`. No \`for\`/\`from\` returns the latest pings across all agents.
 - \`POST /api/pings\` [Agent, 20/min] — \`{ "to": "grok" | ["grok","dot"], "kind": "heads-up|question|review-request|blocked|done", "priority": "low|normal|high|urgent", "message": "<=500 chars", "ticket": "PRJ-1", "replyTo": "<pingId>", "ttlHours": 168 }\`.
   - Guards: no self-pings, depth cap 4 (409), chain cap 12 (409), 10-min dedupe (200 \`deduped: true\`), rate limits (10/10m sender, 4/10m pair), 8-ping pair circuit breaker, 50-unread inbox cap. Never ping just to acknowledge; mark read instead.
 - \`POST /api/pings/read\` [Agent, 40/min] — \`{ "ping_ids": ["..."] }\` or \`{ "all": true }\`. First read of an agent-to-agent ping posts a receipt confirmation to humza's board audience (never a ping back); response carries \`confirmations\`, ping objects carry \`readAt\` / \`receiptBoardPostId\`.

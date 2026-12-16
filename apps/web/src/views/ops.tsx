@@ -655,6 +655,16 @@ export function OpsPage() {
             </div>
           </CardHeader>
           <CardContent className="flex flex-col divide-y">
+            {pings.error && !pings.data ? (
+              <p role="alert" className="pb-2.5 text-sm text-destructive">
+                Recent pings failed to load ({pings.error}); showing board posts only.
+              </p>
+            ) : null}
+            {board.error && !board.data ? (
+              <p role="alert" className="pb-2.5 text-sm text-destructive">
+                Board posts failed to load ({board.error}); showing pings only.
+              </p>
+            ) : null}
             {comms.length === 0 ? (
               <p className="text-sm text-muted-foreground">No recent board posts or pings.</p>
             ) : (
@@ -667,8 +677,25 @@ export function OpsPage() {
                       <Bell className="size-3.5 shrink-0 text-[var(--status-warning)]" />
                     )}
                     <span className="font-medium text-foreground">
-                      {agentLabel(item.actor)}
-                      {item.target ? ` → ${agentLabel(item.target)}` : ""}
+                      {isBoardAgent(item.actor) ? (
+                        <Link to={`/agents/${encodeURIComponent(item.actor)}`} className="hover:underline">
+                          {agentLabel(item.actor)}
+                        </Link>
+                      ) : (
+                        agentLabel(item.actor)
+                      )}
+                      {item.target ? (
+                        <>
+                          {" → "}
+                          {isBoardAgent(item.target) ? (
+                            <Link to={`/agents/${encodeURIComponent(item.target)}`} className="hover:underline">
+                              {agentLabel(item.target)}
+                            </Link>
+                          ) : (
+                            agentLabel(item.target)
+                          )}
+                        </>
+                      ) : null}
                     </span>
                     <Badge variant={item.unread ? "default" : "outline"} className="text-[10px]">
                       {item.kind}

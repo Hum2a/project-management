@@ -203,9 +203,19 @@ test("native ticket editor saves fields, comments, archives and restores", async
 });
 
 test("mission control and blocker dependency graph render cleanly on desktop and mobile", async ({ page }) => {
+  const failedApi: string[] = [];
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname.startsWith("/api/") && response.status() >= 400) {
+      failedApi.push(`${response.status()} ${response.url()}`);
+    }
+  });
   await page.goto("/ops");
   await expect(page.getByRole("heading", { name: "Mission control" })).toBeVisible();
   await expect(page.getByText("Fleet readiness")).toBeVisible();
+  // PRJ-607: live comms stream mixes board posts with recent pings.
+  await expect(page.getByText("Live comms stream")).toBeVisible();
+  await expect(page.getByText("Fixture ping for muse")).toBeVisible();
+  expect(failedApi).toEqual([]);
   await expect(page.getByText("Blocker impact graph")).toBeVisible();
   await page.getByRole("button", { name: "Paused" }).click();
   await expect(page.getByText("Auto-refresh paused")).toBeVisible();

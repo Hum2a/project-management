@@ -464,6 +464,14 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       expect(readAll.status).toBe(200);
       const empty = await call("/api/pings/inbox?for=grok");
       expect((await empty.json() as { count: number }).count).toBe(0);
+      // PRJ-607: bare list is the workspace-wide recent-pings read.
+      const recent = await call("/api/pings?limit=8");
+      expect(recent.status).toBe(200);
+      const recentBody = await recent.json() as { pings: { message: string }[]; unreadCount: number | null };
+      expect(recentBody.unreadCount).toBeNull();
+      expect(recentBody.pings.length).toBeLessThanOrEqual(8);
+      const unreadNoFor = await call("/api/pings?unread=1");
+      expect(unreadNoFor.status).toBe(400);
       const sent = await call("/api/pings?from=muse");
       expect(sent.status).toBe(200);
 

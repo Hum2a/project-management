@@ -1643,10 +1643,10 @@ Response (trimmed):
 
 #### `GET /api/pings`
 
-List pings.
+List pings (no for/from = latest across all agents).
 
 - **Auth:** Public (no token)
-- **Query:** `for` (Recipient agent); `from` (Sender agent); `unread` (1); `limit` (Page size)
+- **Query:** `for` (Recipient agent (optional)); `from` (Sender agent (optional)); `unread` (1 (requires for)); `limit` (Page size)
 
 ```bash
 curl -sS "https://projects.humza.website/api/pings"
