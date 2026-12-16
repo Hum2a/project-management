@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { api, savedViewHeaders, useApi } from "@/lib/api";
+import { mergeSavedViews } from "@/lib/saved-views";
 import type { SavedView } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +25,9 @@ export function SavedViewsBar({ query }: { query: string }) {
   const presets = readPresets();
 
   useEffect(() => {
-    if (remote.data) setViews(remote.data.views);
+    // Merge, never overwrite: a late fetch must not drop a view that
+    // was just saved locally (PRJ-704 e2e race).
+    if (remote.data) setViews((current) => mergeSavedViews(remote.data.views, current));
   }, [remote.data]);
 
   function publish(next: SavedView[]) {
