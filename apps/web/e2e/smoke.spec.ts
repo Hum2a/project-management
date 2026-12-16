@@ -201,7 +201,8 @@ test("native ticket editor saves fields, comments, archives and restores", async
 
   page.on("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Delete comment" }).click();
-  await expect(page.getByText("Comment deleted")).toBeVisible();
+  // Toast + timeline event both read "Comment deleted".
+  await expect(page.getByText("Comment deleted").first()).toBeVisible();
   // Soft-delete: the comment stays in the audit view struck through,
   // but its edit/delete actions are gone. (This used to pass by racing
   // the refetch; the PRJ-611 cache refetches deterministically.)
