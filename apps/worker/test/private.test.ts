@@ -127,3 +127,109 @@ describe.skipIf(!local(runtime) || !local(operator))("session and membership lif
     expect(res.status).toBe(503);
   });
 });
+
+describe.skipIf(!local(runtime) || !local(operator))("derived surfaces", () => {
+  it("isolates search, joins, downloads, recipients, exports, explicit publications and proposal intake", async () => {
+    const a = await company();
+    const b = await company();
+    const put = (tenant: typeof a) => ok(tenant.path+"records",tenant.owner,{kind:"attachment",title:"Same",body:tenant.id});
+    const one = await put(a);
+    const two = await put(b);
+    for (const suffix of ["search?q=Same","export","records"]) {
+      const value = await ok(a.path+suffix,a.owner);
+      expect(value.records.map((item:{body:string})=>item.body)).toEqual([a.id]);
+    }
+    expect((await ok(a.path+"counts",a.owner)).groups).toEqual([{kind:"attachment",count:1}]);
+    expect((await ok(a.path+"download?id="+one.id,a.owner)).body).toBe(a.id);
+    for (const suffix of ["detail","download"]) {
+      expect((await request(a.path+suffix+"?id="+two.id,a.owner)).status).toBe(404);
+    }
+    expect((await request(a.path+"links",a.owner,{from:one.id,to:two.id})).status).toBe(404);
+    expect((await request(a.path+"records",a.owner,{kind:"ping",recipient:"human:"+b.person,title:"x",body:"x"})).status).toBe(404);
+    const published = await ok(a.path+"publish",a.owner,{id:one.id,approved:true,summary:"Reviewed"});
+    const projection = await ok("published","");
+    expect(projection.items).toContainEqual({slug:published.slug,summary:"Reviewed"});
+    expect(JSON.stringify(projection)).not.toContain(a.id);
+    await ok(a.path+"withdraw",a.owner,{id:one.id});
+    expect(JSON.stringify(await ok("published",""))).not.toContain(published.slug);
+    const agent = (await ok(a.account+"agents",a.owner,{name:"Limited"})).id;
+    const key = await ok(a.account+"keys",a.owner,{agent,environment:"local",task:"qa",
+      grants:["queue","propose"].map(action=>({space:a.space,action}))});
+    const headers = {authorization:"Bearer "+key.secret};
+    const item = await ok(a.path+"queue",a.owner,{approved:true,title:"Test",body:"Synthetic only"});
+    expect((await ok(a.path+"queue","",undefined,headers)).items).toHaveLength(1);
+    await ok(a.path+"proposals","",{parent:item.id,title:"Idea",body:"Private"},headers);
+    expect((await ok(a.path+"proposals",a.owner)).items).toHaveLength(1);
+    for (const suffix of ["records","export","proposals","receipts","download?id="+one.id]) {
+      expect((await request(a.path+suffix,"",undefined,headers)).status).toBe(403);
+    }
+    await ok(a.account+"disable",a.owner,{agent});
+    expect((await request(a.path+"queue","",undefined,headers)).status).toBe(404);
+  });
+
+  it.skipIf(!local(process.env.PM_TEST_IMPORT))("rehearses quarantine, repeated IDs, idempotence and failed-batch rollback", async () => {
+    const { backfill } = await import("../src/private/backfill.ts");
+    const client = new pg.Client(process.env.PM_TEST_IMPORT);
+    await client.connect();
+    try {
+      const a = await company();
+      const b = await company();
+      const mapped = (t: typeof a) => ({ company:t.id,space:t.space,id:"same",title:"Same",body:t.id,source:"example",disposition:"approved" as const });
+      for (const t of [a,b]) {
+        const row = mapped(t);
+        const dry = await backfill(client,t.id,t.space,"example",[row,{...row,id:"unknown",space:undefined},{...row,id:"excluded",disposition:"exclude"}]);
+        expect(dry).toMatchObject({eligible:1,unclassified:1,excluded:1,inserted:0});
+        expect((await backfill(client,t.id,t.space,"example",[row],true)).inserted).toBe(1);
+        expect((await backfill(client,t.id,t.space,"example",[row],true))).toMatchObject({inserted:0,matched:1});
+        await expect(backfill(client,t.id,t.space,"example",[{...row,id:"second"},{...row,body:"conflict"}],true)).rejects.toThrow("rolled back");
+        expect((await ok(t.path+"records",t.owner)).records).toEqual([expect.objectContaining({body:t.id})]);
+      }
+    } finally { await client.end(); }
+  });
+});
+
+it.skipIf(!local(runtime) || !local(operator))("binds signed delivery, replay and live requests to the approved installation", async () => {
+  const { hmacSha256Hex } = await import("@pm/core");
+  const { vi } = await import("vitest");
+  const a = await company();
+  const b = await company();
+  const id = crypto.randomUUID();
+  const scope = "example/"+id;
+  const binding = "GH_"+id.replaceAll("-","").toUpperCase();
+  const mapping = { id, company:a.id, space:a.space, scope, binding, provider:"github", upstream:"123" };
+  const localEnv = { ...env, PRIVATE_SOURCES:JSON.stringify([mapping]),
+    ["PRIVATE_TOKEN_"+binding]:crypto.randomUUID(), ["PRIVATE_HOOK_"+binding]:crypto.randomUUID() };
+  const client = await sql.connect();
+  try {
+    await client.query("begin");
+    await client.query("select set_config('pm.company',$1,true),set_config('pm.space',$2,true)",[a.id,a.space]);
+    await client.query("insert into connections values($1,$2,$3,'github',$4,$5,true)",[a.id,a.space,id,scope,binding]);
+    await client.query("commit");
+  } finally { client.release(); }
+  const call = (path: string, payload: unknown, headers: Record<string,string>) => worker.fetch(new Request(origin+"/api/v2/"+path,{
+    method:"POST",headers: {origin,"content-type":"application/json",...headers},body: JSON.stringify(payload),
+  }),localEnv as never);
+  const hook = "hooks/"+a.id+"/"+a.space+"/"+id;
+  const event = { repository:{id:123,full_name:scope},issue:{number:12} };
+  const signature = { "x-hub-signature-256": "sha256="+await hmacSha256Hex(localEnv["PRIVATE_HOOK_"+binding],JSON.stringify(event)) };
+  expect((await call(hook,event,{})).status).toBe(404);
+  expect((await call(hook.replace(a.space,b.space),event,signature)).status).toBe(404);
+  for (let n=0;n<2;n++) expect((await call(hook,event,signature)).status).toBe(200);
+  const receipts = (await ok(a.path+"receipts",a.owner)).items;
+  expect(receipts).toHaveLength(1);
+  expect((await ok(b.path+"receipts",b.owner)).items).toHaveLength(0);
+  const send = vi.fn().mockImplementation(async (url: string) => Response.json(url.endsWith(scope) ? event.repository :
+    { html_url:"https://github.com/"+scope+"/issues/12",state:"open",title:"Fixture" }));
+  vi.stubGlobal("fetch",send);
+  try {
+    const replay = { connection:id, fingerprint:receipts[0].fingerprint };
+    expect((await call(b.path+"replay",replay,{cookie:b.owner})).status).toBe(404);
+    expect((await call(b.path+"source",{connection:id,external:"12"},{cookie:b.owner})).status).toBe(404);
+    expect(send).not.toHaveBeenCalled();
+    expect((await call(a.path+"replay",replay,{cookie:a.owner})).status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(2);
+    await ok(a.path+"pause",a.owner,{connection:id});
+    expect((await call(a.path+"replay",replay,{cookie:a.owner})).status).toBe(404);
+    expect(send).toHaveBeenCalledTimes(2);
+  } finally { vi.unstubAllGlobals(); }
+},15000);

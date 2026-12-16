@@ -5,8 +5,8 @@ operator creates two login roles named `pm_runtime` and `pm_import` without
 role memberships, superuser, create or bypass privileges. Set their passwords
 interactively with psql's password command. Keep the migration owner separate.
 
-Apply `001-auth.sql` then `002-spaces.sql` once as the database owner with
-`psql -X -v ON_ERROR_STOP=1 -1` and both files via `-f`. The first file is the
+Apply `001-auth.sql` then `002-spaces.sql` and `003-projections.sql` once as the database owner with
+`psql -X -v ON_ERROR_STOP=1 -1` and all files via `-f`. The first file is the
 compiled Better Auth 1.7.30 PostgreSQL migration with email OTP and API Key
 plugins. Check upstream schema changes when updating either pinned package.
 These files live outside the legacy migration runner by design.

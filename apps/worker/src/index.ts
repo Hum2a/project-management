@@ -230,6 +230,10 @@ app.use("*", async (c, next) => {
     if (limited(c.req.raw, "v2", 180)) return new Response(null, { status: 429, headers: { "cache-control": "no-store" } });
     return privateApi(c.req.raw, c.env);
   }
+  // A misplaced private key must never enter legacy GitHub token verification.
+  if (bearerToken(c.req.header("authorization") ?? null)?.startsWith("pm2_")) {
+    return c.json({ error: "unauthorized" },401);
+  }
   const requestId = crypto.randomUUID();
   const started = Date.now();
   c.header("x-request-id", requestId);
