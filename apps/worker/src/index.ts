@@ -116,7 +116,7 @@ import {
   setNotificationRule,
   storeWeek,
 } from "./narratives.ts";
-import { filterInbox, filterProjects, parseInboxQuery, parseProjectListQuery, planSelfMessageSuppression, ticketAgentPrompt } from "@pm/core";
+import { filterInbox, filterProjects, parseInboxQuery, parseProjectListQuery, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
 import { ANALYTICS_METRICS, ANALYTICS_QUERY, analyticsMetric, computeAchievements, isMonday, mondayOf, parsePreferencesPatch, projectCharts, widenProjectIssues } from "@pm/core";
 import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
@@ -1298,6 +1298,31 @@ app.patch("/api/tickets/:key", (c) => agentWrite(c, "ticket-patch", 60, async (s
     throw error;
   }
 }, TICKET_LIMITS.payloadBytes));
+// One-call unblock: drop one blocker ({ blocker: "PRJ-12" }) or all of them ({}).
+app.post("/api/tickets/:key/unblock", (c) => agentWrite(c, "ticket-patch", 60, async (sql, agent, body, auth) => {
+  const number = parseTicketKey(c.req.param("key"));
+  if (number == null) return { status: 404, body: { error: "not found" } };
+  const input = parseUnblockBody(body);
+  if (!input.ok) return { status: 400, body: { error: input.error } };
+  const current = await getTicket(sql, number);
+  if (!current) return { status: 404, body: { error: "not found" } };
+  const plan = planUnblock(current.blockedBy.map((ref) => ref.key), input.blocker);
+  if (!plan.ok) return { status: plan.status, body: { error: plan.error, blockedBy: current.blockedBy.map((ref) => ref.key) } };
+  if (plan.removed.length === 0) return { status: 200, body: { ticket: current, removed: [], blockedBy: [] } };
+  const parsed = parseTicketPatch({ blockedBy: plan.keep }, agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  try {
+    // Precondition on what we just read, so a concurrent relation edit is a 409, not lost.
+    const ticket = await patchTicket(sql, number, parsed.value, auth, current.updatedAt);
+    await sweepBlockerPingsSafe(sql);
+    return { status: 200, body: { ticket, removed: plan.removed, blockedBy: plan.keep } };
+  } catch (error) {
+    if (error instanceof TicketError) {
+      return { status: error.status, body: { error: error.message, ...(error.body ?? {}) } };
+    }
+    throw error;
+  }
+}));
 app.post("/api/tickets/:key/comments", (c) => agentWrite(c, "ticket-comment", 60, async (sql, agent, body, auth) => {
   const number = parseTicketKey(c.req.param("key"));
   if (number == null) return { status: 404, body: { error: "not found" } };

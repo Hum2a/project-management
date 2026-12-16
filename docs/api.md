@@ -333,6 +333,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `POST` | `/api/tickets/:key/purge` | agent | Hard-purge a ticket, irreversible (humza/muse/grok only; confirm must match key) |
 | `POST` | `/api/tickets/:key/claim` | agent | Claim a ticket: assign it to yourself (and move to in_progress unless status given) |
 | `POST` | `/api/tickets/:key/release` | agent | Release a ticket: unassign yourself and move it back to todo (unless status given) |
+| `POST` | `/api/tickets/:key/unblock` | agent | Remove one blocker (`{ "blocker": "PRJ-12" }`) or all of them (`{}`); returns `ticket`, `removed`, `blockedBy` |
 | `POST` | `/api/tickets/:key/status` | agent | Set only the status of a ticket |
 | `GET` | `/api/tickets/:key/comments` | public | List comments on a native ticket |
 | `POST` | `/api/tickets/:key/comments` | agent | Comment on a native ticket (@agent mentions notify via board; Idempotency-Key supported) |

@@ -15,7 +15,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { issueJsonHref } from "@/lib/export-href";
 import { ticketIdFromPathname } from "@/lib/ticket-route";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { UnblockButton } from "@/components/unblock-button";
 import { Input } from "@/components/ui/input";
 import { agentLabel } from "@/lib/agents";
 import { api, useApi } from "@/lib/api";
@@ -74,7 +75,7 @@ export function IssuePage() {
           ) : null}
 
           {data.native ? <TicketQuickActions issue={data} /> : null}
-          <Relations relations={data.relations ?? []} />
+          <Relations relations={data.relations ?? []} ticketKey={data.native?.key ?? null} />
           {data.native ? <NativeTicketActions issue={data} /> : null}
 
           <Card data-testid="issue-timeline">
@@ -318,7 +319,7 @@ function descriptionHistoryNote(events: IssueDetail["events"]): string | null {
   return bare ? "Linear history records that the description changed, but not the old or new text." : null;
 }
 
-function Relations({ relations }: { relations: NonNullable<IssueDetail["relations"]> }) {
+function Relations({ relations, ticketKey }: { relations: NonNullable<IssueDetail["relations"]>; ticketKey: string | null }) {
   if (relations.length === 0) return null;
   const blocks = relations.filter((row) => row.role === "blocks");
   const blockedBy = relations.filter((row) => row.role === "blocked-by");
@@ -327,11 +328,16 @@ function Relations({ relations }: { relations: NonNullable<IssueDetail["relation
     <Card>
       <CardHeader>
         <CardTitle>Relations</CardTitle>
+        {ticketKey && blockedBy.length > 0 ? (
+          <CardAction>
+            <UnblockButton ticketKey={ticketKey} />
+          </CardAction>
+        ) : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {blocks.length > 0 || blockedBy.length > 0 ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start" role="region" aria-label="Dependency graph">
-            <RelationList title="Blocked by" rows={blockedBy} />
+            <RelationList title="Blocked by" rows={blockedBy} unblockFrom={ticketKey} />
             <RelationList title="Blocks" rows={blocks} />
           </div>
         ) : null}
@@ -341,14 +347,15 @@ function Relations({ relations }: { relations: NonNullable<IssueDetail["relation
   );
 }
 
-function RelationList({ title, rows }: { title: string; rows: NonNullable<IssueDetail["relations"]> }) {
+function RelationList({ title, rows, unblockFrom = null }: { title: string; rows: NonNullable<IssueDetail["relations"]>; unblockFrom?: string | null }) {
   if (rows.length === 0) return <p className="text-sm text-muted-foreground">{title}: none</p>;
   return (
     <div className="rounded-lg border bg-muted/20 p-3">
       <h3 className="mb-1.5 text-xs font-medium tracking-wide uppercase text-muted-foreground">{title}</h3>
       <ul className="flex flex-col gap-1.5 text-sm">
         {rows.map((row) => (
-          <li key={row.id} className="truncate">
+          <li key={row.id} className="flex min-w-0 items-center gap-1">
+            <span className="min-w-0 flex-1 truncate">
             {row.otherId ? (
               <Link to={`/issues/${encodeURIComponent(row.otherIdentifier ?? row.otherId)}`} className="font-medium hover:underline">
                 {row.otherIdentifier ?? row.otherId}
@@ -357,6 +364,10 @@ function RelationList({ title, rows }: { title: string; rows: NonNullable<IssueD
               <span>{row.type}</span>
             )}
             {row.otherTitle ? <span className="text-muted-foreground"> {row.otherTitle}</span> : null}
+            </span>
+            {unblockFrom && (row.otherIdentifier ?? row.otherId) ? (
+              <UnblockButton ticketKey={unblockFrom} blocker={(row.otherIdentifier ?? row.otherId)!} compact />
+            ) : null}
           </li>
         ))}
       </ul>

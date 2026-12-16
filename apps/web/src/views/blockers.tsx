@@ -6,6 +6,7 @@ import { BlockerGraph } from "@/components/blocker-graph";
 import { FilterChip } from "@/components/filter-chip";
 import { Page } from "@/components/page";
 import { TicketRefChip } from "@/components/ticket-context";
+import { UnblockButton, isNativeTicketKey } from "@/components/unblock-button";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { KpiCard, ToolbarCard } from "@/components/ui-kit";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -84,12 +85,16 @@ function Tree({ nodes }: { nodes: BlockerTreeNode[] }) {
   );
 }
 
-function PathLine({ path }: { path: BlockerChainPath }) {
+function PathLine({ path, unblockFrom = null }: { path: BlockerChainPath; unblockFrom?: string | null }) {
+  // steps[0] is the direct blocker: the only link this ticket itself owns.
+  const direct = path.steps[0]?.identifier ?? null;
+  const remove = unblockFrom && direct ? <UnblockButton ticketKey={unblockFrom} blocker={direct} compact className="size-6 shrink-0 align-middle text-muted-foreground hover:text-destructive" /> : null;
   if (path.cycle) {
     return (
       <p className="mt-1 text-xs">
         <Badge variant="destructive">Cycle</Badge>{" "}
         <span className="text-muted-foreground">{path.steps.map((step) => `${step.identifier} (${agentLabel(step.agent)})`).join(" → ")}</span>
+        {remove}
       </p>
     );
   }
@@ -102,6 +107,7 @@ function PathLine({ path }: { path: BlockerChainPath }) {
       {towardRoot.length > 1 ? (
         <span> via {towardRoot.slice(1).map((step) => step.identifier).join(" → ")}</span>
       ) : null}
+      {remove}
     </p>
   );
 }
@@ -160,10 +166,19 @@ function AgentSection({
             {waiting.length === 0 ? <p className="text-sm text-muted-foreground">Nothing blocked.</p> : null}
             {waiting.map((row) => (
               <div key={row.ticket.identifier} className="py-2.5 first:pt-0 last:pb-0">
-                <TicketLine ticket={row.ticket} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <TicketLine ticket={row.ticket} />
+                  {isNativeTicketKey(row.ticket.identifier) && row.paths.length > 0 ? (
+                    <UnblockButton ticketKey={row.ticket.identifier} className="ml-auto" />
+                  ) : null}
+                </div>
                 {row.paths.length === 0 ? <p className="text-xs text-muted-foreground">No open blocker.</p> : null}
                 {row.paths.map((path) => (
-                  <PathLine key={`${path.cycle}:${path.root ?? "cycle"}:${path.steps.map((step) => step.identifier).join("/")}`} path={path} />
+                  <PathLine
+                    key={`${path.cycle}:${path.root ?? "cycle"}:${path.steps.map((step) => step.identifier).join("/")}`}
+                    path={path}
+                    unblockFrom={isNativeTicketKey(row.ticket.identifier) ? row.ticket.identifier : null}
+                  />
                 ))}
               </div>
             ))}

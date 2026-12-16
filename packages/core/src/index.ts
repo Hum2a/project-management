@@ -593,3 +593,5 @@ export type {
 } from "./list-filters.ts";
 export { ticketAgentPrompt } from "./ticket-prompt.ts";
 export type { TicketPromptInput } from "./ticket-prompt.ts";
+export { parseUnblockBody, planUnblock, sameTicketRef } from "./unblock.ts";
+export type { UnblockPlan } from "./unblock.ts";
