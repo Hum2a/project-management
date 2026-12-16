@@ -420,5 +420,17 @@ export { API_ERROR_RESPONSES, API_EXAMPLES, API_REQUEST_BODIES, API_RESPONSES, A
 export type { JsonSchema, ResponseKind, ResponseSpec, SuccessResponse } from "./api-schemas.ts";
 export { agentGuideMarkdown } from "./api-guide.ts";
 export { compareDecisionItems, nativeTicketKey, projectAttentionReasons, pullBucket, PROJECT_STALE_DAYS } from "./desk.ts";
+export {
+  WORK_SECTIONS,
+  blockedReason,
+  compareWork,
+  excerpt,
+  parseContextQuery,
+  parseWorkQuery,
+  suggestedNextAction,
+  workReasons,
+  workScore,
+} from "./agent-work.ts";
+export type { ContextQuery, RankableWork, TicketContextState, WorkQuery, WorkSection } from "./agent-work.ts";
 export type { DecisionItem, ProjectSignals, PullBucket } from "./desk.ts";
 export { collectRefs, resolveSchemaRef, validateJson } from "./api-validate.ts";

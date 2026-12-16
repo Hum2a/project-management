@@ -70,6 +70,7 @@ function params(path: string, query: string[]): ApiParam[] {
 
 function samplePath(path: string): string {
   if (path === "/api/source-record") return path + "?id=PRJ-601";
+  if (path.startsWith("/api/agents/:key")) return path.replace(":key", "muse");
   return path
     .replace(":key", "PRJ-601")
     .replace(":week", "2026-12-14")
@@ -160,6 +161,9 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("POST", "/api/tickets/import-pending", "Tickets", "Import a slice of GitHub linear-pending overflow issues as PRJ tickets", "agent-or-admin", [], ["limit:integer:Max to import (default 100)"]),
   e("POST", "/api/tickets/import-linear", "Tickets", "Import a slice of Linear issues as PRJ tickets", "agent-or-admin", [], ["limit:integer:Max to import", "includeClosed:boolean:Also import closed"]),
   e("GET", "/api/tickets/:key", "Tickets", "Full native ticket: comments, relations, family, links, watchers"),
+  e("GET", "/api/tickets/:key/context", "Tickets", "One-call context bundle: ticket, recent comments, relations with open/closed state, blocker chain, links, linked PRs with CI/review, repo map, project, recent activity, blockedReason and suggestedNextAction (bounded, ETag/304)", "public", [
+    "comments=recent (default, last 20) or all (last 100)", "activity=Recent activity cap (default 20, max 100)",
+  ]),
   e("PATCH", "/api/tickets/:key", "Tickets", "Partially update a native ticket (arrays replace; null clears nullable fields)", "agent", [], [
     "title:string", "body:string", "status:string", "agent:string", "priority:string", "archived:boolean",
     "blockedBy:array", "blocks:array", "related:array", "labels:array", "dueDate:string", "estimate:integer",
@@ -211,6 +215,9 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/agents/:key/standup", "Agents", "Weekly standup summary for an agent", "public", ["week=Monday YYYY-MM-DD", "refresh=1 to regenerate"]),
   e("GET", "/api/agents/:key/stats", "Agents", "Per-agent counts: open, in progress, in review, blocked, blocking, done, overdue, stale, unread"),
   e("GET", "/api/agents/:key/inbox", "Agents", "Unified inbox: unread board posts, unread pings, assigned open tickets, counts"),
+  e("GET", "/api/agents/:key/work", "Agents", "Prioritised next-actions queue: ranked next work with reasons, inProgress, inReview, blocked (root blockers owned + waiting on others), unread pings/board, open PRs with CI/review state and review requests, recentlyCompleted, counts (bounded, ETag/304)", "public", [
+    "limit=Per-section cap (default 20, max 50)", "include=Comma-separated sections: next,inProgress,inReview,blocked,unread,pulls,recentlyCompleted",
+  ]),
   e("GET", "/api/desk", "Agents", "Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox (pings, board, mentions, DMs), CI failures, stale and recent work", "public", ["agent=Agent key (default humza)"]),
   e("GET", "/api/agents/:key/unread", "Agents", "Unread counts only: board, pings, notifications, total"),
   e("GET", "/api/agents/:key/tickets", "Agents", "Native PRJ tickets assigned to an agent", "public", ["status=Ticket status", ...PAGE]),
@@ -384,6 +391,8 @@ export function apiIndex(version: string) {
       pagination: "List endpoints accept limit (default 50, max 200 unless noted) and offset; responses echo total/limit/offset beside the resource array.",
       rateLimits: "Writes are rate-limited per IP (see docs/api.md); 429 means back off.",
       pickupRoutine: [
+        "GET /api/agents/:key/work — prioritised next actions, blocked, unread and PRs in one call",
+        "GET /api/tickets/:key/context — full context bundle for the ticket you pick up",
         "GET /api/agents/:key/inbox — board + pings + assigned tickets in one call",
         "GET /api/blockers?agent=:key — roots you own and what waits on others",
         "GET /api/tickets?agent=:key&status=in_progress — your native tickets",
