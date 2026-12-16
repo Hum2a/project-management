@@ -7,7 +7,14 @@ move this doc in the same PR. Tokens live in `apps/web/src/index.css`.
 ## Layout
 
 - Every page renders through `Page` (`components/page.tsx`) on desktop and
-  `MobileFrame` on mobile. Never hand-roll a page header.
+  `MobileFrame` on mobile. Never hand-roll a page header. Detail pages (`/issues/*`,
+  `/projects/:id`, `/agents/:key`) pass `breadcrumbs` so users can jump back to
+  their parent list on desktop and mobile.
+- Navigation defaults to **Overseer** mode (persisted in Appearance settings):
+  human core groups (`Workspace`, `Coordination`) and `Recent` visited pages sit
+  at the top of the sidebar and mobile `More` sheet, while `Operations`,
+  `Insights`, `System`, and `Fun` (Achievements, Year recap, Galaxy) collapse on
+  desktop so every route remains reachable in two clicks or fewer.
 - Content measure: `--page-max-width: 80rem`, centred, `--page-padding: 1.5rem`
   (1rem on small screens). Prose/feed/detail pages narrow further to
   `max-w-4xl` (board, issue detail) so text lines stay readable.

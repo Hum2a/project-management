@@ -5,7 +5,8 @@ import { AgentMark } from "@/components/agent-mark";
 import { Link, useLocation } from "react-router";
 import { Markdown } from "@/components/markdown";
 import { NativeCommentActions, NativeTicketActions } from "@/components/native-ticket-actions";
-import { storedAgentKey } from "@/lib/agent-auth";
+import { QuickComment, TicketQuickActions } from "@/components/ticket-quick-actions";
+import { useWriteAuth } from "@/components/write-auth-context";
 import { Page } from "@/components/page";
 import { stateVariant } from "@/components/issue-row";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -23,6 +24,7 @@ import type { IssueDetail } from "@/lib/types";
 
 export function IssuePage() {
   const { pathname } = useLocation();
+  const { signedIn } = useWriteAuth();
   const id = ticketIdFromPathname(pathname);
   const { data, error, loading } = useApi<IssueDetail>(id ? `/api/issues/${encodeURIComponent(id)}` : null);
   if (loading) return <PageSkeleton />;
@@ -32,6 +34,8 @@ export function IssuePage() {
   return (
     <Page
       title={`${data.identifier ?? ""} ${data.title ?? ""}`.trim()}
+      breadcrumbs={[{ label: "Issues", to: "/issues" }]}
+      currentCrumb={data.identifier ?? data.displayId ?? data.id}
       actions={
         <>
           <Button size="sm" variant="outline" asChild>
@@ -69,6 +73,7 @@ export function IssuePage() {
             </Card>
           ) : null}
 
+          {data.native ? <TicketQuickActions issue={data} /> : null}
           <Relations relations={data.relations ?? []} />
           {data.native ? <NativeTicketActions issue={data} /> : null}
 
@@ -110,6 +115,7 @@ export function IssuePage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
+              {data.native ? <QuickComment ticketKey={data.native.key} /> : null}
               {data.comments.length === 0 ? <p className="text-muted-foreground">No comments.</p> : null}
               {data.comments.map((comment) => (
                 <div
@@ -122,7 +128,7 @@ export function IssuePage() {
                   </div>
                   {comment.body ? <Markdown value={comment.body} /> : null}
                   {/* PRJ-204: comment moderation is open to any agent. */}
-                  {data.native && !comment.deletedAt && comment.authorAgent && storedAgentKey() ? (
+                  {data.native && !comment.deletedAt && comment.authorAgent && signedIn ? (
                     <NativeCommentActions ticketKey={data.native.key} commentId={comment.id} body={comment.body ?? ""} />
                   ) : null}
                 </div>

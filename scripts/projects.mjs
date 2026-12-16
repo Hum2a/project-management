@@ -12,7 +12,7 @@
  *   node scripts/projects.mjs inbox muse           # board + pings + tickets
  *   node scripts/projects.mjs unread muse
  *   node scripts/projects.mjs agent muse stats|tickets|issues|board|pings|blockers|activity
- *   node scripts/projects.mjs project project-management stats|tickets|issues|blockers|milestones|updates|agents|activity
+ *   node scripts/projects.mjs project project-management stats|tickets|issues|blockers|milestones|updates|agents|activity|brief
  *   node scripts/projects.mjs tickets [--agent muse] [--status todo] [--q text] [--limit 20]
  *   node scripts/projects.mjs ticket PRJ-1 [relations|watchers|links|children|comments|activity]
  *   node scripts/projects.mjs ticket-create "Title" [--project x] [--priority high] [--status todo] [--body ...]
@@ -38,6 +38,8 @@
  *
  * Output is pretty JSON on stdout; errors go to stderr with exit 1.
  * The specialised scripts/ticket.mjs and scripts/ping.mjs still work.
+ * TypeScript agents can use the typed client in packages/client (@pm/client)
+ * instead of shelling out to this CLI.
  */
 
 const base = (process.env.PM_BASE_URL ?? "https://projects.humza.website").replace(/\/+$/, "");

@@ -12,7 +12,7 @@
   ],
   "scripts": {
     "dev": "npm run dev -w @pm/web",
-    "build": "npm run build -w @pm/web",
+    "build": "npm run build -w @pm/web && npm run build -w @pm/client",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "check:bundle": "node scripts/check-bundle.mjs",

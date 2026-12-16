@@ -50,6 +50,20 @@ export type {
   PeriodSummary,
 } from "./insights.ts";
 export type { EventDescription } from "./timeline.ts";
+export {
+  briefCiState,
+  briefPriorityRank,
+  compareBriefWork,
+  suggestProjectNextActions,
+} from "./project-brief.ts";
+export type {
+  BriefActionIssue,
+  BriefActionPull,
+  BriefActionRoot,
+  BriefCiState,
+  BriefWorkItem,
+  ProjectBriefActionInput,
+} from "./project-brief.ts";
 export { GITHUB_PENDING_QUERY, githubSearchUrl, isPullRequestUrl, parseGithubPending } from "./github.ts";
 export {
   asGithubCursor,
@@ -400,6 +414,11 @@ export type {
   TicketResult,
   TicketStatus,
 } from "./tickets.ts";
-export { API_ENDPOINTS, apiIndex, catalogMarkdown, openApiSpec } from "./api-catalog.ts";
+export { API_ENDPOINTS, apiIndex, catalogMarkdown, openApiSpec, operationId } from "./api-catalog.ts";
 export type { ApiAuth, ApiEndpoint, ApiParam } from "./api-catalog.ts";
+export { API_ERROR_RESPONSES, API_EXAMPLES, API_REQUEST_BODIES, API_RESPONSES, API_SCHEMAS, STATIC_ENDPOINTS } from "./api-schemas.ts";
+export type { JsonSchema, ResponseKind, ResponseSpec, SuccessResponse } from "./api-schemas.ts";
 export { agentGuideMarkdown } from "./api-guide.ts";
+export { compareDecisionItems, nativeTicketKey, projectAttentionReasons, pullBucket, PROJECT_STALE_DAYS } from "./desk.ts";
+export type { DecisionItem, ProjectSignals, PullBucket } from "./desk.ts";
+export { collectRefs, resolveSchemaRef, validateJson } from "./api-validate.ts";

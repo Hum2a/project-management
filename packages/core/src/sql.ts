@@ -171,7 +171,7 @@ ON CONFLICT (id) DO UPDATE SET
   END,
   scope_key = COALESCE(EXCLUDED.scope_key, issues.scope_key),
   counts_in_stats = CASE WHEN EXCLUDED.counts_in_stats IS NULL THEN issues.counts_in_stats ELSE EXCLUDED.counts_in_stats END,
-  draft = CASE WHEN COALESCE((SELECT lifecycle_known FROM incoming s WHERE s.id = issues.id), false) THEN EXCLUDED.draft ELSE COALESCE(EXCLUDED.draft, issues.draft) END,
+  draft = COALESCE(EXCLUDED.draft, issues.draft),
   state_reason = COALESCE(EXCLUDED.state_reason, issues.state_reason),
   review_state = CASE WHEN COALESCE((SELECT lifecycle_known FROM incoming s WHERE s.id = issues.id), false) THEN EXCLUDED.review_state ELSE COALESCE(EXCLUDED.review_state, issues.review_state) END,
   ci_status = CASE WHEN COALESCE((SELECT lifecycle_known FROM incoming s WHERE s.id = issues.id), false) THEN EXCLUDED.ci_status ELSE COALESCE(EXCLUDED.ci_status, issues.ci_status) END,
@@ -184,7 +184,9 @@ ON CONFLICT (id) DO UPDATE SET
   parent_id = COALESCE(EXCLUDED.parent_id, issues.parent_id),
   sla = COALESCE(EXCLUDED.sla, issues.sla),
   issue_type = COALESCE(EXCLUDED.issue_type, issues.issue_type),
-  synced_at = now()`;
+  synced_at = now()
+WHERE EXCLUDED.source_kind IS DISTINCT FROM 'github' OR EXCLUDED.kind <> 'pull_request'
+  OR issues.updated_at IS NULL OR EXCLUDED.updated_at IS NULL OR EXCLUDED.updated_at >= issues.updated_at`;
 
 function issueRow(issue: IssueWrite) {
   return {
@@ -465,7 +467,8 @@ function pullRequestRows(change: ChangeSet) {
         number: match ? Number(match[1]) : null,
         title: issue.title,
         state: issue.stateName,
-        draft: issue.draft === true,
+        draft: issue.draft ?? null,
+        source_updated_at: issue.updatedAt,
         author,
         created_at: issue.createdAt,
         merged_at: issue.mergedAt ?? null,
@@ -804,11 +807,12 @@ export function statementsFor(change: ChangeSet): Statement[] {
     jsonStatement(
       `INSERT INTO github_pull_requests (id, repo, number, title, state, draft, author, created_at, merged_at, closed_at, additions, deletions, changed_files, head_branch, issue_id)
        SELECT id, repo, number, title, state, draft, author, created_at, merged_at, closed_at, additions, deletions, changed_files, head_branch, issue_id
-       FROM jsonb_to_recordset($1::jsonb) AS x(id text, repo text, number int, title text, state text, draft boolean, author text, created_at timestamptz, merged_at timestamptz, closed_at timestamptz, additions int, deletions int, changed_files int, head_branch text, issue_id text)
+       FROM jsonb_to_recordset($1::jsonb) AS x(id text, repo text, number int, title text, state text, draft boolean, author text, created_at timestamptz, merged_at timestamptz, closed_at timestamptz, additions int, deletions int, changed_files int, head_branch text, issue_id text, source_updated_at timestamptz)
+       WHERE NOT EXISTS (SELECT 1 FROM issues i WHERE i.id = x.issue_id AND i.updated_at > x.source_updated_at)
        ON CONFLICT (id) DO UPDATE SET
          title = COALESCE(EXCLUDED.title, github_pull_requests.title),
          state = COALESCE(EXCLUDED.state, github_pull_requests.state),
-         draft = EXCLUDED.draft,
+         draft = COALESCE(EXCLUDED.draft, github_pull_requests.draft),
          author = COALESCE(EXCLUDED.author, github_pull_requests.author),
          merged_at = COALESCE(EXCLUDED.merged_at, github_pull_requests.merged_at),
          closed_at = COALESCE(EXCLUDED.closed_at, github_pull_requests.closed_at),

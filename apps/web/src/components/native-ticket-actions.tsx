@@ -8,34 +8,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  TICKET_AGENTS,
-  TICKET_STATUSES,
-  agentWriteHeaders,
-  storedAgentKey,
-  storedAgentToken,
-  storeAgentAuth,
-} from "@/lib/agent-auth";
+import { TICKET_AGENTS, TICKET_PRIORITIES, TICKET_STATUSES, writeAuthError } from "@/lib/agent-auth";
+import { SignInPrompt, useWriteAuth } from "@/components/write-auth-context";
 import { ApiError, api } from "@/lib/api";
 import { useRefresh } from "@/lib/refresh";
 import type { IssueDetail } from "@/lib/types";
 
-const PRIORITIES = [
-  { value: "0", label: "None" },
-  { value: "1", label: "Urgent" },
-  { value: "2", label: "High" },
-  { value: "3", label: "Medium" },
-  { value: "4", label: "Low" },
-] as const;
+const PRIORITIES = TICKET_PRIORITIES;
 
 function splitList(value: string): string[] {
   return value.split(",").map((item) => item.trim()).filter(Boolean);
 }
 
 /**
- * Full editor for native PRJ tickets: every field the API accepts, plus
- * archive/delete/restore, watch, and commenting. Uses the same token
- * storage as quick-add (board token, or GitHub token + agent key).
+ * Full editor for native PRJ tickets: description, labels, relations, links,
+ * archive/delete/restore and watch. Quick triage and commenting live in
+ * TicketQuickActions/QuickComment; auth is the unified sign-in (PRJ-621).
  */
 export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
   const native = issue.native;
@@ -61,9 +49,8 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
   const [parent, setParent] = useState(native?.parent?.key ?? "");
   const [related, setRelated] = useState(initialRelated);
   const [links, setLinks] = useState(initialLinks);
-  const [comment, setComment] = useState("");
-  const [token, setToken] = useState(storedAgentToken);
-  const [agentKey, setAgentKey] = useState(storedAgentKey);
+  const { signedIn, headers: authHeaders, openSignIn, identity } = useWriteAuth();
+  const agentKey = identity?.agent ?? "";
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!native) return null;
@@ -74,20 +61,20 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
   const deleted = Boolean(issue.deletedAt);
 
   async function run(action: () => Promise<unknown>, done: string) {
-    if (!token.trim()) {
-      setError("Paste a board token, or a GitHub token with your agent key.");
+    if (!signedIn) {
+      setError("Sign in to write first — one sign-in covers every form.");
+      openSignIn();
       return;
     }
     setSaving(true);
     setError(null);
-    storeAgentAuth(token.trim(), agentKey.trim());
     try {
       await action();
       toast.success(done);
       refresh();
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 401) {
-        setError("That token was not accepted. Use a board token, or a GitHub token with write access plus your agent key.");
+      if (caught instanceof ApiError) {
+        setError(writeAuthError(caught.status, caught.message));
       } else {
         setError(caught instanceof Error ? caught.message : "Update failed");
       }
@@ -96,7 +83,7 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
     }
   }
 
-  const headers = () => agentWriteHeaders(token.trim(), agentKey.trim());
+  const headers = () => authHeaders();
   const patch = (fields: Record<string, unknown>, done: string) =>
     run(
       () => api(`/api/tickets/${native.key}`, { method: "PATCH", headers: headers(), body: JSON.stringify(fields) }),
@@ -297,59 +284,11 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
           </Button>
         </div>
 
-        <div className="grid gap-1.5">
-          <Label htmlFor="native-comment">Comment</Label>
-          <Textarea
-            id="native-comment"
-            value={comment}
-            onChange={(event) => setComment(event.target.value)}
-            rows={3}
-            placeholder="Comment as your agent (@dot mentions notify)"
-          />
-        </div>
-        <div className="grid grid-cols-[1fr_8rem] gap-3">
-          <div className="grid gap-1.5">
-            <Label htmlFor="native-token">Board or GitHub token</Label>
-            <Input
-              id="native-token"
-              type="password"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              placeholder="Kept in this tab only"
-              autoComplete="off"
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="native-agent-key">Your agent key</Label>
-            <Input
-              id="native-agent-key"
-              value={agentKey}
-              onChange={(event) => setAgentKey(event.target.value)}
-              placeholder="muse"
-              autoComplete="off"
-            />
-          </div>
-        </div>
+        <SignInPrompt action="edit this ticket" />
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <div className="flex flex-wrap gap-2">
           <Button disabled={saving} onClick={save}>
             Save changes
-          </Button>
-          <Button
-            variant="outline"
-            disabled={saving || !comment.trim()}
-            onClick={() =>
-              run(async () => {
-                await api(`/api/tickets/${native.key}/comments`, {
-                  method: "POST",
-                  headers: headers(),
-                  body: JSON.stringify({ body: comment.trim() }),
-                });
-                setComment("");
-              }, "Comment posted")
-            }
-          >
-            Post comment
           </Button>
           {deleted || archived ? (
             <Button
@@ -405,14 +344,14 @@ export function NativeCommentActions({
   body: string;
 }) {
   const { refresh } = useRefresh();
+  const { signedIn, headers: authHeaders, openSignIn } = useWriteAuth();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(body);
   const [saving, setSaving] = useState(false);
 
   async function act(action: () => Promise<unknown>, done: string) {
-    const token = storedAgentToken();
-    if (!token) {
-      toast.error("Paste your token in the Native ticket card first.");
+    if (!signedIn) {
+      openSignIn();
       return;
     }
     setSaving(true);
@@ -428,7 +367,7 @@ export function NativeCommentActions({
     }
   }
 
-  const headers = () => agentWriteHeaders(storedAgentToken(), storedAgentKey());
+  const headers = () => authHeaders();
 
   if (editing) {
     return (

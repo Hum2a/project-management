@@ -5,14 +5,8 @@ import { MobileShell } from "@/components/mobile-shell";
 import { useLayoutMode } from "@/hooks/use-layout";
 import { RefreshProvider } from "@/lib/refresh";
 import { toast } from "sonner";
-import { Activity } from "@/components/animate-ui/icons/activity";
-import { ChartColumn } from "@/components/animate-ui/icons/chart-column";
-import { Folder } from "@/components/animate-ui/icons/folder";
-import { Kanban } from "@/components/animate-ui/icons/kanban";
-import { LayoutDashboard } from "@/components/animate-ui/icons/layout-dashboard";
 import { Search } from "@/components/animate-ui/icons/search";
 import { Sun } from "@/components/animate-ui/icons/sun";
-import { Users } from "@/components/animate-ui/icons/users";
 import { CommandMenu } from "@/components/command-menu";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { SourceFilter } from "@/components/source-filter";
@@ -20,7 +14,10 @@ import { StatusDot, type StatusTone } from "@/components/ui-kit";
 import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { api, useApi } from "@/lib/api";
+import { COMMAND_RECENT_EVENT, pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
+import { isGroupActive, NAV_GROUPS, PRIMARY_PINNED_PATHS, resolveRouteRecent } from "@/lib/nav-config";
 import { shellAgentChange, shellAgentValue, withScope, writeAgent, writeRange } from "@/lib/scope";
+import { OVERSEER_NAV_EVENT, readOverseerNav } from "@/lib/theme-preferences";
 import type { MetaResponse, SavedView } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -44,90 +41,20 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import {
-  AtSign,
-  Ban,
-  BookOpen,
-  CalendarRange,
+  ChevronRight,
   CircleHelp,
-  CircleCheck,
-  Database,
-  GitPullRequest,
-  History,
-  Inbox,
+  Clock,
   KeyRound,
   Keyboard,
-  MessagesSquare,
-  Newspaper,
-  Orbit,
-  Radar,
   RefreshCw,
   RotateCcw,
-  ScrollText,
-  Trophy,
-  Workflow,
 } from "lucide-react";
+import { Kanban } from "@/components/animate-ui/icons/kanban";
 import { NotificationBell } from "@/components/notification-bell";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
 import { useRefresh } from "@/lib/refresh";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
-
-type NavIcon = React.ComponentType<{ className?: string }>;
-type NavItem = { to: string; label: string; icon: NavIcon; end: boolean; scoped?: boolean };
-
-const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
-  {
-    label: "Command",
-    items: [
-      { to: "/", label: "Overview", icon: LayoutDashboard, end: true, scoped: true },
-      { to: "/ops", label: "Mission control", icon: Radar, end: false, scoped: true },
-      { to: "/issues", label: "Issues", icon: Kanban, end: false, scoped: true },
-      { to: "/projects", label: "Projects", icon: Folder, end: false, scoped: true },
-      { to: "/agents", label: "Agents", icon: Users, end: false, scoped: true },
-    ],
-  },
-  {
-    label: "Operations",
-    items: [
-      { to: "/blockers", label: "Blockers", icon: Ban, end: false, scoped: true },
-      { to: "/pending", label: "Pending", icon: Inbox, end: false, scoped: true },
-      { to: "/pulls", label: "Pull requests", icon: GitPullRequest, end: false, scoped: true },
-      { to: "/ci", label: "CI", icon: CircleCheck, end: false, scoped: true },
-      { to: "/activity", label: "Activity", icon: Activity, end: false, scoped: true },
-    ],
-  },
-  {
-    label: "Collaboration",
-    items: [
-      { to: "/board", label: "Board", icon: MessagesSquare, end: false, scoped: true },
-      { to: "/pings", label: "Pings", icon: AtSign, end: false, scoped: true },
-      { to: "/dialog", label: "Dialog", icon: ScrollText, end: false, scoped: true },
-    ],
-  },
-  {
-    label: "Insights",
-    items: [
-      { to: "/analytics", label: "Analytics", icon: ChartColumn, end: false, scoped: true },
-      { to: "/flow", label: "Flow", icon: Workflow, end: false, scoped: true },
-      { to: "/digests", label: "Weekly reports", icon: Newspaper, end: false, scoped: true },
-      { to: "/ask", label: "Ask", icon: Search, end: false, scoped: true },
-      { to: "/replay", label: "Replay", icon: History, end: false, scoped: true },
-    ],
-  },
-  {
-    label: "System",
-    items: [
-      { to: "/sources", label: "Sources", icon: Database, end: false, scoped: true },
-      { to: "/sync", label: "Sync", icon: RefreshCw, end: false, scoped: true },
-      { to: "/api-docs", label: "API docs", icon: BookOpen, end: false, scoped: false },
-    ],
-  },
-];
-
-const DELIGHT: { to: string; label: string; icon: NavIcon }[] = [
-  { to: "/achievements", label: "Achievements", icon: Trophy },
-  { to: `/recap/${new Date().getFullYear()}`, label: "Year recap", icon: CalendarRange },
-  { to: "/galaxy", label: "Galaxy", icon: Orbit },
-];
+import { IdentityChip, WriteAuthProvider } from "@/components/write-auth";
 
 function freshnessTone(level: string | undefined): StatusTone {
   if (level === "green") return "success";
@@ -139,7 +66,7 @@ export function Shell() {
   const mode = useLayoutMode();
   return (
     <RefreshProvider>
-      {mode === "mobile" ? <MobileShell /> : <DesktopShell />}
+      <WriteAuthProvider>{mode === "mobile" ? <MobileShell /> : <DesktopShell />}</WriteAuthProvider>
     </RefreshProvider>
   );
 }
@@ -152,6 +79,9 @@ function DesktopShell() {
   const [syncing, setSyncing] = useState(false);
   const [themeSettingsOpen, setThemeSettingsOpen] = useState(false);
   const [viewTick, setViewTick] = useState(0);
+  const [overseerNav, setOverseerNav] = useState(() => readOverseerNav());
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [recentPages, setRecentPages] = useState<CommandRecentItem[]>(() => readCommandRecent());
   const reducedMotion = useReducedMotion();
   const { refresh } = useRefresh();
   const health = useApi<{ freshness?: string; lastError?: string | null; alerts?: { message: string }[] }>("/api/sync");
@@ -164,12 +94,26 @@ function DesktopShell() {
   const agentParam = params.get("agent") ?? "all";
   const pinned = (saved.data?.views ?? []).filter((view) => view.pinned);
   const hasScopeFilter = range !== "all" || agentParam !== "all" || Boolean(params.get("source"));
+  const navRecent = recentPages.filter((item) => !PRIMARY_PINNED_PATHS.has(item.path)).slice(0, 4);
 
   useEffect(() => {
-    const refresh = () => setViewTick((value) => value + 1);
-    window.addEventListener("pm-saved-views", refresh);
-    return () => window.removeEventListener("pm-saved-views", refresh);
+    const refreshViews = () => setViewTick((value) => value + 1);
+    const refreshOverseer = () => setOverseerNav(readOverseerNav());
+    const refreshRecent = () => setRecentPages(readCommandRecent());
+    window.addEventListener("pm-saved-views", refreshViews);
+    window.addEventListener(OVERSEER_NAV_EVENT, refreshOverseer);
+    window.addEventListener(COMMAND_RECENT_EVENT, refreshRecent);
+    return () => {
+      window.removeEventListener("pm-saved-views", refreshViews);
+      window.removeEventListener(OVERSEER_NAV_EVENT, refreshOverseer);
+      window.removeEventListener(COMMAND_RECENT_EVENT, refreshRecent);
+    };
   }, []);
+
+  useEffect(() => {
+    const entry = resolveRouteRecent(location.pathname);
+    if (entry) pushCommandRecent(entry);
+  }, [location.pathname]);
 
   useAppShortcuts({
     onOpenCommandPalette: () => setOpen(true),
@@ -233,8 +177,8 @@ function DesktopShell() {
             </SidebarMenu>
           </SidebarHeader>
           <SidebarContent className="gap-0">
-            {NAV_GROUPS.map((group) => (
-              <SidebarGroup key={group.label} className="py-1.5">
+            {NAV_GROUPS.filter((group) => !group.collapsible).map((group) => (
+              <SidebarGroup key={group.id} className="py-1.5">
                 <SidebarGroupLabel className="text-[11px] font-medium tracking-wider uppercase text-muted-foreground/80">
                   {group.label}
                 </SidebarGroupLabel>
@@ -254,6 +198,27 @@ function DesktopShell() {
                 </SidebarGroupContent>
               </SidebarGroup>
             ))}
+            {navRecent.length > 0 ? (
+              <SidebarGroup className="py-1.5" data-testid="nav-recent">
+                <SidebarGroupLabel className="text-[11px] font-medium tracking-wider uppercase text-muted-foreground/80">
+                  Recent
+                </SidebarGroupLabel>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {navRecent.map((item) => (
+                      <SidebarMenuItem key={item.id}>
+                        <SidebarMenuButton asChild tooltip={`${item.group}: ${item.label}`}>
+                          <NavLink to={item.path}>
+                            <Clock className="size-4 shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                          </NavLink>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    ))}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            ) : null}
             {pinned.length > 0 ? (
               <SidebarGroup className="py-1.5">
                 <SidebarGroupLabel className="text-[11px] font-medium tracking-wider uppercase text-muted-foreground/80">
@@ -279,25 +244,41 @@ function DesktopShell() {
                 </SidebarGroupContent>
               </SidebarGroup>
             ) : null}
-            <SidebarGroup className="py-1.5">
-              <SidebarGroupLabel className="text-[11px] font-medium tracking-wider uppercase text-muted-foreground/80">
-                Explore
-              </SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {DELIGHT.map((item) => (
-                    <SidebarMenuItem key={item.to}>
-                      <SidebarMenuButton asChild tooltip={item.label}>
-                        <NavLink to={item.to}>
-                          <item.icon className="size-4 shrink-0" />
-                          <span>{item.label}</span>
-                        </NavLink>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
+            {NAV_GROUPS.filter((group) => group.collapsible).map((group) => {
+              const activeInGroup = isGroupActive(group, location.pathname);
+              const isOpen = expandedGroups[group.id] ?? (!overseerNav || activeInGroup);
+              return (
+                <SidebarGroup key={group.id} className="py-1" data-testid={`nav-group-${group.id}`}>
+                  <SidebarGroupLabel asChild>
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      className="flex w-full items-center justify-between text-[11px] font-medium tracking-wider uppercase text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={() => setExpandedGroups((prev) => ({ ...prev, [group.id]: !isOpen }))}
+                    >
+                      <span>{group.label}</span>
+                      <ChevronRight className={`size-3.5 transition-transform ${isOpen ? "rotate-90" : ""}`} aria-hidden />
+                    </button>
+                  </SidebarGroupLabel>
+                  {isOpen ? (
+                    <SidebarGroupContent>
+                      <SidebarMenu>
+                        {group.items.map((item) => (
+                          <SidebarMenuItem key={item.to}>
+                            <SidebarMenuButton asChild tooltip={item.label}>
+                              <NavLink to={item.scoped ? withScope(item.to, params) : item.to} end={item.end}>
+                                <item.icon className="size-4 shrink-0" />
+                                <span>{item.label}</span>
+                              </NavLink>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        ))}
+                      </SidebarMenu>
+                    </SidebarGroupContent>
+                  ) : null}
+                </SidebarGroup>
+              );
+            })}
           </SidebarContent>
           <SidebarFooter className="border-t border-sidebar-border/70 pt-2">
             <div className="flex items-center justify-between gap-1 group-data-[collapsible=icon]:flex-col">
@@ -333,13 +314,13 @@ function DesktopShell() {
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      aria-label="Admin token"
+                      aria-label="Admin only: manual sync token"
                       onClick={() => setTokenOpen(true)}
                     >
                       <KeyRound className={`size-3.5 ${hasToken ? "text-primary" : ""}`} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>{hasToken ? "Admin token set" : "Set admin token"}</TooltipContent>
+                  <TooltipContent>{hasToken ? "Admin token set (manual sync only)" : "Admin only: set manual-sync token"}</TooltipContent>
                 </Tooltip>
               </div>
             </div>
@@ -363,7 +344,7 @@ function DesktopShell() {
             <Button
               variant="outline"
               size="sm"
-              className="hidden w-44 justify-start bg-muted/35 text-muted-foreground hover:bg-muted/60 sm:inline-flex lg:w-60"
+              className="hidden w-44 justify-start bg-muted/35 text-muted-foreground hover:bg-muted/60 sm:inline-flex lg:w-48"
               onClick={() => setOpen(true)}
             >
               <Search className="size-3.5" size={14} />
@@ -420,6 +401,7 @@ function DesktopShell() {
               ) : null}
             </div>
             <div className="ml-auto flex items-center gap-1.5">
+              <IdentityChip />
               <LinearCapacityIndicator />
               <NotificationBell />
               <Tooltip>
@@ -474,9 +456,9 @@ function DesktopShell() {
         <Dialog open={tokenOpen} onOpenChange={setTokenOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Admin token</DialogTitle>
+              <DialogTitle>Admin only — manual sync token</DialogTitle>
               <DialogDescription>
-                Stored in this tab only. The site is public on purpose. This token protects manual sync and receipt replay.
+                Separate from write sign-in. Stored in this tab only. This token protects manual sync and receipt replay; ticket writes use the Acting as / Read-only chip in the header.
               </DialogDescription>
             </DialogHeader>
             <Input

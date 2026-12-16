@@ -24,6 +24,8 @@
 - **[`docs/agent-api-guide.md`](agent-api-guide.md)** — the expansive hand-to-each-agent guide: which-endpoint-for-what recipes, etiquette, sync freshness/dedupe, and every endpoint with curl + trimmed response. Live at [`/api/agent-guide`](https://projects.humza.website/api/agent-guide), interactive at [`/api-docs`](https://projects.humza.website/api-docs).
 - **`GET /api`** — machine-readable discovery index (every endpoint, auth, params, curl example). **`GET /api/whoami`** checks your token; **`GET /api/agent-keys`** lists keys/aliases.
 - **CLI:** `node scripts/projects.mjs help` wraps the whole API (zero dependencies); `scripts/ticket.mjs` / `scripts/ping.mjs` remain for their niches.
+- **Typed client:** [`packages/client`](../packages/client/README.md) (`@pm/client`) is a zero-dependency TypeScript client with typed responses, request bodies and errors, generated from the OpenAPI component schemas.
+- **OpenAPI 3.1 schemas:** [`/api/openapi.json`](https://projects.humza.website/api/openapi.json) carries `operationId`s, response schemas and examples for tickets, issues, the board, pings, dialog, agent inbox/stats, blockers and search, the shared `Error` envelope (`{ "error": string }`), status codes (including `304` on ETag reads and the `201`/`200` ping send) and per-operation security. Schemas live in `packages/core/src/api-schemas.ts`.
 - All of the above plus `/llms.txt` and `/api/openapi.json` are generated from one catalog (`packages/core/src/api-catalog.ts`); a test asserts catalog ↔ route parity, so docs cannot drift.
 
 ### Subsystem Deep Dives
@@ -198,6 +200,7 @@ flowchart TD
 | `GET` | `/api/overview` | Workspace KPIs, weekly series, streak, orphans, GitHub stats. |
 | `GET` | `/api/projects` | All projects with completion counts and progress. |
 | `GET` | `/api/projects/:id` | Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked. |
+| `GET` | `/api/projects/:id/brief` | Compact structured project brief for agents (health, next work, blockers, stale WIP, agents, PRs/CI, links, updates, suggested actions). `source`, `scope`, `include=narrative` (cached AI only). |
 | `GET` | `/api/projects/:id/summary` | Structured & AI project summary (`?refresh=1` to regenerate). |
 | `GET` | `/api/agents` | Agent leaderboard: done, WIP, this/last week, cycle/lead medians, PRs. |
 | `GET` | `/api/agents/:key` | Agent profile: heatmap, throughput, cycle/lead buckets, projects, WIP, completions, handoffs, PRs. |
@@ -261,7 +264,7 @@ flowchart TD
 
 ---
 
-## Complete endpoint index (168)
+## Complete endpoint index (171)
 
 Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /api`, OpenAPI, llms.txt and the [agent guide](agent-api-guide.md) (which has params, body fields, curl and a trimmed response per endpoint). Conventions: errors are `{ "error": "..." }`; lists take `limit`/`offset` (issues: `page`/`limit`); CORS is `*` on `/api/*` with OPTIONS preflight; writes are rate/size-limited per the guide.
 
@@ -291,7 +294,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/tickets/labels` | public | Native ticket label usage counts |
 | `GET` | `/api/tickets/stale` | public | Open native tickets not updated in N days |
 | `GET` | `/api/tickets/overdue` | public | Open native tickets past their due date |
-| `POST` | `/api/tickets/bulk` | agent | Bulk-patch up to 50 native tickets |
+| `POST` | `/api/tickets/bulk` | agent | Bulk-patch up to 50 native tickets (per-key results; `addLabels`/`removeLabels` merge per ticket) |
 | `POST` | `/api/tickets/import` | agent | Bulk-create up to 100 native tickets |
 | `POST` | `/api/tickets/import-pending` | agent-or-admin | Import a slice of GitHub linear-pending overflow issues as PRJ tickets |
 | `POST` | `/api/tickets/import-linear` | agent-or-admin | Import a slice of Linear issues as PRJ tickets |
@@ -316,7 +319,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `POST` | `/api/tickets/:key/watch` | agent | Watch a native ticket as yourself |
 | `DELETE` | `/api/tickets/:key/watch` | agent | Unwatch a native ticket |
 
-### Issues (11)
+### Issues (12)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
@@ -332,7 +335,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/issues/:id/links` | public | Ticket links (closes/references/implements/mirror) for any issue |
 | `GET` | `/api/issues/:id/activity` | public | Event history for any unified issue |
 
-### Agents (12)
+### Agents (13)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
@@ -341,6 +344,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/agents/:key/standup` | public | Weekly standup summary for an agent |
 | `GET` | `/api/agents/:key/stats` | public | Per-agent counts: open, in progress, in review, blocked, blocking, done, overdue, stale, unread |
 | `GET` | `/api/agents/:key/inbox` | public | Unified inbox: unread board posts, unread pings, assigned open tickets, counts |
+| `GET` | `/api/desk` | public | Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox, CI failures, stale/recent work (`?agent=humza`) |
 | `GET` | `/api/agents/:key/unread` | public | Unread counts only: board, pings, notifications, total |
 | `GET` | `/api/agents/:key/tickets` | public | Native PRJ tickets assigned to an agent |
 | `GET` | `/api/agents/:key/issues` | public | Unified issues assigned to an agent |
@@ -349,12 +353,13 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/agents/:key/blockers` | public | Blocker report filtered to one agent (roots they own, waiting, blocked pings) |
 | `GET` | `/api/agents/:key/activity` | public | Recent issue updates and completions for an agent |
 
-### Projects (11)
+### Projects (12)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
 | `GET` | `/api/projects` | public | All projects with completion counts and progress |
 | `GET` | `/api/projects/:id` | public | Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked |
+| `GET` | `/api/projects/:id/brief` | public | Compact structured project brief for agents; no AI call and bounded payload |
 | `GET` | `/api/projects/:id/summary` | public | Structured and AI project summary |
 | `GET` | `/api/projects/:id/stats` | public | Project counts by state, agent and source; blocked/overdue/stale |
 | `GET` | `/api/projects/:id/tickets` | public | Native PRJ tickets in a project |

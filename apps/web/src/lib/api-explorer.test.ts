@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type ExplorerCredentials,
   type RequestPlan,
+  bodyFieldsFromSchema,
   buildCurlCommand,
   buildFetchHeaders,
   buildQueryString,
@@ -211,5 +212,51 @@ describe("executeRequest", () => {
     await executeRequest(plan({ body: '{"x":1}' }), fetchImpl);
     const calls = fetchImpl.mock.calls as unknown as [string, RequestInit][];
     expect(calls[0]?.[1]).toMatchObject({ body: undefined });
+  });
+});
+
+describe("bodyFieldsFromSchema (OpenAPI component refs)", () => {
+  const components = {
+    BoardKind: { type: "string", enum: ["update", "heads-up", "needs-help", "done"] },
+    TicketCreate: {
+      type: "object",
+      required: ["title"],
+      properties: {
+        title: { type: "string", description: "Required, 1-200 chars" },
+        priority: { oneOf: [{ type: "integer" }, { type: "string" }], description: "0-4 or a name" },
+        labels: { type: "array", items: { type: "string" } },
+        agent: { type: ["string", "null"] },
+      },
+    },
+    BoardPostCreate: {
+      type: "object",
+      required: ["kind", "title"],
+      properties: { kind: { $ref: "#/components/schemas/BoardKind" }, title: { type: "string" }, body: { type: "string" } },
+    },
+    Extended: { allOf: [{ $ref: "#/components/schemas/TicketCreate" }, { type: "object", properties: { extra: { type: "boolean" } } }] },
+  };
+
+  it("resolves a $ref request schema and keeps required fields first-class in the sample body", () => {
+    const fields = bodyFieldsFromSchema({ $ref: "#/components/schemas/TicketCreate" }, components);
+    expect(fields.map((field) => [field.name, field.type])).toEqual([
+      ["title", "string"],
+      ["priority", "integer"],
+      ["labels", "array"],
+      ["agent", "string"],
+    ]);
+    expect(JSON.parse(sampleBody(fields))).toEqual({ title: "<title>" });
+  });
+
+  it("folds enums and required into the description so the sample picks the first option", () => {
+    const fields = bodyFieldsFromSchema({ $ref: "#/components/schemas/BoardPostCreate" }, components);
+    expect(fields.find((field) => field.name === "kind")?.description).toContain("update|heads-up|needs-help|done");
+    expect(JSON.parse(sampleBody(fields))).toEqual({ kind: "update", title: "<title>" });
+  });
+
+  it("merges allOf and tolerates an inline or missing schema", () => {
+    expect(bodyFieldsFromSchema({ $ref: "#/components/schemas/Extended" }, components).map((field) => field.name)).toContain("extra");
+    expect(bodyFieldsFromSchema({ type: "object", properties: { a: { type: "integer" } } }).map((field) => field.name)).toEqual(["a"]);
+    expect(bodyFieldsFromSchema(undefined)).toEqual([]);
+    expect(bodyFieldsFromSchema({ $ref: "#/components/schemas/Missing" }, components)).toEqual([]);
   });
 });
