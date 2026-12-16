@@ -680,7 +680,9 @@ export async function projectBrief(
   const projectId = String(project.id);
   const projectName = text(project.name);
   const DAY_MS = 86_400_000;
-  const nowMs = now.getTime();
+  // Stable within a London day so identical data produces an identical ETag.
+  const stableNow = new Date(`${calendarDay(now, DEFAULT_TIME_ZONE)}T00:00:00.000Z`);
+  const nowMs = stableNow.getTime();
 
   const narrativeQuery = options.includeNarrative
     ? sql`SELECT body, model, created_at FROM ai_cache
@@ -737,7 +739,7 @@ export async function projectBrief(
            )
          ORDER BY i.updated_at DESC NULLS LAST LIMIT 20`,
       narrativeQuery,
-      blockersReport(sql, { agent: null, project: projectId }, now),
+      blockersReport(sql, { agent: null, project: projectId }, stableNow),
     ]);
 
   const rows = issueRows.map((row) => ({
@@ -759,7 +761,7 @@ export async function projectBrief(
     health: text(row.health),
     createdAt: text(row.created_at),
   }));
-  const health = projectHealth(projectInput, rows.map((row) => row.insight), updateSummaries, now);
+  const health = projectHealth(projectInput, rows.map((row) => row.insight), updateSummaries, stableNow);
 
   const isReview = (issue: InsightIssue) => /review/i.test(issue.stateName ?? "");
   const touchedAt = (issue: InsightIssue) =>
@@ -786,7 +788,7 @@ export async function projectBrief(
     });
   const completedLast7 = completedInWindow(7).length;
   const completedLast28 = completedInWindow(28).length;
-  const today = now.toISOString().slice(0, 10);
+  const today = stableNow.toISOString().slice(0, 10);
 
   const workKey = (row: (typeof rows)[number]) => ({
     identifier: row.item.key,
@@ -924,7 +926,7 @@ export async function projectBrief(
     createdAt: text(row.created_at),
   }));
 
-  const eta = projectEta(openRows.length, completedLast28, now);
+  const eta = projectEta(openRows.length, completedLast28, stableNow);
   const suggestedNextActions = suggestProjectNextActions({
     open: openRows.length,
     blocked: openRows.filter((row) => row.item.blocked).length,
@@ -948,7 +950,6 @@ export async function projectBrief(
   const narrativeRow = narrativeRows[0] as Record<string, unknown> | undefined;
 
   return {
-    generatedAt: now.toISOString(),
     lastSyncAt: blockers.lastSyncAt,
     filters: { source: filter.source, scope: filter.scope },
     project: {

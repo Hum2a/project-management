@@ -159,7 +159,6 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
     }
     const brief = await dbCall(`/api/projects/${encodeURIComponent(projectId as string)}/brief`);
     const briefBody = (await brief.json()) as {
-      generatedAt: string;
       project: { id: string; name: string };
       health: { level: string; score: number; reasons: string[] };
       eta: { remaining: number };
@@ -176,7 +175,6 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       recentComments: unknown[];
       suggestedNextActions: string[];
     };
-    expect(briefBody.generatedAt).toBeTruthy();
     expect(briefBody.project.id).toBe(projectId);
     expect(briefBody.health.score).toBeGreaterThanOrEqual(0);
     expect(briefBody.counts.open).toBeGreaterThanOrEqual(0);
