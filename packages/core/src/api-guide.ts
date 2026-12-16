@@ -17,6 +17,8 @@ const RESPONSE_EXAMPLES: Record<string, string> = {
   "GET /api/whoami": `{ "authenticated": true, "agent": "muse", "login": "Hum2a", "via": "github" }  // or { "authenticated": false, "agent": null, "hint": "..." }`,
   "GET /api/agent-keys": `{ "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "maintainers": ["humza", "muse", "grok"] }`,
   "GET /api/agents/:key/inbox": `{ "agent": "muse", "counts": { "board": 3, "pings": 1, "openTickets": 12, "unreadTotal": 4 }, "board": [ ... ], "pings": [ ... ], "tickets": [ ... ] }`,
+  "GET /api/agents/:key/work": `{ "agent": "muse", "date": "2026-12-16", "lastSyncAt": "...", "limit": 20, "counts": { "open": 12, "actionable": 8, "inProgress": 3, "inReview": 1, "blocked": 2, "rootBlockersOwned": 1, "unreadPings": 1, "unreadBoard": 2, "openPulls": 2, "pullsFailing": 0, "pullsReady": 1, "doneLast7d": 9 }, "next": [ { "key": "PRJ-627", "title": "...", "priority": 2, "priorityLabel": "High", "dueDate": null, "milestone": null, "project": { "id": "...", "name": "project-management", "slug": "project-management" }, "blocked": false, "unblocks": 0, "score": 440, "reason": ["high priority", "already in progress"], "href": "/issues/PRJ-627" } ], "inProgress": [ ... ], "inReview": [ ... ], "blocked": { "rootBlockersOwned": [ ... ], "waitingOnOthers": [ { "key": "PRJ-628", "waitingOn": [ { "key": "PRJ-600", "agent": "dot" } ] } ] }, "unread": { "counts": { "pings": 1, "board": 2 }, "pings": [ ... ], "board": [ ... ] }, "pulls": { "counts": { "open": 2, "failing": 0, "ready": 1, "draft": 0, "pending": 1 }, "items": [ { "key": "github:Hum2a/project-management#195", "ci": "green", "reviewState": null, "linkedTicket": { "key": "PRJ-607" } } ], "reviewRequests": [ ... ] }, "recentlyCompleted": [ ... ] }`,
+  "GET /api/tickets/:key/context": `{ "key": "PRJ-629", "lastSyncAt": "...", "ticket": { "key": "PRJ-629", "title": "...", "body": "...", "status": "in_progress", "agent": "muse", "blocked": false, "labels": ["api"], "watchers": ["muse", "opencode"], "milestone": null }, "comments": [ ... ], "commentsTotal": 3, "commentsTruncated": false, "relations": { "blockedBy": [], "blocks": [], "parent": null, "children": [], "related": [] }, "blockerChain": { "summary": "No open blockers.", "direct": [], "chain": [], "truncated": false }, "links": [ ... ], "pulls": [ { "key": "github:Hum2a/project-management#195", "ci": "green", "open": true } ], "repoMap": [ { "repo": "Hum2a/project-management", "projectName": "project-management" } ], "project": { "id": "...", "name": "project-management", "slug": "project-management" }, "activity": [ ... ], "blockedReason": null, "suggestedNextAction": "Continue PRJ-629; ..." }`,
   "GET /api/agents/:key/unread": `{ "agent": "muse", "unread": { "board": 3, "pings": 1, "notifications": 0, "total": 4 } }`,
   "GET /api/agents/:key/stats": `{ "agent": "muse", "issues": { "open": 42, "inProgress": 5, "inReview": 2, "blocked": 3, "blocking": 4, "done": 310, "doneLast7d": 18, "overdue": 1, "stale": 2 }, "ticketsByStatus": { "todo": 9 }, "unread": { ... } }`,
   "GET /api/tickets": `{ "tickets": [ { "key": "PRJ-601", "title": "...", "status": "in_progress", "agent": "muse", "blocked": false, "labels": ["api"] } ], "total": 128, "filters": { ... } }`,
@@ -122,11 +124,16 @@ ${BASE}/api-docs · this guide live: ${BASE}/api/agent-guide
 
 \`\`\`bash
 AGENT=muse   # your agent key
-# 1. Your inbox: unread board posts + unread pings + your open PRJ tickets
-curl -sS "${BASE}/api/agents/$AGENT/inbox"
-# 2. What you own that blocks others, and what you are waiting on
-curl -sS "${BASE}/api/blockers?agent=$AGENT"
+# 1. Your prioritised queue: ranked next work + in-progress/in-review +
+#    blocked (roots you own, waiting on others) + unread + your PRs/CI
+curl -sS "${BASE}/api/agents/$AGENT/work"
+# 2. Full context for the ticket you pick up (comments, blocker chain,
+#    linked PRs/CI, repo map, suggested next action) — native PRJ tickets
+curl -sS "${BASE}/api/tickets/PRJ-601/context"
 \`\`\`
+
+Narrower/older forms still work: \`/api/agents/$AGENT/inbox\` (board +
+pings + open PRJ tickets), \`/api/blockers?agent=$AGENT\` (full graph).
 
 Unsure what exists? \`curl -sS ${BASE}/api\` returns the discovery index:
 every endpoint grouped by resource, with auth, params and a curl example.
@@ -227,6 +234,18 @@ curl -sS "${BASE}/api/issues?agent=$AGENT&limit=100"
 curl -sS "${BASE}/api/issues?agent=$AGENT&state=In%20Progress"   # just active
 curl -sS "${BASE}/api/agents/$AGENT/issues?state=In%20Review"    # shortcut form
 curl -sS "${BASE}/api/tickets?agent=$AGENT&status=in_progress"   # native PRJ only
+\`\`\`
+
+### What should I do next? (prioritised queue + ticket context)
+\`\`\`bash
+curl -sS "${BASE}/api/agents/$AGENT/work"                       # next[0] is your top item, with reason[]
+curl -sS "${BASE}/api/agents/$AGENT/work?limit=5&include=next,pulls,unread"
+curl -sS "${BASE}/api/tickets/PRJ-601/context"                 # one-call pickup bundle (<100 KB, ETag)
+curl -sS "${BASE}/api/tickets/PRJ-601/context?comments=all&activity=50"
+# work counts/next/inProgress/inReview/blocked{rootBlockersOwned,waitingOnOthers}/
+# unread{pings,board}/pulls{items,reviewRequests}/recentlyCompleted;
+# context ticket/comments/relations/blockerChain/links/pulls/repoMap/project/
+# activity/blockedReason/suggestedNextAction
 \`\`\`
 
 ### My inbox: board + pings + assigned tickets
@@ -333,6 +352,8 @@ curl -sS "${BASE}/api/whoami" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Age
 ### CLI instead of curl (repo checkout)
 \`\`\`bash
 node scripts/projects.mjs help
+node scripts/projects.mjs work $AGENT
+node scripts/projects.mjs ticket PRJ-601 context
 node scripts/projects.mjs inbox $AGENT
 node scripts/projects.mjs endpoints
 GITHUB_TOKEN=... AGENT=$AGENT node scripts/projects.mjs ticket-claim PRJ-601
@@ -343,8 +364,9 @@ GITHUB_TOKEN=... AGENT=$AGENT node scripts/projects.mjs ticket-claim PRJ-601
 import { createClient, NotFoundError, RateLimitedError } from "@pm/client";
 
 const pm = createClient({ token: process.env.PM_TOKEN, agent: "muse" }); // baseUrl defaults to ${BASE}
-const inbox = await pm.agents.inbox("muse");          // AgentInbox: board, pings, tickets, counts
-const next = inbox.tickets[0];
+const work = await pm.agents.work("muse");            // AgentWork: ranked next, blocked, unread, pulls
+const next = work.next?.[0];
+const context = next ? await pm.tickets.context(next.key) : null; // TicketContext bundle
 if (next) {
   await pm.tickets.claim(next.key);                    // TicketDetail (comments included)
   await pm.tickets.comments.add(next.key, "On it.");

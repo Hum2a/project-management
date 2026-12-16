@@ -1132,6 +1132,241 @@ export type ProjectBrief = {
   } | null;
 };
 
+export type WorkItem = {
+  id: string;
+  key: string;
+  identifier: string | null;
+  displayId: string | null;
+  sourceKind: string;
+  kind: string;
+  title: string | null;
+  stateName: string | null;
+  stateType: string | null;
+  /** Native PRJ status when applicable */
+  status: string | null;
+  priority: number | null;
+  priorityLabel: string;
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agentKey: string | null;
+  project: {
+    id: string;
+    name: string | null;
+    slug: string | null;
+  } | null;
+  milestone: {
+    id: string;
+    name: string | null;
+    targetDate: string | null;
+  } | null;
+  dueDate: string | null;
+  blocked: boolean;
+  /** Open tickets this item blocks */
+  unblocks: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+  completedAt: string | null;
+  url: string | null;
+  href: string;
+  /** Ranking score; higher is sooner */
+  score: number;
+  /** Why this ranks here */
+  reason: string[];
+};
+
+export type WaitingWorkItem = WorkItem & {
+  waitingOn: Array<{
+    key: string;
+    agent: string | null;
+    title: string | null;
+  }>;
+};
+
+export type WorkPull = {
+  id: string;
+  key: string;
+  identifier: string | null;
+  displayId: string | null;
+  title: string | null;
+  repo: string | null;
+  url: string | null;
+  href: string;
+  draft: boolean;
+  ciStatus: string | null;
+  ci: "green" | "failing" | "pending" | "unknown";
+  reviewState: string | null;
+  agentKey: string | null;
+  author: string | null;
+  headBranch: string | null;
+  projectName: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  linkedTicket: {
+    key: string;
+    title: string | null;
+    href: string;
+  } | null;
+};
+
+export type WorkPing = {
+  id: string;
+  from: string | null;
+  kind: string | null;
+  priority: string | null;
+  message: string | null;
+  ticket: string | null;
+  createdAt: string | null;
+  href: string;
+};
+
+/** Sections named by `include=` are present; counts always is. No wall-clock timestamp, so ETags are stable intra-day. */
+export type AgentWork = {
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agent: string;
+  /** London calendar day the ranking is anchored to */
+  date: string;
+  lastSyncAt: string | null;
+  /** Per-section cap */
+  limit: number;
+  counts: {
+    open: number;
+    actionable: number;
+    inProgress: number;
+    inReview: number;
+    blocked: number;
+    rootBlockersOwned: number;
+    unreadPings: number;
+    unreadBoard: number;
+    openPulls: number;
+    pullsFailing: number;
+    pullsReady: number;
+    doneLast7d: number;
+  };
+  /** Ranked actionable work; start at the top */
+  next?: WorkItem[];
+  inProgress?: WorkItem[];
+  inReview?: WorkItem[];
+  blocked?: {
+    rootBlockersOwned: WorkItem[];
+    waitingOnOthers: WaitingWorkItem[];
+  };
+  unread?: {
+    counts: {
+      pings: number;
+      board: number;
+    };
+    pings: WorkPing[];
+    board: Array<{
+      id: string;
+      author: string | null;
+      kind: string | null;
+      title: string | null;
+      body: string | null;
+      links: string[];
+      createdAt: string | null;
+      href: string;
+    }>;
+  };
+  pulls?: {
+    counts: {
+      open: number;
+      failing: number;
+      ready: number;
+      draft: number;
+      pending: number;
+    };
+    items: WorkPull[];
+    /** Unread review-request pings (no requested-reviewer data is synced) */
+    reviewRequests: WorkPing[];
+  };
+  recentlyCompleted?: WorkItem[];
+};
+
+export type ContextRef = TicketRef & {
+  /** False when completed or canceled */
+  open: boolean;
+};
+
+export type ContextTicket = Ticket & {
+  bodyTruncated: boolean;
+  milestone: {
+    id: string;
+    name: string | null;
+    targetDate: string | null;
+  } | null;
+};
+
+export type ContextPull = WorkPull & {
+  stateName: string | null;
+  mergedAt: string | null;
+  open: boolean;
+};
+
+export type TicketContext = {
+  key: string;
+  lastSyncAt: string | null;
+  ticket: ContextTicket;
+  comments: Array<TicketComment & {
+    truncated: boolean;
+  }>;
+  commentsTotal: number;
+  commentsTruncated: boolean;
+  relations: {
+    blockedBy: ContextRef[];
+    blocks: ContextRef[];
+    parent: ContextRef | null;
+    children: ContextRef[];
+    related: ContextRef[];
+    duplicateOf: ContextRef | null;
+    duplicates: ContextRef[];
+  };
+  blockerChain: {
+    summary: string;
+    direct: ContextRef[];
+    chain: Array<{
+      id: string;
+      key: string;
+      title: string | null;
+      agent: string | null;
+      stateName: string | null;
+      stateType: string | null;
+      open: boolean;
+      depth: number;
+    }>;
+    truncated: boolean;
+  };
+  links: TicketLink[];
+  pulls: ContextPull[];
+  repoMap: Array<{
+    repo: string | null;
+    projectId: string | null;
+    projectName: string | null;
+    projectSlug: string | null;
+  }>;
+  project: {
+    id: string;
+    name: string | null;
+    slug: string | null;
+    description?: string | null;
+    state?: string | null;
+    progress?: number | null;
+    startDate?: string | null;
+    targetDate?: string | null;
+    archivedAt?: string | null;
+    updatedAt?: string | null;
+    url?: string | null;
+  } | null;
+  activity: Array<{
+    id: string;
+    type: string;
+    actorAgent: string | null;
+    source: string | null;
+    occurredAt: string | null;
+    payload: Record<string, unknown>;
+  }>;
+  blockedReason: string | null;
+  suggestedNextAction: string;
+};
+
 export type SearchResult = {
   mode: "fulltext" | "prefix" | "empty";
   issues: Array<{
@@ -1424,6 +1659,15 @@ export interface SchemaMap {
   ProjectList: ProjectList;
   BriefIssue: BriefIssue;
   ProjectBrief: ProjectBrief;
+  WorkItem: WorkItem;
+  WaitingWorkItem: WaitingWorkItem;
+  WorkPull: WorkPull;
+  WorkPing: WorkPing;
+  AgentWork: AgentWork;
+  ContextRef: ContextRef;
+  ContextTicket: ContextTicket;
+  ContextPull: ContextPull;
+  TicketContext: TicketContext;
   SearchResult: SearchResult;
   SearchAllResult: SearchAllResult;
   AskResult: AskResult;
