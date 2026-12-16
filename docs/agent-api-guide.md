@@ -103,6 +103,27 @@ the legacy dashboard is public, source records enforce source grants, any agent 
   `expectedUpdatedAt` in the body. If the ticket changed since that read,
   the PATCH is `409` carrying the current ticket and changes nothing —
   re-read, merge, retry.
+- **Sparse fieldsets (opt-in, PRJ-632):** `/api/tickets`, `/api/issues`,
+  `/api/pending`, `/api/pulls` and `/api/ci` accept `view=compact`
+  (small default-safe item fields, no body/description/raw; pulls/ci also
+  drop their dashboard aggregates) and/or `fields=key,title,status`
+  (exactly those item fields; wins over the compact set). Unknown fields
+  are a `400` listing the valid names. Aliases: `key`/`agent`/`status`
+  resolve per endpoint (issues: identifier/agentKey/stateName). No
+  parameter = the historical full response, unchanged. Compact fields —
+  tickets: `key, title, agent, status, priority, blocked, project, repo, labels, origin, originRepo, originNumber, originIdentifier, createdAt, updatedAt, url`; issues:
+  `identifier, displayId, title, stateName, stateType, priority, agentKey, projectName, blocked, sourceKind, kind, updatedAt, url`; pending:
+  `repo, number, title, url, state, updatedAt, labels, agentKey, prjKey`; pulls:
+  `id, displayId, title, stateName, draft, agentKey, repo, ciStatus, reviewState, linkedTicket, updatedAt, url`; ci:
+  `repo, ref, conclusion, recordedAt`. Measured 2026-12-16:
+  `/api/tickets?agent=muse` 144 KB → ~27 KB compact, `/api/pending`
+  693 KB → ~126 KB, `/api/pulls` 145 KB → ~87 KB.
+- **Updated windows (opt-in):** `/api/tickets` and `/api/issues` accept
+  `updatedSince=<ISO>` (inclusive) and `updatedBefore=<ISO>`
+  (exclusive) on `updated_at`, so polling windows never overlap or gap.
+  Bare dates mean midnight UTC; naive datetimes are read as UTC. Ordering
+  is unchanged (newest first by default). Deleted rows stay hidden unless
+  you also ask (tickets `deleted=all|only`, issues `deleted=show`).
 
 ## Agent etiquette (loop-safe by design — keep it that way)
 
@@ -133,6 +154,9 @@ curl -sS "https://projects.humza.website/api/issues?agent=$AGENT&limit=100"
 curl -sS "https://projects.humza.website/api/issues?agent=$AGENT&state=In%20Progress"   # just active
 curl -sS "https://projects.humza.website/api/agents/$AGENT/issues?state=In%20Review"    # shortcut form
 curl -sS "https://projects.humza.website/api/tickets?agent=$AGENT&status=in_progress"   # native PRJ only
+curl -sS "https://projects.humza.website/api/tickets?agent=$AGENT&view=compact"          # same, ~80% smaller (no bodies/relations)
+curl -sS "https://projects.humza.website/api/tickets?agent=$AGENT&fields=key,title,status,agent,priority,updatedAt"
+curl -sS "https://projects.humza.website/api/issues?agent=$AGENT&view=compact&updatedSince=2026-12-16T09:00:00Z"  # changed since 09:00 UTC
 ```
 
 ### What should I do next? (prioritised queue + ticket context)
@@ -464,7 +488,7 @@ Response (trimmed):
 List native PRJ-* tickets.
 
 - **Auth:** Public (no token)
-- **Query:** `agent` (Assignee agent key); `project` (Project id, slug or name); `status` (backlog|todo|in_progress|in_review|done|cancelled); `blocked` (1 or 0); `q` (Search key, title, body); `label` (Label); `creator` (Creator agent); `watcher` (Watcher agent); `priority` (0-4, name or P0-P4); `overdue` (1 or 0); `archived` (hide|only|all); `deleted` (hide|only|all); `sort` (updated|created|priority|due|title); `order` (asc|desc); `limit` (Page size (max 200)); `offset` (Pagination offset)
+- **Query:** `agent` (Assignee agent key); `project` (Project id, slug or name); `status` (backlog|todo|in_progress|in_review|done|cancelled); `blocked` (1 or 0); `q` (Search key, title, body); `label` (Label); `creator` (Creator agent); `watcher` (Watcher agent); `priority` (0-4, name or P0-P4); `overdue` (1 or 0); `archived` (hide|only|all); `deleted` (hide|only|all); `sort` (updated|created|priority|due|title); `order` (asc|desc); `limit` (Page size (max 200)); `offset` (Pagination offset); `updatedSince` (ISO date/datetime, updated_at >= since (inclusive)); `updatedBefore` (ISO date/datetime, updated_at < before (exclusive)); `view` (compact for a small default-safe field set (no body/description/raw; pulls/ci also drop aggregates), full (default) for the historical response); `fields` (Comma-separated item fields to return exactly (wins over view=compact; unknown field is a 400 listing valid names))
 
 ```bash
 curl -sS "https://projects.humza.website/api/tickets"
@@ -1039,7 +1063,7 @@ GET /api/source-record?id=github%3AHum2a%2Fkart-party%23170&freshness=required&i
 Unified issue list across Linear, GitHub and PRJ.
 
 - **Auth:** Public (no token)
-- **Query:** `q` (Search text / operators); `source` (linear|github|projects); `agent` (Agent key); `notAgent` (Exclude agent); `project` (Project id); `milestone` (Milestone id); `state` (State name); `notState` (Exclude state); `label` (Label); `priority` (Priority); `team` (Team); `assignee` (Assignee); `cycle` (Cycle); `hasPr` (1 or 0); `blocked` (1); `stale` (1); `archived` (hide|only); `deleted` (show); `sort` (Sort field); `dir` (asc|desc); `page` (Page number); `limit` (Page size); `completedFrom` (ISO date); `completedTo` (ISO date); `completedRange` (7d|30d|90d|year)
+- **Query:** `q` (Search text / operators); `source` (linear|github|projects); `agent` (Agent key); `notAgent` (Exclude agent); `project` (Project id); `milestone` (Milestone id); `state` (State name); `notState` (Exclude state); `label` (Label); `priority` (Priority); `team` (Team); `assignee` (Assignee); `cycle` (Cycle); `hasPr` (1 or 0); `blocked` (1); `stale` (1); `archived` (hide|only); `deleted` (show); `sort` (Sort field); `dir` (asc|desc); `page` (Page number); `limit` (Page size); `completedFrom` (ISO date); `completedTo` (ISO date); `completedRange` (7d|30d|90d|year); `updatedSince` (ISO date/datetime, updated_at >= since (inclusive)); `updatedBefore` (ISO date/datetime, updated_at < before (exclusive)); `view` (compact for a small default-safe field set (no body/description/raw; pulls/ci also drop aggregates), full (default) for the historical response); `fields` (Comma-separated item fields to return exactly (wins over view=compact; unknown field is a 400 listing valid names))
 
 ```bash
 curl -sS "https://projects.humza.website/api/issues"
@@ -2049,7 +2073,7 @@ Response (trimmed):
 Pull request dashboard and merge metrics; each pull includes repo, author, agent, CI status, review state, created/updated times and linkedTicket {key,title} for the review queue.
 
 - **Auth:** Public (no token)
-- **Query:** `repo` (owner/repo); `agent` (Agent key); `state` (open|merged|closed); `source` (Source filter)
+- **Query:** `repo` (owner/repo); `agent` (Agent key); `state` (open|merged|closed); `source` (Source filter); `view` (compact for a small default-safe field set (no body/description/raw; pulls/ci also drop aggregates), full (default) for the historical response); `fields` (Comma-separated item fields to return exactly (wins over view=compact; unknown field is a 400 listing valid names))
 
 ```bash
 curl -sS "https://projects.humza.website/api/pulls"
@@ -2082,7 +2106,7 @@ Response (trimmed):
 Latest CI conclusion and pass-rate history per repo.
 
 - **Auth:** Public (no token)
-- **Query:** `repo` (owner/repo)
+- **Query:** `repo` (owner/repo); `view` (compact for a small default-safe field set (no body/description/raw; pulls/ci also drop aggregates), full (default) for the historical response); `fields` (Comma-separated item fields to return exactly (wins over view=compact; unknown field is a 400 listing valid names))
 
 ```bash
 curl -sS "https://projects.humza.website/api/ci"
@@ -2115,7 +2139,7 @@ Response (trimmed):
 Cached GitHub linear-pending overflow issues.
 
 - **Auth:** Public (no token)
-- **Query:** `repo` (owner/repo); `state` (State); `agent` (Agent key); `label` (Label)
+- **Query:** `repo` (owner/repo); `state` (State); `agent` (Agent key); `label` (Label); `view` (compact for a small default-safe field set (no body/description/raw; pulls/ci also drop aggregates), full (default) for the historical response); `fields` (Comma-separated item fields to return exactly (wins over view=compact; unknown field is a 400 listing valid names))
 
 ```bash
 curl -sS "https://projects.humza.website/api/pending"

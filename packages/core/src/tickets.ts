@@ -1,4 +1,5 @@
 import { boardAgentKey } from "./board.ts";
+import { parseUpdatedRange } from "./fieldsets.ts";
 import { parseExpectedUpdatedAt } from "./idempotency.ts";
 import { priorityLabel, priorityNumber } from "./issue-query.ts";
 
@@ -169,6 +170,10 @@ export interface TicketListQuery {
   overdue: boolean | null;
   archived: TicketVisibility;
   deleted: TicketVisibility;
+  /** ISO instant; `updated_at >= updatedSince` (PRJ-632). Optional for older callers. */
+  updatedSince?: string | null;
+  /** ISO instant; `updated_at < updatedBefore` (exclusive). */
+  updatedBefore?: string | null;
   sort: TicketSort;
   order: "asc" | "desc";
   limit: number;
@@ -690,6 +695,8 @@ export function parseTicketListQuery(
     overdue?: string | null;
     archived?: string | null;
     deleted?: string | null;
+    updatedSince?: string | null;
+    updatedBefore?: string | null;
     sort?: string | null;
     order?: string | null;
     limit?: string | null;
@@ -738,6 +745,8 @@ export function parseTicketListQuery(
   if (!archived.ok) return archived;
   const deleted = parseVisibility(input.deleted, "deleted");
   if (!deleted.ok) return deleted;
+  const updated = parseUpdatedRange(input);
+  if (!updated.ok) return updated;
   let sort: TicketSort = "updated";
   const sortRaw = input.sort?.trim().toLowerCase() ?? "";
   if (sortRaw) {
@@ -768,7 +777,9 @@ export function parseTicketListQuery(
     ok: true,
     value: {
       agent, project, status, blocked: blocked.value, q, label, creator, watcher, priority,
-      overdue: overdue.value, archived: archived.value, deleted: deleted.value, sort, order, limit, offset,
+      overdue: overdue.value, archived: archived.value, deleted: deleted.value,
+      updatedSince: updated.value.updatedSince, updatedBefore: updated.value.updatedBefore,
+      sort, order, limit, offset,
     },
   };
 }

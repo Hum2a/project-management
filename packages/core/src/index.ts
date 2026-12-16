@@ -20,6 +20,19 @@ export {
 } from "./agents.ts";
 export type { StateChangePoint } from "./agents.ts";
 export { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
+export {
+  CI_FIELDSET,
+  ISSUE_FIELDSET,
+  PENDING_FIELDSET,
+  PULL_FIELDSET,
+  TICKET_FIELDSET,
+  applyFieldset,
+  fieldsetEcho,
+  matchesUpdatedRange,
+  parseFieldset,
+  parseUpdatedRange,
+} from "./fieldsets.ts";
+export type { FieldsetResult, FieldsetSpec, ParsedFieldset, UpdatedRange, UpdatedRangeResult } from "./fieldsets.ts";
 export { describeEvent } from "./timeline.ts";
 export { agentSpecialisation, agentWorkload, agentStreaks, agingWip, allProjectHealth, burndownSeries, compareAgents, cycleAnalytics, completionHeatmap, effortByAgent, handoffMatrix, handoffsBetween, labelAnalytics, leaderboard, milestoneTimeline, monteCarloForecast, londonHourOf, londonMidnight, medianOf, percentileOf, periodSummary, projectHealth, reworkByAgent, scopeChange, periodRange, ts, weeklyThroughput } from "./insights.ts";
 export type {

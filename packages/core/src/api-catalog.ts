@@ -121,6 +121,15 @@ function e(
 }
 
 const PAGE = ["limit=Page size (default 50, max 200)", "offset=Pagination offset"];
+// PRJ-632 sparse fieldsets on the big list endpoints.
+const FIELDSET = [
+  "view=compact for a small default-safe field set (no body/description/raw; pulls/ci also drop aggregates), full (default) for the historical response",
+  "fields=Comma-separated item fields to return exactly (wins over view=compact; unknown field is a 400 listing valid names)",
+];
+const UPDATED_WINDOW = [
+  "updatedSince=ISO date/datetime, updated_at >= since (inclusive)",
+  "updatedBefore=ISO date/datetime, updated_at < before (exclusive)",
+];
 const IDEMPOTENCY = [
   "header:Idempotency-Key=Optional client key (<=200 chars): retrying the same key + body within 24h replays the original response (Idempotency-Replayed: true) instead of duplicating; same key with a different body is 409",
 ];
@@ -152,6 +161,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "blocked=1 or 0", "q=Search key, title, body", "label=Label", "creator=Creator agent", "watcher=Watcher agent",
     "priority=0-4, name or P0-P4", "overdue=1 or 0", "archived=hide|only|all", "deleted=hide|only|all",
     "sort=updated|created|priority|due|title", "order=asc|desc", "limit=Page size (max 200)", "offset=Pagination offset",
+    ...UPDATED_WINDOW, ...FIELDSET,
   ]),
   e("POST", "/api/tickets", "Tickets", "Create a native PRJ-* ticket (only title required; Idempotency-Key supported)", "agent", IDEMPOTENCY, [
     "title:string:Required, <=200 chars", "body:string:Markdown <=20,000 chars", "agent:string:Assignee (defaults to caller)",
@@ -210,6 +220,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "priority=Priority", "team=Team", "assignee=Assignee", "cycle=Cycle", "hasPr=1 or 0", "blocked=1", "stale=1",
     "archived=hide|only", "deleted=show", "sort=Sort field", "dir=asc|desc", "page=Page number", "limit=Page size",
     "completedFrom=ISO date", "completedTo=ISO date", "completedRange=7d|30d|90d|year",
+    ...UPDATED_WINDOW, ...FIELDSET,
   ]),
   e("GET", "/api/issues.csv", "Issues", "Export filtered unified issues as CSV"),
   e("GET", "/api/issues/stats", "Issues", "Unified issue totals by source, state, agent and project"),
@@ -300,11 +311,11 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   // ---- Blockers, PRs, CI, pending, repos ----------------------------------
   e("GET", "/api/blockers", "Operations", "Open blocker graph: root blockers, waiting tickets, blocked pings", "public", ["agent=Agent key", "project=Project id"]),
   e("GET", "/api/blockers/stats", "Operations", "Blocker counts by agent and project"),
-  e("GET", "/api/pulls", "Operations", "Pull request dashboard and merge metrics; each pull includes repo, author, agent, CI status, review state, created/updated times and linkedTicket {key,title} for the review queue", "public", ["repo=owner/repo", "agent=Agent key", "state=open|merged|closed", "source=Source filter"]),
+  e("GET", "/api/pulls", "Operations", "Pull request dashboard and merge metrics; each pull includes repo, author, agent, CI status, review state, created/updated times and linkedTicket {key,title} for the review queue", "public", ["repo=owner/repo", "agent=Agent key", "state=open|merged|closed", "source=Source filter", ...FIELDSET]),
   e("GET", "/api/pulls/stats", "Operations", "PR totals by state, repo and agent"),
-  e("GET", "/api/ci", "Operations", "Latest CI conclusion and pass-rate history per repo", "public", ["repo=owner/repo"]),
+  e("GET", "/api/ci", "Operations", "Latest CI conclusion and pass-rate history per repo", "public", ["repo=owner/repo", ...FIELDSET]),
   e("GET", "/api/ci/stats", "Operations", "CI conclusion counts by repo"),
-  e("GET", "/api/pending", "Operations", "Cached GitHub linear-pending overflow issues", "public", ["repo=owner/repo", "state=State", "agent=Agent key", "label=Label"]),
+  e("GET", "/api/pending", "Operations", "Cached GitHub linear-pending overflow issues", "public", ["repo=owner/repo", "state=State", "agent=Agent key", "label=Label", ...FIELDSET]),
   e("GET", "/api/repos", "Operations", "Every repo seen in issues/PRs with counts and project mapping"),
   e("GET", "/api/repos/:owner/:repo/stats", "Operations", "One repo: issue/PR counts by state and agent, CI, project mapping"),
   e("GET", "/api/repos/:owner/:repo/issues", "Operations", "Issues for one repo", "public", ["state=State name", "agent=Agent key", "limit=Page size", "page=Page number"]),

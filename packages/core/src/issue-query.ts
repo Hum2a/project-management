@@ -102,6 +102,10 @@ export interface IssueListQuery {
   completedFrom?: string;
   completedTo?: string;
   completedRange?: string;
+  /** ISO instant (normalised by parseUpdatedRange at the route); inclusive. */
+  updatedSince?: string;
+  /** ISO instant; exclusive. */
+  updatedBefore?: string;
   sort?: string;
   dir?: string;
   page?: string;
@@ -295,6 +299,12 @@ export function issueFilterSql(query: IssueListQuery): IssueFilterSql {
   if (bounds.to) where.push(`i.created_at < ${bind(bounds.to)}::timestamptz`);
   if (query.completedFrom && /^\d{4}-\d{2}-\d{2}/.test(query.completedFrom)) where.push(`i.completed_at >= ${bind(query.completedFrom)}::timestamptz`);
   if (query.completedTo && /^\d{4}-\d{2}-\d{2}/.test(query.completedTo)) where.push(`i.completed_at < ${bind(query.completedTo)}::timestamptz`);
+  // PRJ-632 updated window: since inclusive, before exclusive. The route
+  // validates/normalises and 400s on garbage; the shape guard here keeps
+  // direct callers (CSV export, agent/project shortcuts) safe. Deleted rows
+  // stay hidden unless deleted=show, exactly as without the window.
+  if (query.updatedSince && /^\d{4}-\d{2}-\d{2}/.test(query.updatedSince)) where.push(`i.updated_at >= ${bind(query.updatedSince)}::timestamptz`);
+  if (query.updatedBefore && /^\d{4}-\d{2}-\d{2}/.test(query.updatedBefore)) where.push(`i.updated_at < ${bind(query.updatedBefore)}::timestamptz`);
   if (query.completedRange && ["7d", "30d", "90d", "year"].includes(query.completedRange)) {
     const completedBounds = resolveScope({ range: query.completedRange, timeZone: query.tz });
     if (completedBounds.from) where.push(`i.completed_at >= ${bind(completedBounds.from)}::timestamptz`);
