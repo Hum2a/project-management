@@ -141,7 +141,7 @@ export async function control(db: pg.PoolClient, auth: Auth, actor: Actor, compa
       task = field(task);
       const distinct = new Set<string>();
       for (const grant of grants) {
-        if (!grant || !["read","write","queue","propose","source","export"].includes(grant.action)) throw new Denied(400);
+        if (!grant || !["read","write","queue","propose","source","export","files","digest"].includes(grant.action)) throw new Denied(400);
         if (distinct.has(grant.space + ":" + grant.action)) throw new Denied(400);
         distinct.add(grant.space + ":" + grant.action);
         const space = identifier(grant.space);

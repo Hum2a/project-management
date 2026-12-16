@@ -2,7 +2,7 @@ import type pg from "pg";
 import { readEnvSecret, verifyGithubSignature, verifyLinearSignature } from "@pm/core";
 import type { Env } from "../env.ts";
 import { liveGithub, liveLinear } from "../source-record.ts";
-import { budget, Denied, field, identifier, tenant } from "./policy.ts";
+import { budget, Denied, field, identifier, requireOpen, tenant } from "./policy.ts";
 
 interface Mapping {
   company: string;
@@ -35,6 +35,7 @@ export async function receive(db: pg.PoolClient, env: Env, path: string, headers
   const space = identifier(parts[2]);
   const connection = identifier(parts[3]);
   await tenant(db,company,space);
+  await requireOpen(db,company,space);
   const map = await resolve(db,env,company,space,connection);
   const secret = readEnvSecret(env,"PRIVATE_HOOK_"+map.binding);
   if (!secret) throw new Denied();

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { backfill } from "../apps/worker/src/private/backfill.ts";
 
 const url = process.env.PM_TEST_IMPORT;
-if (!url || !["localhost","127.0.0.1"].includes(new URL(url).hostname)) throw Error("Local importer required");
+if (!url || !/^postgresql:\/\/pm_import:[A-Za-z0-9_-]+@127\.0\.0\.1:\d+\/pm_rehearsal$/.test(url)) throw Error("Local importer required");
 const [file,company,space,source,mode] = process.argv.slice(2);
 const client = new pg.Client(url);
 try {

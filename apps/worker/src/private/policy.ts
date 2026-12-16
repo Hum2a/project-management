@@ -21,8 +21,8 @@ export function identifier(value: unknown) {
 }
 
 // All scoped tables must still have forced RLS, even on a partially upgraded DB.
-export async function requireRole(db: pg.ClientBase, expected: "pm_runtime" | "pm_import") {
-  const tables = ["records","connections","publications","edges","incoming"];
+export async function requireRole(db: pg.ClientBase, expected: "pm_runtime" | "pm_import" | "pm_job") {
+  const tables = ["records","connections","publications","edges","incoming","binary_files","import_sources","provenance","digest_leases","recovery_policy"];
   const verified = await db.query(`select 1 from pg_roles r
     where rolname=current_user and rolname=$1 and not (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb)
       and not exists(select from pg_auth_members where member=r.oid)
@@ -45,8 +45,15 @@ export async function tenant(db: pg.ClientBase, company: string, space: string) 
   await db.query("select set_config('pm.company',$1,true),set_config('pm.space',$2,true)", [company, space]);
 }
 
+export async function requireOpen(db: pg.ClientBase, company:string, space:string) {
+  await db.query("select pg_advisory_xact_lock_shared(hashtextextended($1::text||$2::text,0))",[company,space]);
+  if ((await db.query("select 1 from recovery_policy where company=$1 and space=$2 and quarantined",
+    [company,space])).rowCount) throw new Denied();
+}
+
 export async function permissions(db: pg.PoolClient, actor: Actor, company: string, space: string) {
   await tenant(db, company, space);
+  await requireOpen(db,company,space);
   if (actor.key !== null) {
     const { rows } = await db.query(`select p.action from key_permissions p
       join credentials k on (p.company,p.agent,p.credential)=(k.company,k.agent,k.id)
@@ -61,7 +68,7 @@ export async function permissions(db: pg.PoolClient, actor: Actor, company: stri
   const { rows } = await db.query("select role from memberships where company=$1 and space=$2 and person=$3 for share",
     [company,space,actor.id]);
   if (!rows.length) throw new Denied();
-  const actions = new Set(["read","queue","propose"]);
+  const actions = new Set(["read","queue","propose","files"]);
   if (rows[0].role !== "reader") actions.add("write");
   if (rows[0].role === "admin") for (const name of ["admin","export","source"]) actions.add(name);
   return actions;

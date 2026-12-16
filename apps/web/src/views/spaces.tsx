@@ -233,7 +233,7 @@ function AccountPanel({ account, who }: {account:Named;who:string}) {
               <label className="block">Task<Input required name="task"/></label>
               {data.spaces.filter(s=>s.role==="admin").map(s=><fieldset key={s.id}>
                 <legend>{s.name}</legend>
-                <div className={row}>{["read","write","queue","propose","export","source"].map(action=>
+                <div className={row}>{["read","write","queue","propose","export","source","files","digest"].map(action=>
                   <label key={action}><input type="checkbox" name="grant" value={s.id+"/"+action}/> {action}</label>)}</div>
               </fieldset>)}
             </Submit>}

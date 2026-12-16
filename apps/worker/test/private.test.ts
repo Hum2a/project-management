@@ -177,9 +177,10 @@ describe.skipIf(!local(runtime) || !local(operator))("derived surfaces", () => {
     try {
       const a = await company();
       const b = await company();
-      const mapped = (t: typeof a) => ({ company:t.id,space:t.space,id:"same",title:"Same",body:t.id,source:"example",disposition:"approved" as const });
+      const mapped = (t: typeof a) => ({ kind:"issue",created:"2024-01-01T00:00:00.000Z",upstream:t.id,company:t.id,space:t.space,id:"same",title:"Same",body:t.id,source:"example",disposition:"approved" as const });
       for (const t of [a,b]) {
         const row = mapped(t);
+        await sql.query("insert into import_sources values($1,$2,'example',$3,true)",[t.id,t.space,t.id]);
         const dry = await backfill(client,t.id,t.space,"example",[row,{...row,id:"unknown",space:undefined},{...row,id:"excluded",disposition:"exclude"}]);
         expect(dry).toMatchObject({eligible:1,unclassified:1,excluded:1,inserted:0});
         expect((await backfill(client,t.id,t.space,"example",[row],true)).inserted).toBe(1);
@@ -362,4 +363,176 @@ it.skipIf(!local(runtime) || !local(operator))("guards every documented account 
       expect(unseen.headers.has("etag")).toBe(false);
     }
   }
+},30000);
+
+describe.skipIf(!local(runtime) || !local(operator) || !local(process.env.PM_TEST_JOB))("disposable lifecycle",()=>{
+  it("stores binary content outside listings and rechecks file grants",async()=>{
+    const a = await company();
+    const b = await company();
+    const payload = Buffer.from([0,255,0,1,127,128,222,173,190,239]).toString("base64");
+    const upload = {title:"Synthetic",payload};
+    const {id} = await ok(a.path+"binary",a.owner,upload);
+    const path = a.path+"binary?id="+id;
+    const file = await ok(path,a.owner);
+    expect(file).toEqual({id,payload,sha256:expect.stringMatching(/^[a-f0-9]{64}$/)});
+    expect((await request(b.path+"binary?id="+id,b.owner)).status).toBe(404);
+    expect((await request(path,b.owner)).status).toBe(404);
+    expect((await request(path)).status).toBe(401);
+    for (const route of ["export","records","search?q=Synthetic","detail?id="+id,"download?id="+id]) {
+      expect(JSON.stringify(await ok(a.path+route,a.owner))).not.toContain(payload);
+    }
+    expect((await request(a.path+"binary",a.owner,{...upload,payload:"abc!"})).status).toBe(400);
+    expect((await request(a.path+"binary",a.owner,{...upload,payload:Buffer.alloc(16385).toString("base64")})).status).toBe(413);
+    const agent = (await ok(a.account+"agents",a.owner,{name:"File test"})).id;
+    const issue = async (...actions:string[])=>{
+      const key = await ok(a.account+"keys",a.owner,{agent,task:"file",environment:"test",
+        grants:actions.map(action=>({space:a.space,action}))});
+      return {authorization:"Bearer "+key.secret};
+    };
+    expect((await request(path,"",undefined,await issue("read"))).status).toBe(403);
+    expect((await request(path,"",undefined,await issue("files"))).status).toBe(403);
+    const full = await issue("files","read");
+    expect((await ok(path,"",undefined,full)).payload).toBe(payload);
+    await ok(a.account+"ungrant",a.owner,{agent,space:a.space});
+    expect((await request(path,"",undefined,full)).status).toBe(404);
+  },30000);
+
+  it("fences overlapping scheduled runs, expires stale claims and checks grants again at commit",async()=>{
+    const {claim,finish,scheduled} = await import("../src/private/local-jobs.ts");
+    const a = await company();
+    const b = await company();
+    await ok(a.path+"records",a.owner,{title:"Same",body:"Fixture"});
+    for (const target of [a,b]) await ok(target.path+"records",target.owner,{title:"Same",body:"Fixture"});
+    const agent = (await ok(a.account+"agents",a.owner,{name:"Job"})).id;
+    const issue = (...actions:string[])=>ok(a.account+"keys",a.owner,{agent,task:"job",environment:"test",
+      grants:actions.map(action=>({space:a.space,action}))});
+    const key = await issue("digest","read");
+    const job = {company:a.id,space:a.space,key:key.secret,enabled:true,runtime:runtime!,job:process.env.PM_TEST_JOB!};
+    expect(await scheduled({...job,enabled:false})).toBe("disabled");
+    await expect(scheduled({...job,job:"postgresql://example.invalid/db"})).rejects.toMatchObject({status:503});
+    await expect(scheduled({...job,key:(await issue("read")).secret})).rejects.toMatchObject({status:403});
+    await expect(scheduled({...job,company:b.id,space:b.space})).rejects.toMatchObject({status:404});
+    const leases = (await Promise.all([claim(job),claim(job)])).filter(Boolean);
+    expect(leases).toHaveLength(1);
+    await sql.query("update digest_leases set expires=now() where company=$1 and space=$2",[a.id,a.space]);
+    const second = await claim(job);
+    await expect(finish(job,leases[0]!)).rejects.toMatchObject({status:409});
+    const next = {...job,key:(await issue("read","digest")).secret};
+    await expect(finish(next,second!)).rejects.toMatchObject({status:409});
+    await ok(a.account+"revoke",a.owner,{key:key.id});
+    await expect(finish(job,second!)).rejects.toMatchObject({status:404});
+    await sql.query("update digest_leases set expires=now() where company=$1 and space=$2",[a.id,a.space]);
+    expect(await scheduled(next)).toMatch(/^digest:/);
+    expect(await scheduled(next)).toBe("skipped");
+    const digests = async (t:typeof a)=>(await ok(t.path+"records",t.owner)).records.filter((r:{kind:string})=>r.kind==="digest");
+    expect(await digests(a)).toEqual([expect.objectContaining({body:"2"})]);
+    expect(await digests(b)).toEqual([]);
+  },30000);
+});
+
+describe.skipIf(!local(runtime) || !local(operator) || !local(process.env.PM_TEST_JOB))("offline operator rehearsal",()=>{
+  it("validates immutable provenance, quarantines unknowns and runs the CLI twice without duplicates",async()=>{
+    const {spawnSync} = await import("node:child_process");
+    const {mkdtempSync,writeFileSync,rmSync} = await import("node:fs");
+    const {tmpdir} = await import("node:os");
+    const {fileURLToPath} = await import("node:url");
+    const dir = mkdtempSync(tmpdir()+"/pm-import-");
+    const script = fileURLToPath(new URL("../../../scripts/private-backfill.mjs",import.meta.url));
+    const a = await company(), b = await company();
+    try {
+      for (const target of [a,b]) {
+        await sql.query("insert into import_sources values($1,$2,'legacy',$3,true)",[target.id,target.space,target.id]);
+        const base = {company:target.id,space:target.space,source:"legacy",upstream:target.id,created:"2020-01-01T00:00:00.000Z",
+          title:"Synthetic",body:target.id,disposition:"approved"};
+        const rows = ["project","issue","comment","document","history","digest","archive"].map((kind,i)=>({
+          ...base,kind,id:String(i),parent:i>1?"1":undefined,
+        }));
+        const run = (batch:unknown[],apply:boolean,expected=0)=>{
+          writeFileSync(dir+"/batch.json",JSON.stringify(batch));
+          const result = spawnSync(process.execPath,["--experimental-strip-types",script,dir+"/batch.json",
+            target.id,target.space,"legacy",...(apply?["--apply-local"]:[])],{encoding:"utf8"});
+          expect(result.status).toBe(expected);
+          expect(result.stderr+result.stdout).not.toContain(target.id);
+          return expected ? null : JSON.parse(result.stdout);
+        };
+        expect(run([...rows,{...base,id:"x",kind:"receipt"},{...base,id:"y",disposition:"exclude"}],false))
+          .toMatchObject({eligible:7,unclassified:1,excluded:1,inserted:0});
+        expect((await ok(target.path+"records",target.owner)).records).toHaveLength(0);
+        expect(run(rows,true)).toMatchObject({inserted:7,matched:7});
+        expect(run(rows,true)).toMatchObject({inserted:0,matched:7});
+        run([{...rows[0],id:"extra"},{...rows[1],body:"wrong"}],true,1);
+        run([{...rows[0],upstream:target===a?b.id:a.id}],true,1);
+        run([{...rows[2],id:"orphan",parent:"missing"}],true,1);
+        const list = await ok(target.path+"records",target.owner);
+        expect(list.records).toHaveLength(7);
+        expect(list.records.every((row:{body:string})=>row.body===target.id)).toBe(true);
+        expect((await ok(target.path+"detail?id=import:legacy:2",target.owner)).parent).toBe("import:legacy:1");
+      }
+    } finally { rmSync(dir,{recursive:true,force:true}); }
+  },30000);
+
+  it("contains one space, honors legal holds and restores only verified records into quarantine",async()=>{
+    const {capture,contain,retain,restore} = await import("../src/private/local-recovery.ts");
+    const a = await company(), b = await company();
+    const scope = {company:a.id,space:a.space,operator:operator!};
+    for (const t of [a,b]) {
+      await sql.query("insert into recovery_policy(company,space,keep_days) values($1,$2,30)",[t.id,t.space]);
+      await ok(t.path+"records",t.owner,{title:"Same",body:t.id});
+    }
+    const {id} = await ok(a.path+"binary",a.owner,{title:"Fixture",payload:"AAH/"});
+    const parent = (await ok(a.path+"records",a.owner)).records.find((r:{kind:string})=>r.kind==="issue").id;
+    await ok(a.path+"links",a.owner,{from:parent,to:id});
+    await ok(a.path+"records",a.owner,{title:"Child",body:"Fixture",kind:"comment",parent});
+    const published = await ok(a.path+"publish",a.owner,{id:parent,approved:true,summary:"Reviewed"});
+    const agent = (await ok(a.account+"agents",a.owner,{name:"Test"})).id;
+    const key = await ok(a.account+"keys",a.owner,{agent,task:"test",environment:"local",grants:[{space:a.space,action:"read"}]});
+    const args = [a.id,a.space];
+    await sql.query("insert into connections values($1,$2,gen_random_uuid(),'linear',$3,$4,true)",[...args,a.id,a.space]);
+    await sql.query("update records set created=now()-interval '90 days' where company=$1 and space=$2",args);
+    const archive = await capture(scope);
+    expect(archive.content.includes(key.secret)).toBe(false);
+    await contain(scope);
+    expect((await request("me",a.owner)).status).toBe(401);
+    expect((await request(a.path+"records","",undefined,{authorization:"Bearer "+key.secret})).status).toBe(404);
+    expect((await sql.query("select active from connections where company=$1 and space=$2",args)).rows[0].active).toBe(false);
+    expect(JSON.stringify(await ok("published",""))).not.toContain(published.slug);
+    await expect(retain(scope,true)).rejects.toThrow("blocked");
+    await sql.query("update recovery_policy set legal_hold=false where company=$1 and space=$2",args);
+    expect(await retain(scope)).toEqual({records:3,receipts:0});
+    expect((await capture(scope)).sha256).toBe(archive.sha256);
+    await expect(restore(scope,archive.content,archive.sha256)).rejects.toThrow("empty");
+    expect(await retain(scope,true)).toEqual({records:3,receipts:0});
+    await expect(restore(scope,archive.content+" ",archive.sha256)).rejects.toThrow("Checksum");
+    await expect(restore({...scope,company:b.id,space:b.space},archive.content,archive.sha256)).rejects.toThrow("Scope");
+    await restore(scope,archive.content,archive.sha256);
+    expect((await capture(scope)).sha256).toBe(archive.sha256);
+    const address = (await sql.query('select email from "user" where id=$1',[a.person])).rows[0].email;
+    expect((await request(a.path+"records",await login(address))).status).toBe(404);
+    expect((await ok(b.path+"records",b.owner)).records).toEqual([expect.objectContaining({body:b.id})]);
+    expect(JSON.stringify(await ok("published",""))).not.toContain(published.slug);
+  },30000);
+});
+
+it.skipIf(!local(runtime) || !local(operator) || !local(process.env.PM_TEST_JOB))("keeps private sentinels out of v1 and stops overlapping database bindings",async()=>{
+  const {legacyBindings} = await import("../src/private/isolation.ts");
+  const a = await company();
+  const marker = "synthetic-"+crypto.randomUUID();
+  await ok(a.path+"records",a.owner,{title:marker,body:marker});
+  const legacy = {...env,DATABASE_URL:process.env.DATABASE_URL,ADMIN_TOKEN:crypto.randomUUID(),PRIVATE_TOKEN_FIXTURE:marker};
+  expect(Object.keys(legacyBindings(legacy as never)).some(key=>key.startsWith("PRIVATE_"))).toBe(false);
+  const read = (path:string,bindings=legacy,token?:string) => worker.fetch(new Request(origin+"/api/"+path,{
+    headers:{...(token?{authorization:"Bearer "+token}:{}),cookie:a.owner},
+  }),bindings as never);
+  for (const route of ["issues","issues.csv","search?q=synthetic","search/all?q=synthetic","projects","overview",
+    "history/meta","tickets","tickets/stats","board/stats","pings/stats","dialog/stats","saved-views","docs","archive.jsonl"]) {
+    const response = await read(route,legacy,route==="archive.jsonl"?legacy.ADMIN_TOKEN:undefined);
+    expect(response.status,route).toBe(200);
+    expect((await response.text()).includes(marker),route).toBe(false);
+  }
+  expect((await read("v2/"+a.path+"records",legacy,legacy.ADMIN_TOKEN)).status).toBe(401);
+  const collision = {...legacy,DATABASE_URL:operator};
+  for (const path of ["issues","v2/me"]) expect((await read(path,collision)).status).toBe(503);
+  let ran = false;
+  worker.scheduled({} as never,collision as never,{waitUntil(){ ran=true; }} as never);
+  expect(ran).toBe(false);
 },30000);

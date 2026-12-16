@@ -6,6 +6,7 @@ import type { Env } from "../env.ts";
 import { source } from "./providers.ts";
 
 export const operations: Record<string,string> = {
+  "POST binary":"write", "GET binary":"read",
   "GET records":"read", "GET detail":"read", "GET search":"read", "GET counts":"read",
   "GET download":"read", "GET export":"export", "GET queue":"queue", "POST proposals":"propose",
   "GET proposals":"admin", "POST queue":"admin", "POST publish":"admin", "POST withdraw":"admin",
@@ -32,6 +33,31 @@ export async function records(db: pg.PoolClient, pool: pg.Pool, env: Env, actor:
     const found = await db.query(`select id,title,body,kind,parent,author,created from records where ${visible} and id=$6`,[...args,id]);
     if (!found.rowCount) throw new Denied();
     return found.rows[0];
+  }
+  if (op === "POST binary" || op === "GET binary") {
+    if (!actions.has("files")) throw new Denied(403);
+    if (op === "POST binary") {
+      const payload = field(input.payload,21848);
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload) || payload.length % 4) throw new Denied(400);
+      const bytes = atob(payload);
+      if (bytes.length > 16384) throw new Denied(413);
+      if (btoa(bytes) !== payload) throw new Denied(400);
+      const id = crypto.randomUUID();
+      await db.query(`insert into records(company,space,id,kind,title,body,author)
+        values($1,$2,$3,'attachment',$4,'Binary attachment',$5)`,[...scope,id,field(input.title),identity]);
+      await db.query("insert into binary_files(company,space,record,payload) values($1,$2,$3,decode($4,'base64'))",
+        [...scope,id,payload]);
+      await log(id);
+      return {id};
+    }
+    const attachment = await detail(field(query.get("id")));
+    if (attachment.kind !== "attachment") throw new Denied();
+    const blob = await db.query(`select replace(encode(payload,'base64'),chr(10),'') as payload,
+      encode(checksum,'hex') as sha256 from binary_files where company=$1 and space=$2 and record=$3`,
+      [...scope,attachment.id]);
+    if (!blob.rowCount) throw new Denied();
+    await log(attachment.id);
+    return {id:attachment.id,...blob.rows[0]};
   }
   if (op === "GET counts") {
     return { groups:(await db.query(`select kind,count(*)::int as count from records where ${visible} group by kind`,args)).rows };

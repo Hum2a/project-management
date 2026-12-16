@@ -7,7 +7,7 @@ const fields: Record<string,string[]> = {
   code:["email"],verify:["email","code"],accept:["invite"],spaces:["name"],agents:["name"],
   invite:["email","role"],cancel:["invite"],remove:["person"],membership:["person","space","role"],
   keys:["agent","environment","task","grants"],rotate:["agent","key"],revoke:["key"],ungrant:["agent","space"],disable:["agent"],
-  records:["title","body"],queue:["title","body","approved"],proposals:["title","body","parent"],
+  binary:["title","payload"],records:["title","body"],queue:["title","body","approved"],proposals:["title","body","parent"],
   publish:["id","summary","approved"],withdraw:["id"],links:["from","to"],source:["connection","external"],
   replay:["connection","fingerprint"],pause:["connection"],
 };
@@ -20,6 +20,7 @@ function successSchema(method:string,action:string) {
   const parent = {type:["string","null"]};
   const record = {...content,created:{type:"string",format:"date-time"},kind:text};
   const named = {id:text,name:text};
+  if (action==="binary") return object(method==="GET" ? {id:text,payload:{type:"string",contentEncoding:"base64"},sha256:text} : {id:text});
   if (action==="me") return object({who:text,accounts:list(object({...named,role:text})),invitations:list(object({...named,role:text}))});
   if (action==="account") return object({spaces:list(object({...named,role:parent}))});
   if (action==="audit") return object({events:list(object({actor:text,operation:text,occurred:text,space:parent,target:parent,credential:parent}))});
@@ -44,7 +45,7 @@ export function privateSpec() {
     const action = path.split("/").at(-1)!;
     const required = fields[action] ?? [];
     const inputs = action === "records" ? [...required,"kind","parent","recipient"] : required;
-    const query = ["detail","download"].includes(action) ? ["id"] :
+    const query = ["detail","download","binary"].includes(action) ? ["id"] :
       action === "search" ? ["q","after"] : ["records","export"].includes(action) ? ["after"] : [];
     const parameters = Array.from(path.matchAll(/\{(\w+)\}/g),m=>({
       name:m[1], in:"path", required:true, schema:{type:"string",format:"uuid"},
@@ -61,9 +62,9 @@ export function privateSpec() {
       parameters:[...parameters,...(method === "GET" ? query.map(name=>({ name,in:"query",required:name!=="after",schema:{type:"string"} })) : [])],
       ...(method === "POST" ? { requestBody:{required:true,content:{"application/json":{schema:{
         type:"object",required,properties:Object.fromEntries(inputs.map(name=>[name,
-          name==="approved" ? {const:true} : name==="grants" ? {
+          name==="payload" ? {type:"string",contentEncoding:"base64",maxLength:21848} : name==="approved" ? {const:true} : name==="grants" ? {
             type:"array",minItems:1,maxItems:48,items:{type:"object",required:["space","action"],
-              properties:{space:{type:"string",format:"uuid"},action:{enum:["read","write","export","source","queue","propose"]}}},
+              properties:{space:{type:"string",format:"uuid"},action:{enum:["read","write","export","source","queue","propose","files","digest"]}}},
           } : {type:"string"}])),
       }}}} } : {}),
       responses,
@@ -123,11 +124,26 @@ POST records    {"title":"Synthetic example","body":"Review this test"}
 GET search?q=Synthetic
 GET detail?id={record}
 GET queue
+POST binary     {"title":"Synthetic bytes","payload":"AAH/"}
+GET binary?id={record}
 POST proposals  {"parent":"{queueItem}","title":"Test case","body":"Local fixtures"}
 
 Records, search and export return records and next. Pass next as after.
 Lists return at most 50 records. Public GET /api/v2/published shows only
 separately approved summaries. The legacy dashboard uses a separate archive.
+
+Binary files use base64 JSON, at most 16 KiB of decoded data. Check the
+returned sha256 after decoding. No public file URLs are issued. Humans use
+their space read and write roles. Agents also need files for either operation.
+Record lists and exports carry metadata only. Treat downloaded bytes as untrusted.
+
+Only the local rehearsal runs hourly issue counts. The job needs read and
+digest on the same key in one space. No production scheduler or upstream
+import is enabled. Historical imports require approved source provenance.
+On compromise revoke the key, notify the owner and pause affected sources.
+Containment withdraws summaries and blocks space access. Recovery keeps the
+space quarantined. A legal hold blocks retention deletion. Operators can
+rehearse these steps with node scripts/private-rehearsal.mjs on synthetic data.
 
 401 means sign in again or replace the credential. For 403 request the action
 on the relevant space. For 404 check the account, space and item with the owner.
