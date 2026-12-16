@@ -367,3 +367,62 @@ export function readSessionCredentials(storage: Pick<Storage, "getItem"> | null)
  * auth lines for an endpoint's static recipe. The value is never sent or shown.
  */
 export const PLACEHOLDER_CREDENTIALS: ExplorerCredentials = { mode: "agent", agentToken: "placeholder", agentKey: "muse", adminToken: "placeholder" };
+
+/** The slice of an OpenAPI/JSON Schema the explorer reads to build a sample request body. */
+export interface ExplorerSchema {
+  $ref?: string;
+  type?: string | string[];
+  description?: string;
+  enum?: unknown[];
+  properties?: Record<string, ExplorerSchema>;
+  required?: string[];
+  oneOf?: ExplorerSchema[];
+  allOf?: ExplorerSchema[];
+}
+
+function resolveSchema(schema: ExplorerSchema, components: Record<string, ExplorerSchema>, depth = 0): ExplorerSchema {
+  if (schema.$ref && depth < 8) {
+    const target = components[schema.$ref.replace("#/components/schemas/", "")];
+    if (target) return resolveSchema({ ...target, description: schema.description ?? target.description }, components, depth + 1);
+  }
+  return schema;
+}
+
+function primaryType(schema: ExplorerSchema, components: Record<string, ExplorerSchema>): string {
+  const resolved = resolveSchema(schema, components);
+  if (Array.isArray(resolved.type)) return resolved.type.find((type) => type !== "null") ?? "string";
+  if (resolved.type) return resolved.type;
+  const branch = resolved.oneOf?.[0];
+  return branch ? primaryType(branch, components) : "string";
+}
+
+/**
+ * Body fields for an operation's request schema. The API's OpenAPI document
+ * references component schemas (`$ref`), so resolve those, merge `allOf`, and
+ * fold enums and required-ness into the description the sample builder reads.
+ */
+export function bodyFieldsFromSchema(
+  schema: ExplorerSchema | undefined,
+  components: Record<string, ExplorerSchema> = {},
+): ExplorerBodyField[] {
+  if (!schema) return [];
+  const resolved = resolveSchema(schema, components);
+  const parts = resolved.allOf ? resolved.allOf.map((part) => resolveSchema(part, components)) : [resolved];
+  const fields: ExplorerBodyField[] = [];
+  for (const part of parts) {
+    const required = new Set(part.required ?? []);
+    for (const [name, raw] of Object.entries(part.properties ?? {})) {
+      const property = resolveSchema(raw, components);
+      const options = (property.enum ?? []).filter((value): value is string => typeof value === "string");
+      const description = [
+        property.description,
+        options.length > 1 ? options.join("|") : undefined,
+        required.has(name) && !/\brequired\b/i.test(property.description ?? "") ? "required" : undefined,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      fields.push({ name, type: primaryType(raw, components), ...(description ? { description } : {}) });
+    }
+  }
+  return fields;
+}

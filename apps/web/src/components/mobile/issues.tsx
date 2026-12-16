@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
+import { IssueSelectCheckbox } from "@/components/bulk-triage";
 import { Link } from "react-router";
 import { IssueMeta } from "@/components/issue-row";
 import { MobileFrame } from "@/components/mobile-frame";
@@ -32,6 +33,9 @@ export function MobileIssues({
   page,
   pages,
   top,
+  bulkBar,
+  bulkIds,
+  onBulkToggle,
 }: {
   params: URLSearchParams;
   setParams: (next: URLSearchParams) => void;
@@ -41,6 +45,9 @@ export function MobileIssues({
   page: number;
   pages: number;
   top?: ReactNode;
+  bulkBar?: ReactNode;
+  bulkIds?: ReadonlySet<string>;
+  onBulkToggle?: (issue: IssueItem, event: MouseEvent<HTMLInputElement>) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(() => new URLSearchParams(params));
@@ -97,20 +104,27 @@ export function MobileIssues({
           Filters
         </button>
       </div>
+      {bulkBar ? <div className="mb-3">{bulkBar}</div> : null}
       <div className="flex flex-col gap-3">
         {issues.map((issue) => (
-          <Link
-            key={issue.id}
-            data-testid="issue-card"
-            to={`/issues/${issue.identifier ?? issue.id}`}
-            className="flex min-h-14 flex-col gap-2 rounded-xl border p-3"
-          >
-            <span className="flex min-w-0 items-baseline gap-2">
-              <span className="shrink-0 font-medium text-muted-foreground">{issue.identifier}</span>
-              <span className="truncate font-medium">{issue.title}</span>
-            </span>
-            <IssueMeta issue={issue} />
-          </Link>
+          <div key={issue.id} className="flex min-w-0 items-start gap-2.5 rounded-xl border p-3">
+            {bulkIds && onBulkToggle ? (
+              <span className="flex min-h-11 items-center">
+                <IssueSelectCheckbox issue={issue} checked={bulkIds.has(issue.id)} onToggle={(event) => onBulkToggle(issue, event)} />
+              </span>
+            ) : null}
+            <Link
+              data-testid="issue-card"
+              to={`/issues/${issue.identifier ?? issue.id}`}
+              className="flex min-h-14 min-w-0 flex-1 flex-col gap-2"
+            >
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span className="shrink-0 font-medium text-muted-foreground">{issue.identifier}</span>
+                <span className="truncate font-medium">{issue.title}</span>
+              </span>
+              <IssueMeta issue={issue} />
+            </Link>
+          </div>
         ))}
       </div>
       <div className="mt-4 flex items-center gap-2">

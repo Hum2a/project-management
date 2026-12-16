@@ -1,3 +1,4 @@
+import { draftColumn } from "./draft.ts";
 import {
   agentKeysMatching,
   bucketDurations,
@@ -15,6 +16,7 @@ import {
   issuesToCsv,
   issuePageSize,
   priorityLabel,
+  projectAttentionReasons,
   relationFromSide,
   KNOWN_AGENTS,
   median,
@@ -75,7 +77,7 @@ const ISSUE_COLUMNS = `i.id, i.identifier, i.display_id, i.source_kind, i.source
   i.title, i.state_name, i.state_type, i.priority, i.estimate, i.agent_key,
   i.project_id, p.name AS project_name, m.name AS milestone_name, u.name AS assignee_name,
   i.created_at, i.completed_at, i.archived_at, i.deleted_at, i.url, i.blocked, i.started_at, i.updated_at, i.picked_up_at,
-  i.merged_at, i.draft, i.review_state, i.ci_status`;
+  i.merged_at, ${draftColumn("i")} AS draft, i.review_state, i.ci_status`;
 
 function issueItem(row: Record<string, unknown>) {
   return {
@@ -106,7 +108,7 @@ function issueItem(row: Record<string, unknown>) {
     updatedAt: text(row.updated_at),
     pickedUpAt: text(row.picked_up_at),
     mergedAt: text(row.merged_at),
-    draft: row.draft === true,
+    draft: typeof row.draft === "boolean" ? row.draft : null,
     reviewState: text(row.review_state),
     ciStatus: text(row.ci_status),
   };
@@ -417,27 +419,81 @@ export async function agentProfile(sql: Sql, agentKey: string, scope: ResolvedSc
 }
 
 export async function projects(sql: Sql, filter: ReadFilter = ALL) {
-  const rows = await sql`SELECT p.id, p.name, p.state, p.progress, p.archived_at, p.target_date,
+  // PRJ-618 signals: open/blocked/stale/backlog counts, last activity and
+  // top active agents, so the Projects page can hide empty projects and
+  // surface the ones needing attention without extra calls.
+  const open = `i.deleted_at IS NULL AND i.archived_at IS NULL
+    AND coalesce(i.state_type, '') NOT IN ('completed', 'canceled')`;
+  const rows = await sql`SELECT p.id, p.name, p.slug, p.state, p.progress, p.archived_at, p.target_date,
       count(i.id)::int AS issue_count,
       count(i.id) FILTER (WHERE i.state_type = 'completed' AND i.deleted_at IS NULL)::int AS completed_count,
-      count(i.id) FILTER (WHERE i.state_type = 'started' AND i.deleted_at IS NULL)::int AS started_count
+      count(i.id) FILTER (WHERE i.state_type = 'started' AND i.deleted_at IS NULL)::int AS started_count,
+      count(i.id) FILTER (WHERE ${sql.unsafe(open)})::int AS open_count,
+      count(i.id) FILTER (WHERE ${sql.unsafe(open)} AND i.blocked)::int AS blocked_count,
+      count(i.id) FILTER (WHERE ${sql.unsafe(open)}
+        AND coalesce(i.updated_at, i.created_at) < now() - interval '14 days')::int AS stale_count,
+      count(i.id) FILTER (WHERE ${sql.unsafe(open)}
+        AND (i.state_type = 'backlog' OR coalesce(i.state_name, '') ILIKE '%postpon%'))::int AS backlog_count,
+      max(coalesce(i.updated_at, i.completed_at, i.created_at)) AS last_activity_at,
+      ta.top_agents
     FROM projects p
     LEFT JOIN issues i ON i.project_id = p.id AND ${sql.unsafe(statsSql(filter, "i"))}
+    LEFT JOIN LATERAL (
+      SELECT coalesce(jsonb_agg(jsonb_build_object('agentKey', a.agent_key, 'open', a.open_count)
+        ORDER BY a.open_count DESC), '[]'::jsonb) AS top_agents
+      FROM (
+        SELECT lower(i2.agent_key) AS agent_key, count(*)::int AS open_count
+        FROM issues i2
+        WHERE i2.project_id = p.id AND i2.agent_key IS NOT NULL AND i2.agent_key <> ''
+          AND i2.deleted_at IS NULL AND i2.archived_at IS NULL
+          AND coalesce(i2.state_type, '') NOT IN ('completed', 'canceled')
+          AND ${sql.unsafe(statsSql(filter, "i2"))}
+        GROUP BY 1 ORDER BY open_count DESC LIMIT 3
+      ) a
+    ) ta ON true
     WHERE ${sql.unsafe(sourceSql(filter, "p"))}
-    GROUP BY p.id
+    GROUP BY p.id, ta.top_agents
     ORDER BY p.name`;
+  const now = new Date();
   return {
-    projects: rows.map((row) => ({
-      id: String(row.id),
-      name: text(row.name),
-      state: text(row.state),
-      progress: nullableNum(row.progress),
-      archivedAt: text(row.archived_at),
-      targetDate: text(row.target_date),
-      issueCount: num(row.issue_count),
-      completedCount: num(row.completed_count),
-      startedCount: num(row.started_count),
-    })),
+    projects: rows.map((row) => {
+      const signals = {
+        issueCount: num(row.issue_count),
+        openCount: num(row.open_count),
+        blockedCount: num(row.blocked_count),
+        staleCount: num(row.stale_count),
+        lastActivityAt: text(row.last_activity_at),
+      };
+      const reasons = projectAttentionReasons(signals, now);
+      return {
+        id: String(row.id),
+        name: text(row.name),
+        slug: text(row.slug),
+        state: text(row.state),
+        progress: nullableNum(row.progress),
+        archivedAt: text(row.archived_at),
+        targetDate: text(row.target_date),
+        issueCount: signals.issueCount,
+        completedCount: num(row.completed_count),
+        startedCount: num(row.started_count),
+        openCount: signals.openCount,
+        inProgressCount: num(row.started_count),
+        blockedCount: signals.blockedCount,
+        staleCount: signals.staleCount,
+        backlogCount: num(row.backlog_count),
+        lastActivityAt: signals.lastActivityAt,
+        topAgents: Array.isArray(row.top_agents)
+          ? row.top_agents
+              .map((entry) => {
+                const record = (entry ?? {}) as Record<string, unknown>;
+                return { agentKey: canonicalAgentKey(text(record.agentKey)), open: num(record.open) };
+              })
+              .filter((entry) => entry.agentKey)
+          : [],
+        needsAttention: reasons.length > 0,
+        attentionReasons: reasons,
+      };
+    }),
   };
 }
 
@@ -830,12 +886,12 @@ export async function issueDetail(sql: Sql, id: string) {
     LEFT JOIN issues o ON o.id = CASE WHEN r.issue_id = ${issueId} THEN r.related_issue_id ELSE r.issue_id END
     WHERE r.issue_id = ${issueId} OR r.related_issue_id = ${issueId}
     ORDER BY r.type, r.id`;
-  const linkRows = await sql`SELECT l.link_type, l.detected_by, l.confidence, l.from_ticket, l.to_ticket,
-      o.id, o.display_id, o.identifier, o.title, o.kind, o.state_name, o.state_type, o.merged_at, o.url, o.source_kind, o.draft, o.ci_status
+  const linkRows = await sql.query(`SELECT l.link_type, l.detected_by, l.confidence, l.from_ticket, l.to_ticket,
+      o.id, o.display_id, o.identifier, o.title, o.kind, o.state_name, o.state_type, o.merged_at, o.url, o.source_kind, ${draftColumn("o")} AS draft, o.ci_status
     FROM ticket_links l
-    JOIN issues o ON o.id = CASE WHEN l.from_ticket = ${issueId} THEN l.to_ticket ELSE l.from_ticket END
-    WHERE l.suppressed = false AND (l.from_ticket = ${issueId} OR l.to_ticket = ${issueId}) AND o.id <> ${issueId}
-    ORDER BY l.created_at DESC`;
+    JOIN issues o ON o.id = CASE WHEN l.from_ticket = $1 THEN l.to_ticket ELSE l.from_ticket END
+    WHERE l.suppressed = false AND (l.from_ticket = $1 OR l.to_ticket = $1) AND o.id <> $1
+    ORDER BY l.created_at DESC`, [issueId]);
   const links = linkRows.map((link) => ({
     linkType: text(link.link_type) ?? "references",
     detectedBy: text(link.detected_by),
@@ -851,7 +907,7 @@ export async function issueDetail(sql: Sql, id: string) {
     mergedAt: text(link.merged_at),
     url: text(link.url),
     sourceKind: text(link.source_kind),
-    draft: link.draft === true,
+    draft: typeof link.draft === "boolean" ? link.draft : null,
     ciStatus: text(link.ci_status),
   }));
   const familyRows = row.native_number == null ? [] : await sql.query(
@@ -1204,12 +1260,22 @@ export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: st
   const whereSql = where.join(" AND ");
   const [rows, weeks, sizes, medians] = await Promise.all([
     sql.query(
-      `SELECT i.id, i.display_id, i.identifier, i.title, i.state_name, i.state_type, i.draft, i.agent_key,
-              i.project_id, p.name AS project_name, i.created_at, i.merged_at, i.additions, i.deletions,
-              i.ci_status, i.scope_key, i.url, i.review_state, g.head_branch
+      `SELECT i.id, i.display_id, i.identifier, i.title, i.state_name, i.state_type, ${draftColumn("i")} AS draft, i.agent_key,
+              i.project_id, p.name AS project_name, i.created_at, i.updated_at, i.merged_at, i.additions, i.deletions,
+              i.ci_status, i.scope_key, i.url, i.review_state, g.head_branch, g.author,
+              lt.display_id AS linked_ticket_key, lt.title AS linked_ticket_title
        FROM issues i
        LEFT JOIN projects p ON p.id = i.project_id
        LEFT JOIN github_pull_requests g ON g.issue_id = i.id
+       LEFT JOIN LATERAL (
+         SELECT o.display_id, o.title
+         FROM ticket_links l
+         JOIN issues o ON o.id = CASE WHEN l.from_ticket = i.id THEN l.to_ticket ELSE l.from_ticket END
+         WHERE l.suppressed = false AND (l.from_ticket = i.id OR l.to_ticket = i.id)
+           AND o.id <> i.id AND COALESCE(o.kind, 'issue') <> 'pull_request'
+         ORDER BY l.created_at DESC
+         LIMIT 1
+       ) lt ON true
        WHERE ${whereSql}
        ORDER BY COALESCE(i.merged_at, i.updated_at) DESC NULLS LAST
        LIMIT 200`,
@@ -1248,11 +1314,16 @@ export async function pullDashboard(sql: Sql, query: { repo?: string; agent?: st
       title: text(row.title),
       stateName: text(row.state_name),
       stateType: text(row.state_type),
-      draft: row.draft === true,
+      draft: typeof row.draft === "boolean" ? row.draft : null,
       agentKey: text(row.agent_key),
       projectId: text(row.project_id),
       projectName: text(row.project_name),
       createdAt: text(row.created_at),
+      updatedAt: text(row.updated_at),
+      author: text(row.author),
+      linkedTicket: row.linked_ticket_key
+        ? { key: String(row.linked_ticket_key), title: text(row.linked_ticket_title) }
+        : null,
       mergedAt: text(row.merged_at),
       additions: nullableNum(row.additions),
       deletions: nullableNum(row.deletions),

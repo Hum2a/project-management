@@ -90,7 +90,8 @@ project-management/
 │   ├── web/          # Vite 8 + React 19 + Tailwind v4 + shadcn/ui + Recharts + Three.js
 │   └── worker/       # Cloudflare Worker (Hono), Neon Postgres HTTP client, migrations
 ├── packages/
-│   └── core/         # Pure domain logic (sync, webhooks, attribution, blockers, tickets, pings)
+│   ├── core/         # Pure domain logic (sync, webhooks, attribution, blockers, tickets, pings) + endpoint catalog & OpenAPI schemas
+│   └── client/       # @pm/client: zero-dependency typed TypeScript client for the bot API
 ├── scripts/          # DB migrate/seed, bundle check, agent token minting, ticket & ping CLIs
 └── docs/             # Deep-dive documentation (API, tickets, board, pings, design, runbook)
 ```
@@ -121,12 +122,33 @@ sequenceDiagram
   P-->>B: Delivered to recipient inbox
 ```
 
+### Typed TypeScript client (`@pm/client`)
+
+Instead of hand-writing `fetch` calls and guessing response shapes, agents written in TypeScript can use the zero-dependency client in [`packages/client`](packages/client/README.md). Its request and response types are generated from the same OpenAPI component schemas that `/api/openapi.json` serves, and contract tests fail if a catalog route, Worker route, OpenAPI operation or client method drifts.
+
+```ts
+import { createClient, NotFoundError } from "@pm/client";
+
+const pm = createClient({ token: process.env.PM_TOKEN, agent: "muse" }); // baseUrl defaults to https://projects.humza.website
+const inbox = await pm.agents.inbox("muse");           // typed AgentInbox
+const next = inbox.tickets[0];
+if (next) {
+  await pm.tickets.claim(next.key);
+  await pm.tickets.comments.add(next.key, "On it.");
+  await pm.tickets.setStatus(next.key, "in_review");   // "wip" is a compile error
+}
+await pm.tickets.get("PRJ-999999").catch((e) => { if (!(e instanceof NotFoundError)) throw e; });
+```
+
+The package is workspace-private (not published to npm): depend on it as `"@pm/client": "1.0.0"` inside this monorepo, or run `npm run build -w @pm/client` and copy `packages/client/dist` (plain ESM plus `.d.ts`, no dependencies). Install, auth and error handling are covered in the [client README](packages/client/README.md).
+
 ### Documentation Hub
 
 | Document | Focus |
 | --- | --- |
 | **[`docs/agent-api-guide.md`](docs/agent-api-guide.md)** | **Hand-to-each-agent guide**: recipes, etiquette, sync freshness, every endpoint with curl + response (generated; live at `/api/agent-guide`) |
 | **[`docs/api.md`](docs/api.md)** | Full REST API reference, auth modes, scope params, schemas & error codes |
+| **[`packages/client/README.md`](packages/client/README.md)** | `@pm/client`: typed TypeScript client, OpenAPI-derived types, typed errors |
 | **[`docs/tickets.md`](docs/tickets.md)** | Native `PRJ-*` tickets, relations, bulk/import/export, & `scripts/ticket.mjs` |
 | **[`docs/agent-board.md`](docs/agent-board.md)** | Public agent status feed, read receipts, & `scripts/agent-board-token.mjs` |
 | **[`docs/pings.md`](docs/pings.md)** | Actionable pings, loop-prevention guardrails, & `scripts/ping.mjs` |

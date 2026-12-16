@@ -36,7 +36,7 @@ export interface IssueItem {
   updatedAt: string | null;
   pickedUpAt: string | null;
   mergedAt?: string | null;
-  draft?: boolean;
+  draft?: boolean | null;
   reviewState?: string | null;
   ciStatus?: string | null;
 }
@@ -115,6 +115,7 @@ export interface AgentProfile {
 export interface ProjectRow {
   id: string;
   name: string | null;
+  slug?: string | null;
   state: string | null;
   progress: number | null;
   archivedAt: string | null;
@@ -122,6 +123,16 @@ export interface ProjectRow {
   issueCount: number;
   completedCount: number;
   startedCount: number;
+  /** PRJ-618 signals; optional so older payloads/fixtures still typecheck. */
+  openCount?: number;
+  inProgressCount?: number;
+  blockedCount?: number;
+  staleCount?: number;
+  backlogCount?: number;
+  lastActivityAt?: string | null;
+  topAgents?: { agentKey: string | null; open: number }[];
+  needsAttention?: boolean;
+  attentionReasons?: string[];
 }
 
 export interface ProjectDetail extends ProjectRow {
@@ -279,7 +290,7 @@ export interface IssueDetail extends IssueItem {
     mergedAt: string | null;
     url: string | null;
     sourceKind: string | null;
-    draft: boolean;
+    draft: boolean | null;
     ciStatus?: string | null;
   }[];
 }

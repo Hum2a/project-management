@@ -20,6 +20,8 @@ import {
 } from "@/components/ui/command";
 
 const PAGES = [
+  { to: "/desk", label: "Your desk" },
+  { to: "/inbox", label: "Needs Humza" },
   { to: "/", label: "Overview" },
   { to: "/ops", label: "Mission control" },
   { to: "/agents", label: "Agents" },

@@ -262,3 +262,12 @@ describe("mirror dedupe", () => {
     expect(plan.excludeIds).not.toContain("lin-1");
   });
 });
+
+describe("PR draft field", () => {
+  const repo = { owner: "fixture", name: "draft", archived: false };
+  it.each([true, false, null])("retains the provider value %s without inferring from the state name", draft => {
+    const payload = { number: 1, state: "open", pull_request: {} };
+    const mapped = mapGithubIssue(payload, repo, {}, { isPr: true, lifecycle: { draft } });
+    expect(mapped.issue.draft).toBe(draft);
+  });
+});

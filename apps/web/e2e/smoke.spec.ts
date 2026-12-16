@@ -139,13 +139,21 @@ test("blockers page keeps the agent filter in the URL", async ({ page }) => {
   await expect(page.getByRole("region", { name: "muse" })).toHaveCount(0);
 });
 
+
+async function signInToWrite(page: import("@playwright/test").Page) {
+  await page.getByRole("button", { name: /Read-only/ }).first().click();
+  await page.getByLabel("Board or GitHub token").fill("local-dev-board-token");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Acting as/ })).toBeVisible();
+}
+
 test("quick-add creates a native ticket and opens it", async ({ page }) => {
   await page.goto("/issues");
+  await signInToWrite(page);
   await page.getByRole("button", { name: "New ticket" }).click();
   await expect(page.getByRole("heading", { name: "New native ticket" })).toBeVisible();
   await page.getByLabel("Title").fill("E2E native ticket");
   await page.getByLabel("Blocked by").fill("LAB-2");
-  await page.getByLabel("Board or GitHub token").fill("local-dev-board-token");
   await page.getByRole("button", { name: "Create ticket" }).click();
   await expect(page).toHaveURL(/\/issues\/PRJ-\d+$/);
   await expect(page.getByText("E2E native ticket").first()).toBeVisible();
@@ -173,8 +181,7 @@ test("native ticket editor saves fields, comments, archives and restores", async
   await page.goto(`/issues/${ticket.key}`);
   await expect(page.getByText("Native ticket", { exact: true })).toBeVisible();
 
-  await page.getByLabel("Board or GitHub token").fill("local-dev-board-token");
-  await page.getByLabel("Your agent key").fill("muse");
+  await signInToWrite(page);
   await page.getByLabel("Labels").fill("e2e-label");
   await page.getByLabel("Due date").fill("2026-12-20");
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -182,7 +189,7 @@ test("native ticket editor saves fields, comments, archives and restores", async
   await expect(page.getByText("e2e-label", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Due 2026-12-20")).toBeVisible();
 
-  await page.getByLabel("Comment", { exact: true }).fill("E2E comment @dot");
+  await page.getByLabel("Add a comment").fill("E2E comment @dot");
   await page.getByRole("button", { name: "Post comment" }).click();
   await expect(page.getByText("Comment posted")).toBeVisible();
   await expect(page.getByText("E2E comment @dot", { exact: true })).toBeVisible();

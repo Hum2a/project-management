@@ -1092,6 +1092,7 @@ export async function bulkPatchTickets(
   keys: readonly string[],
   patch: TicketPatch,
   auth: AgentAuth,
+  labelOps: { addLabels?: readonly string[]; removeLabels?: readonly string[] } = {},
 ) {
   const updated: string[] = [];
   const failed: { key: string; error: string }[] = [];
@@ -1102,7 +1103,18 @@ export async function bulkPatchTickets(
       continue;
     }
     try {
-      const ticket = await patchTicket(sql, number, patch, auth);
+      let effective = patch;
+      if ((labelOps.addLabels?.length ?? 0) > 0 || (labelOps.removeLabels?.length ?? 0) > 0) {
+        const existing = await getTicket(sql, number);
+        if (!existing) throw new TicketError(404, "ticket not found");
+        const removed = new Set((labelOps.removeLabels ?? []).map((label) => label.toLowerCase()));
+        const labels = existing.labels.filter((label) => !removed.has(label.toLowerCase()));
+        for (const label of labelOps.addLabels ?? []) {
+          if (!labels.some((entry) => entry.toLowerCase() === label.toLowerCase())) labels.push(label);
+        }
+        effective = { ...patch, labels: labels.slice(0, 12) };
+      }
+      const ticket = await patchTicket(sql, number, effective, auth);
       updated.push(ticket.key);
     } catch (error) {
       failed.push({ key, error: error instanceof TicketError ? error.message : "update failed" });
