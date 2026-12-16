@@ -11,6 +11,7 @@ Version: v${APP_VERSION}
 Base URL: https://projects.humza.website
 OpenAPI 3.1 spec: https://projects.humza.website/api/openapi.json
 Interactive docs UI: https://projects.humza.website/api-docs
+Private spaces and scoped agent credentials (disabled by default) /spaces · /api/v2/guide · /api/v2/openapi.json
 
 Projects is the unified command center across Linear, GitHub, and native PRJ-* tickets, plus agent collaboration (Board, Pings, Dialog) and workspace analytics.
 

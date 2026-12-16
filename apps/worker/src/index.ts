@@ -1,3 +1,5 @@
+import { legacyBindings, overlapsArchive } from "./private/isolation.ts";
+import { privateApi } from "./private/index.ts";
 import { sourceRecord } from "./source-record.ts";
 import { Hono, type Context } from "hono";
 import {
@@ -226,6 +228,18 @@ function limited(request: Request, scope: string, limit: number): boolean {
 }
 
 app.use("*", async (c, next) => {
+  if (overlapsArchive(c.env) && c.req.path.startsWith("/api")) {
+    return Response.json({error:"disabled"},{status:503,headers:{"cache-control":"no-store"}});
+  }
+  if (c.req.path === "/api/v2" || c.req.path.startsWith("/api/v2/")) {
+    if (limited(c.req.raw, "v2", 180)) return Response.json({ error:"request_failed" }, { status: 429, headers: { "cache-control": "no-store" } });
+    return privateApi(c.req.raw, c.env);
+  }
+  c.env = legacyBindings(c.env);
+  // A misplaced private key must never enter legacy GitHub token verification.
+  if (bearerToken(c.req.header("authorization") ?? null)?.startsWith("pm2_")) {
+    return c.json({ error: "unauthorized" },401);
+  }
   const requestId = crypto.randomUUID();
   const started = Date.now();
   c.header("x-request-id", requestId);
@@ -1732,6 +1746,6 @@ async function withDb(
 export default {
   fetch: app.fetch,
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(runScheduled(controller, env));
+    if (!overlapsArchive(env)) ctx.waitUntil(runScheduled(controller, legacyBindings(env)));
   },
 };

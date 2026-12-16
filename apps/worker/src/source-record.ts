@@ -120,7 +120,7 @@ export async function sourceRecord(request: Request, env: Env, database: () => S
   }
 }
 
-async function liveGithub(repo: string, n: number, includes: string[], parts: Record<string, unknown>,
+export async function liveGithub(repo: string, n: number, includes: string[], parts: Record<string, unknown>,
   github: (path: string) => Promise<Response>) {
   const provider = "github";
   const res = await github(`issues/${n}`);
@@ -161,8 +161,8 @@ async function liveGithub(repo: string, n: number, includes: string[], parts: Re
     sourceUrl: link, title: issue.title, state: issue.state, draft, headSha: head, includes: parts });
 }
 
-async function liveLinear(env: Env, linear: ReturnType<typeof linearWorkspaceSpecs>[number], identifier: string,
-  includes: string[], parts: Record<string, unknown>, send: typeof fetch) {
+export async function liveLinear(env: Env, linear: ReturnType<typeof linearWorkspaceSpecs>[number], identifier: string,
+  includes: string[], parts: Record<string, unknown>, send: typeof fetch, organizationId?: string) {
   const provider = "linear";
   const key = readEnvSecret(env, linear.apiKeyEnv);
   if (!key) return failed(provider, "unavailable");
@@ -170,14 +170,14 @@ async function liveLinear(env: Env, linear: ReturnType<typeof linearWorkspaceSpe
     : k === "relations" ? "relations(first:50){ nodes { type relatedIssue { identifier } } pageInfo { hasNextPage } }" : "").join(" ");
   const response = await send("https://api.linear.app/graphql", { method: "POST", redirect: "manual", signal: AbortSignal.timeout(8000),
     headers: { Authorization: key, "Content-Type": "application/json" },
-    body: JSON.stringify({ query: `query Source($id:String!){ organization { urlKey } issue(id:$id){ identifier url title state { name } ${fields} } }`,
+    body: JSON.stringify({ query: `query Source($id:String!){ organization { id urlKey } issue(id:$id){ identifier url title state { name } ${fields} } }`,
       variables: { id: identifier } }) });
   if (!response.ok && response.status !== 400) return failed(provider, failure(response));
   const payload = await response.json() as LinearResult;
   const item = payload.data?.issue;
   if (payload.errors?.some(e => e.extensions?.code === "RATELIMITED")) return failed(provider, "rate_limited");
   if (!response.ok) return failed(provider, "unavailable");
-  if (payload.data?.organization?.urlKey !== linear.urlKey || !item || item.identifier !== identifier) return failed(provider, "unavailable");
+  if ((organizationId && payload.data?.organization?.id !== organizationId) || payload.data?.organization?.urlKey !== linear.urlKey || !item || item.identifier !== identifier) return failed(provider, "unavailable");
   const link = linearLink(item.url, linear.urlKey!, item.identifier);
   if (!link || typeof item.title !== "string" || typeof item.state?.name !== "string") return failed(provider, "unavailable");
   for (const k of includes as Section[]) {
@@ -194,7 +194,7 @@ interface GithubIssue {
   title: string; state: string; html_url: string; draft?: boolean; pull_request?: object; head?: { sha: string };
 }
 interface LinearResult {
-  data?: { organization?: { urlKey: string }; issue?: {
+  data?: { organization?: { id?: string; urlKey: string }; issue?: {
     identifier: string; url: string; title: string; state: { name: string };
     comments?: Connection; relations?: Connection;
   } };
