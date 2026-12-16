@@ -1,0 +1,151 @@
+import { operations } from "./records.ts";
+
+const account = "/accounts/{company}/";
+const space = account + "spaces/{space}/";
+const controls = ["spaces","invite","cancel","remove","membership","agents","keys","rotate","revoke","ungrant","disable"];
+const fields: Record<string,string[]> = {
+  code:["email"],verify:["email","code"],accept:["invite"],spaces:["name"],agents:["name"],
+  invite:["email","role"],cancel:["invite"],remove:["person"],membership:["person","space","role"],
+  keys:["agent","environment","task","grants"],rotate:["agent","key"],revoke:["key"],ungrant:["agent","space"],disable:["agent"],
+  binary:["title","payload"],records:["title","body"],queue:["title","body","approved"],proposals:["title","body","parent"],
+  publish:["id","summary","approved"],withdraw:["id"],links:["from","to"],source:["connection","external"],
+  replay:["connection","fingerprint"],pause:["connection"],
+};
+
+function successSchema(method:string,action:string) {
+  const text = {type:"string"};
+  const object = (properties:Record<string,unknown>) => ({type:"object",required:Object.keys(properties),properties});
+  const list = (items:unknown) => ({type:"array",items});
+  const content = {id:text,title:text,body:text};
+  const parent = {type:["string","null"]};
+  const record = {...content,created:{type:"string",format:"date-time"},kind:text};
+  const named = {id:text,name:text};
+  if (action==="binary") return object(method==="GET" ? {id:text,payload:{type:"string",contentEncoding:"base64"},sha256:text} : {id:text});
+  if (action==="me") return object({who:text,accounts:list(object({...named,role:text})),invitations:list(object({...named,role:text}))});
+  if (action==="account") return object({spaces:list(object({...named,role:parent}))});
+  if (action==="audit") return object({events:list(object({actor:text,operation:text,occurred:text,space:parent,target:parent,credential:parent}))});
+  if (action==="published") return object({items:list(object({slug:text,summary:text}))});
+  if (action==="accept") return object({account:text});
+  if (action==="keys" || action==="rotate") return object({id:text,secret:{...text,description:"Returned once. Never log the response."}});
+  if (action==="publish") return object({slug:text});
+  if (action==="detail" || action==="download") return object({...record,author:text,parent,links:list(text)});
+  if (action==="counts") return object({groups:list(object({kind:text,count:{type:"integer"}}))});
+  if (action==="source" || action==="replay") return object({provider:text,id:text,freshness:{const:"live"},sourceUrl:text,checkedAt:text,includes:{type:"object"}});
+  if (action==="receipts") return object({items:list(object({connection:text,fingerprint:text,received:text,processed:parent}))});
+  if (method==="GET" && ["queue","proposals"].includes(action)) return object({items:list(object({...content,parent}))});
+  if (method==="GET" && ["records","export","search"].includes(action)) return object({records:list(object(record)),next:parent});
+  if (controls.includes(action) || ["queue","proposals","records"].includes(action)) return object({id:text});
+  if (action==="{connection}") return object({accepted:{const:true}});
+  return object({ok:{type:"boolean"}});
+}
+
+export function privateSpec() {
+  const paths: Record<string,Record<string,unknown>> = {};
+  function add(method:string,path:string,access:string) {
+    const action = path.split("/").at(-1)!;
+    const required = fields[action] ?? [];
+    const inputs = action === "records" ? [...required,"kind","parent","recipient"] : required;
+    const query = ["detail","download","binary"].includes(action) ? ["id"] :
+      action === "search" ? ["q","after"] : ["records","export"].includes(action) ? ["after"] : [];
+    const parameters = Array.from(path.matchAll(/\{(\w+)\}/g),m=>({
+      name:m[1], in:"path", required:true, schema:{type:"string",format:"uuid"},
+    }));
+    const responses = Object.fromEntries([200,400,401,403,404,409,413,429,503].map(code=>[code,{
+      description:code === 200 ? "Success" : "Request rejected",
+      content:{"application/json":{schema:code === 200 ? successSchema(method,action) :
+        {type:"object",properties:{error:{type:"string"}}}}},
+    }]));
+    const operation = {
+      summary:method+" "+action+" · "+access,
+      security:access === "public" ? [] : access === "hook" ? [{GitHub:[]},{Linear:[]}] :
+        access === "human" || access === "admin" ? [{Session:[]}] : [{Session:[]},{Agent:[]}],
+      parameters:[...parameters,...(method === "GET" ? query.map(name=>({ name,in:"query",required:name!=="after",schema:{type:"string"} })) : [])],
+      ...(method === "POST" ? { requestBody:{required:true,content:{"application/json":{schema:{
+        type:"object",required,properties:Object.fromEntries(inputs.map(name=>[name,
+          name==="payload" ? {type:"string",contentEncoding:"base64",maxLength:21848} : name==="approved" ? {const:true} : name==="grants" ? {
+            type:"array",minItems:1,maxItems:48,items:{type:"object",required:["space","action"],
+              properties:{space:{type:"string",format:"uuid"},action:{enum:["read","write","export","source","queue","propose","files","digest"]}}},
+          } : {type:"string"}])),
+      }}}} } : {}),
+      responses,
+    };
+    (paths[path] ??= {})[method.toLowerCase()] = operation;
+  }
+  for (const name of ["code","verify","logout"]) add("POST","/auth/"+name,name==="logout"?"human":"public");
+  add("GET","/me","human");
+  add("POST","/accept","human");
+  add("GET","/published","public");
+  add("GET",account+"account","human");
+  add("GET",account+"audit","human");
+  for (const op of controls) add("POST",account+op,"human");
+  for (const [op,action] of Object.entries(operations)) {
+    const [method,name] = op.split(" ");
+    add(method!,space+name,action);
+  }
+  add("POST","/hooks/{company}/{space}/{connection}","hook");
+  return { openapi:"3.1.0",info:{title:"Projects private spaces",version:"2.0.0"},servers:[{url:"/api/v2"}],
+    components:{securitySchemes:{
+      Session:{type:"apiKey",in:"cookie",name:"__Secure-pm-private.session_token"},
+      Agent:{type:"http",scheme:"bearer"},
+      GitHub:{type:"apiKey",in:"header",name:"X-Hub-Signature-256"},
+      Linear:{type:"apiKey",in:"header",name:"Linear-Signature"},
+    }},paths };
+}
+
+export const guide = `# Private spaces API v2
+
+Open /spaces. Ask your account owner to invite your exact email. Request an
+eight-digit code, verify it within five minutes, then accept the invitation.
+Choose an account and a space. Switching clears the previous space's data.
+Sign out to invalidate the session. Write requests from browsers use same-origin
+JSON and the HttpOnly session cookie. Never enter an agent credential here.
+
+Owners manage people and keys. Account admins can create spaces and agents
+and invite members. Space access is explicit. Readers can read, editors can
+also create records, and space admins can export, publish and review proposals.
+A new space grants its creator space admin. Owners can set space membership.
+
+Create an agent, select an environment and task, and choose only the required
+actions in spaces you administer. Save the key immediately in a secret store.
+The UI shows it once. Rotation allows five minutes of overlap, bounded by expiry.
+Revoke compromised keys immediately. Disable an agent to stop all its keys.
+Use queue and propose for curated engineering tasks. Submit a private proposal
+with its queue item ID as parent. Only space admins see proposals. Open
+Engineering queue in the selected space to approve a sanitized task, or to
+submit a change. Account owners can review Recent account activity and
+remove all agent grants in one space. Other actions need their own grants.
+
+GET /api/v2/openapi.json describes request fields. Substitute issued UUIDs in
+/api/v2/accounts/{company}/spaces/{space}/. Agents send the key as a bearer
+header from a server. Never mix cookies and bearer credentials. Try these requests.
+
+GET records
+POST records    {"title":"Synthetic example","body":"Review this test"}
+GET search?q=Synthetic
+GET detail?id={record}
+GET queue
+POST binary     {"title":"Synthetic bytes","payload":"AAH/"}
+GET binary?id={record}
+POST proposals  {"parent":"{queueItem}","title":"Test case","body":"Local fixtures"}
+
+Records, search and export return records and next. Pass next as after.
+Lists return at most 50 records. Public GET /api/v2/published shows only
+separately approved summaries. The legacy dashboard uses a separate archive.
+
+Binary files use base64 JSON, at most 16 KiB of decoded data. Check the
+returned sha256 after decoding. No public file URLs are issued. Humans use
+their space read and write roles. Agents also need files for either operation.
+Record lists and exports carry metadata only. Treat downloaded bytes as untrusted.
+
+Only the local rehearsal runs hourly issue counts. The job needs read and
+digest on the same key in one space. No production scheduler or upstream
+import is enabled. Historical imports require approved source provenance.
+On compromise revoke the key, notify the owner and pause affected sources.
+Containment withdraws summaries and blocks space access. Recovery keeps the
+space quarantined. A legal hold blocks retention deletion. Operators can
+rehearse these steps with node scripts/private-rehearsal.mjs on synthetic data.
+
+401 means sign in again or replace the credential. For 403 request the action
+on the relevant space. For 404 check the account, space and item with the owner.
+429 means slow down. For 503 contact the operator. Private access starts disabled.
+`;

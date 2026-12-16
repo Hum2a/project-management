@@ -1,4 +1,9 @@
 export interface Env {
+  PRIVATE_DATABASE_URL?: string;
+  PRIVATE_AUTH_SECRET?: string;
+  PRIVATE_ORIGIN?: string;
+  PRIVATE_SOURCES?: string;
+  PRIVATE_MAIL?: { deliver(email: string, otp: string): Promise<void> };
   LIFESMART_ENGINEERING_QUEUE?: string;
   SOURCE_READ_GRANTS?: string;
   DATABASE_URL?: string;

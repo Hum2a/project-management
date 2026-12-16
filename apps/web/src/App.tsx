@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { Shell } from "@/components/shell";
 import { PageSkeleton } from "@/components/states";
 
+const SpacesPage = lazy(() => import("@/views/spaces"));
 const OverviewPage = lazy(() => import("@/views/overview").then((module) => ({ default: module.OverviewPage })));
 const DeskPage = lazy(() => import("@/views/desk").then((module) => ({ default: module.DeskPage })));
 const InboxPage = lazy(() => import("@/views/inbox").then((module) => ({ default: module.InboxPage })));
@@ -48,6 +49,7 @@ export function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="spaces" element={<PageRoute><SpacesPage /></PageRoute>} />
         <Route element={<Shell />}>
           <Route index element={<PageRoute><OverviewPage /></PageRoute>} />
           <Route path="desk" element={<PageRoute><DeskPage /></PageRoute>} />

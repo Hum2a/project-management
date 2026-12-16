@@ -10,8 +10,10 @@
     "cf-typegen": "wrangler types -c wrangler.jsonc"
   },
   "dependencies": {
+    "@better-auth/api-key": "1.7.30",
     "@neondatabase/serverless": "1.2.2",
     "@pm/core": "1.0.0",
+    "better-auth": "1.7.30",
     "hono": "4.13.8",
     "pg": "^8.16.3"
   },

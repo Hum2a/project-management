@@ -525,3 +525,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `POST` | `/api/linear/webhook/:slug` | webhook | Inbound Linear webhook for an extra workspace (HMAC-signed) |
 | `POST` | `/api/github/webhook` | webhook | Inbound GitHub webhook (HMAC-signed; not for bots to call) |
 
+
+## Private API v2
+
+[Space access, scoped keys and rollout](private-spaces.md) · [Onsite guide](/api/v2/guide) · [OpenAPI 3.1](/api/v2/openapi.json).
