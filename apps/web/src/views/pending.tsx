@@ -81,7 +81,7 @@ export function PendingPage() {
       </ToolbarCard>
 
       {groups.length === 0 ? (
-        <EmptyState title="No pending issues" description="They show up after a GitHub sync finds the linear-pending label." />
+        <EmptyState title="No pending issues" description="They show up after a GitHub sync finds the linear-pending label." help="#linear-pending" />
       ) : null}
 
       <div className="flex flex-col gap-4">

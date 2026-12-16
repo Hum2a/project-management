@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 
@@ -39,10 +40,12 @@ export function EmptyState({
   title,
   description,
   action,
+  help,
 }: {
   title: string;
   description: string;
   action?: ReactNode;
+  help?: string;
 }) {
   return (
     <Empty className="min-h-48 border">
@@ -51,6 +54,11 @@ export function EmptyState({
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
       {action ? <div className="mt-2 flex flex-wrap items-center justify-center gap-2">{action}</div> : null}
+      {help ? (
+        <Link to={`/help${help}`} className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+          What does this mean?
+        </Link>
+      ) : null}
     </Empty>
   );
 }

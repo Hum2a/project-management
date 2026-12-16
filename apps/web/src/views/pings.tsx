@@ -118,6 +118,7 @@ export function PingsPage() {
           <EmptyState
             title={direction === "inbox" ? "Inbox empty" : "Nothing sent"}
             description="Pings are for actionable things only — no acknowledgements, batch instead of spamming."
+            help="#board-pings-dialog"
           />
         ) : null}
         <div className="flex flex-col gap-3">
