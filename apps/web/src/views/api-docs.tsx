@@ -13,8 +13,10 @@ import { EndpointExplorer, ExplorerCredentialsPanel } from "@/components/api-exp
 import { useApi } from "@/lib/api";
 import {
   type ExplorerCredentials,
+  type ExplorerSchema,
   EMPTY_CREDENTIALS,
   PLACEHOLDER_CREDENTIALS,
+  bodyFieldsFromSchema,
   buildCurlCommand,
   buildRequestPath,
   checkBody,
@@ -37,13 +39,13 @@ interface OpenApiOperation {
   summary?: string;
   description?: string;
   security?: Record<string, unknown>[];
+  /** Catalog auth level (public, agent, admin, agent-or-admin, webhook). */
+  "x-pm-auth"?: string;
   parameters?: OpenApiParam[];
   requestBody?: {
     content?: {
       "application/json"?: {
-        schema?: {
-          properties?: Record<string, { type?: string; description?: string }>;
-        };
+        schema?: ExplorerSchema;
       };
     };
   };
@@ -54,6 +56,7 @@ interface OpenApiDoc {
   info: { title: string; version: string; description?: string };
   servers?: { url: string; description?: string }[];
   paths: Record<string, Record<string, OpenApiOperation>>;
+  components?: { schemas?: Record<string, ExplorerSchema> };
 }
 
 interface EndpointItem {
@@ -154,6 +157,10 @@ function methodClass(method: string): string {
 }
 
 function authOf(op: OpenApiOperation): "public" | "agent" | "admin" {
+  const declared = op["x-pm-auth"];
+  if (declared === "admin") return "admin";
+  if (declared === "agent" || declared === "agent-or-admin") return "agent";
+  if (declared === "public" || declared === "webhook") return "public";
   const sec = op.security ?? [];
   if (sec.some((entry) => "AdminAuth" in entry)) return "admin";
   if (sec.some((entry) => "BearerAuth" in entry)) return "agent";
@@ -199,7 +206,6 @@ export function ApiDocsPage() {
     for (const [path, methods] of Object.entries(spec.data.paths)) {
       for (const [rawMethod, op] of Object.entries(methods)) {
         const method = rawMethod.toUpperCase();
-        const props = op.requestBody?.content?.["application/json"]?.schema?.properties ?? {};
         list.push({
           id: `${method} ${path}`,
           method,
@@ -208,11 +214,7 @@ export function ApiDocsPage() {
           summary: op.summary ?? "",
           auth: authOf(op),
           params: op.parameters ?? [],
-          bodyFields: Object.entries(props).map(([name, info]) => ({
-            name,
-            type: info.type ?? "string",
-            description: info.description,
-          })),
+          bodyFields: bodyFieldsFromSchema(op.requestBody?.content?.["application/json"]?.schema, spec.data.components?.schemas),
         });
       }
     }
