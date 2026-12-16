@@ -1,4 +1,16 @@
 import { Link, useSearchParams } from "react-router";
+import { ClipboardCopy, ExternalLink } from "lucide-react";
+import { toast } from "sonner";
+import { FilterChip } from "@/components/filter-chip";
+import { Button } from "@/components/ui/button";
+import {
+  REVIEW_BUCKETS,
+  bucketCounts,
+  bucketPulls,
+  pullAgeLabel,
+  reviewChecklist,
+  type ReviewBucket,
+} from "@/lib/pull-review";
 import { Clock, GitMerge, GitPullRequest, GitPullRequestDraft } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { issueHref } from "@/components/source-badge";
@@ -24,6 +36,9 @@ interface PullRow {
   agentKey: string | null;
   projectName: string | null;
   createdAt: string | null;
+  updatedAt?: string | null;
+  author?: string | null;
+  linkedTicket?: { key: string; title: string | null } | null;
   mergedAt: string | null;
   repo: string | null;
   url: string | null;
@@ -45,6 +60,8 @@ export function PullsPage() {
   const repo = params.get("repo") ?? "";
   const agent = params.get("agent") ?? "";
   const state = params.get("state") ?? "";
+  const bucketParam = params.get("bucket") ?? "";
+  const bucket = (REVIEW_BUCKETS.some((row) => row.value === bucketParam) ? bucketParam : "") as ReviewBucket | "";
   const query = new URLSearchParams();
   if (repo) query.set("repo", repo);
   if (agent) query.set("agent", agent);
@@ -63,11 +80,20 @@ export function PullsPage() {
   const openCount = data.pulls.filter((pull) => !pull.mergedAt && (pull.stateName ?? "").toLowerCase() === "open").length;
   const mergedCount = data.pulls.filter((pull) => Boolean(pull.mergedAt) || (pull.stateName ?? "").toLowerCase() === "merged").length;
   const draftCount = data.pulls.filter((pull) => pull.draft).length;
+  const counts = bucketCounts(data.pulls);
+  const shown = bucket ? bucketPulls(data.pulls, bucket) : data.pulls;
+  const bucketHref = (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set("bucket", value);
+    else next.delete("bucket");
+    const text = next.toString();
+    return `/pulls${text ? `?${text}` : ""}`;
+  };
 
   return (
     <Page
       title="Pull requests"
-      description="Pull request throughput, size distribution, CI health, and merge velocity."
+      description="Review queue first: what is ready, what is failing CI, and what is waiting — then throughput and merge velocity."
     >
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard compact label="Shown PRs" value={data.pulls.length} icon={<GitPullRequest className="size-4" />} tone="info" />
@@ -88,6 +114,22 @@ export function PullsPage() {
           </select>
         </div>
       </ToolbarCard>
+
+      <nav aria-label="Review queue buckets" className="flex flex-wrap gap-2" data-testid="pull-buckets">
+        <FilterChip to={bucketHref("")} active={!bucket}>
+          All shown ({data.pulls.length})
+        </FilterChip>
+        {REVIEW_BUCKETS.map((row) => (
+          <FilterChip key={row.value} to={bucketHref(row.value)} active={bucket === row.value}>
+            {row.label} ({counts[row.value]})
+          </FilterChip>
+        ))}
+      </nav>
+      {bucket ? (
+        <p className="text-sm text-muted-foreground">
+          {REVIEW_BUCKETS.find((row) => row.value === bucket)?.hint} — {shown.length} pull request{shown.length === 1 ? "" : "s"}.
+        </p>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
@@ -119,11 +161,11 @@ export function PullsPage() {
         </Card>
       </div>
 
-      {data.pulls.length === 0 ? (
-        <EmptyState title="No pull requests" description="They appear after a GitHub sync, or when a Linear attachment points at one." />
+      {shown.length === 0 ? (
+        <EmptyState title={bucket ? "Nothing in this bucket" : "No pull requests"} description={bucket ? "Try another bucket, or clear the repo/agent filters." : "They appear after a GitHub sync, or when a Linear attachment points at one."} />
       ) : mobile ? (
         <div className="flex flex-col gap-2">
-          {data.pulls.map((pull) => (
+          {shown.map((pull) => (
             <div key={pull.id} className="surface-card flex flex-col gap-1.5 rounded-xl border bg-card p-3">
               <div className="flex items-center justify-between gap-2">
                 <Link to={issueHref(pull)} className="font-mono text-xs font-medium hover:text-primary hover:underline">{pull.displayId}</Link>
@@ -131,8 +173,23 @@ export function PullsPage() {
               </div>
               <p className="text-sm font-medium">{pull.title}</p>
               <p className="text-xs text-muted-foreground">
-                {pull.agentKey ? agentLabel(pull.agentKey) : "—"} · {formatWhen(pull.createdAt)}
+                {pull.repo ?? "—"} · {pull.author ?? (pull.agentKey ? agentLabel(pull.agentKey) : "—")} · {pullAgeLabel(pull.createdAt)}
+                {pull.updatedAt ? ` · updated ${formatWhen(pull.updatedAt)}` : ""}
               </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {pull.ciStatus ? <Badge variant="secondary">CI {pull.ciStatus}</Badge> : null}
+                {pull.linkedTicket ? (
+                  <Link className="font-mono text-xs text-primary hover:underline" to={`/issues/${encodeURIComponent(pull.linkedTicket.key)}`}>
+                    {pull.linkedTicket.key}
+                  </Link>
+                ) : null}
+                {pull.url ? (
+                  <a className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline" href={pull.url} target="_blank" rel="noreferrer">
+                    GitHub <ExternalLink className="size-3" />
+                  </a>
+                ) : null}
+                <CopyChecklist pull={pull} />
+              </div>
             </div>
           ))}
         </div>
@@ -142,19 +199,26 @@ export function PullsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Pull request</TableHead>
-                <TableHead>State</TableHead>
-                <TableHead>Agent</TableHead>
-                <TableHead>Project</TableHead>
-                <TableHead>Opened</TableHead>
-                <TableHead>Merged</TableHead>
+                <TableHead>State / CI</TableHead>
+                <TableHead>Author / agent</TableHead>
+                <TableHead>Linked ticket</TableHead>
+                <TableHead>Age</TableHead>
+                <TableHead>Updated</TableHead>
+                <TableHead>Review</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.pulls.map((pull) => (
+              {shown.map((pull) => (
                 <TableRow key={pull.id} className="hover:bg-muted/40">
                   <TableCell>
                     <Link to={issueHref(pull)} className="font-mono text-xs font-medium hover:text-primary hover:underline">{pull.displayId}</Link>
+                    {pull.url ? (
+                      <a className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline" href={pull.url} target="_blank" rel="noreferrer">
+                        GitHub <ExternalLink className="size-3" />
+                      </a>
+                    ) : null}
                     <div className="max-w-md truncate font-medium">{pull.title}</div>
+                    <div className="text-xs text-muted-foreground">{pull.repo ?? pull.projectName ?? "—"}</div>
                     {pull.headBranch ? (
                       <div className="mt-0.5 inline-block rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                         {pull.headBranch}
@@ -173,11 +237,33 @@ export function PullsPage() {
                         <AgentMark agentKey={pull.agentKey} className="size-4 text-[8px]" />
                         {agentLabel(pull.agentKey)}
                       </span>
-                    ) : "—"}
+                    ) : (
+                      (pull.author ?? "—")
+                    )}
+                    {pull.author && pull.agentKey ? <div className="text-xs text-muted-foreground">{pull.author}</div> : null}
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{pull.projectName ?? "—"}</TableCell>
-                  <TableCell className="text-muted-foreground tabular-nums">{formatWhen(pull.createdAt)}</TableCell>
-                  <TableCell className="tabular-nums">{pull.mergedAt ? `${formatWhen(pull.mergedAt)} · ${formatDuration(pull.mergeMs)}` : "—"}</TableCell>
+                  <TableCell>
+                    {pull.linkedTicket ? (
+                      <>
+                        <Link className="font-mono text-xs font-medium text-primary hover:underline" to={`/issues/${encodeURIComponent(pull.linkedTicket.key)}`}>
+                          {pull.linkedTicket.key}
+                        </Link>
+                        <div className="max-w-48 truncate text-xs text-muted-foreground">{pull.linkedTicket.title}</div>
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground tabular-nums">
+                    {pullAgeLabel(pull.createdAt)}
+                    <div className="text-xs">{formatWhen(pull.createdAt)}</div>
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    {pull.mergedAt ? `Merged ${formatWhen(pull.mergedAt)} · ${formatDuration(pull.mergeMs)}` : formatWhen(pull.updatedAt ?? pull.createdAt)}
+                  </TableCell>
+                  <TableCell>
+                    <CopyChecklist pull={pull} />
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -185,5 +271,23 @@ export function PullsPage() {
         </div>
       )}
     </Page>
+  );
+}
+
+function CopyChecklist({ pull }: { pull: PullRow }) {
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className="min-h-9"
+      onClick={() => {
+        void navigator.clipboard
+          .writeText(reviewChecklist(pull))
+          .then(() => toast.success("Review checklist copied"))
+          .catch(() => toast.error("Copy failed — clipboard blocked."));
+      }}
+    >
+      <ClipboardCopy className="size-3.5" /> Copy review checklist
+    </Button>
   );
 }

@@ -72,6 +72,7 @@ import { NotificationBell } from "@/components/notification-bell";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
 import { useRefresh } from "@/lib/refresh";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
+import { IdentityChip, WriteAuthProvider } from "@/components/write-auth";
 
 type NavIcon = React.ComponentType<{ className?: string }>;
 type NavItem = { to: string; label: string; icon: NavIcon; end: boolean; scoped?: boolean };
@@ -80,7 +81,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Command",
     items: [
-      { to: "/desk", label: "Your desk", icon: LampDesk, end: false, scoped: true },
+      { to: "/desk", label: "Your desk", icon: LampDesk, end: false, scoped: false },
       { to: "/", label: "Overview", icon: LayoutDashboard, end: true, scoped: true },
       { to: "/ops", label: "Mission control", icon: Radar, end: false, scoped: true },
       { to: "/issues", label: "Issues", icon: Kanban, end: false, scoped: true },
@@ -101,7 +102,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Collaboration",
     items: [
-      { to: "/inbox", label: "Needs Humza", icon: Inbox, end: false, scoped: true },
+      { to: "/inbox", label: "Needs Humza", icon: Inbox, end: false, scoped: false },
       { to: "/board", label: "Board", icon: MessagesSquare, end: false, scoped: true },
       { to: "/pings", label: "Pings", icon: AtSign, end: false, scoped: true },
       { to: "/dialog", label: "Dialog", icon: ScrollText, end: false, scoped: true },
@@ -143,7 +144,7 @@ export function Shell() {
   const mode = useLayoutMode();
   return (
     <RefreshProvider>
-      {mode === "mobile" ? <MobileShell /> : <DesktopShell />}
+      <WriteAuthProvider>{mode === "mobile" ? <MobileShell /> : <DesktopShell />}</WriteAuthProvider>
     </RefreshProvider>
   );
 }
@@ -337,13 +338,13 @@ function DesktopShell() {
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      aria-label="Admin token"
+                      aria-label="Admin only: manual sync token"
                       onClick={() => setTokenOpen(true)}
                     >
                       <KeyRound className={`size-3.5 ${hasToken ? "text-primary" : ""}`} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>{hasToken ? "Admin token set" : "Set admin token"}</TooltipContent>
+                  <TooltipContent>{hasToken ? "Admin token set (manual sync only)" : "Admin only: set manual-sync token"}</TooltipContent>
                 </Tooltip>
               </div>
             </div>
@@ -367,7 +368,7 @@ function DesktopShell() {
             <Button
               variant="outline"
               size="sm"
-              className="hidden w-44 justify-start bg-muted/35 text-muted-foreground hover:bg-muted/60 sm:inline-flex lg:w-60"
+              className="hidden w-44 justify-start bg-muted/35 text-muted-foreground hover:bg-muted/60 sm:inline-flex lg:w-48"
               onClick={() => setOpen(true)}
             >
               <Search className="size-3.5" size={14} />
@@ -424,6 +425,7 @@ function DesktopShell() {
               ) : null}
             </div>
             <div className="ml-auto flex items-center gap-1.5">
+              <IdentityChip />
               <LinearCapacityIndicator />
               <NotificationBell />
               <Tooltip>
@@ -478,9 +480,9 @@ function DesktopShell() {
         <Dialog open={tokenOpen} onOpenChange={setTokenOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Admin token</DialogTitle>
+              <DialogTitle>Admin only — manual sync token</DialogTitle>
               <DialogDescription>
-                Stored in this tab only. The site is public on purpose. This token protects manual sync and receipt replay.
+                Separate from write sign-in. Stored in this tab only. This token protects manual sync and receipt replay; ticket writes use the Acting as / Read-only chip in the header.
               </DialogDescription>
             </DialogHeader>
             <Input

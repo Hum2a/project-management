@@ -5,6 +5,13 @@ async function installApi(page: Page) {
   await page.route("**/api/**", (route) => fulfillApi(route));
 }
 
+async function signIn(page: Page) {
+  await page.getByRole("button", { name: /Read-only/ }).first().click();
+  await page.getByLabel("Board or GitHub token").fill("fixture-token");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Acting as muse/ })).toBeVisible();
+}
+
 async function expectNoOverflow(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
@@ -48,7 +55,7 @@ test("needs humza inbox replies on the ticket and marks the ping read (PRJ-616)"
   await expect(page.getByRole("heading", { name: "Needs Humza" })).toBeVisible();
   await expect(page.getByText("Which layout do you want?")).toBeVisible();
 
-  await page.getByLabel("Write token").fill("test-token");
+  await signIn(page);
   await page.getByRole("button", { name: "Reply on PRJ-615" }).first().click();
   await page.getByLabel(/Reply to question from muse/).fill("The two-column one, please.");
   await page.getByRole("button", { name: "Send reply" }).click();
@@ -154,7 +161,7 @@ test("bulk triage updates native tickets and skips Linear rows (PRJ-619)", async
 
   await page.getByLabel("Bulk status").selectOption("in_progress");
   await page.getByLabel("Bulk add labels").fill("triaged");
-  await page.getByLabel("Write token").fill("test-token");
+  await signIn(page);
   await page.getByRole("button", { name: "Apply to 2 tickets" }).click();
 
   await expect.poll(() => calls.length).toBe(1);

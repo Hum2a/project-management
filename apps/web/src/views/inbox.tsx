@@ -7,7 +7,7 @@ import { FilterChip } from "@/components/filter-chip";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { StatusDot, ToolbarCard } from "@/components/ui-kit";
-import { WriteAuthFields, useWriteAuth, type WriteAuth } from "@/components/write-auth";
+import { SignInPrompt, useWriteAuth, type WriteAuth } from "@/components/write-auth-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -31,7 +31,7 @@ export function InboxPage() {
   const [params, setParams] = useSearchParams();
   const { data, error, loading } = useApi<DeskResponse>("/api/desk?agent=humza");
   const { refresh } = useRefresh();
-  const auth = useWriteAuth("humza");
+  const auth = useWriteAuth();
   const [doneIds, setDoneIds] = useState<ReadonlySet<string>>(new Set());
 
   const channel = params.get("channel") ?? "all";
@@ -135,11 +135,12 @@ export function InboxPage() {
             </Badge>
           </div>
           <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2.5">
+            <SignInPrompt action="reply and mark read" />
             <p className="text-xs text-muted-foreground">
-              Sign in once to reply and mark read as {agentLabel(auth.agentKey)}. Board token, or a GitHub token with
-              write access; kept for this session only.
+              {auth.signedIn
+                ? `Acting as ${auth.identity?.agent ? agentLabel(auth.identity.agent) : "admin"}. Mark-read applies to that identity, so sign in as Humza to clear Humza's queue.`
+                : "Use the one write sign-in in the header. Sign in as Humza so mark-read clears Humza's queue."}
             </p>
-            <WriteAuthFields auth={auth} idPrefix="inbox" />
           </div>
         </ToolbarCard>
 
@@ -187,7 +188,8 @@ function InboxCard({
 
   async function act(action: () => Promise<void>, done: string) {
     if (!auth.signedIn) {
-      toast.error("Paste your write token above first.");
+      toast.error("Sign in to write first — one sign-in covers replies and mark-read.");
+      auth.openSignIn();
       return;
     }
     setBusy(true);

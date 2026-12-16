@@ -2,7 +2,7 @@ import { useMemo, useState, type MouseEvent } from "react";
 import { Archive, X } from "lucide-react";
 import { toast } from "sonner";
 import { ToolbarCard } from "@/components/ui-kit";
-import { WriteAuthFields, useWriteAuth } from "@/components/write-auth";
+import { SignInPrompt, useWriteAuth } from "@/components/write-auth-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,7 +60,7 @@ export function BulkTriageBar({
   onClear: () => void;
   onSelectAll: () => void;
 }) {
-  const auth = useWriteAuth("humza");
+  const auth = useWriteAuth();
   const { refresh } = useRefresh();
   const [status, setStatus] = useState("");
   const [agent, setAgent] = useState("");
@@ -98,7 +98,8 @@ export function BulkTriageBar({
 
   async function apply() {
     if (!auth.signedIn) {
-      toast.error("Paste your write token in the bulk bar first.");
+      toast.error("Sign in to write first — one sign-in covers bulk triage.");
+      auth.openSignIn();
       return;
     }
     if (archive && !confirmingArchive) {
@@ -230,7 +231,7 @@ export function BulkTriageBar({
         </label>
       </div>
 
-      <WriteAuthFields auth={auth} idPrefix="bulk" />
+      <SignInPrompt action="bulk-triage tickets" />
 
       <div className="flex flex-wrap items-center gap-2">
         <Button

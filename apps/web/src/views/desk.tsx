@@ -10,6 +10,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
+import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { KpiCard } from "@/components/ui-kit";
@@ -141,6 +142,7 @@ export function DeskPage() {
       description={`Everything that needs you, in one place. Updated ${formatWhenTime(data.generatedAt)}${data.lastSyncAt ? ` · last sync ${formatWhenTime(data.lastSyncAt)}` : ""}.`}
       actions={
         <>
+          <QuickAddTicket />
           <Button size="sm" variant="outline" onClick={refresh}>
             <RefreshCw className="size-3.5" />
             Refresh
