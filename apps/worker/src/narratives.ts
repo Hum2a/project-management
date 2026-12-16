@@ -1,6 +1,7 @@
 import {
   ASK_QUERIES,
   NOTIFICATION_RULES,
+  RECOMMENDED_NOTIFICATION_RULE_IDS,
   addDays,
   assembleStandup,
   assembleWeekly,
@@ -511,8 +512,21 @@ export async function markNotificationRead(sql: Sql, id: string | null): Promise
 
 export async function setNotificationRule(sql: Sql, id: string, enabled: boolean): Promise<boolean> {
   if (!isNotificationRule(id)) return false;
-  const rows = await sql`UPDATE notification_rules SET enabled = ${enabled}, updated_at = now() WHERE id = ${id} RETURNING id`;
+  // Upsert: a known rule whose seed row is missing must not dead-end as
+  // "unknown rule" (PRJ-617).
+  const rows = await sql`INSERT INTO notification_rules (id, enabled, updated_at)
+    VALUES (${id}, ${enabled}, now())
+    ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()
+    RETURNING id`;
   return rows.length > 0;
+}
+
+/** Enable the recommended starter set; returns the rule ids now on. Idempotent. */
+export async function enableRecommendedNotificationRules(sql: Sql): Promise<string[]> {
+  for (const id of RECOMMENDED_NOTIFICATION_RULE_IDS) {
+    await setNotificationRule(sql, id, true);
+  }
+  return [...RECOMMENDED_NOTIFICATION_RULE_IDS];
 }
 
 function escapeHtml(value: string): string {

@@ -364,7 +364,8 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/notifications/unread", "Reference", "Unread notification count and latest unread"),
   e("POST", "/api/notifications/read", "Reference", "Mark notifications read (one id, or all when omitted)", "public", [], ["id:string:Notification id (optional)"]),
   e("GET", "/api/notification-rules", "Reference", "Notification rule states"),
-  e("POST", "/api/notification-rules/:id", "Reference", "Toggle a notification rule", "admin", [], ["enabled:boolean"]),
+  e("POST", "/api/notification-rules/recommended", "Reference", "Enable the recommended low-noise notification rules and evaluate them immediately (PRJ-617)", "agent-or-admin"),
+  e("POST", "/api/notification-rules/:id", "Reference", "Toggle a notification rule (enabling evaluates it immediately)", "agent-or-admin", [], ["enabled:boolean"]),
 
   // ---- Sync, sources, Linear ----------------------------------------------
   e("GET", "/api/sources", "Sync", "Configured sync sources, backfill phases, issue counts"),

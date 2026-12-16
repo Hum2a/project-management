@@ -5,7 +5,7 @@ import { draftColumn } from "./draft.ts";
  * the UI shows reachable in one or two calls. Additive only; existing
  * endpoints keep their shapes. Catalog: packages/core/src/api-catalog.ts.
  */
-import { canonicalAgentKey } from "@pm/core";
+import { NOTIFICATION_RULES, canonicalAgentKey } from "@pm/core";
 import type { Sql } from "./db.ts";
 import { num, text } from "./db.ts";
 import { boardInbox } from "./board.ts";
@@ -633,7 +633,14 @@ export async function notificationsUnread(sql: Sql) {
 
 export async function notificationRules(sql: Sql) {
   const found = await sql`SELECT id, enabled, updated_at AS "updatedAt" FROM notification_rules ORDER BY id`;
-  return { rules: rows(found) };
+  const known = new Map(rows(found).map((row) => [String(row.id), row]));
+  return {
+    rules: NOTIFICATION_RULES.map((rule) => ({
+      ...rule,
+      enabled: known.get(rule.id)?.enabled === true,
+      updatedAt: (known.get(rule.id)?.updatedAt as string | null | undefined) ?? null,
+    })),
+  };
 }
 
 export async function sourceDetail(sql: Sql, id: string) {

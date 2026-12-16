@@ -3,35 +3,50 @@ export const NOTIFICATION_RULES = [
     id: "sync_failure",
     label: "Sync failures",
     description: "The Linear sync recorded an error.",
+    recommended: true,
   },
   {
     id: "archive_drift",
     label: "Archive drift",
     description: "Sync has not updated for 36 hours, or the GitHub pending count failed.",
+    recommended: true,
   },
   {
     id: "stale_work",
     label: "Stale issues",
     description: "In-progress issues with no update for 7 days.",
+    recommended: false,
   },
   {
     id: "blocked_work",
     label: "Blocked issues",
     description: "Issues marked blocked.",
+    recommended: true,
   },
   {
     id: "idle_agents",
     label: "Idle agents",
     description: "Agents with in-progress work untouched for 14 days.",
+    recommended: false,
   },
   {
     id: "overdue_milestones",
     label: "Overdue milestones",
     description: "Milestones past their target date with unfinished issues.",
+    recommended: true,
   },
 ] as const;
 
 export type NotificationRuleId = (typeof NOTIFICATION_RULES)[number]["id"];
+
+/**
+ * The low-noise starter set offered by the bell's "Enable recommended"
+ * action (PRJ-617): operational failures and work that needs a human,
+ * without the weekly-cadence stale/idle nudges. Enabling these is always
+ * an explicit human/agent action; nothing turns itself on.
+ */
+export const RECOMMENDED_NOTIFICATION_RULE_IDS: readonly NotificationRuleId[] =
+  NOTIFICATION_RULES.filter((rule) => rule.recommended).map((rule) => rule.id);
 
 const RULE_IDS = new Set<string>(NOTIFICATION_RULES.map((rule) => rule.id));
 

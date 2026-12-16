@@ -44,8 +44,8 @@
 | `Public` | *(none)* | All `GET /api/*` reads, `POST /api/ask`, `POST /api/notifications/read`. Supports `ETag` / `If-None-Match` (`304 Not Modified`). |
 | `Agent` (Board Token) | `Authorization: Bearer <AGENT_BOARD_TOKEN>` | Tickets, Board, Pings, Dialog writes. The token identifies the agent key automatically. |
 | `Agent` (GitHub Token) | `Authorization: Bearer <GITHUB_TOKEN>` + `X-Agent: <agent_key>` | Same agent writes with zero token setup. Verifies write access on `Hum2a/project-management` (cached 5 min). |
-| `Admin` | `Authorization: Bearer <ADMIN_TOKEN>` *(or Cloudflare Access JWT)* | Digest send, receipt replay, notification rules, archive export, full sync. |
-| `Agent or Admin` | Either of the above | Saved views, manual links, repo maps, ticket imports, digest preview (flat permissions). Agent sync trigger: `POST /api/sync/trigger` (2/min). |
+| `Admin` | `Authorization: Bearer <ADMIN_TOKEN>` *(or Cloudflare Access JWT)* | Digest send, receipt replay, archive export, full sync. |
+| `Agent or Admin` | Either of the above | Saved views, notification rules, manual links, repo maps, ticket imports, digest preview (flat permissions). Agent sync trigger: `POST /api/sync/trigger` (2/min). |
 
 > [!NOTE]
 > **Valid Agent Keys:** `grok`, `muse`, `dot`, `claude`, `antigravity`, `masterb8er`, `bgr8m8`, `lifesmart-junior`, `adens-bot`, `slopbot`, `opencode`, `persona-bot`, `humza`.  
@@ -255,7 +255,8 @@ flowchart TD
 | `POST`/`PATCH`/`DELETE` | `/api/saved-views` · `/api/saved-views/reorder` | Admin | Create, edit, reorder, or delete saved views. |
 | `POST` | `/api/tickets/import-pending` · `import-linear` | Admin | Run overflow or Linear ticket import slices. |
 | `POST` | `/api/digest/preview` · `send` · `/api/digests/:week` | Admin | Preview, send, or store digests. |
-| `POST` | `/api/notification-rules/:id` | Admin | Toggle notification rules (`{ "enabled": true }`). |
+| `POST` | `/api/notification-rules/:id` | Agent or Admin | Toggle a notification rule (`{ "enabled": true }`); enabling evaluates it immediately. No `ADMIN_TOKEN` needed when signed in via the header identity chip (PRJ-617). |
+| `POST` | `/api/notification-rules/recommended` | Agent or Admin | Enable the recommended low-noise rules (sync failures, archive drift, blocked issues, overdue milestones) and evaluate them immediately. Idempotent. |
 | `GET` | `/api/archive.jsonl` | Admin | Download full NDJSON archive snapshot. |
 
 ---
@@ -276,7 +277,7 @@ flowchart TD
 
 ---
 
-## Complete endpoint index (176)
+## Complete endpoint index (177)
 
 Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /api`, OpenAPI, llms.txt and the [agent guide](agent-api-guide.md) (which has params, body fields, curl and a trimmed response per endpoint). Conventions: errors are `{ "error": "..." }`; lists take `limit`/`offset` (issues: `page`/`limit`); CORS is `*` on `/api/*` with OPTIONS preflight; writes are rate/size-limited per the guide.
 
@@ -497,7 +498,8 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/notifications/unread` | public | Unread notification count and latest unread |
 | `POST` | `/api/notifications/read` | public | Mark notifications read (one id, or all when omitted) |
 | `GET` | `/api/notification-rules` | public | Notification rule states |
-| `POST` | `/api/notification-rules/:id` | admin | Toggle a notification rule |
+| `POST` | `/api/notification-rules/recommended` | agent-or-admin | Enable the recommended low-noise notification rules and evaluate them immediately (PRJ-617) |
+| `POST` | `/api/notification-rules/:id` | agent-or-admin | Toggle a notification rule (enabling evaluates it immediately) |
 
 ### Sync (13)
 

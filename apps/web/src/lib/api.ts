@@ -18,8 +18,13 @@ export function adminHeaders(): HeadersInit {
   return headers;
 }
 
-/** Saved views accept an admin token or an agent board/GitHub token. */
-export function savedViewHeaders(): HeadersInit {
+/**
+ * Agent-or-admin write headers (PRJ-617): the stored admin token when
+ * present, otherwise the header-chip identity (board token, or GitHub
+ * token + X-Agent). Saved views and notification rules accept either,
+ * so a signed-in human never needs the ADMIN_TOKEN for them.
+ */
+export function agentOrAdminHeaders(): HeadersInit {
   try {
     const admin = sessionStorage.getItem("pm-admin-token");
     if (admin) return { "content-type": "application/json", authorization: `Bearer ${admin}` };
@@ -29,6 +34,11 @@ export function savedViewHeaders(): HeadersInit {
   const token = storedAgentToken();
   if (token) return agentWriteHeaders(token, storedAgentKey());
   return { "content-type": "application/json" };
+}
+
+/** Saved views accept an admin token or an agent board/GitHub token. */
+export function savedViewHeaders(): HeadersInit {
+  return agentOrAdminHeaders();
 }
 
 /**
