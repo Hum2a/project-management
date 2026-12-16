@@ -446,6 +446,13 @@ export type { ApiAuth, ApiEndpoint, ApiParam } from "./api-catalog.ts";
 export { API_ERROR_RESPONSES, API_EXAMPLES, API_REQUEST_BODIES, API_RESPONSES, API_SCHEMAS, STATIC_ENDPOINTS } from "./api-schemas.ts";
 export type { JsonSchema, ResponseKind, ResponseSpec, SuccessResponse } from "./api-schemas.ts";
 export { agentGuideMarkdown } from "./api-guide.ts";
+export {
+  IDEMPOTENCY_KEY_MAX,
+  parseExpectedUpdatedAt,
+  parseIdempotencyKey,
+  parseIfMatchUpdatedAt,
+  updatedAtMatches,
+} from "./idempotency.ts";
 export { compareDecisionItems, nativeTicketKey, projectAttentionReasons, pullBucket, PROJECT_STALE_DAYS } from "./desk.ts";
 export {
   WORK_SECTIONS,

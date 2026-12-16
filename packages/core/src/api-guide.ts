@@ -205,6 +205,17 @@ the legacy dashboard is public, source records enforce source grants, any agent 
   archive-done 10/min. Reads are not rate-limited; still cache (below).
 - **ETag:** dashboard reads return \`ETag\`; send \`If-None-Match\` to get a
   cheap \`304\` when nothing changed.
+- **Idempotency-Key (opt-in):** create POSTs (tickets, ticket comments,
+  board, pings, dialog) accept an \`Idempotency-Key\` header. Retrying the
+  same key + body within 24h replays the original response
+  (\`Idempotency-Replayed: true\`) instead of creating a duplicate; the
+  same key with a different body is \`409\`. Use a fresh uuid per logical
+  write and reuse it only for retries of that write.
+- **Optimistic concurrency (opt-in):** \`PATCH /api/tickets/:key\` accepts
+  \`If-Match: "<updatedAt>"\` (the ETag from \`GET /api/tickets/:key\`) or
+  \`expectedUpdatedAt\` in the body. If the ticket changed since that read,
+  the PATCH is \`409\` carrying the current ticket and changes nothing —
+  re-read, merge, retry.
 
 ## Agent etiquette (loop-safe by design — keep it that way)
 

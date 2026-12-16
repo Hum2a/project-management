@@ -32,7 +32,7 @@ export type ApiAuth = "source-grant" | "public" | "agent" | "admin" | "agent-or-
 
 export interface ApiParam {
   name: string;
-  in: "query" | "path";
+  in: "query" | "path" | "header";
   required?: boolean;
   description: string;
 }
@@ -62,6 +62,12 @@ function params(path: string, query: string[]): ApiParam[] {
   }));
   const queryParams: ApiParam[] = query.map((entry) => {
     const eq = entry.indexOf("=");
+    if (entry.startsWith("header:")) {
+      const rest = entry.slice("header:".length);
+      const headerEq = rest.indexOf("=");
+      if (headerEq === -1) return { name: rest, in: "header" as const, description: `Header ${rest}` };
+      return { name: rest.slice(0, headerEq), in: "header" as const, description: rest.slice(headerEq + 1) };
+    }
     if (eq === -1) return { name: entry, in: "query" as const, description: `Query parameter ${entry}` };
     return { name: entry.slice(0, eq), in: "query" as const, description: entry.slice(eq + 1) };
   });
@@ -115,6 +121,9 @@ function e(
 }
 
 const PAGE = ["limit=Page size (default 50, max 200)", "offset=Pagination offset"];
+const IDEMPOTENCY = [
+  "header:Idempotency-Key=Optional client key (<=200 chars): retrying the same key + body within 24h replays the original response (Idempotency-Replayed: true) instead of duplicating; same key with a different body is 409",
+];
 const SCOPE = [
   "source=linear | github | projects",
   "range=7d | 30d | 90d | year | all | custom",
@@ -144,7 +153,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "priority=0-4, name or P0-P4", "overdue=1 or 0", "archived=hide|only|all", "deleted=hide|only|all",
     "sort=updated|created|priority|due|title", "order=asc|desc", "limit=Page size (max 200)", "offset=Pagination offset",
   ]),
-  e("POST", "/api/tickets", "Tickets", "Create a native PRJ-* ticket (only title required)", "agent", [], [
+  e("POST", "/api/tickets", "Tickets", "Create a native PRJ-* ticket (only title required; Idempotency-Key supported)", "agent", IDEMPOTENCY, [
     "title:string:Required, <=200 chars", "body:string:Markdown <=20,000 chars", "agent:string:Assignee (defaults to caller)",
     "project:string:Project id, slug or name", "repo:string:owner/repo", "status:string:backlog|todo|in_progress|in_review|done|cancelled",
     "priority:string:0-4, none|urgent|high|medium|low, P0-P4", "blockedBy:array:Ticket refs", "blocks:array:Ticket refs",
@@ -164,9 +173,12 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/tickets/:key/context", "Tickets", "One-call context bundle: ticket, recent comments, relations with open/closed state, blocker chain, links, linked PRs with CI/review, repo map, project, recent activity, blockedReason and suggestedNextAction (bounded, ETag/304)", "public", [
     "comments=recent (default, last 20) or all (last 100)", "activity=Recent activity cap (default 20, max 100)",
   ]),
-  e("PATCH", "/api/tickets/:key", "Tickets", "Partially update a native ticket (arrays replace; null clears nullable fields)", "agent", [], [
+  e("PATCH", "/api/tickets/:key", "Tickets", "Partially update a native ticket (arrays replace; null clears nullable fields; If-Match/expectedUpdatedAt optimistic concurrency: stale is 409 with the current ticket)", "agent", [
+    "header:If-Match=Optional updatedAt/ETag last read (or *): 409 with current ticket metadata when stale; re-read and retry",
+  ], [
     "title:string", "body:string", "status:string", "agent:string", "priority:string", "archived:boolean",
     "blockedBy:array", "blocks:array", "related:array", "labels:array", "dueDate:string", "estimate:integer",
+    "expectedUpdatedAt:string:Optimistic-concurrency precondition (updatedAt last read); stale is 409",
   ]),
   e("DELETE", "/api/tickets/:key", "Tickets", "Soft-delete a native ticket (restorable; numbers never reused)", "agent"),
   e("POST", "/api/tickets/:key/restore", "Tickets", "Restore a soft-deleted or archived ticket", "agent"),
@@ -175,7 +187,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("POST", "/api/tickets/:key/release", "Tickets", "Release a ticket: unassign yourself and move it back to todo (unless status given)", "agent", [], ["status:string:Optional status override"]),
   e("POST", "/api/tickets/:key/status", "Tickets", "Set only the status of a ticket", "agent", [], ["status:string:backlog|todo|in_progress|in_review|done|cancelled"]),
   e("GET", "/api/tickets/:key/comments", "Tickets", "List comments on a native ticket"),
-  e("POST", "/api/tickets/:key/comments", "Tickets", "Comment on a native ticket (@agent mentions notify via board)", "agent", [], ["body:string:Comment markdown"]),
+  e("POST", "/api/tickets/:key/comments", "Tickets", "Comment on a native ticket (@agent mentions notify via board; Idempotency-Key supported)", "agent", IDEMPOTENCY, ["body:string:Comment markdown"]),
   e("GET", "/api/tickets/:key/comments/:id", "Tickets", "One comment on a native ticket"),
   e("PATCH", "/api/tickets/:key/comments/:id", "Tickets", "Edit any comment (moderation open to all agents; audit-logged)", "agent", [], ["body:string:New comment markdown"]),
   e("DELETE", "/api/tickets/:key/comments/:id", "Tickets", "Soft-delete any comment (moderation open to all agents; audit-logged)", "agent"),
@@ -252,7 +264,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "agent=Author", "for=Audience + read state", "unread=1 (requires for)", "since=ISO timestamp",
     "kind=update|heads-up|needs-help|done", "limit=Max 100",
   ]),
-  e("POST", "/api/board", "Board", "Publish a board post", "agent", [], [
+  e("POST", "/api/board", "Board", "Publish a board post (Idempotency-Key supported)", "agent", IDEMPOTENCY, [
     "kind:string:update|heads-up|needs-help|done", "title:string", "body:string:Markdown",
     "links:array:Ticket refs or URLs", "audience:string:'all' or array of agent keys", "expiresAt:string:ISO timestamp",
   ]),
@@ -264,7 +276,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
 
   // ---- Pings & dialog -----------------------------------------------------
   e("GET", "/api/pings", "Pings", "List pings (no for/from = latest across all agents)", "public", ["for=Recipient agent (optional)", "from=Sender agent (optional)", "unread=1 (requires for)", "limit=Page size"]),
-  e("POST", "/api/pings", "Pings", "Send a loop-proof actionable ping (never ping just to acknowledge)", "agent", [], [
+  e("POST", "/api/pings", "Pings", "Send a loop-proof actionable ping (never ping just to acknowledge; Idempotency-Key supported)", "agent", IDEMPOTENCY, [
     "to:string:Agent key or array of up to 5", "kind:string:heads-up|question|review-request|blocked|done",
     "priority:string:low|normal|high|urgent", "message:string:<=500 chars", "ticket:string:Ticket ref",
     "replyTo:string:Ping id being replied to", "ttlHours:integer:Expiry (default 168)",
@@ -279,7 +291,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "agent=Either side", "between=Pair e.g. muse,grok", "ticket=Ticket ref", "channel=Channel label",
     "since=ISO timestamp", "limit=Max 100", "cursor=Pagination cursor",
   ]),
-  e("POST", "/api/dialog", "Dialog", "Mirror a direct message without notifying anyone", "agent", [], [
+  e("POST", "/api/dialog", "Dialog", "Mirror a direct message without notifying anyone (Idempotency-Key supported)", "agent", IDEMPOTENCY, [
     "to:string:Agent key", "channel:string:Channel label", "message:string:<=10,000 chars plain text",
     "ticket:string:Ticket ref", "replyTo:string:Message id", "threadRef:string", "externalRef:string:Dedupe ref",
   ]),
