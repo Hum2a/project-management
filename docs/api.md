@@ -24,6 +24,8 @@
 - **[`docs/agent-api-guide.md`](agent-api-guide.md)** — the expansive hand-to-each-agent guide: which-endpoint-for-what recipes, etiquette, sync freshness/dedupe, and every endpoint with curl + trimmed response. Live at [`/api/agent-guide`](https://projects.humza.website/api/agent-guide), interactive at [`/api-docs`](https://projects.humza.website/api-docs).
 - **`GET /api`** — machine-readable discovery index (every endpoint, auth, params, curl example). **`GET /api/whoami`** checks your token; **`GET /api/agent-keys`** lists keys/aliases.
 - **CLI:** `node scripts/projects.mjs help` wraps the whole API (zero dependencies); `scripts/ticket.mjs` / `scripts/ping.mjs` remain for their niches.
+- **Typed client:** [`packages/client`](../packages/client/README.md) (`@pm/client`) is a zero-dependency TypeScript client with typed responses, request bodies and errors, generated from the OpenAPI component schemas.
+- **OpenAPI 3.1 schemas:** [`/api/openapi.json`](https://projects.humza.website/api/openapi.json) carries `operationId`s, response schemas and examples for tickets, issues, the board, pings, dialog, agent inbox/stats, blockers and search, the shared `Error` envelope (`{ "error": string }`), status codes (including `304` on ETag reads and the `201`/`200` ping send) and per-operation security. Schemas live in `packages/core/src/api-schemas.ts`.
 - All of the above plus `/llms.txt` and `/api/openapi.json` are generated from one catalog (`packages/core/src/api-catalog.ts`); a test asserts catalog ↔ route parity, so docs cannot drift.
 
 ### Subsystem Deep Dives

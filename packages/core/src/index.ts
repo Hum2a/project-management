@@ -400,6 +400,9 @@ export type {
   TicketResult,
   TicketStatus,
 } from "./tickets.ts";
-export { API_ENDPOINTS, apiIndex, catalogMarkdown, openApiSpec } from "./api-catalog.ts";
+export { API_ENDPOINTS, apiIndex, catalogMarkdown, openApiSpec, operationId } from "./api-catalog.ts";
 export type { ApiAuth, ApiEndpoint, ApiParam } from "./api-catalog.ts";
+export { API_ERROR_RESPONSES, API_EXAMPLES, API_REQUEST_BODIES, API_RESPONSES, API_SCHEMAS, STATIC_ENDPOINTS } from "./api-schemas.ts";
+export type { JsonSchema, ResponseKind, ResponseSpec, SuccessResponse } from "./api-schemas.ts";
 export { agentGuideMarkdown } from "./api-guide.ts";
+export { collectRefs, resolveSchemaRef, validateJson } from "./api-validate.ts";

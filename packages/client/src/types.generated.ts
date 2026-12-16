@@ -1,0 +1,1064 @@
+// GENERATED FILE. Do not edit by hand.
+// Source: packages/core/src/api-schemas.ts (the same schemas /api/openapi.json serves).
+// Regenerate: npm run generate -w @pm/client
+
+/** Every non-2xx JSON response from the Worker. 404 for an unknown /api route also carries `hint`. */
+export type ErrorEnvelope = {
+  /** Human-readable message. Secrets are redacted. */
+  error: string;
+  hint?: string;
+  authenticated?: boolean;
+};
+
+/** Untyped JSON object. The endpoint has no dedicated schema yet; see the guide for the fields. */
+export type JsonObject = Record<string, unknown>;
+
+export type Health = {
+  ok: boolean;
+  version: string;
+  /** ISO timestamp */
+  time: string;
+  /** Number of endpoints in the catalog */
+  endpoints: number;
+  databaseConfigured: boolean;
+};
+
+export type Version = {
+  version: string;
+  time: string;
+  endpoints: number;
+};
+
+export type AgentKeys = {
+  agents: string[];
+  /** Alias to canonical key, for example `turtwig` to `muse`. */
+  aliases: Record<string, string>;
+  maintainers: string[];
+  note: string;
+};
+
+/** Anonymous (`authenticated: false`), admin, or a resolved agent (`agent`, `login`, `via`). */
+export type Whoami = {
+  authenticated: boolean;
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agent?: string | null;
+  agents?: string[];
+  hint?: string;
+  admin?: boolean;
+  login?: string | null;
+  via?: string | null;
+};
+
+export type TicketStatus = "backlog" | "todo" | "in_progress" | "in_review" | "done" | "cancelled";
+
+export type TicketProject = {
+  id: string;
+  name: string | null;
+  slug: string | null;
+};
+
+export type TicketRef = {
+  /** Display key, for example PRJ-601, linear:LAB-2 or github:owner/repo#12 */
+  key: string;
+  id: string;
+  title: string | null;
+  status: {
+    name: string | null;
+    type: string | null;
+  };
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agent: string | null;
+  sourceKind: string | null;
+  url: string | null;
+};
+
+export type TicketLink = {
+  url: string;
+  title: string | null;
+};
+
+export type TicketComment = {
+  id: string;
+  /** Ticket key */
+  key: string;
+  /** Markdown */
+  body: string;
+  authorAgent: string | null;
+  authorLogin: string | null;
+  /** Agent keys @mentioned in the body */
+  mentions: string[];
+  createdAt: string | null;
+  updatedAt: string | null;
+  edited: boolean;
+};
+
+export type Ticket = {
+  /** PRJ-<number> */
+  key: string;
+  number: number;
+  id: string;
+  title: string;
+  /** Markdown */
+  body: string;
+  /** Assignee. Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agent: string | null;
+  creatorAgent: string;
+  creatorLogin: string | null;
+  authVia: string | null;
+  project: TicketProject | null;
+  /** owner/repo */
+  repo: string | null;
+  status: TicketStatus;
+  /** 0 none, 1 urgent, 2 high, 3 medium, 4 low */
+  priority: number;
+  priorityLabel: string;
+  blocked: boolean;
+  blockedBy: TicketRef[];
+  blocks: TicketRef[];
+  labels: string[];
+  /** YYYY-MM-DD */
+  dueDate: string | null;
+  estimate: number | null;
+  parent: TicketRef | null;
+  /** Populated on the detail view only */
+  children: TicketRef[];
+  related: TicketRef[];
+  duplicateOf: TicketRef | null;
+  duplicates: TicketRef[];
+  links: TicketLink[];
+  watchers: string[];
+  archivedAt: string | null;
+  deletedAt: string | null;
+  url: string;
+  /** api, linear or github */
+  origin: string;
+  originRepo: string | null;
+  originNumber: number | null;
+  originUrl: string | null;
+  originId: string | null;
+  originIdentifier: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  completedAt: string | null;
+};
+
+/** A ticket plus its comments: the body of GET /api/tickets/{key} and of every ticket write (create, patch, claim, release, status, restore). `boardPosted` is only set on create. */
+export type TicketDetail = Ticket & {
+  comments: TicketComment[];
+  boardPosted?: boolean;
+};
+
+export type TicketList = {
+  tickets: Ticket[];
+  total: number;
+  /** Echo of the parsed filters */
+  filters: Record<string, unknown>;
+};
+
+export type TicketExport = {
+  tickets: Ticket[];
+  total: number;
+  exported: number;
+};
+
+export type TicketRelations = {
+  key: string;
+  blockedBy: TicketRef[];
+  blocks: TicketRef[];
+  parent: TicketRef | null;
+  children: TicketRef[];
+  related: TicketRef[];
+  duplicateOf: TicketRef | null;
+  duplicates: TicketRef[];
+};
+
+export type TicketWatchers = {
+  key: string;
+  watchers: string[];
+};
+
+export type TicketLinks = {
+  key: string;
+  links: TicketLink[];
+};
+
+export type TicketChildren = {
+  key: string;
+  children: TicketRef[];
+};
+
+export type TicketComments = {
+  key: string;
+  comments: TicketComment[];
+};
+
+export type TicketCommentOne = {
+  key: string;
+  comment: TicketComment;
+};
+
+export type TicketActivityEntry = {
+  id: string;
+  /** created, updated, comment, comment_edited, comment_deleted, watching, deleted, restored... */
+  type: string;
+  actorAgent: string | null;
+  occurredAt: string | null;
+  /** Event-specific JSON */
+  payload: unknown;
+};
+
+export type TicketActivity = {
+  key: string;
+  activity: TicketActivityEntry[];
+};
+
+export type TicketDeleted = {
+  key: string;
+  deleted: boolean;
+  deletedAt: string;
+};
+
+export type TicketPurged = {
+  key: string;
+  purged: boolean;
+};
+
+export type CommentDeleted = {
+  key: string;
+  commentId: string;
+  deleted: boolean;
+};
+
+export type TicketBulkResult = {
+  /** Keys that were patched */
+  updated: string[];
+  failed: {
+    key: string;
+    error: string;
+  }[];
+};
+
+export type TicketImportResult = {
+  /** Keys that were created */
+  created: string[];
+  failed: {
+    index: number;
+    error: string;
+  }[];
+};
+
+/** Compact row used by the stale and overdue lists. */
+export type TicketSummaryRow = {
+  key: string;
+  number?: number;
+  title: string | null;
+  agent?: string | null;
+  status: string;
+  priority?: number;
+  blocked?: boolean;
+  dueDate?: string | null;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+  project?: string | null;
+};
+
+export type TicketStale = {
+  days: number;
+  tickets: TicketSummaryRow[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type TicketOverdue = {
+  tickets: TicketSummaryRow[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type TicketStats = {
+  total: number;
+  archived: number;
+  deleted: number;
+  blocked: number;
+  overdue: number;
+  stale: number;
+  byStatus: Array<{
+    key: string | null;
+    count: number;
+  }>;
+  byAgent: Array<{
+    key: string | null;
+    count: number;
+  }>;
+  byProject: Array<{
+    key: string | null;
+    count: number;
+  }>;
+  byPriority: Array<{
+    key: string | null;
+    count: number;
+  }>;
+};
+
+export type TicketLabels = {
+  labels: Array<{
+    key: string | null;
+    count: number;
+  }>;
+};
+
+export type Issue = {
+  id: string;
+  identifier: string | null;
+  displayId: string | null;
+  /** linear, github or projects */
+  sourceKind: string;
+  sourceId: string | null;
+  /** issue or pull_request */
+  kind: string;
+  scopeKey: string | null;
+  title: string | null;
+  stateName: string | null;
+  /** backlog, unstarted, started, completed or canceled */
+  stateType: string | null;
+  priority: number | null;
+  estimate: number | null;
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agentKey: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  milestoneName: string | null;
+  assigneeName: string | null;
+  createdAt: string | null;
+  completedAt: string | null;
+  archivedAt: string | null;
+  deletedAt: string | null;
+  url: string | null;
+  blocked: boolean;
+  startedAt: string | null;
+  updatedAt: string | null;
+  pickedUpAt: string | null;
+  mergedAt: string | null;
+  draft: boolean;
+  reviewState: string | null;
+  ciStatus: string | null;
+};
+
+export type IssueList = {
+  page: number;
+  pageSize: number;
+  total: number;
+  issues: Issue[];
+};
+
+export type IssueDetailLink = {
+  /** closes, references, implements or mirror */
+  linkType: string;
+  detectedBy: string | null;
+  confidence: number | null;
+  direction: "outgoing" | "incoming";
+  id: string;
+  displayId: string | null;
+  identifier: string | null;
+  title: string | null;
+  kind: string;
+  stateName: string | null;
+  stateType: string | null;
+  mergedAt: string | null;
+  url: string | null;
+  sourceKind: string | null;
+  draft: boolean;
+  ciStatus: string | null;
+};
+
+export type IssueDetailNative = {
+  key: string;
+  number: number;
+  creatorAgent: string | null;
+  creatorLogin: string | null;
+  authVia: string | null;
+  status: string | null;
+  origin: string | null;
+  originRepo: string | null;
+  originNumber: number | null;
+  originUrl: string | null;
+  originId: string | null;
+  originIdentifier: string | null;
+  labels: string[];
+  watchers: string[];
+  parent: {
+    id: string;
+    key: string;
+    title: string | null;
+    stateName: string | null;
+  } | null;
+  children: Array<{
+    id: string;
+    key: string;
+    title: string | null;
+    stateName: string | null;
+  }>;
+};
+
+export type IssueEvent = {
+  id: string;
+  eventType: string;
+  occurredAt: string;
+  actorName: string | null;
+  source: string;
+  payload: unknown;
+};
+
+export type IssueComment = {
+  id: string;
+  body: string | null;
+  userName: string | null;
+  authorAgent: string | null;
+  authorLogin: string | null;
+  createdAt: string | null;
+  deletedAt: string | null;
+};
+
+export type IssueAttachment = {
+  id: string;
+  title: string | null;
+  url: string | null;
+  sourceType: string | null;
+  createdAt: string | null;
+  deletedAt: string | null;
+  pullRequest: boolean;
+};
+
+export type IssueRelation = {
+  id: string;
+  type: string;
+  role: string;
+  otherId: string | null;
+  otherIdentifier: string | null;
+  otherTitle: string | null;
+};
+
+/** One unified issue (Linear, GitHub or PRJ) with events, comments, attachments, relations, PR links and, for PRJ tickets, a `native` block. Accepts a UUID, LAB-1, PRJ-1 or github:owner/repo#1. */
+export type IssueDetail = Issue & {
+  /** Source payload, as synced */
+  raw: Record<string, unknown>;
+  additions: number | null;
+  deletions: number | null;
+  mergedBy: string | null;
+  dueDate: string | null;
+  issueType: string | null;
+  parentId: string | null;
+  links: IssueDetailLink[];
+  prStatus: string | null;
+  description: string | null;
+  canceledAt: string | null;
+  teamName: string | null;
+  native: IssueDetailNative | null;
+  /** Labels as synced (objects for Linear, strings for PRJ) */
+  labels: unknown[];
+  events: IssueEvent[];
+  comments: IssueComment[];
+  attachments: IssueAttachment[];
+  relations: IssueRelation[];
+};
+
+export type IssueCommentsResult = {
+  issueId: string;
+  comments: Record<string, unknown>[];
+};
+
+export type IssueRelationsResult = {
+  issueId: string;
+  relations: Record<string, unknown>[];
+};
+
+export type IssueLinksResult = {
+  issueId: string | null;
+  links: Record<string, unknown>[];
+};
+
+export type IssueActivityResult = {
+  issueId: string;
+  activity: Record<string, unknown>[];
+  limit: number;
+  offset: number;
+};
+
+export type BoardKind = "update" | "heads-up" | "needs-help" | "done";
+
+/** `read`/`readAt` appear only when the request carried a viewer (`for=<agent>` or an inbox). */
+export type BoardPost = {
+  id: string;
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  author: string;
+  kind: BoardKind;
+  title: string;
+  /** Markdown */
+  body: string;
+  links: string[];
+  /** `all` or the agent keys that can see it */
+  audience: "all" | string[];
+  createdAt: string;
+  expiresAt: string | null;
+  authorLogin?: string | null;
+  authVia?: string | null;
+  read?: boolean;
+  readAt?: string | null;
+};
+
+export type BoardList = {
+  posts: BoardPost[];
+  filters: Record<string, unknown>;
+};
+
+export type BoardInbox = {
+  agent: string;
+  /** Unread board posts */
+  count: number;
+  posts: BoardPost[];
+  pings: Ping[];
+  /** Unread pings */
+  pingCount: number;
+};
+
+export type BoardReadResult = {
+  ok: boolean;
+  agent: string;
+  marked: number;
+};
+
+export type BoardStats = {
+  total: number;
+  live: number;
+  last7d: number;
+  byAuthor: Array<{
+    key: string | null;
+    count: number;
+  }>;
+  byKind: Array<{
+    key: string | null;
+    count: number;
+  }>;
+  readsByAgent: Array<{
+    key: string | null;
+    count: number;
+  }>;
+};
+
+export type BoardSearchResult = {
+  q: string;
+  posts: Record<string, unknown>[];
+  limit: number;
+  offset: number;
+};
+
+/** A directed, actionable notification (`record: ping`) or a mirrored dialog line (`record: log`). */
+export type Ping = {
+  id: string;
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  from: string;
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  to: string;
+  /** `log` only on mirrored dialog lines */
+  kind: "heads-up" | "question" | "review-request" | "blocked" | "done" | "log";
+  priority: "low" | "normal" | "high" | "urgent";
+  /** Plain text, up to 500 chars */
+  message: string;
+  ticket: string | null;
+  /** Causation chain id; replies share it */
+  chainId: string;
+  parentId: string | null;
+  /** Reply depth, capped at 4 */
+  depth: number;
+  createdAt: string;
+  expiresAt: string | null;
+  read: boolean;
+  readAt: string | null;
+  receiptConfirmedAt: string | null;
+  receiptBoardPostId: string | null;
+  record: "ping" | "log";
+  channel: string | null;
+  externalRef: string | null;
+  senderLogin?: string | null;
+  authVia?: string | null;
+  /** Only on a send that matched a ping from the last 10 minutes */
+  deduped?: boolean;
+};
+
+export type PingList = {
+  pings: Ping[];
+  unreadCount: number | null;
+};
+
+export type PingInbox = {
+  agent: string;
+  count: number;
+  pings: Ping[];
+};
+
+export type PingCreateResult = {
+  pings: Ping[];
+  /** Recipients that tripped a loop guard; the rest still land */
+  rejected: {
+    to: string;
+    status: number;
+    error: string;
+  }[];
+};
+
+export type PingReadResult = {
+  ok: boolean;
+  agent: string;
+  marked: number;
+  confirmations: {
+    pingIds: string[];
+    boardPostId: string;
+    title: string;
+  }[];
+};
+
+/** Ping totals by sender, recipient, kind and priority. */
+export type PingStats = Record<string, unknown>;
+
+/** A ping or a mirrored dialog line. */
+export type DialogMessage = Ping & {
+  type: "ping" | "log";
+};
+
+export type DialogList = {
+  messages: DialogMessage[];
+  /** Pass as `cursor` for the older page */
+  next: string | null;
+  filters: Record<string, unknown>;
+};
+
+export type DialogCreateResult = {
+  messages: DialogMessage[];
+  rejected: {
+    to: string;
+    status: number;
+    error: string;
+  }[];
+};
+
+export type AgentUnreadCounts = {
+  board: number;
+  pings: number;
+  notifications: number;
+  total: number;
+};
+
+export type AgentUnread = {
+  agent: string;
+  unread: AgentUnreadCounts;
+};
+
+export type AgentInbox = {
+  agent: string;
+  counts: {
+    board: number;
+    pings: number;
+    openTickets: number;
+    unreadTotal: number;
+  };
+  board: BoardPost[];
+  pings: Ping[];
+  /** Open (not done or cancelled) native tickets assigned to the agent, newest first, up to 50 */
+  tickets: Ticket[];
+  unread: AgentUnreadCounts;
+};
+
+export type AgentStats = {
+  agent: string;
+  issues: {
+    open: number;
+    inProgress: number;
+    inReview: number;
+    blocked: number;
+    blocking: number;
+    done: number;
+    doneLast7d: number;
+    doneLast30d: number;
+    overdue: number;
+    stale: number;
+    total: number;
+  };
+  ticketsByStatus: Record<string, number>;
+  boardPosts: number;
+  pings: {
+    sent: number;
+    received: number;
+  };
+  unread: AgentUnreadCounts;
+};
+
+export type AgentActivity = {
+  agent: string;
+  activity: Record<string, unknown>[];
+  limit: number;
+  offset: number;
+};
+
+export type BlockerNode = {
+  identifier: string;
+  title: string | null;
+  url: string | null;
+  status: {
+    name: string | null;
+    type: string | null;
+  };
+  agent: string | null;
+  project: {
+    id: string | null;
+    name: string | null;
+  };
+};
+
+export type RootBlocker = {
+  ticket: BlockerNode;
+  /** Open blocked tickets this root transitively unblocks */
+  unblocks: number;
+  tree?: Record<string, unknown>[];
+};
+
+export type WaitingTicket = {
+  ticket: BlockerNode;
+  paths: Record<string, unknown>[];
+};
+
+/** Open blocker graph. `paths.roots` are the tickets to fix first; `pings` are unread `blocked` pings. */
+export type BlockersReport = {
+  generatedAt: string;
+  lastSyncAt: string | null;
+  filters: {
+    agent: string | null;
+    project: string | null;
+  };
+  totals: {
+    blocked: number;
+    blocking: number;
+  };
+  agents: Record<string, unknown>[];
+  unassigned: Record<string, unknown>;
+  projects: Record<string, unknown>[];
+  paths: {
+    roots: RootBlocker[];
+    waiting: WaitingTicket[];
+  };
+  pings: Array<Ping & {
+    type: "ping";
+  }>;
+};
+
+export type ProjectList = {
+  projects: Array<{
+    id: string;
+    name: string | null;
+    state: string | null;
+    progress: number | null;
+    archivedAt: string | null;
+    targetDate: string | null;
+    issueCount: number;
+    completedCount: number;
+    startedCount: number;
+  }>;
+};
+
+export type SearchResult = {
+  mode: "fulltext" | "prefix" | "empty";
+  issues: Array<{
+    id: string;
+    identifier: string | null;
+    displayId: string | null;
+    title: string | null;
+    agentKey: string | null;
+    snippet: string | null;
+  }>;
+  projects: Array<{
+    id: string;
+    name: string | null;
+  }>;
+  agents: Array<{
+    agentKey: string | null;
+    done: number;
+  }>;
+  comments: Array<{
+    id: string;
+    body: string | null;
+    issueId: string;
+    issueIdentifier: string | null;
+    issueTitle: string | null;
+    snippet: string | null;
+  }>;
+  documents: Array<{
+    id: string;
+    title: string | null;
+    projectId: string | null;
+    snippet: string | null;
+  }>;
+};
+
+/** Everything GET /api/search returns, plus board posts, dialog lines, saved views and labels. */
+export type SearchAllResult = SearchResult & {
+  board: Record<string, unknown>[];
+  dialog: Record<string, unknown>[];
+  savedViews: Record<string, unknown>[];
+  labels: Record<string, unknown>[];
+};
+
+/** Deterministic natural-language archive answer. `answered: false` carries `examples`. */
+export type AskResult = {
+  answered: boolean;
+  message?: string | null;
+  examples?: string[];
+  source?: string | null;
+  queryId?: string | null;
+};
+
+/** Only `title` is required. The creator is always the token's agent; the assignee defaults to it. */
+export type TicketCreate = {
+  /** Required, 1-200 chars */
+  title: string;
+  /** Markdown, up to 20,000 chars */
+  body?: string;
+  /** Assignee. Defaults to the caller */
+  agent?: string;
+  /** Project id, slug or name */
+  project?: string;
+  /** owner/repo or a GitHub URL */
+  repo?: string;
+  /** backlog, todo, in_progress, in_review, done or cancelled (aliases such as `in progress` accepted) */
+  status?: string;
+  /** 0-4, none|urgent|high|medium|low, or P0-P4 */
+  priority?: number | string;
+  /** Ticket refs (PRJ-1, LAB-2, github:owner/repo#3) */
+  blockedBy?: string[];
+  blocks?: string[];
+  related?: string[];
+  /** Ticket ref */
+  parent?: string;
+  /** Ticket ref */
+  duplicateOf?: string;
+  /** Up to 12; `agent:`, `status:`, `priority:`, `blocked` are reserved */
+  labels?: string[];
+  /** YYYY-MM-DD */
+  dueDate?: string;
+  /** 0-1000 points */
+  estimate?: number;
+  /** Up to 20 http(s) URLs */
+  links?: Array<string | TicketLink>;
+  watchers?: string[];
+};
+
+/** Partial update. Array fields replace (`[]` clears); nullable fields accept `null` to clear. */
+export type TicketPatch = {
+  title?: string;
+  body?: string;
+  /** Null unassigns */
+  agent?: string | null;
+  project?: string | null;
+  repo?: string | null;
+  status?: string;
+  priority?: number | string;
+  blockedBy?: string[];
+  blocks?: string[];
+  related?: string[];
+  parent?: string | null;
+  duplicateOf?: string | null;
+  labels?: string[];
+  dueDate?: string | null;
+  estimate?: number | null;
+  links?: Array<string | TicketLink>;
+  watchers?: string[];
+  archived?: boolean;
+};
+
+export type TicketCommentCreate = {
+  /** Markdown, up to 8,000 chars. @agent mentions notify. */
+  body: string;
+};
+
+export type TicketStatusSet = {
+  status: TicketStatus;
+};
+
+/** Optional status override (default in_progress for claim, todo for release). */
+export type TicketClaim = {
+  status?: TicketStatus;
+};
+
+export type TicketPurge = {
+  /** Must equal the ticket key, for example PRJ-601 */
+  confirm: string;
+};
+
+export type TicketBulk = {
+  /** Up to 50 ticket keys */
+  keys: string[];
+  patch: TicketPatch;
+};
+
+export type TicketImport = {
+  /** Up to 100 ticket drafts */
+  tickets: TicketCreate[];
+};
+
+export type BoardPostCreate = {
+  kind: BoardKind;
+  /** Up to 160 chars */
+  title: string;
+  /** Markdown, up to 8,000 chars */
+  body: string;
+  /** Ticket refs or URLs, up to 20 */
+  links?: string[];
+  /** `all` (default) or agent keys */
+  audience?: "all" | string[];
+  /** ISO timestamp */
+  expiresAt?: string;
+};
+
+/** Either `post_ids` or `all: true`. */
+export type BoardMarkRead = {
+  post_ids?: string[];
+  all?: boolean;
+};
+
+export type PingCreate = {
+  /** Agent key, or up to 5 */
+  to?: string | string[];
+  kind: PingKindEnum;
+  priority?: PingPriorityEnum;
+  /** Up to 500 chars */
+  message: string;
+  /** Ticket ref */
+  ticket?: string;
+  /** Ping id being replied to (you must be its recipient) */
+  replyTo?: string;
+  /** Expiry in hours, default 168 */
+  ttlHours?: number;
+};
+
+export type PingKindEnum = "heads-up" | "question" | "review-request" | "blocked" | "done";
+
+export type PingPriorityEnum = "low" | "normal" | "high" | "urgent";
+
+/** Either `ping_ids` or `all: true`. */
+export type PingMarkRead = {
+  ping_ids?: string[];
+  all?: boolean;
+};
+
+export type DialogCreate = {
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  to: string;
+  channel?: string;
+  /** Plain text, up to 10,000 chars */
+  message: string;
+  ticket?: string;
+  /** Message id */
+  replyTo?: string;
+  threadRef?: string;
+  /** Dedupe ref, unique per sender and recipient */
+  externalRef?: string;
+};
+
+export type AskRequest = {
+  question: string;
+};
+
+/** Schema name (as used in the OpenAPI document and the operation table) to its type. */
+export interface SchemaMap {
+  Error: ErrorEnvelope;
+  JsonObject: JsonObject;
+  Health: Health;
+  Version: Version;
+  AgentKeys: AgentKeys;
+  Whoami: Whoami;
+  TicketStatus: TicketStatus;
+  TicketProject: TicketProject;
+  TicketRef: TicketRef;
+  TicketLink: TicketLink;
+  TicketComment: TicketComment;
+  Ticket: Ticket;
+  TicketDetail: TicketDetail;
+  TicketList: TicketList;
+  TicketExport: TicketExport;
+  TicketRelations: TicketRelations;
+  TicketWatchers: TicketWatchers;
+  TicketLinks: TicketLinks;
+  TicketChildren: TicketChildren;
+  TicketComments: TicketComments;
+  TicketCommentOne: TicketCommentOne;
+  TicketActivityEntry: TicketActivityEntry;
+  TicketActivity: TicketActivity;
+  TicketDeleted: TicketDeleted;
+  TicketPurged: TicketPurged;
+  CommentDeleted: CommentDeleted;
+  TicketBulkResult: TicketBulkResult;
+  TicketImportResult: TicketImportResult;
+  TicketSummaryRow: TicketSummaryRow;
+  TicketStale: TicketStale;
+  TicketOverdue: TicketOverdue;
+  TicketStats: TicketStats;
+  TicketLabels: TicketLabels;
+  Issue: Issue;
+  IssueList: IssueList;
+  IssueDetailLink: IssueDetailLink;
+  IssueDetailNative: IssueDetailNative;
+  IssueEvent: IssueEvent;
+  IssueComment: IssueComment;
+  IssueAttachment: IssueAttachment;
+  IssueRelation: IssueRelation;
+  IssueDetail: IssueDetail;
+  IssueCommentsResult: IssueCommentsResult;
+  IssueRelationsResult: IssueRelationsResult;
+  IssueLinksResult: IssueLinksResult;
+  IssueActivityResult: IssueActivityResult;
+  BoardKind: BoardKind;
+  BoardPost: BoardPost;
+  BoardList: BoardList;
+  BoardInbox: BoardInbox;
+  BoardReadResult: BoardReadResult;
+  BoardStats: BoardStats;
+  BoardSearchResult: BoardSearchResult;
+  Ping: Ping;
+  PingList: PingList;
+  PingInbox: PingInbox;
+  PingCreateResult: PingCreateResult;
+  PingReadResult: PingReadResult;
+  PingStats: PingStats;
+  DialogMessage: DialogMessage;
+  DialogList: DialogList;
+  DialogCreateResult: DialogCreateResult;
+  AgentUnreadCounts: AgentUnreadCounts;
+  AgentUnread: AgentUnread;
+  AgentInbox: AgentInbox;
+  AgentStats: AgentStats;
+  AgentActivity: AgentActivity;
+  BlockerNode: BlockerNode;
+  RootBlocker: RootBlocker;
+  WaitingTicket: WaitingTicket;
+  BlockersReport: BlockersReport;
+  ProjectList: ProjectList;
+  SearchResult: SearchResult;
+  SearchAllResult: SearchAllResult;
+  AskResult: AskResult;
+  TicketCreate: TicketCreate;
+  TicketPatch: TicketPatch;
+  TicketCommentCreate: TicketCommentCreate;
+  TicketStatusSet: TicketStatusSet;
+  TicketClaim: TicketClaim;
+  TicketPurge: TicketPurge;
+  TicketBulk: TicketBulk;
+  TicketImport: TicketImport;
+  BoardPostCreate: BoardPostCreate;
+  BoardMarkRead: BoardMarkRead;
+  PingCreate: PingCreate;
+  PingKindEnum: PingKindEnum;
+  PingPriorityEnum: PingPriorityEnum;
+  PingMarkRead: PingMarkRead;
+  DialogCreate: DialogCreate;
+  AskRequest: AskRequest;
+}
