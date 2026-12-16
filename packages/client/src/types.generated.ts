@@ -593,7 +593,7 @@ export type BoardPost = {
   pinned?: boolean;
   archived?: boolean;
   snoozed?: boolean;
-  context?: TicketContextCard | null;
+  context?: TicketContextCard | BlockerPingContext | null;
   /** Human summary from the ticket card */
   summary?: string;
   /** Next action from the ticket card */
@@ -692,7 +692,7 @@ export type Ping = {
   assignedBy?: string | null;
   assignedAt?: string | null;
   convertedTicketKey?: string | null;
-  context?: TicketContextCard | null;
+  context?: TicketContextCard | BlockerPingContext | null;
   /** Human summary, e.g. ADE-66 title is blocking ADE-70 title (waiting: agent) */
   summary?: string;
   /** Exact next action for the recipient */
@@ -745,30 +745,30 @@ export type TicketContextRef = {
   href: string;
 };
 
-/** Rich ticket card attached to pings/board posts on read; legacy vague blocker pings enrich from this. Stored digest snapshots may carry {digest, blockers} instead. */
+/** Rich live ticket card attached to pings/board posts on read; legacy vague blocker pings enrich from this. */
 export type TicketContextCard = {
-  key?: string;
-  displayId?: string | null;
-  id?: string;
-  title?: string | null;
-  status?: {
+  key: string;
+  displayId: string | null;
+  id: string;
+  title: string | null;
+  status: {
     name: string | null;
     type: string | null;
   };
   /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
-  agent?: string | null;
-  project?: {
+  agent: string | null;
+  project: {
     id: string | null;
     name: string | null;
   };
-  sourceKind?: string | null;
-  priority?: number | null;
-  blocked?: boolean;
-  href?: string;
-  url?: string | null;
-  blocks?: TicketContextRef[];
-  blockedBy?: TicketContextRef[];
-  pullRequests?: Array<{
+  sourceKind: string | null;
+  priority: number | null;
+  blocked: boolean;
+  href: string;
+  url: string | null;
+  blocks: TicketContextRef[];
+  blockedBy: TicketContextRef[];
+  pullRequests: Array<{
     key: string | null;
     title: string | null;
     url: string | null;
@@ -776,9 +776,34 @@ export type TicketContextCard = {
     reviewState: string | null;
     mergedAt: string | null;
   }>;
+};
+
+/** Stored context snapshot from an automatic blocker ping, retained when the live ticket card cannot resolve. */
+export type BlockerPingContext = {
+  /** True when several blockers were coalesced into one ping */
   digest?: boolean;
-  unblockCount?: number;
-  blockers?: Record<string, unknown>[];
+  blocker?: {
+    key: string;
+    displayId: string | null;
+    title: string | null;
+    status: string | null;
+    project: string | null;
+    href: string | null;
+    url: string | null;
+  };
+  blocked?: Array<{
+    key: string;
+    title: string | null;
+    /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+    agent: string | null;
+    status: string | null;
+    project: string | null;
+    href: string | null;
+  }>;
+  /** Per-blocker snapshots on a digest ping */
+  blockers?: BlockerPingContext[];
+  /** Open tickets waiting on the blocker(s) */
+  unblockCount: number;
 };
 
 export type InboxStateResult = {
@@ -836,7 +861,7 @@ export type UnifiedInboxItem = {
   body: string | null;
   summary: string | null;
   action: string | null;
-  context: TicketContextCard | null;
+  context: TicketContextCard | BlockerPingContext | null;
   from: string | null;
   kind: string | null;
   priority: string | null;
@@ -1967,6 +1992,7 @@ export interface SchemaMap {
   PingStats: PingStats;
   TicketContextRef: TicketContextRef;
   TicketContextCard: TicketContextCard;
+  BlockerPingContext: BlockerPingContext;
   InboxStateResult: InboxStateResult;
   BoardReactionResult: BoardReactionResult;
   ConvertResult: ConvertResult;

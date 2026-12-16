@@ -61,6 +61,11 @@ function obj(properties: Record<string, JsonSchema>, optional: string[] = [], de
   };
 }
 
+/** Live ticket card, stored blocker snapshot, or no context. */
+const ticketContext = (): JsonSchema => ({
+  oneOf: [ref("TicketContextCard"), ref("BlockerPingContext"), { type: "null" }],
+});
+
 const TICKET_STATUS_VALUES = ["backlog", "todo", "in_progress", "in_review", "done", "cancelled"] as const;
 const BOARD_KIND_VALUES = ["update", "heads-up", "needs-help", "done"] as const;
 const PING_KIND_VALUES = ["heads-up", "question", "review-request", "blocked", "done"] as const;
@@ -447,7 +452,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
       myReactions: arr(str()),
       snoozedUntil: nul(str()), archivedAt: nul(str()), starredAt: nul(str()), pinnedAt: nul(str()),
       starred: bool(), pinned: bool(), archived: bool(), snoozed: bool(),
-      context: nul(ref("TicketContextCard")),
+      context: ticketContext(),
       summary: str("Human summary from the ticket card"),
       action: str("Next action from the ticket card"),
       replies: arr(ref("BoardPost"), "Thread replies, on the single-post read"),
@@ -504,7 +509,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
       snoozedUntil: nul(str()), archivedAt: nul(str()), starredAt: nul(str()), pinnedAt: nul(str()),
       starred: bool(), pinned: bool(), archived: bool(), snoozed: bool(),
       assignedBy: nul(str()), assignedAt: nul(str()), convertedTicketKey: nul(str()),
-      context: nul(ref("TicketContextCard")),
+      context: ticketContext(),
       summary: str("Human summary, e.g. ADE-66 title is blocking ADE-70 title (waiting: agent)"),
       action: str("Exact next action for the recipient"),
     },
@@ -532,7 +537,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   }),
   TicketContextCard: {
     type: "object",
-    description: "Rich ticket card attached to pings/board posts on read; legacy vague blocker pings enrich from this. Stored digest snapshots may carry {digest, blockers} instead.",
+    description: "Rich live ticket card attached to pings/board posts on read; legacy vague blocker pings enrich from this.",
     properties: {
       key: str(), displayId: nul(str()), id: str(), title: nul(str()),
       status: obj({ name: nul(str()), type: nul(str()) }),
@@ -545,10 +550,26 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
         key: nul(str()), title: nul(str()), url: nul(str()),
         ciStatus: nul(str()), reviewState: nul(str()), mergedAt: nul(str()),
       })),
-      digest: bool(), unblockCount: int(), blockers: arr({ type: "object" }),
     },
-    required: [],
+    required: [
+      "key", "displayId", "id", "title", "status", "agent", "project", "sourceKind",
+      "priority", "blocked", "href", "url", "blocks", "blockedBy", "pullRequests",
+    ],
   },
+  BlockerPingContext: obj({
+    digest: bool("True when several blockers were coalesced into one ping"),
+    blocker: obj({
+      key: str(), displayId: nul(str()), title: nul(str()), status: nul(str()),
+      project: nul(str()), href: nul(str()), url: nul(str()),
+    }),
+    blocked: arr(obj({
+      key: str(), title: nul(str()), agent: nul(str(AGENT)), status: nul(str()),
+      project: nul(str()), href: nul(str()),
+    })),
+    blockers: arr(ref("BlockerPingContext"), "Per-blocker snapshots on a digest ping"),
+    unblockCount: int("Open tickets waiting on the blocker(s)"),
+  }, ["digest", "blocker", "blocked", "blockers"],
+  "Stored context snapshot from an automatic blocker ping, retained when the live ticket card cannot resolve."),
   InboxStateResult: obj({
     ok: bool(), agent: str(), action: str(), updated: int(), ids: arr(str()),
     confirmations: arr(obj({ pingIds: arr(str()), boardPostId: str(), title: str() })),
@@ -573,7 +594,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     id: str("channel:id"), channel: en(["ping", "board", "notification"]),
     pingId: nul(str()), boardId: nul(str()), notificationId: nul(str()),
     title: nul(str()), body: nul(str()), summary: nul(str()), action: nul(str()),
-    context: nul(ref("TicketContextCard")), from: nul(str()), kind: nul(str()),
+    context: ticketContext(), from: nul(str()), kind: nul(str()),
     priority: nul(str()), ticket: nul(str()), createdAt: nul(str()), read: bool(),
     starred: bool(), pinned: bool(), archived: bool(), snoozed: bool(), href: str(),
   }),

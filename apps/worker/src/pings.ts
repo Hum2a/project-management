@@ -147,6 +147,7 @@ export function mapPing(row: PingRow): PingJson {
     assignedAt: text(row.assigned_at),
     convertedTicketKey: text(row.converted_ticket_key),
     context: row.context && typeof row.context === "object" && !Array.isArray(row.context)
+      && Object.keys(row.context as Record<string, unknown>).length > 0
       ? (row.context as Record<string, unknown>)
       : null,
   };

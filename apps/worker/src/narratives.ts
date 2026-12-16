@@ -543,7 +543,10 @@ export async function listNotifications(sql: Sql, query: NotificationListQuery =
       starred: text(row.starred_at) != null,
       pinned: text(row.pinned_at) != null,
       archived: text(row.archived_at) != null,
-      context: row.context && typeof row.context === "object" ? row.context : null,
+      context: row.context && typeof row.context === "object" && !Array.isArray(row.context)
+        && Object.keys(row.context as Record<string, unknown>).length > 0
+        ? row.context
+        : null,
     })),
     rules: NOTIFICATION_RULES.map((rule) => ({ ...rule, enabled: known.get(rule.id) ?? false })),
   };
