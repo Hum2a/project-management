@@ -48,6 +48,7 @@ export function MobileOverview({ data, top }: { data: OverviewResponse; top?: Re
         <WorkspaceHeatmap />
       </div>
       <div className="mt-4 flex flex-col gap-2">
+        <Jump to="/desk" label="Your desk" value={data.totals.blocked + data.totals.stale} hint="needs you" />
         <Jump to="/issues?blocked=1" label="Blocked" value={data.totals.blocked} />
         <Jump to="/issues?stale=1" label="Stale" value={data.totals.stale} />
         <Jump to="/flow" label="Flow" value={data.compare.thisCreated} hint="created this week" />

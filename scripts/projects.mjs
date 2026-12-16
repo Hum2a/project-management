@@ -38,6 +38,8 @@
  *
  * Output is pretty JSON on stdout; errors go to stderr with exit 1.
  * The specialised scripts/ticket.mjs and scripts/ping.mjs still work.
+ * TypeScript agents can use the typed client in packages/client (@pm/client)
+ * instead of shelling out to this CLI.
  */
 
 const base = (process.env.PM_BASE_URL ?? "https://projects.humza.website").replace(/\/+$/, "");

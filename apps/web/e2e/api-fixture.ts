@@ -104,6 +104,35 @@ export const apiBodies = {
         issueCount: 20,
         completedCount: 8,
         startedCount: 6,
+        openCount: 12,
+        inProgressCount: 6,
+        blockedCount: 1,
+        staleCount: 2,
+        backlogCount: 3,
+        lastActivityAt: "2026-12-15T12:00:00.000Z",
+        topAgents: [{ agentKey: "muse", open: 5 }],
+        needsAttention: true,
+        attentionReasons: ["1 blocked", "2 stale"],
+      },
+      {
+        id: "project-empty",
+        name: "Empty Opera GX Mod",
+        state: "backlog",
+        progress: 0,
+        archivedAt: null,
+        targetDate: null,
+        issueCount: 0,
+        completedCount: 0,
+        startedCount: 0,
+        openCount: 0,
+        inProgressCount: 0,
+        blockedCount: 0,
+        staleCount: 0,
+        backlogCount: 0,
+        lastActivityAt: null,
+        topAgents: [],
+        needsAttention: false,
+        attentionReasons: [],
       },
     ],
   },
@@ -149,6 +178,68 @@ export const apiBodies = {
   },
 };
 
+const deskIssue = {
+  id: "projects:PRJ-615",
+  identifier: "PRJ-615",
+  displayId: "PRJ-615",
+  sourceKind: "projects",
+  title: "Decide the desk layout",
+  stateName: "Todo",
+  stateType: "unstarted",
+  priority: 2,
+  agentKey: "humza",
+  projectName: "Ledger",
+  createdAt: "2026-12-14T12:00:00.000Z",
+  updatedAt: "2026-12-15T12:00:00.000Z",
+  completedAt: null,
+  dueDate: null,
+  blocked: false,
+  labels: ["owner"],
+  href: "/issues/PRJ-615",
+};
+
+export const deskBody = {
+  agent: "humza",
+  generatedAt: "2026-12-16T01:00:00.000Z",
+  lastSyncAt: "2026-12-16T00:59:00.000Z",
+  counts: {
+    needsDecision: 1, reviewOpen: 1, reviewReady: 1, reviewFailing: 0, reviewDraft: 0,
+    blocked: 1, blockedWaitingOnYou: 1, unreadPings: 1, unreadBoard: 0, mentions: 0,
+    inbox: 1, ciRepos: 3, ciFailingRepos: 1, watchingStale: 0, recentlyCompleted: 0,
+  },
+  needsDecision: [deskIssue],
+  review: {
+    ready: [{
+      id: "github:Hum2a/project-management#1", identifier: "Hum2a/project-management#1",
+      title: "Desk PR", repo: "Hum2a/project-management",
+      url: "https://github.com/Hum2a/project-management/pull/1", href: "https://github.com/Hum2a/project-management/pull/1",
+      draft: false, ciStatus: "success", reviewState: null, bucket: "ready",
+      agentKey: "muse", projectName: "Ledger", createdAt: "2026-12-15T12:00:00.000Z",
+      ticket: { ref: "PRJ-615", title: "Decide the desk layout", href: "/issues/PRJ-615" },
+    }],
+    failing: [], draft: [], pending: [],
+  },
+  ci: { failing: [{ repo: "Hum2a/example", conclusion: "failure", recordedAt: "2026-12-15T12:00:00.000Z", href: "/ci" }], totalRepos: 3 },
+  blocked: { waitingOnYou: [{ ...deskIssue, id: "issue-blocked", identifier: "API-307", displayId: "API-307", title: "Blocked follow-up", blocked: true, href: "/issues/API-307" }], yours: [] },
+  inbox: [
+    {
+      id: "ping:ping-1", channel: "ping", title: "question from muse",
+      body: "Which layout do you want?", from: "muse",
+      createdAt: "2026-12-15T13:00:00.000Z", unread: true,
+      ticketRef: "PRJ-615", projectName: "Ledger", href: "/issues/PRJ-615",
+      pingId: "ping-1", boardId: null,
+    },
+    {
+      id: "ticket:projects:PRJ-615", channel: "ticket", title: "PRJ-615: Decide the desk layout",
+      body: "Awaiting you · Todo", from: "humza",
+      createdAt: "2026-12-15T12:00:00.000Z", unread: false,
+      ticketRef: "PRJ-615", projectName: "Ledger", href: "/issues/PRJ-615",
+      pingId: null, boardId: null,
+    },
+  ],
+  watching: { stale: [], recentlyCompleted: [] },
+};
+
 export async function fulfillApi(route: Route) {
   const url = new URL(route.request().url());
   const path = url.pathname;
@@ -160,6 +251,7 @@ export async function fulfillApi(route: Route) {
     });
   }
   if (path === "/api/overview") return json(route, apiBodies.overview);
+  if (path === "/api/desk") return json(route, deskBody);
   if (path === "/api/quality") {
     return json(route, { completedUnattributed: 0, completedNoPickup: 1, unknownAgent: 0, noProject: 0 });
   }
@@ -189,8 +281,35 @@ export async function fulfillApi(route: Route) {
       blocked: [],
     });
   }
+  if (path === "/api/whoami") {
+    const auth = route.request().headers()["authorization"] ?? "";
+    if (auth.includes("fixture-token")) {
+      return json(route, { authenticated: true, agent: "muse", login: "Hum2a", via: "github" });
+    }
+    return json(route, { authenticated: false, agent: null });
+  }
   if (path === "/api/issues") return json(route, apiBodies.issues);
-  if (path.startsWith("/api/issues/")) return json(route, apiBodies.issue);
+  if (path.startsWith("/api/issues/")) {
+    if (path.includes("PRJ-")) {
+      return json(route, {
+        ...apiBodies.issue,
+        id: "projects:PRJ-620",
+        identifier: "PRJ-620",
+        displayId: "PRJ-620",
+        title: "Fixture native ticket",
+        description: "## Acceptance\n- [ ] Quick actions work",
+        agentKey: "muse",
+        priority: 3,
+        native: {
+          key: "PRJ-620", number: 620, creatorAgent: "opencode", creatorLogin: null,
+          authVia: "board-token", status: "todo", origin: "api", originRepo: null,
+          originNumber: null, originUrl: null, labels: ["ui"], watchers: ["muse"],
+          parent: null, children: [],
+        },
+      });
+    }
+    return json(route, apiBodies.issue);
+  }
   if (path === "/api/meta") return json(route, apiBodies.meta);
   if (path === "/api/search") return json(route, apiBodies.search);
   if (path === "/api/search/all") {
@@ -414,6 +533,23 @@ export async function fulfillApi(route: Route) {
           ciStatus: "success",
           headBranch: "cursor/mobile-chart-layouts",
           mergeMs: 86_400_000,
+        },
+        {
+          id: "pull-2", displayId: "Hum2a/project-management#2", title: "Ready fixture PR",
+          stateName: "Open", draft: false, agentKey: "muse", projectName: "Ledger",
+          createdAt: "2026-12-14T12:00:00.000Z", updatedAt: "2026-12-15T12:00:00.000Z",
+          mergedAt: null, repo: "Hum2a/project-management",
+          url: "https://github.com/Hum2a/project-management/pull/2", ciStatus: "success",
+          headBranch: "muse/ready", mergeMs: null, author: "Hum2a",
+          linkedTicket: { key: "PRJ-624", title: "Review queue" },
+        },
+        {
+          id: "pull-3", displayId: "Hum2a/project-management#3", title: "Failing fixture PR",
+          stateName: "Open", draft: false, agentKey: "dot", projectName: "Ledger",
+          createdAt: "2026-12-13T12:00:00.000Z", updatedAt: "2026-12-15T12:00:00.000Z",
+          mergedAt: null, repo: "Hum2a/project-management",
+          url: "https://github.com/Hum2a/project-management/pull/3", ciStatus: "failure",
+          headBranch: "dot/failing", mergeMs: null, author: "Hum2a", linkedTicket: null,
         },
       ],
       weeks: [{ week: "2026-11-02", opened: 2, merged: 1 }],

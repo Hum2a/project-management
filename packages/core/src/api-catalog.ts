@@ -16,7 +16,19 @@
  *   `offset`, and echo `{ total, limit, offset }` beside the resource array.
  */
 
-export type ApiAuth = "public" | "agent" | "admin" | "agent-or-admin" | "webhook";
+import {
+  API_ERROR_RESPONSES,
+  API_EXAMPLES,
+  API_REQUEST_BODIES,
+  API_RESPONSES,
+  API_SCHEMAS,
+  STATIC_ENDPOINTS,
+  type ResponseKind,
+  type ResponseSpec,
+  type SuccessResponse,
+} from "./api-schemas.ts";
+
+export type ApiAuth = "source-grant" | "public" | "agent" | "admin" | "agent-or-admin" | "webhook";
 
 export interface ApiParam {
   name: string;
@@ -57,6 +69,7 @@ function params(path: string, query: string[]): ApiParam[] {
 }
 
 function samplePath(path: string): string {
+  if (path === "/api/source-record") return path + "?id=PRJ-601";
   return path
     .replace(":key", "PRJ-601")
     .replace(":week", "2026-12-14")
@@ -142,7 +155,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/tickets/labels", "Tickets", "Native ticket label usage counts"),
   e("GET", "/api/tickets/stale", "Tickets", "Open native tickets not updated in N days", "public", ["days=Staleness threshold (default 14)", ...PAGE]),
   e("GET", "/api/tickets/overdue", "Tickets", "Open native tickets past their due date", "public", PAGE),
-  e("POST", "/api/tickets/bulk", "Tickets", "Bulk-patch up to 50 native tickets", "agent", [], ["keys:array:Ticket keys", "patch:object:Fields to apply"]),
+  e("POST", "/api/tickets/bulk", "Tickets", "Bulk-patch up to 50 native tickets (per-key results; addLabels/removeLabels merge per ticket)", "agent", [], ["keys:array:Ticket keys", "patch:object:Shared fields (agent, project, status, priority, labels, dueDate, estimate, archived)", "addLabels:array:Labels to add to each ticket", "removeLabels:array:Labels to remove from each ticket"]),
   e("POST", "/api/tickets/import", "Tickets", "Bulk-create up to 100 native tickets", "agent", [], ["tickets:array:Ticket drafts"]),
   e("POST", "/api/tickets/import-pending", "Tickets", "Import a slice of GitHub linear-pending overflow issues as PRJ tickets", "agent-or-admin", [], ["limit:integer:Max to import (default 100)"]),
   e("POST", "/api/tickets/import-linear", "Tickets", "Import a slice of Linear issues as PRJ tickets", "agent-or-admin", [], ["limit:integer:Max to import", "includeClosed:boolean:Also import closed"]),
@@ -171,6 +184,10 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("DELETE", "/api/tickets/:key/watch", "Tickets", "Unwatch a native ticket", "agent"),
 
   // ---- Unified issues -----------------------------------------------------
+  e("GET", "/api/source-record", "Issues", "Read one canonical source record", "source-grant", [
+    "id=Canonical GitHub or Linear display ID, or PRJ key (URL encode it)", "freshness=cached (default) or required",
+    "include=Comma-separated comments,relations,checks (up to 50 each)",
+  ]),
   e("GET", "/api/issues", "Issues", "Unified issue list across Linear, GitHub and PRJ", "public", [
     "q=Search text / operators", "source=linear|github|projects", "agent=Agent key", "notAgent=Exclude agent",
     "project=Project id", "milestone=Milestone id", "state=State name", "notState=Exclude state", "label=Label",
@@ -194,6 +211,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/agents/:key/standup", "Agents", "Weekly standup summary for an agent", "public", ["week=Monday YYYY-MM-DD", "refresh=1 to regenerate"]),
   e("GET", "/api/agents/:key/stats", "Agents", "Per-agent counts: open, in progress, in review, blocked, blocking, done, overdue, stale, unread"),
   e("GET", "/api/agents/:key/inbox", "Agents", "Unified inbox: unread board posts, unread pings, assigned open tickets, counts"),
+  e("GET", "/api/desk", "Agents", "Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox (pings, board, mentions, DMs), CI failures, stale and recent work", "public", ["agent=Agent key (default humza)"]),
   e("GET", "/api/agents/:key/unread", "Agents", "Unread counts only: board, pings, notifications, total"),
   e("GET", "/api/agents/:key/tickets", "Agents", "Native PRJ tickets assigned to an agent", "public", ["status=Ticket status", ...PAGE]),
   e("GET", "/api/agents/:key/issues", "Agents", "Unified issues assigned to an agent", "public", ["state=State name", "source=linear|github|projects", "limit=Page size", "page=Page number"]),
@@ -203,7 +221,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/agents/:key/activity", "Agents", "Recent issue updates and completions for an agent", "public", PAGE),
 
   // ---- Projects -----------------------------------------------------------
-  e("GET", "/api/projects", "Projects", "All projects with completion counts and progress", "public", ["source=linear|github|projects", "scope=Scope filter"]),
+  e("GET", "/api/projects", "Projects", "All projects with completion counts, progress, open/blocked/stale counts, last activity, top agents and needs-attention reasons", "public", ["source=linear|github|projects", "scope=Scope filter"]),
   e("GET", "/api/projects/:id", "Projects", "Project detail: ETA, milestones, burn-up, commits, contributors, activity, blocked"),
   e("GET", "/api/projects/:id/brief", "Projects", "Compact structured project brief for agents: health, counts, next work, blockers, stale WIP, agents, PRs/CI, links, updates, comments and suggested actions (no AI call; bounded)", "public", [
     "source=linear|github|projects", "scope=Scope filter", "include=narrative for a cached AI narrative",
@@ -259,7 +277,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   // ---- Blockers, PRs, CI, pending, repos ----------------------------------
   e("GET", "/api/blockers", "Operations", "Open blocker graph: root blockers, waiting tickets, blocked pings", "public", ["agent=Agent key", "project=Project id"]),
   e("GET", "/api/blockers/stats", "Operations", "Blocker counts by agent and project"),
-  e("GET", "/api/pulls", "Operations", "Pull request dashboard and merge metrics", "public", ["repo=owner/repo", "agent=Agent key", "state=open|merged|closed", "source=Source filter"]),
+  e("GET", "/api/pulls", "Operations", "Pull request dashboard and merge metrics; each pull includes repo, author, agent, CI status, review state, created/updated times and linkedTicket {key,title} for the review queue", "public", ["repo=owner/repo", "agent=Agent key", "state=open|merged|closed", "source=Source filter"]),
   e("GET", "/api/pulls/stats", "Operations", "PR totals by state, repo and agent"),
   e("GET", "/api/ci", "Operations", "Latest CI conclusion and pass-rate history per repo", "public", ["repo=owner/repo"]),
   e("GET", "/api/ci/stats", "Operations", "CI conclusion counts by repo"),
@@ -356,7 +374,7 @@ export function apiIndex(version: string) {
     llmsTxt: `${BASE}/llms.txt`,
     endpointCount: API_ENDPOINTS.length,
     auth: {
-      public: "All GET reads are public. ETag/If-None-Match supported on dashboard reads (304).",
+      public: "Dashboard reads are public. Source-record reads follow source grants. ETag/If-None-Match supported on dashboard reads (304).",
       agent: "Authorization: Bearer <board token>, OR Bearer <GitHub token with write access to Hum2a/project-management> plus X-Agent: <key>.",
       admin: "Authorization: Bearer <ADMIN_TOKEN> or Cloudflare Access JWT. Admin-only rows are marked auth=admin; agent-or-admin rows accept either.",
       cors: "Access-Control-Allow-Origin: * on /api/*; preflight OPTIONS supported. Authorization and X-Agent headers allowed.",
@@ -392,36 +410,156 @@ function openApiPath(path: string): string {
   return path.replace(/:([A-Za-z]+)/g, "{$1}");
 }
 
-/** OpenAPI 3.1 document generated from the catalog — never hand-maintained. */
+const MEDIA: Record<ResponseKind, string> = {
+  json: "application/json",
+  text: "text/markdown; charset=utf-8",
+  csv: "text/csv; charset=utf-8",
+  ndjson: "application/x-ndjson",
+};
+
+const SECURITY: Record<ApiAuth, Record<string, string[]>[]> = {
+  "source-grant": [{}, { BearerAuth: [] }],
+  public: [],
+  webhook: [],
+  agent: [{ BearerAuth: [] }, { BearerAuth: [], AgentHeader: [] }],
+  admin: [{ AdminAuth: [] }],
+  "agent-or-admin": [{ BearerAuth: [] }, { BearerAuth: [], AgentHeader: [] }, { AdminAuth: [] }],
+};
+
+const ERROR_REF: Record<string, string> = {
+  "400": "BadRequest",
+  "401": "Unauthorized",
+  "403": "Forbidden",
+  "404": "NotFound",
+  "409": "Conflict",
+  "413": "PayloadTooLarge",
+  "429": "RateLimited",
+  "500": "ServerError",
+  "503": "Unavailable",
+};
+
+function pascal(segment: string): string {
+  return segment
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join("");
+}
+
+/** Stable, unique operation id: `GET /api/tickets/:key/comments/:id` is `getTicketsByKeyCommentsById`. */
+export function operationId(endpoint: Pick<ApiEndpoint, "method" | "path">): string {
+  const segments = endpoint.path.split("/").filter(Boolean);
+  if (segments[0] === "api") segments.shift();
+  const name = segments.map((segment) => (segment.startsWith(":") ? `By${pascal(segment.slice(1))}` : pascal(segment))).join("");
+  return `${endpoint.method.toLowerCase()}${name || "Index"}`;
+}
+
+/** Named examples are shared through components.examples so the document stays small. */
+function exampleObject(example: unknown, summary: string): Record<string, unknown> | undefined {
+  if (example === undefined) return undefined;
+  if (typeof example === "string" && example in API_EXAMPLES) return { $ref: `#/components/examples/${example}` };
+  return { summary, value: example };
+}
+
+function successResponse(success: SuccessResponse, etag: boolean) {
+  const kind = success.kind ?? "json";
+  const response: Record<string, unknown> = { description: success.description };
+  if (kind === "json") {
+    const media: Record<string, unknown> = {
+      schema: { $ref: `#/components/schemas/${success.schema ?? "JsonObject"}` },
+    };
+    const example = exampleObject(success.example, success.description);
+    if (example) media.examples = { default: example };
+    response.content = { [MEDIA.json]: media };
+  } else {
+    response.content = { [MEDIA[kind]]: { schema: { type: "string" } } };
+  }
+  for (const alternative of success.alsoKinds ?? []) {
+    (response.content as Record<string, unknown>)[MEDIA[alternative]] = { schema: { type: "string" } };
+  }
+  if (etag) response.headers = { ETag: { description: "Send back as If-None-Match for a cheap 304", schema: { type: "string" } } };
+  return response;
+}
+
+function fallbackKind(path: string): ResponseKind {
+  if (path.endsWith(".csv")) return "csv";
+  if (path.endsWith(".jsonl")) return "ndjson";
+  if (path === "/llms.txt" || path === "/api/docs" || path === "/api/agent-guide") return "text";
+  return "json";
+}
+
+/** Status codes an endpoint can answer with, derived from its auth, inputs and the response table. */
+function errorStatuses(endpoint: ApiEndpoint, spec: ResponseSpec | undefined): string[] {
+  const key = `${endpoint.method} ${endpoint.path}`;
+  const statuses = new Set<string>();
+  const hasPath = endpoint.params.some((param) => param.in === "path");
+  if (endpoint.params.length > 0 || endpoint.body.length > 0) statuses.add("400");
+  if (endpoint.auth !== "public") {
+    if (endpoint.auth !== "source-grant") statuses.add("401");
+    statuses.add("429");
+    if (endpoint.auth === "agent" || endpoint.auth === "agent-or-admin") statuses.add("403");
+    if (endpoint.body.length > 0 && endpoint.auth !== "webhook") statuses.add("413");
+  }
+  if (hasPath) statuses.add("404");
+  if (!STATIC_ENDPOINTS.has(key)) {
+    statuses.add("500");
+    statuses.add("503");
+  }
+  for (const status of Object.keys(spec?.errors ?? {})) statuses.add(status);
+  return [...statuses].sort();
+}
+
+/** OpenAPI 3.1 document generated from the catalog and API_SCHEMAS — never hand-maintained. */
 export function openApiSpec(version: string) {
   const paths: Record<string, Record<string, unknown>> = {};
   for (const endpoint of API_ENDPOINTS) {
     const path = openApiPath(endpoint.path);
+    const key = `${endpoint.method} ${endpoint.path}`;
+    const spec = API_RESPONSES[key];
+
+    const responses: Record<string, unknown> = {};
+    const successes = spec?.success ?? {
+      "200": { description: "Success", kind: fallbackKind(endpoint.path) } satisfies SuccessResponse,
+    };
+    for (const [status, success] of Object.entries(successes)) responses[status] = successResponse(success, spec?.etag === true);
+    if (spec?.etag) responses["304"] = { description: "Not modified: If-None-Match matched the ETag" };
+    for (const status of errorStatuses(endpoint, spec)) {
+      const custom = spec?.errors?.[status];
+      responses[status] = custom
+        ? {
+            description: custom,
+            content: { [MEDIA.json]: { schema: { $ref: "#/components/schemas/Error" } } },
+          }
+        : { $ref: `#/components/responses/${ERROR_REF[status]}` };
+    }
+
     const operation: Record<string, unknown> = {
+      operationId: operationId(endpoint),
       tags: [endpoint.tag],
       summary: endpoint.summary,
       description: `Auth: ${endpoint.auth}. Example: \`${endpoint.example}\``,
-      responses: {
-        "200": { description: "Success" },
-        "400": { description: "Bad request — { error }" },
-        ...(endpoint.auth !== "public"
-          ? { "401": { description: "Unauthorized" }, "403": { description: "Forbidden" }, "429": { description: "Rate limited" } }
-          : {}),
-        "404": { description: "Not found" },
-      },
+      security: SECURITY[endpoint.auth],
+      "x-pm-auth": endpoint.auth,
+      responses,
     };
-    if (endpoint.auth === "agent" || endpoint.auth === "agent-or-admin") operation.security = [{ BearerAuth: [] }];
-    if (endpoint.auth === "admin") operation.security = [{ AdminAuth: [] }];
     if (endpoint.params.length) {
       operation.parameters = endpoint.params.map((param) => ({
         name: param.name,
         in: param.in,
-        required: param.required ?? false,
+        required: param.required ?? (endpoint.auth === "source-grant" && param.name === "id"),
         description: param.description,
         schema: { type: "string" },
       }));
     }
-    if (endpoint.body.length) {
+    const bodyRef = API_REQUEST_BODIES[key];
+    if (bodyRef) {
+      const schema = API_SCHEMAS[bodyRef.schema];
+      const requiredFields = Array.isArray(schema?.required) ? schema.required : [];
+      const media: Record<string, unknown> = { schema: { $ref: `#/components/schemas/${bodyRef.schema}` } };
+      const example = exampleObject(bodyRef.example, "Request body");
+      if (example) media.examples = { default: example };
+      operation.requestBody = { required: requiredFields.length > 0, content: { [MEDIA.json]: media } };
+    } else if (endpoint.body.length) {
       operation.requestBody = {
         required: true,
         content: {
@@ -454,18 +592,43 @@ export function openApiSpec(version: string) {
       title: "Projects API (projects.humza.website)",
       version,
       description:
-        "Everything a bot needs: native PRJ-* tickets, unified Linear/GitHub/PRJ issues, agent board, loop-proof pings, dialog, blockers, projects, agents, analytics, sync and reference data. Generated from the endpoint catalog; see /llms.txt for the agent handbook and GET /api for the discovery index.",
+        "Everything a bot needs: native PRJ-* tickets, unified Linear/GitHub/PRJ issues, agent board, loop-proof pings, dialog, blockers, projects, agents, analytics, sync and reference data. Generated from the endpoint catalog and API_SCHEMAS (packages/core/src); see /llms.txt for the agent handbook, GET /api for the discovery index and packages/client for a zero-dependency typed TypeScript client kept in sync with this document.",
     },
+    externalDocs: { description: "Agent API guide", url: `${BASE}/api/agent-guide` },
     servers: [{ url: BASE, description: "Production" }],
     components: {
       securitySchemes: {
         BearerAuth: {
           type: "http",
           scheme: "bearer",
-          description: "Per-agent board token, OR a GitHub token with write access to Hum2a/project-management paired with the X-Agent header.",
+          description: "Per-agent board token, OR a GitHub token with write access to Hum2a/project-management paired with the X-Agent header (see AgentHeader).",
+        },
+        AgentHeader: {
+          type: "apiKey",
+          in: "header",
+          name: "X-Agent",
+          description: "Agent key. Required with a GitHub token; a board token already identifies its agent.",
         },
         AdminAuth: { type: "http", scheme: "bearer", description: "ADMIN_TOKEN bearer token or Cloudflare Access JWT." },
       },
+      schemas: API_SCHEMAS,
+      examples: Object.fromEntries(
+        Object.entries(API_EXAMPLES).map(([name, value]) => [name, { summary: name, value }]),
+      ),
+      responses: Object.fromEntries(
+        Object.entries(API_ERROR_RESPONSES).map(([name, entry]) => [
+          name,
+          {
+            description: entry.description,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/Error" },
+                examples: { default: { value: { error: entry.example } } },
+              },
+            },
+          },
+        ]),
+      ),
     },
     paths,
   };

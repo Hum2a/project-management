@@ -6,7 +6,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-const GROUPS = [
+export const SHORTCUT_GROUPS = [
   {
     title: "Global",
     rows: [
@@ -56,7 +56,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-5">
-          {GROUPS.map((group) => (
+          {SHORTCUT_GROUPS.map((group) => (
             <section key={group.title} aria-labelledby={`shortcut-group-${group.title}`}>
               <h2 id={`shortcut-group-${group.title}`} className="mb-2 text-sm font-medium text-muted-foreground">
                 {group.title}

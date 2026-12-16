@@ -4,6 +4,8 @@ import { Shell } from "@/components/shell";
 import { PageSkeleton } from "@/components/states";
 
 const OverviewPage = lazy(() => import("@/views/overview").then((module) => ({ default: module.OverviewPage })));
+const DeskPage = lazy(() => import("@/views/desk").then((module) => ({ default: module.DeskPage })));
+const InboxPage = lazy(() => import("@/views/inbox").then((module) => ({ default: module.InboxPage })));
 const OpsPage = lazy(() => import("@/views/ops").then((module) => ({ default: module.OpsPage })));
 const AgentsPage = lazy(() => import("@/views/agents").then((module) => ({ default: module.AgentsPage })));
 const AgentPage = lazy(() => import("@/views/agent").then((module) => ({ default: module.AgentPage })));
@@ -35,6 +37,7 @@ const ReplayPage = lazy(() => import("@/views/replay").then((module) => ({ defau
 const DigestsPage = lazy(() => import("@/views/digests").then((module) => ({ default: module.DigestsPage })));
 const DigestWeekPage = lazy(() => import("@/views/digests").then((module) => ({ default: module.DigestWeekPage })));
 const AskPage = lazy(() => import("@/views/ask").then((module) => ({ default: module.AskPage })));
+const HelpPage = lazy(() => import("@/views/help").then((module) => ({ default: module.HelpPage })));
 const ApiDocsPage = lazy(() => import("@/views/api-docs").then((module) => ({ default: module.ApiDocsPage })));
 
 function PageRoute({ children }: { children: ReactNode }) {
@@ -47,6 +50,8 @@ export function App() {
       <Routes>
         <Route element={<Shell />}>
           <Route index element={<PageRoute><OverviewPage /></PageRoute>} />
+          <Route path="desk" element={<PageRoute><DeskPage /></PageRoute>} />
+          <Route path="inbox" element={<PageRoute><InboxPage /></PageRoute>} />
           <Route path="ops" element={<PageRoute><OpsPage /></PageRoute>} />
           <Route path="agents" element={<PageRoute><AgentsPage /></PageRoute>} />
           <Route path="agents/compare" element={<PageRoute><ComparePage /></PageRoute>} />
@@ -79,6 +84,7 @@ export function App() {
           <Route path="ci" element={<PageRoute><CiPage /></PageRoute>} />
           <Route path="pending" element={<PageRoute><PendingPage /></PageRoute>} />
           <Route path="api-docs" element={<PageRoute><ApiDocsPage /></PageRoute>} />
+          <Route path="help" element={<PageRoute><HelpPage /></PageRoute>} />
         </Route>
       </Routes>
     </BrowserRouter>

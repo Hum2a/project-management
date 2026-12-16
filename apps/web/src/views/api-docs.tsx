@@ -9,7 +9,23 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { EndpointExplorer, ExplorerCredentialsPanel } from "@/components/api-explorer";
 import { useApi } from "@/lib/api";
+import {
+  type ExplorerCredentials,
+  type ExplorerSchema,
+  EMPTY_CREDENTIALS,
+  PLACEHOLDER_CREDENTIALS,
+  bodyFieldsFromSchema,
+  buildCurlCommand,
+  buildRequestPath,
+  checkBody,
+  defaultPathValues,
+  defaultQueryValues,
+  readSessionCredentials,
+  sampleBody,
+  supportsBody,
+} from "@/lib/api-explorer";
 
 interface OpenApiParam {
   name: string;
@@ -23,13 +39,13 @@ interface OpenApiOperation {
   summary?: string;
   description?: string;
   security?: Record<string, unknown>[];
+  /** Catalog auth level (public, agent, admin, agent-or-admin, webhook). */
+  "x-pm-auth"?: string;
   parameters?: OpenApiParam[];
   requestBody?: {
     content?: {
       "application/json"?: {
-        schema?: {
-          properties?: Record<string, { type?: string; description?: string }>;
-        };
+        schema?: ExplorerSchema;
       };
     };
   };
@@ -40,6 +56,7 @@ interface OpenApiDoc {
   info: { title: string; version: string; description?: string };
   servers?: { url: string; description?: string }[];
   paths: Record<string, Record<string, OpenApiOperation>>;
+  components?: { schemas?: Record<string, ExplorerSchema> };
 }
 
 interface EndpointItem {
@@ -140,41 +157,30 @@ function methodClass(method: string): string {
 }
 
 function authOf(op: OpenApiOperation): "public" | "agent" | "admin" {
+  const declared = op["x-pm-auth"];
+  if (declared === "admin") return "admin";
+  if (declared === "agent" || declared === "agent-or-admin") return "agent";
+  if (declared === "public" || declared === "webhook") return "public";
   const sec = op.security ?? [];
   if (sec.some((entry) => "AdminAuth" in entry)) return "admin";
   if (sec.some((entry) => "BearerAuth" in entry)) return "agent";
   return "public";
 }
 
-function samplePathFor(path: string): string {
-  return path
-    .replace("{key}", path.startsWith("/api/agents") ? "muse" : "PRJ-601")
-    .replace("{id}", path.startsWith("/api/projects") ? "project-management" : path.startsWith("/api/issues") ? "PRJ-601" : "1")
-    .replace("{owner}", "Hum2a")
-    .replace("{repo}", "project-management")
-    .replace("{week}", "2026-12-14")
-    .replace("{year}", "2026")
-    .replace("{slug}", "lifesmart");
+/** DOM-safe id for aria-controls (endpoint ids contain spaces and slashes). */
+function explorerDomId(id: string): string {
+  return `explorer-${id.replace(/[^A-Za-z0-9]+/g, "-")}`;
 }
 
+/** Curl for an endpoint with its sample inputs; auth headers are placeholders only. */
 function buildCurl(baseUrl: string, item: EndpointItem): string {
-  const samplePath = samplePathFor(item.path);
-  const lines = [`curl -sS${item.method !== "GET" ? ` -X ${item.method}` : ""} "${baseUrl}${samplePath}"`];
-  if (item.auth === "agent") {
-    lines.push('  -H "Authorization: Bearer $GITHUB_TOKEN"');
-    lines.push('  -H "X-Agent: muse"');
-  } else if (item.auth === "admin") {
-    lines.push('  -H "Authorization: Bearer $ADMIN_TOKEN"');
-  }
-  if (item.bodyFields.length > 0) {
-    const sample: Record<string, string> = {};
-    for (const field of item.bodyFields.slice(0, 3)) {
-      sample[field.name] = `<${field.name}>`;
-    }
-    lines.push('  -H "Content-Type: application/json"');
-    lines.push(`  -d '${JSON.stringify(sample)}'`);
-  }
-  return lines.join(" \\\n");
+  const body = supportsBody(item.method) ? checkBody(sampleBody(item.bodyFields)) : null;
+  return buildCurlCommand(baseUrl, {
+    method: item.method,
+    path: buildRequestPath(item, defaultPathValues(item), defaultQueryValues(item)),
+    body: body?.ok ? body.text : "",
+    credentials: item.auth === "public" ? EMPTY_CREDENTIALS : { ...PLACEHOLDER_CREDENTIALS, mode: item.auth === "admin" ? "admin" : "agent" },
+  });
 }
 
 export function ApiDocsPage() {
@@ -183,7 +189,13 @@ export function ApiDocsPage() {
   const [authFilter, setAuthFilter] = useState<"all" | "public" | "agent" | "admin">("all");
   const [methodFilter, setMethodFilter] = useState<"all" | "GET" | "POST" | "PATCH" | "DELETE">("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [tryState, setTryState] = useState<{ id: string; status: number | null; body: string } | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  // Credentials live in memory only. They are never written to any storage.
+  const [credentials, setCredentials] = useState<ExplorerCredentials>(EMPTY_CREDENTIALS);
+  const signedIn = useMemo(() => {
+    const stored = readSessionCredentials(typeof sessionStorage === "undefined" ? null : sessionStorage);
+    return Boolean(stored.agentToken || stored.adminToken);
+  }, []);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://projects.humza.website";
   const baseUrl = spec.data?.servers?.[0]?.url ?? origin;
@@ -194,7 +206,6 @@ export function ApiDocsPage() {
     for (const [path, methods] of Object.entries(spec.data.paths)) {
       for (const [rawMethod, op] of Object.entries(methods)) {
         const method = rawMethod.toUpperCase();
-        const props = op.requestBody?.content?.["application/json"]?.schema?.properties ?? {};
         list.push({
           id: `${method} ${path}`,
           method,
@@ -203,11 +214,7 @@ export function ApiDocsPage() {
           summary: op.summary ?? "",
           auth: authOf(op),
           params: op.parameters ?? [],
-          bodyFields: Object.entries(props).map(([name, info]) => ({
-            name,
-            type: info.type ?? "string",
-            description: info.description,
-          })),
+          bodyFields: bodyFieldsFromSchema(op.requestBody?.content?.["application/json"]?.schema, spec.data.components?.schemas),
         });
       }
     }
@@ -241,26 +248,14 @@ export function ApiDocsPage() {
     return [...map.entries()];
   }, [filtered]);
 
-  async function tryIt(item: EndpointItem) {
-    const path = samplePathFor(item.path);
-    setTryState({ id: item.id, status: null, body: `GET ${path} \u2026` });
-    try {
-      const response = await fetch(path);
-      const text = await response.text();
-      let pretty = text;
-      try {
-        pretty = JSON.stringify(JSON.parse(text), null, 2);
-      } catch {
-        // plain text response (llms.txt) — show as-is
-      }
-      setTryState({
-        id: item.id,
-        status: response.status,
-        body: pretty.length > 4000 ? `${pretty.slice(0, 4000)}\n\u2026 (trimmed)` : pretty,
-      });
-    } catch (error) {
-      setTryState({ id: item.id, status: 0, body: error instanceof Error ? error.message : "request failed" });
-    }
+  function applySessionSignIn() {
+    const stored = readSessionCredentials(sessionStorage);
+    setCredentials({
+      mode: stored.agentToken || !stored.adminToken ? "agent" : "admin",
+      agentToken: stored.agentToken,
+      agentKey: stored.agentKey,
+      adminToken: stored.adminToken,
+    });
   }
 
   function copyText(id: string, text: string, label: string) {
@@ -284,7 +279,7 @@ export function ApiDocsPage() {
   return (
     <Page
       title="API docs"
-      description={`${endpoints.length} endpoints: complete reference with try-it for public GETs, authentication guide, and machine-readable specs for AI agents and scripts.`}
+      description={`${endpoints.length} endpoints: complete reference with a request explorer for every method, authentication guide, and machine-readable specs for AI agents and scripts.`}
       actions={
         <>
           <Button size="sm" variant="outline" asChild>
@@ -406,6 +401,14 @@ export function ApiDocsPage() {
             </div>
           </ToolbarCard>
 
+          <ExplorerCredentialsPanel
+            value={credentials}
+            agents={VALID_AGENTS}
+            signedIn={signedIn}
+            onChange={setCredentials}
+            onUseSession={applySessionSignIn}
+          />
+
           {grouped.length === 0 ? (
             <Card>
               <CardContent className="py-8 text-center text-muted-foreground">
@@ -423,7 +426,7 @@ export function ApiDocsPage() {
                 </CardHeader>
                 <CardContent className="flex flex-col divide-y p-0">
                   {items.map((item) => {
-                    const curl = buildCurl(baseUrl, item);
+                    const open = openId === item.id;
                     return (
                       <div key={item.id} className="flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-muted/25">
                         <div className="flex flex-wrap items-center gap-2">
@@ -434,26 +437,29 @@ export function ApiDocsPage() {
                           <Badge variant={item.auth === "public" ? "outline" : item.auth === "agent" ? "secondary" : "destructive"} className="capitalize">
                             {item.auth}
                           </Badge>
-                          {item.method === "GET" && item.auth === "public" ? (
+                          <Button
+                            size="xs"
+                            variant={open ? "secondary" : "ghost"}
+                            className="ml-auto gap-1 text-xs text-muted-foreground"
+                            aria-expanded={open}
+                            aria-label={`${open ? "Close" : "Try"} ${item.method} ${item.path}`}
+                            aria-controls={explorerDomId(item.id)}
+                            onClick={() => setOpenId(open ? null : item.id)}
+                          >
+                            <Play className="size-3" />
+                            {open ? "Close" : "Try it"}
+                          </Button>
+                          {open ? null : (
                             <Button
                               size="xs"
                               variant="ghost"
-                              className="ml-auto gap-1 text-xs text-muted-foreground"
-                              onClick={() => void tryIt(item)}
+                              className="gap-1 text-xs text-muted-foreground"
+                              onClick={() => copyText(item.id, buildCurl(baseUrl, item), `curl for ${item.id}`)}
                             >
-                              <Play className="size-3" />
-                              Try it
+                              {copiedId === item.id ? <Check className="size-3 text-[var(--status-success)]" /> : <Copy className="size-3" />}
+                              Copy curl
                             </Button>
-                          ) : null}
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            className={`${item.method === "GET" && item.auth === "public" ? "" : "ml-auto "}gap-1 text-xs text-muted-foreground`}
-                            onClick={() => copyText(item.id, curl, `curl for ${item.id}`)}
-                          >
-                            {copiedId === item.id ? <Check className="size-3 text-[var(--status-success)]" /> : <Copy className="size-3" />}
-                            Copy curl
-                          </Button>
+                          )}
                         </div>
                         <p className="text-xs text-muted-foreground">{item.summary}</p>
                         {item.params.length > 0 ? (
@@ -467,14 +473,15 @@ export function ApiDocsPage() {
                             ))}
                           </div>
                         ) : null}
-                        {tryState?.id === item.id ? (
-                          <div className="flex flex-col gap-1">
-                            <span className="text-[11px] font-medium text-muted-foreground">
-                              {tryState.status == null ? "Running\u2026" : `Response ${tryState.status} \u00b7 GET ${samplePathFor(item.path)}`}
-                            </span>
-                            <pre className="max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-[11px] leading-relaxed text-foreground">
-                              {tryState.body}
-                            </pre>
+                        {open ? (
+                          <div id={explorerDomId(item.id)}>
+                            <EndpointExplorer
+                              item={item}
+                              credentials={credentials}
+                              baseUrl={baseUrl}
+                              copied={copiedId === item.id}
+                              onCopy={(text) => copyText(item.id, text, `curl for ${item.id}`)}
+                            />
                           </div>
                         ) : null}
                         {item.bodyFields.length > 0 ? (

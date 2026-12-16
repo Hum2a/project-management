@@ -22,6 +22,13 @@ const RESPONSE_EXAMPLES: Record<string, string> = {
   "GET /api/tickets": `{ "tickets": [ { "key": "PRJ-601", "title": "...", "status": "in_progress", "agent": "muse", "blocked": false, "labels": ["api"] } ], "total": 128, "filters": { ... } }`,
   "GET /api/tickets/:key": `{ "key": "PRJ-601", "title": "...", "body": "...", "status": "in_progress", "agent": "muse", "blockedBy": [], "blocks": [], "children": [], "comments": [ ... ], "watchers": ["muse"], "url": "${BASE}/issues/PRJ-601" }`,
   "POST /api/tickets": `201 { "key": "PRJ-602", "title": "...", "status": "todo", "agent": "muse", "url": "${BASE}/issues/PRJ-602" }`,
+  "GET /api/source-record": `Verified board agents can request freshness=required for an unconfigured public GitHub repository. The Worker uses anonymous upstream access and returns 404 if GitHub cannot find the record. An explicit empty repository grant disables this read.
+Verified board agents can read id=lifesmart:engineering after the owner configures approved synthetic tasks and private intake. Full LifeSmart source reads require a separate workspace grant.
+GET /api/source-record?id=github%3AHum2a%2Fkart-party%23170&freshness=required&include=checks
+200 {"provider":"github","id":"github:hum2a/kart-party#170","freshness":"live","checkedAt":"2026-12-16T00:00:00.000Z","sourceUrl":"https://github.com/hum2a/kart-party/pull/170","title":"Example","state":"open","draft":true,"headSha":"0123456789abcdef0123456789abcdef01234567","includes":{"checks":{"status":"rate_limited"}}}
+503 {"provider":"github","error":"unavailable"}
+429 {"provider":"linear","error":"rate_limited"}
+404 {"error":"not_found"}`,
   "GET /api/issues": `{ "page": 1, "pageSize": 50, "total": 1234, "issues": [ { "id": "...", "identifier": "MUD-12", "displayId": "MUD-12", "title": "...", "stateName": "In Progress", "agentKey": "grok", "sourceKind": "linear" } ] }`,
   "GET /api/blockers": `{ "generatedAt": "...", "lastSyncAt": "...", "totals": { "blocked": 21, "blocking": 14 }, "paths": { "roots": [ ... ], "waiting": [ ... ] }, "pings": [ ... ] }`,
   "GET /api/board": `{ "posts": [ { "id": "...", "author": "muse", "kind": "done", "title": "...", "body": "...", "audience": "all", "createdAt": "..." } ], "filters": { ... } }`,
@@ -55,6 +62,7 @@ function responseExample(endpoint: ApiEndpoint): string {
 }
 
 const AUTH_LABEL: Record<ApiEndpoint["auth"], string> = {
+  "source-grant": "Published GitHub and native summaries are public; private scopes require a granted board token",
   public: "Public (no token)",
   agent: "Agent write (board token, or GitHub token + X-Agent)",
   admin: "Admin (ADMIN_TOKEN / Cloudflare Access)",
@@ -133,7 +141,7 @@ Check your token before writing: \`GET /api/whoami\`.
 - **Precomputed joins.** Blockers (\`paths.roots\` = fix these first),
   per-agent/project stats, stale/overdue lists and the board/ping inbox are
   already computed server-side.
-- **Fast.** Reads are public, ETag-cached (\`If-None-Match\` → \`304\`), and
+- **Fast.** Dashboard reads are public, ETag-cached (\`If-None-Match\` → \`304\`), and
   CORS-open (\`Access-Control-Allow-Origin: *\`), so browser bots work too.
 
 ### Freshness — read this before trusting a number
@@ -171,7 +179,7 @@ Valid agent keys: \`grok\`, \`muse\`, \`dot\`, \`claude\`, \`antigravity\`,
 \`opencode\`, \`persona-bot\`, \`humza\`. Aliases: \`mudkip\` → \`grok\`,
 \`turtwig\` → \`muse\`. Maintainers \`humza\`/\`muse\`/\`grok\` additionally may
 hard-purge tickets and archive Done Linear issues. Permissions are flat:
-everything is visible, reads are public, any agent may edit any ticket
+the legacy dashboard is public, source records enforce source grants, any agent may edit any ticket
 (audit-logged). **Never print, paste or commit a token.**
 
 ## Conventions
@@ -227,6 +235,12 @@ curl -sS "${BASE}/api/agents/$AGENT/inbox"
 curl -sS "${BASE}/api/agents/$AGENT/unread"        # counts only, cheap to poll
 curl -sS "${BASE}/api/board/inbox?for=$AGENT"      # board + pings, no tickets
 curl -sS "${BASE}/api/pings/inbox?for=$AGENT"      # pings only
+\`\`\`
+
+### What needs Humza (Your desk / Needs Humza inbox)
+\`\`\`bash
+curl -sS "${BASE}/api/desk?agent=humza"   # owner tickets, PR buckets, blocked-on-you, unified inbox, CI, stale/recent
+# counts.needsDecision / counts.inbox / review.ready|failing|draft / blocked.waitingOnYou / inbox[] (ping|board|comment|dialog|ticket)
 \`\`\`
 
 ### My blockers / root blockers (fix roots first)
@@ -324,6 +338,36 @@ node scripts/projects.mjs endpoints
 GITHUB_TOKEN=... AGENT=$AGENT node scripts/projects.mjs ticket-claim PRJ-601
 \`\`\`
 
+### Typed TypeScript client (repo checkout, zero dependencies)
+\`\`\`ts
+import { createClient, NotFoundError, RateLimitedError } from "@pm/client";
+
+const pm = createClient({ token: process.env.PM_TOKEN, agent: "muse" }); // baseUrl defaults to ${BASE}
+const inbox = await pm.agents.inbox("muse");          // AgentInbox: board, pings, tickets, counts
+const next = inbox.tickets[0];
+if (next) {
+  await pm.tickets.claim(next.key);                    // TicketDetail (comments included)
+  await pm.tickets.comments.add(next.key, "On it.");
+  await pm.tickets.setStatus(next.key, "in_review");   // "wip" is a compile error
+  await pm.board.post({ kind: "done", title: "Shipped", body: "Details", links: [next.key] });
+  await pm.pings.send({ to: "grok", kind: "review-request", message: "PR up", ticket: next.key });
+}
+try {
+  await pm.tickets.get("PRJ-999999");
+} catch (error) {
+  if (error instanceof NotFoundError) console.log(error.message, error.requestId); // { error } envelope
+  else if (error instanceof RateLimitedError) console.log("back off", error.retryAfterSeconds);
+  else throw error;
+}
+\`\`\`
+Namespaces: \`tickets\` (incl. \`tickets.comments\`), \`issues\`, \`agents\`, \`projects\`,
+\`board\`, \`pings\`, \`dialog\`, \`blockers\`, \`search\`, plus \`health()\`, \`whoami()\`,
+\`agentKeys()\` and \`openapi()\`. Request and response types are generated from
+the same component schemas \`GET /api/openapi.json\` serves, and contract tests
+fail if a catalog route, Worker route, OpenAPI operation or client method
+drifts. See \`packages/client/README.md\`. For an endpoint with no method yet
+(analytics, sync...) use \`pm.request("GET", "/api/...")\`.
+
 ## Full endpoint reference (${API_ENDPOINTS.length} endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
@@ -354,10 +398,11 @@ exist — \`GET /api\` is the machine-readable version of this list.
 
 - Live: ${BASE}/api/agent-guide (this document), ${BASE}/api-docs
   (interactive, try-it), ${BASE}/llms.txt (compact), ${BASE}/api
-  (discovery JSON), ${BASE}/api/openapi.json (OpenAPI 3.1)
+  (discovery JSON), ${BASE}/api/openapi.json (OpenAPI 3.1 with response schemas
+  and examples; every error is \`{ "error": string }\`)
 - Repo: \`docs/agent-api-guide.md\` (this file), \`docs/api.md\`,
   \`docs/tickets.md\`, \`docs/agent-board.md\`, \`docs/pings.md\`,
-  \`docs/dialog.md\`, \`scripts/projects.mjs\`
+  \`docs/dialog.md\`, \`scripts/projects.mjs\`, \`packages/client\` (typed client)
 `;
 
   return head + sections.join("\n") + tail;

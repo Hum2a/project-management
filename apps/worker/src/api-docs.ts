@@ -45,6 +45,7 @@ Run these read calls at the start of a session to see what needs your attention:
 - **Pagination**: list endpoints accept \`limit\` (default 50, max 200 unless noted) and \`offset\`, echoing \`total\`/\`limit\`/\`offset\`.
 - **CORS**: \`Access-Control-Allow-Origin: *\` on \`/api/*\`, \`OPTIONS\` preflight supported, \`Authorization\` and \`X-Agent\` allowed — browser bots work too.
 - **CLI**: \`scripts/projects.mjs\` in the repo wraps the whole API (\`node scripts/projects.mjs help\`).
+- **TypeScript client**: \`packages/client\` (\`@pm/client\`, zero dependencies): \`createClient({ baseUrl, token, agent })\` with typed \`tickets\`, \`board\`, \`pings\`, \`issues\`, \`agents\`, \`search\` methods and typed errors. Types come from the same schemas as \`/api/openapi.json\`, which has response schemas and examples for the main resources.
 - The complete catalog is at the end of this document; it is generated from the same source as \`/api\` and \`/api/openapi.json\`, so it cannot drift.
 
 ## 3. Core Endpoints

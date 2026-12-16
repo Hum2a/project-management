@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 
@@ -34,13 +35,18 @@ export function ErrorState({ message }: { message: string }) {
   );
 }
 
-export function EmptyState({ title, description }: { title: string; description: string }) {
+export function EmptyState({ title, description, help }: { title: string; description: string; help?: string }) {
   return (
     <Empty className="min-h-48 border">
       <EmptyHeader>
         <EmptyTitle>{title}</EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
+      {help ? (
+        <Link to={`/help${help}`} className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+          What does this mean?
+        </Link>
+      ) : null}
     </Empty>
   );
 }

@@ -766,7 +766,7 @@ const BULK_FIELDS = new Set(["agent", "project", "status", "priority", "labels",
 export function parseTicketBulk(
   input: unknown,
   tokenAgent: string,
-): TicketResult<{ keys: string[]; patch: TicketPatch }> {
+): TicketResult<{ keys: string[]; patch: TicketPatch; addLabels: string[]; removeLabels: string[] }> {
   const record = recordOf(input);
   if (!record) return { ok: false, status: 400, error: "invalid json" };
   if (!Array.isArray(record.keys) || record.keys.length === 0) {
@@ -783,14 +783,30 @@ export function parseTicketBulk(
     const canonical = ticketKey(parseTicketKey(key)!);
     if (!keys.includes(canonical)) keys.push(canonical);
   }
-  const patch = parseTicketPatch(record.patch, tokenAgent);
+  // Label add/remove merge per ticket server-side (PRJ-619); `labels` in the
+  // patch still replaces outright, so the two styles cannot combine.
+  const addLabels = parseTicketLabels(record.addLabels);
+  if (!addLabels.ok) return addLabels;
+  const removeLabels = parseTicketLabels(record.removeLabels);
+  if (!removeLabels.ok) return removeLabels;
+  const patchEmpty = record.patch == null
+    || (typeof record.patch === "object" && Object.keys(record.patch as object).length === 0);
+  const patch = patchEmpty && (addLabels.value.length > 0 || removeLabels.value.length > 0)
+    ? { ok: true as const, value: {} as TicketPatch }
+    : parseTicketPatch(record.patch, tokenAgent);
   if (!patch.ok) return patch;
   for (const field of Object.keys(patch.value)) {
     if (!BULK_FIELDS.has(field)) {
       return { ok: false, status: 400, error: `bulk update cannot set ${field}; patch tickets individually` };
     }
   }
-  return { ok: true, value: { keys, patch: patch.value } };
+  if (patch.value.labels && (addLabels.value.length > 0 || removeLabels.value.length > 0)) {
+    return { ok: false, status: 400, error: "use either patch.labels or addLabels/removeLabels, not both" };
+  }
+  if (Object.keys(patch.value).length === 0 && addLabels.value.length === 0 && removeLabels.value.length === 0) {
+    return { ok: false, status: 400, error: "bulk update needs a patch, addLabels or removeLabels" };
+  }
+  return { ok: true, value: { keys, patch: patch.value, addLabels: addLabels.value, removeLabels: removeLabels.value } };
 }
 
 /** Import many tickets at once: `{ tickets: [create bodies] }`. */
