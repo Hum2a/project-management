@@ -569,3 +569,216 @@ it.skipIf(!local(runtime) || !local(operator))("requires explicit activation and
     expect((await request(a.path+"links","",{from:parent,to:id},headers)).status).toBe(403);
   }
 },30000);
+
+describe.skipIf(!local(runtime) || !local(operator))("owner project moves",()=>{
+  it("relocates one project atomically, preserves issue links and checks both scopes on every read",async()=>{
+    const a = await company(), b = await company();
+    const destination = (await ok(a.account+"spaces",a.owner,{name:"Portfolio"})).id;
+    const path = a.account+"spaces/"+destination+"/";
+    const {id} = await ok(a.path+"records",a.owner,{kind:"project",title:"Synthetic",body:"Fixture"});
+    const plan = {id,destination};
+    const preview = () => ok(a.path+"previewMove",a.owner,plan);
+    const confirm = (checkpoint:string) => ({...plan,approved:true,checkpoint});
+    expect((await ok(a.path+"destinations",a.owner)).spaces).toEqual([{id:destination,name:"Portfolio"}]);
+    expect((await request(a.path+"previewMove",b.owner,plan)).status).toBe(404);
+    expect((await request(a.path+"previewMove",a.owner,{id,destination:b.space})).status).toBe(404);
+    const first = await preview();
+    expect(first.blockers).toEqual([]);
+    const issue = await ok(a.path+"records",a.owner,{title:"Direct",body:"Fixture",parent:id});
+    expect((await request(a.path+"move",a.owner,confirm(first.checkpoint))).status).toBe(409);
+    const current = await preview();
+    expect(current).toMatchObject({issues:1,blockers:[]});
+    expect((await request(a.path+"move",a.owner,{...plan,checkpoint:current.checkpoint})).status).toBe(409);
+    const access = (role:string)=>ok(a.account+"membership",a.owner,{space:destination,person:a.person,role});
+    await access("reader");
+    expect((await ok(a.path+"destinations",a.owner)).spaces).toEqual([]);
+    expect((await request(a.path+"move",a.owner,confirm(current.checkpoint))).status).toBe(404);
+    await access("admin");
+    const result = await ok(a.path+"move",a.owner,confirm((await preview()).checkpoint));
+    expect(result).toEqual({id,destination,issues:1});
+    expect((await ok(a.path+"records",a.owner)).records).toHaveLength(0);
+    expect((await ok(path+"records",a.owner)).records).toHaveLength(2);
+    expect((await ok(a.path+"detail?id="+issue.id,a.owner))).toMatchObject({parent:id,movedTo:destination});
+    expect((await ok(path+"detail?id="+id,a.owner)).id).toBe(id);
+    expect((await request(a.path+"move",a.owner,confirm(current.checkpoint))).status).toBe(404);
+    expect((await ok(a.account+"audit",a.owner)).events).toContainEqual(expect.objectContaining({
+      actor:a.person,operation:"project.move",space:a.space,target:JSON.stringify({id,destination,issues:1}),
+    }));
+    await access("none");
+    expect((await request(a.path+"detail?id="+issue.id,a.owner)).status).toBe(404);
+    await access("admin");
+    const back = {id,destination:a.space};
+    const {checkpoint} = await ok(path+"previewMove",a.owner,back);
+    await ok(path+"move",a.owner,{...back,checkpoint,approved:true});
+    expect((await ok(path+"detail?id="+id,a.owner)).movedTo).toBe(a.space);
+    expect((await request(a.path+"move",a.owner,confirm(current.checkpoint))).status).toBe(409);
+    expect((await ok(a.path+"records",a.owner)).records).toHaveLength(2);
+  },30000);
+
+  it("rejects a non-owner admin, membership drift, quarantine and restores that would duplicate a moved project",async()=>{
+    const a = await company();
+    const destination = (await ok(a.account+"spaces",a.owner,{name:"Portfolio"})).id;
+    const {id} = await ok(a.path+"records",a.owner,{kind:"project",title:"Rollback",body:"Fixture"});
+    const plan = {id,destination};
+    const preview = () => ok(a.path+"previewMove",a.owner,plan);
+    const email = crypto.randomUUID()+"@example.invalid";
+    const {id:invite} = await ok(a.account+"invite",a.owner,{email,role:"admin"});
+    const admin = await login(email);
+    await ok("accept",admin,{invite});
+    const {who:person} = await ok("me",admin);
+    await ok(a.account+"membership",a.owner,{space:a.space,person,role:"admin"});
+    expect((await preview()).blockers).toContain("Both spaces need identical members and roles.");
+    await ok(a.account+"membership",a.owner,{space:destination,person,role:"admin"});
+    expect((await request(a.path+"previewMove",admin,plan)).status).toBe(404);
+    expect((await request(a.path+"destinations",admin)).status).toBe(404);
+    const client = new pg.Client(runtime);
+    await client.connect();
+    try {
+      await client.query("begin");
+      await client.query("select set_config('pm.company',$1,true),set_config('pm.space',$2,true)",[a.id,a.space]);
+      expect((await client.query("update records set space=$1 where id=$2",[destination,id])).rowCount).toBe(0);
+      await client.query("rollback");
+    } finally { await client.end(); }
+    const {capture,restore} = await import("../src/private/local-recovery.ts");
+    const scope = {company:a.id,space:a.space,operator:operator!};
+    const args = [a.id,a.space];
+    await sql.query("insert into recovery_policy(company,space,keep_days) values($1,$2,7)",args);
+    const saved = await capture(scope);
+    expect((await preview()).blockers).toContain("Source has a retention policy.");
+    await sql.query("delete from recovery_policy where company=$1 and space=$2",args);
+    const {checkpoint} = await preview();
+    const move = () => request(a.path+"move",a.owner,{...plan,checkpoint,approved:true});
+    await sql.query("insert into recovery_policy(company,space,keep_days,quarantined) values($1,$2,7,true)",[a.id,destination]);
+    expect((await ok(a.path+"destinations",a.owner)).spaces).toEqual([]);
+    expect((await move()).status).toBe(404);
+    await sql.query("delete from recovery_policy where company=$1 and space=$2",[a.id,destination]);
+    const responses = await Promise.all([move(),move()]);
+    expect(responses.map(r=>r.status).sort()).toEqual([200,404]);
+    await sql.query("insert into recovery_policy(company,space,keep_days,quarantined) values($1,$2,7,true)",args);
+    await expect(restore(scope,saved.content,saved.sha256)).rejects.toThrow("moved after capture");
+    expect((await sql.query("select space from records where company=$1 and id=$2",[a.id,id])).rows).toEqual([{space:destination}]);
+  },30000);
+
+  it("blocks linked, published, nested, duplicate and differently granted moves without changes",async()=>{
+    const a = await company();
+    const destination = (await ok(a.account+"spaces",a.owner,{name:"Other"})).id;
+    const project = {kind:"project",title:"Same",body:"Fixture"};
+    const {id} = await ok(a.path+"records",a.owner,project);
+    const issue = await ok(a.path+"records",a.owner,{title:"One",body:"Fixture",parent:id});
+    await ok(a.path+"records",a.owner,{title:"Two",body:"Fixture",parent:issue.id});
+    await ok(a.path+"links",a.owner,{from:issue.id,to:id});
+    const pub = await ok(a.path+"publish",a.owner,{id,approved:true,summary:"Synthetic"});
+    await ok(a.account+"spaces/"+destination+"/records",a.owner,project);
+    const agent = (await ok(a.account+"agents",a.owner,{name:"Agent"})).id;
+    const key = await ok(a.account+"keys",a.owner,{agent,environment:"test",task:"qa",grants:[{space:a.space,action:"read"}]});
+    const plan = {id,destination};
+    expect((await request(a.path+"previewMove","",plan,{authorization:"Bearer "+key.secret})).status).toBe(404);
+    const {blockers,checkpoint} = await ok(a.path+"previewMove",a.owner,plan);
+    expect(blockers).toHaveLength(5);
+    expect((await request(a.path+"move",a.owner,{...plan,checkpoint,approved:true})).status).toBe(409);
+    expect((await ok("published","")).items).toContainEqual({slug:pub.slug,summary:"Synthetic"});
+    expect((await ok(a.path+"detail?id="+issue.id,a.owner)).links).toEqual([id]);
+  },30000);
+});
+
+it.skipIf(!local(runtime) || !local(operator) || !local(process.env.PM_TEST_IMPORT))(
+  "seeds synthetic owners once and classifies one project through the rollback-only CLI", async()=>{
+    const {spawnSync} = await import("node:child_process");
+    const {mkdtempSync,writeFileSync,rmSync} = await import("node:fs");
+    const {tmpdir} = await import("node:os");
+    const {fileURLToPath} = await import("node:url");
+    const {classify} = await import("../src/private/local-onboarding.ts");
+    const {backfill} = await import("../src/private/backfill.ts");
+    const dir = mkdtempSync(tmpdir()+"/pm-seed-");
+    const script = fileURLToPath(new URL("../../../scripts/private-onboard.mjs",import.meta.url));
+    const uid = ()=>crypto.randomUUID();
+    const company = uid(), workspace = uid(), space = uid(), project = uid();
+    const email = uid()+"@example.invalid";
+    const seed = {company,workspace,owner:email,name:"Synthetic North",spaces:[
+      {id:space,name:"Work",projects:[project]},{id:uid(),name:"Portfolio",projects:[]},
+    ]};
+    function run(mode:string, data:unknown, checkpoint?:string, fail=false, env=process.env) {
+      writeFileSync(dir+"/input.json",JSON.stringify(data),{mode:0o600});
+      const result = spawnSync(process.execPath,["--experimental-strip-types",script,mode,dir+"/input.json",
+        ...(checkpoint?[checkpoint]:[])],{encoding:"utf8",env});
+      expect(result.status,mode).toBe(fail ? 1 : 0);
+      for (const value of [email,company,space,project,workspace,"Synthetic"]) expect(result.stderr+result.stdout).not.toContain(value);
+      return fail ? null : JSON.parse(result.stdout);
+    }
+    const count = async (table:string)=>(await sql.query("select 1 from "+table+" where company=$1",[company])).rowCount;
+    try {
+      const plan = run("seed-plan",seed);
+      expect(plan).toMatchObject({newAccounts:1,spaces:2,mappings:1,rolledBack:true});
+      expect(await count("spaces")).toBe(0);
+      run("seed-local",seed,undefined,true);
+      run("seed-local",{...seed,name:"Changed"},plan.checkpoint,true);
+      run("seed-plan",{...seed,owner:"invalid"},undefined,true);
+      run("seed-plan",{...seed,spaces:[...seed.spaces,{id:uid(),name:"WORK",projects:[]}]},undefined,true);
+      expect(run("seed-local",seed,plan.checkpoint).newAccounts).toBe(1);
+      expect(run("seed-local",seed,plan.checkpoint).newAccounts).toBe(0);
+      expect(await count("invitations")).toBe(1);
+      expect(await count("memberships")).toBe(0);
+      const other = {...seed,company:uid(),name:"Synthetic South",owner:uid()+"@example.invalid",
+        spaces:[{id:uid(),name:"Work",projects:[uid()]}]};
+      run("seed-plan",other,undefined,true);
+      other.workspace = uid();
+      const south = run("seed-plan",other);
+      run("seed-local",other,south.checkpoint);
+      await sql.query("delete from invitations where company=$1",[other.company]);
+      run("seed-local",other,south.checkpoint,true);
+      const owner = await login(email);
+      const me = await ok("me",owner);
+      await ok("accept",owner,{invite:me.invitations[0].id});
+      expect(run("seed-local",seed,plan.checkpoint).newAccounts).toBe(0);
+      const account = "accounts/"+company+"/";
+      const path = account+"spaces/"+space+"/";
+      expect((await request(path+"records",owner)).status).toBe(404);
+      await ok(account+"membership",owner,{space,person:me.who,role:"admin"});
+      const row = {created:"2024-01-01T00:00:00.000Z",title:"Same",body:"Synthetic",disposition:"approved"};
+      const item = (id:string)=>({...row,id,uri:"fixture://"+workspace+"/projects/"+id});
+      const root = item(project), sibling = item(uid());
+      const issue = (parent:typeof root,id=uid())=>({...row,id,project:parent.id,uri:parent.uri+"/issues/"+id});
+      const first = issue(root), second = issue(root), foreign = issue(sibling);
+      const snapshot = {company,space,workspace,project,projects:[sibling,root],
+        issues:[first,second,foreign,{...issue(root),disposition:"exclude"},{...issue(root),disposition:"review"}],
+        references:[{from:first.uri,to:second.uri,disposition:"approved"},{from:first.uri,to:foreign.uri,disposition:"approved"},
+          {from:root.uri,to:first.uri,disposition:"exclude"}]};
+      const report = run("dry-run",snapshot);
+      expect(report).toMatchObject({sameNameProjects:1,otherProjects:1,unmapped:2,excluded:1,eligible:3,links:3,
+        plannedReferences:1,unresolvedReferences:1,excludedReferences:1,matched:0,rolledBack:true});
+      expect(run("dry-run",snapshot,report.checkpoint)).toEqual(report);
+      run("dry-run",{...snapshot,references:[]},report.checkpoint,true);
+      run("dry-run",{...snapshot,company:other.company,space:other.spaces[0]!.id},undefined,true);
+      run("dry-run",{...snapshot,space:seed.spaces[1]!.id},undefined,true);
+      run("dry-run",{...snapshot,issues:[first,first]},undefined,true);
+      run("dry-run",{...snapshot,issues:[{...first,project:sibling.id}]},undefined,true);
+      run("dry-run",{...snapshot,projects:[sibling]},undefined,true);
+      run("dry-run",snapshot,undefined,true,{...process.env,PM_TEST_IMPORT:process.env.PM_TEST_IMPORT+"?sslmode=disable"});
+      for (const uri of [first.uri+"#extra",first.uri.replace("/issues/","/./issues/"),first.uri.replace("/issues/","%2Fissues/")])
+        expect(()=>classify({...snapshot,issues:[{...first,uri}]})).toThrow();
+      expect(await count("records")).toBe(0);
+      expect(await count("provenance")).toBe(0);
+      expect(await count("publications")).toBe(0);
+      expect(await count("memberships")).toBe(1);
+      // Separately verify the planned detail URLs against a disposable fixture
+      // populated with the older local importer. The new CLI cannot commit rows.
+      const {source,batch,links,edges} = classify(snapshot);
+      const db = new pg.Client(process.env.PM_TEST_IMPORT);
+      await db.connect();
+      try { await backfill(db,company,space,source,batch,true); }
+      finally { await db.end(); }
+      expect(links.get(root.uri)?.legacy).toBe("/projects/"+project);
+      expect(links.get(first.uri)?.legacy).toBe("/issues/"+first.id);
+      const detail = await ok(edges[0]!.from.slice("/api/v2/".length),owner);
+      expect(detail.parent).toBe("import:"+source+":"+project);
+      expect(detail.links).toEqual([]);
+      const destination = seed.spaces[1]!.id;
+      await ok(account+"membership",owner,{space:destination,person:me.who,role:"admin"});
+      const imported = await ok(path+"previewMove",owner,{id:detail.parent,destination});
+      expect(imported.blockers.join(" ")).toContain("human-created");
+      expect(run("dry-run",snapshot).matched).toBe(3);
+      await sql.query("update import_sources set active=false where company=$1",[company]);
+      run("dry-run",snapshot,undefined,true);
+      run("seed-local",seed,plan.checkpoint,true);
+    } finally { rmSync(dir,{recursive:true,force:true}); }
+  },60000);

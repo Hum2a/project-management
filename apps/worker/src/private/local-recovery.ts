@@ -96,6 +96,11 @@ export function restore(scope:Scope,content:string,trustedHash:string) {
         (await db.query(`select 1 from records where ${scopeWhere} limit 1`,ids)).rowCount) {
       throw Error("Expected empty quarantined space");
     }
+    // An older same-space capture must never recreate a relocated record.
+    if ((await db.query(`select 1 from record_locations l join jsonb_to_recordset($3::jsonb) r(id text)
+      on r.id=l.id where l.company=$1 and l.space<>$2`,[...ids,archive.rows.records])).rowCount) {
+      throw Error("A record moved after capture");
+    }
     for (const table of tables) {
       const columns = table==="binary_files" ? "company,space,record,payload" : "*";
       const insert = table==="binary_files" ? "binary_files(company,space,record,payload)" : table;

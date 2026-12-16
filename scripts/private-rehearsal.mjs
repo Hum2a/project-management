@@ -48,7 +48,7 @@ try {
   await db.connect();
   try {
     await db.query("begin");
-    for (const file of ["001-auth","002-spaces","003-projections","004-lifecycle"]) {
+    for (const file of ["001-auth","002-spaces","003-projections","004-lifecycle","005-project-moves"]) {
       await db.query(readFileSync("apps/worker/private-db/"+file+".sql","utf8"));
     }
     await db.query("commit");

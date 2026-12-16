@@ -22,7 +22,7 @@ export function identifier(value: unknown) {
 
 // All scoped tables must still have forced RLS, even on a partially upgraded DB.
 export async function requireRole(db: pg.ClientBase, expected: "pm_runtime" | "pm_import" | "pm_job") {
-  const tables = ["records","connections","publications","edges","incoming","binary_files","import_sources","provenance","digest_leases","recovery_policy"];
+  const tables = ["records","connections","publications","edges","incoming","binary_files","import_sources","provenance","digest_leases","recovery_policy","record_locations"];
   const verified = await db.query(`select 1 from pg_roles r
     where rolname=current_user and rolname=$1 and not (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication)
       and not has_database_privilege(current_user,current_database(),'CREATE')

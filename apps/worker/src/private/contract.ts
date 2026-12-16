@@ -9,6 +9,7 @@ const fields: Record<string,string[]> = {
   keys:["agent","environment","task","grants"],rotate:["agent","key"],revoke:["key"],ungrant:["agent","space"],disable:["agent"],
   binary:["title","payload"],records:["title","body"],queue:["title","body","approved"],proposals:["title","body","parent"],
   publish:["id","summary","approved"],withdraw:["id"],links:["from","to"],source:["connection","external"],
+  previewMove:["id","destination"],move:["id","destination","checkpoint","approved"],
   replay:["connection","fingerprint"],pause:["connection"],
 };
 
@@ -22,13 +23,20 @@ function successSchema(method:string,action:string) {
   const named = {id:text,name:text};
   if (action==="binary") return object(method==="GET" ? {id:text,payload:{type:"string",contentEncoding:"base64"},sha256:text} : {id:text});
   if (action==="me") return object({who:text,accounts:list(object({...named,role:text})),invitations:list(object({...named,role:text}))});
+  if (action==="destinations") return object({spaces:list(object(named))});
+  if (action==="previewMove") return object({checkpoint:text,issues:{type:"integer"},blockers:list(text)});
+  if (action==="move") return object({id:text,destination:text,issues:{type:"integer"}});
   if (action==="account") return object({spaces:list(object({...named,role:parent}))});
   if (action==="audit") return object({events:list(object({actor:text,operation:text,occurred:text,space:parent,target:parent,credential:parent}))});
   if (action==="published") return object({items:list(object({slug:text,summary:text}))});
   if (action==="accept") return object({account:text});
   if (action==="keys" || action==="rotate") return object({id:text,secret:{...text,description:"Returned once. Never log the response."}});
   if (action==="publish") return object({slug:text});
-  if (action==="detail" || action==="download") return object({...record,author:text,parent,links:list(text)});
+  if (action==="detail" || action==="download") {
+    const detail = object({...record,author:text,parent,links:list(text)});
+    if (action==="detail") detail.properties.movedTo = {type:"string",format:"uuid"};
+    return detail;
+  }
   if (action==="counts") return object({groups:list(object({kind:text,count:{type:"integer"}}))});
   if (action==="source" || action==="replay") return object({provider:text,id:text,freshness:{const:"live"},sourceUrl:text,checkedAt:text,includes:{type:"object"}});
   if (action==="receipts") return object({items:list(object({connection:text,fingerprint:text,received:text,processed:parent}))});
@@ -78,6 +86,9 @@ export function privateSpec() {
   add("GET",account+"account","human");
   add("GET",account+"audit","human");
   for (const op of controls) add("POST",account+op,"human");
+  add("GET",space+"destinations","human");
+  add("POST",space+"previewMove","human");
+  add("POST",space+"move","human");
   for (const [op,action] of Object.entries(operations)) {
     const [method,name] = op.split(" ");
     add(method!,space+name,action.join(" + "));
@@ -109,6 +120,24 @@ Owners manage people and keys. Account admins can create spaces and agents
 and invite members. Space access is explicit. Readers can read, editors can
 also create records, and space admins can export, publish and review proposals.
 A new space grants its creator space admin. Owners can set space membership.
+
+To move a native private project in /spaces, open its account and space.
+Choose Move project, a destination, then Preview move. Check the issue count
+and blockers before Confirm move. Only an account owner who administers both
+spaces may move it. Both must have identical human access, no agent grants
+and no retention policies. Imported projects, links, files, publications,
+nested records and agent-authored rows block the move. Only up to 49 direct
+issues can accompany the project. Other records, provider connections, keys,
+memberships and public visibility stay unchanged. Old detail URLs require
+access to both spaces and include movedTo when resolved elsewhere. Reverse
+the move with a new preview from the destination. This cannot move v1 data.
+
+GET destinations
+POST previewMove {"id":"{project}","destination":"{space}"}
+POST move        {"id":"{project}","destination":"{space}","checkpoint":"{preview checkpoint}","approved":true}
+
+A blocked preview returns blockers. A stale or blocked confirmation returns
+409. Check Recent account activity before retrying an interrupted request.
 
 Create an agent, select an environment and task, and choose only the required
 actions in spaces you administer. Save the key immediately in a secret store.

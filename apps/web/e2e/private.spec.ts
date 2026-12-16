@@ -17,7 +17,7 @@ test("disabled release links to the public guide without accepting credentials",
   await expect(page.locator("body")).toContainText("/api/v2/openapi.json");
 });
 
-test("invited owner signs in, switches spaces and rotates and revokes scoped keys", async ({page,baseURL})=>{
+test("invited owner signs in, moves a project, switches spaces and rotates and revokes scoped keys", async ({page,baseURL})=>{
   test.skip(!local(runtime) || !local(operator),"Needs disposable private PostgreSQL");
   const email = crypto.randomUUID()+"@example.invalid";
   const db = new pg.Client(operator);
@@ -62,6 +62,41 @@ test("invited owner signs in, switches spaces and rotates and revokes scoped key
   await space.selectOption({label:"Second"});
   await expect(page.getByText("No records in this space.")).toBeVisible();
   await expect(page.getByText("First only")).toHaveCount(0);
+  await page.getByLabel("Record type").selectOption("project");
+  await page.getByLabel("Title",{exact:true}).fill("Mobile project");
+  await page.getByLabel("Description").fill("Move fixture");
+  await button("Create project").click();
+  await page.getByLabel("Project on this page").selectOption({index:1});
+  await page.getByLabel("Title",{exact:true}).fill("Direct child");
+  await page.getByLabel("Description").fill("Associated fixture");
+  await button("Create issue").click();
+  await expect(page.getByRole("article",{name:"Direct child"})).toBeVisible();
+  const move = button("Move project");
+  await move.press("Enter");
+  const picker = page.getByLabel("Destination space");
+  await expect(picker).toBeFocused();
+  await expect(picker.locator("option")).toHaveCount(2);
+  await picker.press("ArrowDown");
+  await button("Preview move").press("Enter");
+  await expect(page.getByRole("status")).toContainText("1 direct issue");
+  await expect(page.getByRole("status")).toContainText("provider connections");
+  await button("Cancel").press("Enter");
+  await expect(move).toBeFocused();
+  await move.press("Enter");
+  await expect(picker.locator("option")).toHaveCount(2);
+  await picker.press("ArrowDown");
+  await button("Preview move").press("Enter");
+  await expect(button("Confirm move")).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await button("Confirm move").press("Enter");
+  await expect(page.getByRole("status")).toContainText("to First");
+  await expect(page.getByRole("status")).toBeFocused();
+  await expect(move).toHaveCount(0);
+  await space.selectOption({label:"First"});
+  await expect(page.getByRole("article",{name:"Mobile project"})).toBeVisible();
+  await expect(page.getByRole("article",{name:"Direct child"})).toBeVisible();
+  await space.selectOption({label:"Second"});
+  await expect(page.getByText("No records in this space.")).toBeVisible();
   await page.getByText("Engineering queue",{exact:true}).click();
   await page.getByLabel("Queue title").fill("Synthetic task");
   await page.getByLabel("Sanitized task").fill("Test the empty state");
@@ -101,6 +136,7 @@ test("invited owner signs in, switches spaces and rotates and revokes scoped key
   expect([await read(secret),await read(replacement)].sort()).toEqual([200,404]);
   await page.getByText("Recent account activity").click();
   await expect(page.getByText(/POST revoke/)).toBeVisible();
+  await expect(page.getByText(/project\.move/)).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await button("Sign out").click();
   await expect(page.getByLabel("Invited email")).toBeVisible();
