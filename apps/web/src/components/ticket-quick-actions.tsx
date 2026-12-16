@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ClipboardCopy, Link2, Send } from "lucide-react";
 import { toast } from "sonner";
-import { SignInPrompt, useWriteAuth } from "@/components/write-auth";
+import { SignInPrompt, useWriteAuth } from "@/components/write-auth-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";

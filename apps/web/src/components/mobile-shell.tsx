@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router";
 import { APP_VERSION } from "@pm/core";
 import { Folder } from "@/components/animate-ui/icons/folder";
@@ -10,7 +10,10 @@ import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
 import { IdentityChip } from "@/components/write-auth";
-import { QuickAddTicket } from "@/components/quick-add-ticket";
+// Lazy so the quick-add dialog deps stay out of the entry/shared chunk (bundle budget).
+const QuickAddTicket = lazy(() =>
+  import("@/components/quick-add-ticket").then((module) => ({ default: module.QuickAddTicket })),
+);
 import { Inbox } from "lucide-react";
 import { useRefresh } from "@/lib/refresh";
 import { api, useApi } from "@/lib/api";
@@ -164,7 +167,11 @@ export function MobileShell() {
         <div className="flex min-h-0 flex-1 flex-col [&>*]:min-h-0">
           <Outlet />
         </div>
-        {detail ? null : <QuickAddTicket fab />}
+        {detail ? null : (
+          <Suspense fallback={null}>
+            <QuickAddTicket fab />
+          </Suspense>
+        )}
         {detail ? null : <PinnedViews />}
         {detail ? null : (
           <nav

@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { writeAuthError } from "@/lib/agent-auth";
-import { SignInPrompt, useWriteAuth } from "@/components/write-auth";
+import { SignInPrompt, useWriteAuth } from "@/components/write-auth-context";
 import { useApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
 

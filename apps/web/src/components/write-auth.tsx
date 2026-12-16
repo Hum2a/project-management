@@ -1,4 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { WriteAuthContext, useWriteAuth, type WriteAuth } from "@/components/write-auth-context";
+import { agentLabel } from "@/lib/agents";
 import { KeyRound, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -25,30 +27,6 @@ import {
   writeAuthError,
   type WriteIdentity,
 } from "@/lib/agent-auth";
-import { agentLabel } from "@/lib/agents";
-
-interface WriteAuth {
-  identity: WriteIdentity | null;
-  /** Agent key forms should default to (identity first, then stored key). */
-  defaultAgent: string;
-  signedIn: boolean;
-  headers: () => HeadersInit;
-  openSignIn: () => void;
-  signOut: () => void;
-}
-
-const WriteAuthContext = createContext<WriteAuth>({
-  identity: null,
-  defaultAgent: "muse",
-  signedIn: false,
-  headers: () => agentWriteHeaders(storedAgentToken(), storedAgentKey()),
-  openSignIn: () => undefined,
-  signOut: () => undefined,
-});
-
-export function useWriteAuth(): WriteAuth {
-  return useContext(WriteAuthContext);
-}
 
 async function fetchWhoami(token: string, agentKey: string): Promise<WriteIdentity | null> {
   const response = await fetch("/api/whoami", { headers: agentWriteHeaders(token, agentKey) });
@@ -261,16 +239,3 @@ export function IdentityChip({ compact = false }: { compact?: boolean }) {
   );
 }
 
-/** Inline prompt shown in write forms when signed out. */
-export function SignInPrompt({ action = "write" }: { action?: string }) {
-  const { signedIn, openSignIn } = useWriteAuth();
-  if (signedIn) return null;
-  return (
-    <p className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-      <span>You are read-only. Sign in once to {action} — no token boxes in every form.</span>
-      <Button size="sm" variant="outline" onClick={openSignIn}>
-        Sign in to write
-      </Button>
-    </p>
-  );
-}

@@ -6,7 +6,7 @@ import { Link, useLocation } from "react-router";
 import { Markdown } from "@/components/markdown";
 import { NativeCommentActions, NativeTicketActions } from "@/components/native-ticket-actions";
 import { QuickComment, TicketQuickActions } from "@/components/ticket-quick-actions";
-import { useWriteAuth } from "@/components/write-auth";
+import { useWriteAuth } from "@/components/write-auth-context";
 import { Page } from "@/components/page";
 import { stateVariant } from "@/components/issue-row";
 import { ErrorState, PageSkeleton } from "@/components/states";
