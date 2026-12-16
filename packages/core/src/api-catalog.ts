@@ -233,6 +233,9 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/projects/:id/brief", "Projects", "Compact structured project brief for agents: health, counts, next work, blockers, stale WIP, agents, PRs/CI, links, updates, comments and suggested actions (no AI call; bounded)", "public", [
     "source=linear|github|projects", "scope=Scope filter", "include=narrative for a cached AI narrative",
   ]),
+  e("GET", "/api/projects/:id/insights", "Projects", "Project-scoped analytics slice for health, burndown, forecast and scope charts (compact; no events/relations)", "public", [
+    "source=linear|github|projects", "scope=Scope filter",
+  ]),
   e("GET", "/api/projects/:id/summary", "Projects", "Structured and AI project summary", "public", ["refresh=1 to regenerate"]),
   e("GET", "/api/projects/:id/stats", "Projects", "Project counts by state, agent and source; blocked/overdue/stale"),
   e("GET", "/api/projects/:id/tickets", "Projects", "Native PRJ tickets in a project", "public", ["status=Ticket status", "agent=Agent key", ...PAGE]),
@@ -303,6 +306,9 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/flow", "Analytics", "Cumulative flow, throughput, backlog age, aging WIP, stale, blocked", "public", SCOPE),
   e("GET", "/api/velocity", "Analytics", "Weekly velocity by agent", "public", ["unit=issues|points", ...SCOPE]),
   e("GET", "/api/cycle-time", "Analytics", "Weekly cycle/lead p50/p85/p95 and completed scatter", "public", SCOPE),
+  e("GET", "/api/heatmap", "Analytics", "Overview activity heatmap and streaks (compact; no events/relations)", "public", [
+    "source=linear|github|projects", "scope=Scope filter",
+  ]),
   e("GET", "/api/insights", "Analytics", "Full analytics dataset: leaderboards, health, handoffs, rework, effort, workload, labels, cycles"),
   e("GET", "/api/activity", "Analytics", "Workspace event stream", "public", ["before=Cursor timestamp", "limit=Max 80", ...SCOPE]),
   e("GET", "/api/patterns", "Analytics", "Hour-of-day and day-of-week activity distribution", "public", SCOPE),

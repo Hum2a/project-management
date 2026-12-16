@@ -1,17 +1,22 @@
 import { useState } from "react";
-import { burndownSeries } from "@pm/core";
+import { burndownSeries, type InsightIssue, type InsightProject } from "@pm/core";
 import { TrendChart } from "@/components/series-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { shortDay } from "@/lib/format";
-import { useInsights } from "@/lib/insights";
 import { cn } from "@/lib/utils";
 
-export function ProjectBurndown({ projectId }: { projectId: string }) {
+export function ProjectBurndown({
+  projectId,
+  project,
+  issues,
+}: {
+  projectId: string;
+  project?: InsightProject;
+  issues?: readonly InsightIssue[];
+}) {
   const [mode, setMode] = useState<"count" | "points">("count");
-  const { data } = useInsights();
-  const project = data?.projects.find((row) => row.id === projectId);
-  if (!data || !project) return null;
-  const points = burndownSeries(data.issues, project, new Date(), mode);
+  if (!project || !issues) return null;
+  const points = burndownSeries(issues, project, new Date(), mode);
   const hasIdeal = points.some((point) => point.ideal != null);
   return (
     <Card>

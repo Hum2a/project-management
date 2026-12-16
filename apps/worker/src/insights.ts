@@ -1,4 +1,4 @@
-import { canonicalAgentKey } from "@pm/core";
+import { agentStreaks, canonicalAgentKey, completionHeatmap } from "@pm/core";
 import { nullableNum, num, text, type Sql } from "./db.ts";
 import { sourceSql, statsSql, type ReadFilter } from "./filter.ts";
 
@@ -134,5 +134,96 @@ export async function insights(sql: Sql, filter: ReadFilter) {
       updatedAt: text(syncRows[0]?.updated_at),
       issueCount: num(issueRows.length),
     },
+  };
+}
+
+/** Small payload for the Overview heatmap and streaks (no events/relations). */
+export async function heatmap(sql: Sql, filter: ReadFilter) {
+  const rows = await sql`SELECT i.agent_key, i.state_type, i.completed_at, i.deleted_at
+    FROM issues i
+    WHERE i.completed_at IS NOT NULL
+      AND i.state_type = 'completed'
+      AND i.deleted_at IS NULL
+      AND ${sql.unsafe(statsSql(filter, "i"))}`;
+  const issues = rows.map((row) => ({
+    stateType: text(row.state_type),
+    deletedAt: text(row.deleted_at),
+    agentKey: canonicalAgentKey(text(row.agent_key)),
+    completedAt: text(row.completed_at),
+  }));
+  return {
+    cells: completionHeatmap(issues),
+    streaks: agentStreaks(issues, new Date()),
+  };
+}
+
+/** Project-scoped slice for health, burndown, forecast and scope charts. */
+export async function projectInsights(sql: Sql, id: string, filter: ReadFilter) {
+  const projects = await sql`SELECT id, name, state, start_date, target_date, archived_at, updated_at, url
+    FROM projects
+    WHERE id = ${id} OR slug = ${id} OR lower(name) = lower(${id})
+    LIMIT 1`;
+  const project = projects[0];
+  if (!project) return null;
+  const projectId = String(project.id);
+  const [issueRows, milestoneRows, updateRows] = await Promise.all([
+    sql`SELECT i.id, i.identifier, i.display_id, i.title, i.state_name, i.state_type, i.estimate,
+          i.project_id, i.blocked, i.created_at, i.started_at, i.completed_at, i.updated_at, i.deleted_at
+       FROM issues i
+       WHERE i.project_id = ${projectId} AND i.deleted_at IS NULL
+         AND ${sql.unsafe(statsSql(filter, "i"))}
+       ORDER BY i.created_at ASC NULLS LAST`,
+    sql`SELECT m.id, m.project_id, p.name AS project_name, m.name, m.target_date
+       FROM milestones m
+       LEFT JOIN projects p ON p.id = m.project_id
+       WHERE m.project_id = ${projectId}
+       ORDER BY m.target_date ASC NULLS LAST, m.name`,
+    sql`SELECT id, project_id, body, health, url, created_at
+       FROM project_updates
+       WHERE project_id = ${projectId} AND deleted_at IS NULL
+       ORDER BY created_at DESC NULLS LAST LIMIT 500`,
+  ]);
+  return {
+    project: {
+      id: projectId,
+      name: text(project.name),
+      state: text(project.state),
+      startDate: text(project.start_date),
+      targetDate: text(project.target_date),
+      archivedAt: text(project.archived_at),
+      updatedAt: text(project.updated_at),
+      url: text(project.url),
+    },
+    milestones: milestoneRows.map((row) => ({
+      id: String(row.id),
+      projectId: text(row.project_id),
+      projectName: text(row.project_name),
+      name: text(row.name),
+      targetDate: text(row.target_date),
+    })),
+    issues: issueRows.map((row) => ({
+      id: String(row.id),
+      identifier: text(row.identifier),
+      displayId: text(row.display_id),
+      title: text(row.title),
+      stateName: text(row.state_name),
+      stateType: text(row.state_type),
+      estimate: nullableNum(row.estimate),
+      projectId: text(row.project_id),
+      blocked: row.blocked === true,
+      createdAt: text(row.created_at),
+      startedAt: text(row.started_at),
+      completedAt: text(row.completed_at),
+      updatedAt: text(row.updated_at),
+      deletedAt: text(row.deleted_at),
+    })),
+    projectUpdates: updateRows.map((row) => ({
+      id: String(row.id),
+      projectId: text(row.project_id),
+      body: text(row.body),
+      health: text(row.health),
+      url: text(row.url),
+      createdAt: text(row.created_at),
+    })),
   };
 }

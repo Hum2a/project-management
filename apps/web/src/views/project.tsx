@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Link, useParams } from "react-router";
 import { Calendar, ExternalLink, Flag, Gauge, Kanban, ShieldAlert } from "lucide-react";
 import { NarrativeCard } from "@/components/narrative-card";
@@ -20,7 +21,7 @@ import { agentColor, agentLabel } from "@/lib/agents";
 import { useLayoutMode } from "@/hooks/use-layout";
 import { useApi, useSourcedApi } from "@/lib/api";
 import { projectHealth } from "@pm/core";
-import { useInsights } from "@/lib/insights";
+import { toInsightIssues, useProjectInsights } from "@/lib/insights";
 import { healthBadge } from "@/views/analytics/health";
 import { formatWhen, percent, shortDay } from "@/lib/format";
 import type { ProjectDetail } from "@/lib/types";
@@ -29,7 +30,8 @@ export function ProjectPage() {
   const mobile = useLayoutMode() === "mobile";
   const { id = "" } = useParams();
   const { data, error, loading } = useSourcedApi<ProjectDetail>(id ? `/api/projects/${encodeURIComponent(id)}` : null);
-  const insights = useInsights();
+  const insights = useProjectInsights(id || null);
+  const chartIssues = useMemo(() => toInsightIssues(insights.data?.issues), [insights.data]);
   const summary = useApi<{
     aiConfigured: boolean;
     structured: string;
@@ -104,9 +106,9 @@ export function ProjectPage() {
       </div>
 
       {insights.data ? (() => {
-        const project = insights.data.projects.find((row) => row.id === data.id);
-        if (!project) return null;
-        const health = projectHealth(project, insights.data.issues, insights.data.projectUpdates, new Date());
+        const project = insights.data.project;
+        if (!project || project.id !== data.id) return null;
+        const health = projectHealth(project, chartIssues ?? [], insights.data.projectUpdates, new Date());
         return (
           <Card size="sm">
             <CardHeader>
@@ -191,9 +193,9 @@ export function ProjectPage() {
             )}
           </CardContent>
         </Card>
-        <ProjectBurndown projectId={data.id} />
-        <ProjectForecast projectId={data.id} remaining={data.eta.remaining} />
-        <ProjectScope projectId={data.id} />
+        <ProjectBurndown projectId={data.id} project={insights.data?.project} issues={chartIssues} />
+        <ProjectForecast projectId={data.id} remaining={data.eta.remaining} issues={chartIssues} />
+        <ProjectScope projectId={data.id} issues={chartIssues} />
         <Card>
           <CardHeader>
             <CardTitle>Commits per week</CardTitle>

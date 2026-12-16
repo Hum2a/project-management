@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 173 endpoints · generated from the
+Version v1.0.0 · 175 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -278,7 +278,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (173 endpoints)
+## Full endpoint reference (175 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -1457,7 +1457,7 @@ Response (trimmed):
 { ... }  // JSON object — fields follow the summary above; try it live, reads are public
 ```
 
-### Projects (12)
+### Projects (13)
 
 #### `GET /api/projects`
 
@@ -1509,6 +1509,24 @@ Response (trimmed):
 
 ```json
 { "lastSyncAt": "...", "project": { "id": "...", "name": "...", "state": "started" }, "health": { "level": "on-track", "score": 82, "reasons": [ ... ] }, "eta": { "remaining": 30, "weeklyVelocity": 4.5, "projectedDate": "..." }, "counts": { "open": 30, "inProgress": 5, "inReview": 2, "blocked": 4, "stale": 2, "overdue": 1, "done": 180, "completedLast28": 18 }, "next": [ { "key": "PRJ-601", "title": "...", "priority": 2, "priorityLabel": "High", "dueDate": null } ], "blockers": { "totals": { "blocked": 4, "blocking": 2 }, "roots": [ ... ], "waiting": [ ... ] }, "staleWip": [ ... ], "activeAgents": [ { "agent": "muse", "open": 6, "inProgress": 2, "inReview": 1, "blocked": 1, "done": 120 } ], "recentlyCompleted": [ ... ], "pulls": { "counts": { "open": 2, "ready": 1, "failing": 1 }, "items": [ ... ] }, "links": [ ... ], "documents": [ ... ], "updates": [ ... ], "recentComments": [ ... ], "suggestedNextActions": [ "Unblock ...", "Fix CI on ..." ] }
+```
+
+#### `GET /api/projects/:id/insights`
+
+Project-scoped analytics slice for health, burndown, forecast and scope charts (compact; no events/relations).
+
+- **Auth:** Public (no token)
+- **Path params:** `id`
+- **Query:** `source` (linear|github|projects); `scope` (Scope filter)
+
+```bash
+curl -sS "https://projects.humza.website/api/projects/1/insights"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
 ```
 
 #### `GET /api/projects/:id/summary`
@@ -2234,7 +2252,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Analytics (22)
+### Analytics (23)
 
 #### `GET /api/overview`
 
@@ -2296,6 +2314,23 @@ Weekly cycle/lead p50/p85/p95 and completed scatter.
 
 ```bash
 curl -sS "https://projects.humza.website/api/cycle-time"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `GET /api/heatmap`
+
+Overview activity heatmap and streaks (compact; no events/relations).
+
+- **Auth:** Public (no token)
+- **Query:** `source` (linear|github|projects); `scope` (Scope filter)
+
+```bash
+curl -sS "https://projects.humza.website/api/heatmap"
 ```
 
 Response (trimmed):
