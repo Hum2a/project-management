@@ -20,3 +20,69 @@ Frontend gzip budgets are enforced by `scripts/check-bundle.mjs`: entry chunk un
 Before: opening `/` or `/projects/:id` fetched the full `/api/insights` dataset. A live snapshot on 16 Dec 2026 was 1,863,137 bytes raw (1,175,491 bytes of issues, 550,508 bytes of events, 96,866 bytes of relations) and took about 0.8-2.2 s.
 
 After: `/` uses `GET /api/heatmap` (only daily completion cells and top streaks, with no issues/events/relations arrays), and project pages use `GET /api/projects/:id/insights` (only that project's compact issue fields, milestones and updates). Computing the same slice from the live snapshot, the largest assigned project (216 issues) is about 90 KB raw instead of fetching the whole workspace. `/api/insights` remains unchanged for Analytics and Compare. Re-measure warm p95 against production after deploy; targets are under 100 KB and 300 ms for project charts.
+
+## Seeded regression checks (PRJ-636)
+
+Use Node 22.12+ and a **disposable loopback PostgreSQL database**. Set
+`DATABASE_URL` to its local connection URL in the test shell. Do not reuse a
+development archive or a shared database. The seed writes synthetic rows.
+From the repository root, with the Playwright Chromium browser installed, run
+
+```sh
+npm ci
+npm run db:migrate
+npm run db:seed
+npm run test -w @pm/worker -- performance.test.ts
+npm run build
+npm run test:e2e -w @pm/web -- route-contract fixture-contract
+```
+
+The existing Worker and Playwright suites pick up these files automatically.
+The timing test skips without a loopback PostgreSQL URL, with URL options, or
+when NODE_ENV or PM_ENV is production. Confirm both performance tests ran.
+The timing gate uses Worker.fetch with the local DB and no provider bindings.
+Each of six paths gets one warm-up and five sequential measured reads, 36
+requests total. The clock covers routing, DB work, serialization and JSON
+decoding. Responses must be HTTP 200 and match the expected payload shape.
+The metadata response must include the sample Atlas project.
+
+The following medians are milliseconds on the unchanged application at
+`8af60b4`, Node 24 and local PostgreSQL 19. The baseline used the initial
+timing probe. The next two runs used the final checks on a fresh sample seed.
+The test prints the baseline, current median, limit and individual samples.
+Use the same seed and command on each side of a change.
+
+| Read | Baseline | Run 1 | Run 2 | Median must be below |
+|---|---:|---:|---:|---:|
+| `/api/overview` | 11 | 12.4 | 9.4 | 250 |
+| `/api/meta` | 4 | 3.8 | 2.4 | 150 |
+| `/api/tickets?limit=50` | 3 | 4.3 | 3.6 | 150 |
+| `/api/pending` | 1 | 1.2 | 1.0 | 150 |
+| `/api/insights` | 3 | 3.4 | 3.1 | 150 |
+| `/api/search?q=projects` | 4 | 4.7 | 3.7 | 150 |
+
+The median tolerates two slow samples. One overview sample took 91 ms during
+the second run. The generous ceilings allow for shared-runner contention and
+different PostgreSQL versions while catching sustained stalls. Overview gets
+more headroom for its larger query set. These small-fixture checks cannot
+predict production latency or large-archive scaling.
+
+### Page and fixture coverage
+
+The browser sweep reads the Route declarations in App.tsx and exercises the
+built app with the local Worker. Add a deterministic example for any new
+parameter or wildcard. The native ticket case follows the seeded title so it
+also works after the sequence advances. Only the anonymous digest preview
+(401), deliberately absent document (404) and disabled private session probe
+(503) are expected failures, each tied to one page, method and URL. The sweep
+requires the disabled UI message and verifies the Mission control request
+`GET /api/dialog?channel=ping&limit=8` returns 200.
+
+The fixture test checks direct useApi, useSourcedApi and api calls in views
+and the insights helper, including conditional and templated paths. Add a
+matching fixture or connect an intentional read to an observed route in
+`e2e/seeded-reads.ts`. Review explicit mutation paths separately. The drift
+check never replays writes. To run the negative controls independently, use
+`npm run test:e2e -w @pm/web -- route-contract fixture-contract -g "observer catches|new paths"`.
+They verify detection of untracked calls, an invalid unread ping filter (400),
+a simulated 500, an aborted request and an uncaught browser exception.
