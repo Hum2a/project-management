@@ -481,9 +481,18 @@ app.get("/api/blockers", (c) => {
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   return withDb(c, async (sql) => {
     const report = await blockersReport(sql, parsed);
-    const pings = parsed.agent === "unassigned"
+    let pings = parsed.agent === "unassigned"
       ? []
       : (await listBlockedPings(sql, parsed.agent)).map((ping) => ({ ...ping, type: "ping" as const }));
+    if (parsed.project) {
+      // A project-filtered report must not leak other projects' blocker
+      // pings: keep only pings about blocking tickets in this report.
+      const inReport = new Set<string>();
+      for (const group of [...report.agents, report.unassigned]) {
+        for (const ticket of group.blockingTickets) inReport.add(ticket.identifier);
+      }
+      pings = pings.filter((ping) => ping.ticket != null && inReport.has(ping.ticket));
+    }
     return { ...report, pings };
   });
 });
