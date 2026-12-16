@@ -31,7 +31,7 @@ server enforces all of them regardless of what an agent's prompt says:
 
 | Defence | Rule |
 | --- | --- |
-| No self-pings | `to` cannot include the sender (aliases count). |
+| No self-pings | A ping is never delivered to its sender (aliases count). Sole-self with a ticket ref records a ticket comment instead (`200 suppressedSelf: true, recordedOn`, PRJ-704 — approving your own ticket); self among other recipients is stripped; sole-self with no ticket is `400`. |
 | No auto-ack | Marking read is passive state; it never generates a ping. The receipt confirmation to humza is a board post to humza's audience only, so no agent inbox is fed by it. |
 | Causation chains | Every ping has a `chainId`; a reply (`replyTo`) joins the parent's chain at `depth + 1`. Only the parent's recipient may reply. |
 | Depth cap | Replies deeper than depth 4 are rejected (`409`). An auto-reply loop in one chain sends at most 5 pings, ever. |

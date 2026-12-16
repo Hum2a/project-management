@@ -6,6 +6,7 @@ import type {
   TicketBulk,
   TicketCreate,
   TicketImport,
+  TicketCommentCreate,
   TicketPatch,
 } from "./types.generated.ts";
 
@@ -239,6 +240,8 @@ export function createClient(options: ClientOptions = {}) {
       get: (id: string, opts?: RequestOptions) => call("issues.get", { path: [id], options: opts }),
       export: (id: string, opts?: RequestOptions) => call("issues.export", { path: [id], options: opts }),
       comments: (id: string, opts?: RequestOptions) => call("issues.comments", { path: [id], options: opts }),
+      /** POST /api/issues/{id}/comments: record a decision/comment on a linked ticket (PRJ-704). */
+      addComment: (id: string, body: TicketCommentCreate, opts?: RequestOptions) => call("issues.addComment", { path: [id], body, options: opts }),
       relations: (id: string, opts?: RequestOptions) => call("issues.relations", { path: [id], options: opts }),
       links: (id: string, opts?: RequestOptions) => call("issues.links", { path: [id], options: opts }),
       activity: (id: string, query?: QueryOf<"issues.activity">, opts?: RequestOptions) => call("issues.activity", { path: [id], query, options: opts }),

@@ -8,6 +8,7 @@ import { useWriteAuth } from "@/components/write-auth-context";
 import { TICKET_AGENTS } from "@/lib/agent-auth";
 import { agentLabel } from "@/lib/agents";
 import { api } from "@/lib/api";
+import { assignRequest, replyHint, replyRequest, type DecisionItemInput } from "@/lib/item-actions";
 import {
   DECISION_TEMPLATES,
   normalizeTicketRef,
@@ -47,6 +48,8 @@ export interface ItemActionsProps {
   pingId?: string | null;
   boardId?: string | null;
   from?: string | null;
+  /** ping | board | comment | dialog | ticket | notification */
+  channel?: string | null;
   ticketRef?: string | null;
   title: string;
   body?: string | null;
@@ -89,7 +92,18 @@ export function ItemActions(props: ItemActionsProps) {
   };
   const ref = normalizeTicketRef(props.ticketRef);
   const nativeKey = ref?.isNative ? ref.key : null;
-  const canReply = Boolean(nativeKey || props.from);
+  // PRJ-704: decisions are always usable. Routing (core planDecisionReply)
+  // never addresses the signed-in identity: own linked tickets record a
+  // ticket comment, own board posts a thread reply, otherwise mark-read.
+  const decisionItem: DecisionItemInput = {
+    identity: auth.identity?.agent ?? null,
+    from: props.from,
+    channel: props.channel ?? (props.pingId ? "ping" : props.boardId ? "board" : null),
+    pingId: props.pingId,
+    boardId: props.boardId,
+    ticketRef: props.ticketRef,
+  };
+  const canReply = true;
   const canMarkRead = Boolean(props.pingId || props.boardId);
 
   async function act(action: () => Promise<string>, handled = true) {
@@ -121,35 +135,18 @@ export function ItemActions(props: ItemActionsProps) {
   async function sendReply(body: string): Promise<string> {
     const text = body.trim();
     if (!text) throw new Error("Write a reply first.");
-    if (nativeKey) {
-      await api(`/api/tickets/${nativeKey}/comments`, {
-        method: "POST",
+    const { request, toast: successToast } = replyRequest(decisionItem, text);
+    if (request) {
+      await api(request.path, {
+        method: request.method,
         headers: auth.headers(),
-        body: JSON.stringify({ body: text }),
-      });
-    } else if (props.pingId && props.from) {
-      await api("/api/pings", {
-        method: "POST",
-        headers: auth.headers(),
-        body: JSON.stringify({
-          to: props.from,
-          kind: "heads-up",
-          message: text.slice(0, 500),
-          ticket: props.ticketRef ?? undefined,
-          replyTo: props.pingId,
-        }),
-      });
-    } else if (props.from) {
-      await api("/api/dialog", {
-        method: "POST",
-        headers: auth.headers(),
-        body: JSON.stringify({ to: props.from, channel: "inbox", message: text, ticket: props.ticketRef ?? undefined }),
+        body: JSON.stringify(request.body),
       });
     }
     await markReadRequests();
     setReply("");
     setReplyOpen(false);
-    return nativeKey ? `Replied on ${nativeKey}` : `Reply sent to ${agentLabel(props.from)}`;
+    return successToast;
   }
 
   async function setItemState(state: "snoozed" | "archived", until?: string): Promise<string> {
@@ -224,25 +221,19 @@ export function ItemActions(props: ItemActionsProps) {
   }
 
   async function assign(): Promise<string> {
-    if (nativeKey) {
-      await api(`/api/tickets/${nativeKey}`, {
-        method: "PATCH",
+    // PRJ-704 audit: assigning to yourself (or back to a ping's sender)
+    // records on the ticket / reassigns the ping, never a self-ping.
+    const { request, toast: successToast } = assignRequest({ ...decisionItem, title: props.title }, assignTo);
+    if (request) {
+      await api(request.path, {
+        method: request.method,
         headers: auth.headers(),
-        body: JSON.stringify({ agent: assignTo }),
+        body: JSON.stringify(request.body),
       });
-      return `${nativeKey} assigned to ${agentLabel(assignTo)}`;
+    } else {
+      await markReadRequests().catch(() => undefined);
     }
-    await api("/api/pings", {
-      method: "POST",
-      headers: auth.headers(),
-      body: JSON.stringify({
-        to: assignTo,
-        kind: "heads-up",
-        message: `Assigned to you: ${props.title}`.slice(0, 500),
-        ticket: props.ticketRef ?? undefined,
-      }),
-    });
-    return `Pinged ${agentLabel(assignTo)} to pick this up`;
+    return successToast;
   }
 
   if (props.templatesOnly) {
@@ -297,7 +288,7 @@ export function ItemActions(props: ItemActionsProps) {
             }}
           >
             <MessageSquareReply className="size-3.5" />
-            {nativeKey ? `Reply on ${nativeKey}` : "Reply"}
+            {nativeKey ? `Reply on ${nativeKey}` : ref ? `Reply on ${ref.key}` : "Reply"}
           </Button>
         ) : null}
         {canMarkRead && props.unread ? (
@@ -351,7 +342,7 @@ export function ItemActions(props: ItemActionsProps) {
           </select>
         </label>
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act(assign, false)}>
-          <UserRoundPlus className="size-3.5" /> {nativeKey ? "Assign" : "Ping to assign"}
+          <UserRoundPlus className="size-3.5" /> {nativeKey || props.pingId ? "Assign" : "Ping to assign"}
         </Button>
         {convertedKey ? (
           <Link to={`/issues/${convertedKey}`} className="text-xs font-medium underline">
@@ -365,7 +356,7 @@ export function ItemActions(props: ItemActionsProps) {
           <Textarea
             id={`reply-${props.itemId}`}
             aria-label={`Reply to ${props.title}`}
-            placeholder={nativeKey ? `Comment on ${nativeKey}…` : `Reply to ${agentLabel(props.from)}…`}
+            placeholder={ref ? `Comment on ${ref.key}…` : props.from ? `Reply to ${agentLabel(props.from)}…` : "Write a reply…"}
             value={reply}
             onChange={(event) => setReply(event.target.value)}
             rows={3}
@@ -375,7 +366,7 @@ export function ItemActions(props: ItemActionsProps) {
               <Send className="size-3.5" /> Send reply
             </Button>
             <span className="text-xs text-muted-foreground">
-              {nativeKey ? "Posts a ticket comment; no ping loop." : "Sends one reply and marks this read."}
+              {replyHint(decisionItem)}
             </span>
           </div>
         </div>

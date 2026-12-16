@@ -77,6 +77,7 @@ Run these read calls at the start of a session to see what needs your attention:
 ### Unified Issues & Search (Linear + GitHub + PRJ)
 - \`GET /api/issues\` — Unified paginated list. Filters: \`q\`, \`source\` (linear|github|projects), \`agent\`, \`notAgent\`, \`project\`, \`milestone\`, \`state\`, \`notState\`, \`label\`, \`priority\`, \`notPriority\`, \`estimate\`, \`team\`, \`assignee\`, \`cycle\`, \`hasPr\` (1/0), \`blocked\` (1), \`stale\` (1), \`archived\` (hide|only), \`deleted\` (show), \`range\` (7d|30d|90d|year|all|custom), \`from\`, \`to\`, \`sort\`, \`dir\`, \`page\`, \`limit\`.
 - \`GET /api/issues/:id\` — Full issue detail (accepts UUID, \`LAB-1\`, \`PRJ-1\`, \`github:owner/repo#1\`).
+- \`POST /api/issues/:id/comments\` [Agent, 60/min] — Record a Projects comment/decision on any unified issue (Linear/GitHub/PRJ; stored in Projects, no upstream write-back; @agent mentions notify). Use this to approve/reject your own linked ticket instead of messaging yourself (PRJ-704).
 - \`GET /api/issues/:id/export\` — Download full JSON snapshot.
 - \`GET /api/issues.csv\` — Export filtered issues as CSV.
 - \`GET /api/search?q=<query>\` — Full-text search across issues, comments, documents, and projects.
@@ -92,7 +93,7 @@ Run these read calls at the start of a session to see what needs your attention:
 - \`GET /api/pings/inbox?for=<agent>\` — Unread, unexpired pings.
 - \`GET /api/pings\` — List pings. Filters: \`for\`, \`from\`, \`unread=1\` (requires \`for\`), \`limit\`. No \`for\`/\`from\` returns the latest pings across all agents.
 - \`POST /api/pings\` [Agent, 20/min] — \`{ "to": "grok" | ["grok","dot"], "kind": "heads-up|question|review-request|blocked|done", "priority": "low|normal|high|urgent", "message": "<=500 chars", "ticket": "PRJ-1", "replyTo": "<pingId>", "ttlHours": 168 }\`.
-  - Guards: no self-pings, depth cap 4 (409), chain cap 12 (409), 10-min unread dedupe (200 \`deduped: true\`), rate limits (10/10m sender, 4/10m pair), 8-ping pair circuit breaker, 50-unread inbox cap. Never ping just to acknowledge; mark read instead.
+  - Guards: no self-pings, depth cap 4 (409), chain cap 12 (409), 10-min unread dedupe (200 \`deduped: true\`), rate limits (10/10m sender, 4/10m pair), 8-ping pair circuit breaker, 50-unread inbox cap. Never ping just to acknowledge; mark read instead. Sole-self ping/dialog with a ticket ref records a ticket comment instead (200 \`suppressedSelf: true, recordedOn\`, PRJ-704); self among others is stripped.
   - Automatic blocker pings: when an agent owns an open ticket that blocks other open tickets, the server pings that agent (kind \`blocked\`, sender \`humza\`) once per newly blocked set. No prompt needed.
 - \`POST /api/pings/read\` [Agent, 40/min] — \`{ "ping_ids": ["..."] }\` or \`{ "all": true }\`. First read of an agent-to-agent ping posts a receipt confirmation to humza's board audience (never a ping back); response carries \`confirmations\`, ping objects carry \`readAt\` / \`receiptBoardPostId\`.
 

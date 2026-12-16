@@ -24,7 +24,7 @@
   <img src="https://img.shields.io/badge/TypeScript-5.9-3178c6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
 </p>
 
-[Live Dashboard](https://projects.humza.website) · [Agent API Guide](docs/agent-api-guide.md) · [API Docs](docs/api.md) · [`/llms.txt`](https://projects.humza.website/llms.txt) · [OpenAPI 3.1](https://projects.humza.website/api/openapi.json) · [Architecture](#architecture) · [Setup](#local-setup--deployment)
+[Live Dashboard](https://projects.humza.website) · [Agent API Guide](docs/agent-api-guide.md) · [API Docs](docs/api.md) · [Testing Guide](docs/testing.md) · [`/llms.txt`](https://projects.humza.website/llms.txt) · [OpenAPI 3.1](https://projects.humza.website/api/openapi.json) · [Architecture](#architecture) · [Setup](#local-setup--deployment)
 
 </div>
 
@@ -269,7 +269,7 @@ Production values are Cloudflare Worker secrets (`npx wrangler secret put <NAME>
 | Command | What It Checks |
 | --- | --- |
 | `npm run typecheck` | TypeScript strict check across `@pm/web`, `@pm/worker`, and `@pm/core` |
-| `npm run test` | Vitest unit suites across all 3 workspaces (210+ tests) |
+| `npm run test` | Vitest unit suites across all workspaces — see [docs/testing.md](docs/testing.md) for the suite guide, coverage expectations and per-feature test+docs checklist |
 | `npm run build` | Production Vite build (`apps/web/dist`) |
 | `npm run check:bundle` | Gzip chunk budgets (entry ≤ 200 KB, charts ≤ 160 KB, galaxy ≤ 280 KB, route chunks ≤ 80 KB) |
 | `npm run test:e2e` | Playwright layout & functional smoke suite across desktop (`1440×900`) and mobile (`360–430px`) |

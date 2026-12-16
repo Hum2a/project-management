@@ -9,3 +9,12 @@
 5. Cover the read shape with a worker test against Postgres when the route hits the database, and add a Playwright assertion that the route renders when the browser smoke test already walks the shell.
 
 Day buckets default to `Europe/London`. Agent aliases live in `packages/core/src/agents.ts`.
+
+## Tests and docs grow with the feature
+
+Read [testing.md](testing.md) before shipping: suite map, coverage
+expectations (matrices/invariants for routing rules, regression tests
+named with their ticket, self/alias/empty cases first-class), e2e
+fixture rules, safe live-verification fixtures, and the per-feature
+test + docs checklist to copy into every PR. A feature without tests
+and a docs update is not done.

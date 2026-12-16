@@ -34,6 +34,8 @@ export interface DialogDraft {
   replyTo: string | null;
   threadRef: string | null;
   externalRef: string | null;
+  /** Sender was in the recipient list and was stripped (PRJ-704). */
+  suppressedSelf?: boolean;
 }
 
 export interface DialogListQuery {
@@ -72,7 +74,16 @@ export function parseDialogCreate(input: unknown, tokenAgent: string): BoardResu
   if (recipients.length > DIALOG_LIMITS.recipients) {
     return { ok: false, status: 400, error: `too many recipients (max ${DIALOG_LIMITS.recipients})` };
   }
-  if (recipients.includes(sender)) return { ok: false, status: 400, error: "cannot message yourself" };
+  // Sole-self stays a 400 here (worker records a ticket comment when a
+  // ticket ref is present, PRJ-704); self among others is stripped.
+  let suppressedSelf = false;
+  if (recipients.includes(sender)) {
+    if (recipients.length === 1) return { ok: false, status: 400, error: "cannot message yourself" };
+    const others = recipients.filter((recipient) => recipient !== sender);
+    recipients.length = 0;
+    recipients.push(...others);
+    suppressedSelf = true;
+  }
 
   if (typeof record.message !== "string") return { ok: false, status: 400, error: "invalid message" };
   const message = record.message.replace(/\r\n/g, "\n");
@@ -115,6 +126,7 @@ export function parseDialogCreate(input: unknown, tokenAgent: string): BoardResu
       replyTo: replyTo.value,
       threadRef: threadRef.value,
       externalRef,
+      suppressedSelf,
     },
   };
 }

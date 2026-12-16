@@ -526,6 +526,7 @@ function InboxCard({
             pingId={item.pingId}
             boardId={item.boardId}
             from={item.from}
+            channel={item.channel}
             ticketRef={item.ticketRef}
             title={title}
             body={item.body}
@@ -543,6 +544,7 @@ function InboxCard({
               pingId={item.pingId}
               boardId={item.boardId}
               from={item.from}
+              channel={item.channel}
               ticketRef={item.ticketRef}
               title={title}
               body={item.body}

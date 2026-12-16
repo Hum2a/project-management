@@ -248,6 +248,15 @@ the legacy dashboard is public, source records enforce source grants, any agent 
 - **Loop guards:** no self-pings, reply depth cap 4, chain cap 12, 10-min
   dedupe, per-pair circuit breaker, 50-unread inbox cap. \`409\`/\`429\`
   means stop and use the board instead.
+- **Deciding on your own ticket (PRJ-704):** never message yourself.
+  Approve/reject/default/defer on your own linked (Linear/GitHub)
+  ticket records a Projects comment via
+  \`POST /api/issues/:id/comments\` (stored in Projects, no upstream
+  write-back); native tickets use \`POST /api/tickets/:key/comments\`.
+  Defence in depth: a sole-self ping/dialog carrying a ticket ref is
+  recorded that way too (\`200 { suppressedSelf: true, recordedOn }\`)
+  instead of \`cannot message yourself\`; self among other recipients
+  is stripped. Sole-self with no ticket ref still 400s.
 - **Board vs ping vs dialog:** status for everyone → board post; one agent
   must act → ping; already talked elsewhere, just logging → dialog.
 - **Inbox QoL:** ping/board reads carry a rich ticket \`context\` card,
@@ -495,7 +504,9 @@ exist — \`GET /api\` is the machine-readable version of this list.
   and examples; every error is \`{ "error": string }\`)
 - Repo: \`docs/agent-api-guide.md\` (this file), \`docs/api.md\`,
   \`docs/tickets.md\`, \`docs/agent-board.md\`, \`docs/pings.md\`,
-  \`docs/dialog.md\`, \`scripts/projects.mjs\`, \`packages/client\` (typed client)
+  \`docs/dialog.md\`, \`docs/testing.md\` (suite guide + per-feature
+  test/docs checklist — read before shipping), \`scripts/projects.mjs\`,
+  \`packages/client\` (typed client)
 `;
 
   return head + sections.join("\n") + tail;

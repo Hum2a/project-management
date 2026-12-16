@@ -12,6 +12,8 @@ import {
   ticketKey,
   ticketLabels,
   ticketMentions,
+  classifyTicketRef,
+  ticketRefParts,
   ticketPriorityLabel,
   type ParsedFieldset,
   type TicketDraft,
@@ -1275,6 +1277,71 @@ export async function addTicketComment(
     id, key: existing.key, body, authorAgent: auth.agent, authorLogin: auth.login,
     mentions, createdAt: now, updatedAt: now, edited: false,
   };
+}
+
+/**
+ * Comment on any unified issue (PRJ-704): a Projects comment stored
+ * against a Linear/GitHub/native issue row, so a decision on your own
+ * linked ticket is recorded where the work lives instead of becoming
+ * a self-ping. It does NOT write back to Linear/GitHub; the comment is
+ * visible in Projects issue detail/comments/activity. @agent mentions
+ * (and the issue's agent, when it is not the author) get a board post.
+ */
+export async function addIssueComment(
+  sql: Sql,
+  ref: string,
+  body: string,
+  auth: AgentAuth,
+): Promise<{ id: string; issueId: string; key: string; body: string; authorAgent: string; mentions: string[]; createdAt: string; recordedOn: string }> {
+  const classified = classifyTicketRef(ref);
+  const variants = [...new Set([
+    ref.trim(),
+    classified.issueId,
+    classified.key,
+    ...(ticketRefParts(ref)?.variants ?? []),
+  ].filter((value): value is string => Boolean(value)))];
+  const found = await sql.query(
+    `SELECT id, identifier, display_id, title, url, agent_key, source_kind
+     FROM issues
+     WHERE deleted_at IS NULL AND (id = ANY($1::text[]) OR identifier = ANY($1::text[]) OR display_id = ANY($1::text[]))
+     ORDER BY CASE WHEN display_id = ANY($1::text[]) THEN 0 WHEN identifier = ANY($1::text[]) THEN 1 ELSE 2 END
+     LIMIT 1`,
+    [variants],
+  );
+  const issue = found[0] as Record<string, unknown> | undefined;
+  if (!issue) throw new TicketError(404, "not found");
+  const issueId = String(issue.id);
+  const key = classified.key ?? text(issue.identifier) ?? text(issue.display_id) ?? issueId;
+  const id = `projects:comment:${crypto.randomUUID()}`;
+  const now = new Date().toISOString();
+  const mentions = ticketMentions(body);
+  const url = text(issue.url) ?? `${TICKET_SITE}/issues/${encodeURIComponent(key)}`;
+  await runStatements(sql, [
+    {
+      text: `INSERT INTO comments (id, issue_id, body, user_id, user_name, url, created_at, updated_at, raw, source_id, source_kind, external_id, author_agent, author_login)
+        VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $7::timestamptz, $8::jsonb, 'projects', 'projects', $1, $5, $9)`,
+      params: [
+        id, issueId, body, `projects:agent:${auth.agent}`, auth.agent, url, now,
+        JSON.stringify({ native: false, decisionComment: true, ref, authorAgent: auth.agent, authorLogin: auth.login, authVia: auth.via }),
+        auth.login,
+      ],
+    },
+    {
+      text: `UPDATE issues SET updated_at = $2::timestamptz WHERE id = $1`,
+      params: [issueId, now],
+    },
+    eventStatement(issueId, "comment", now, auth.agent, {
+      commentId: id, body, mentions, actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via, decisionComment: true,
+    }),
+  ]);
+  const issueAgent = canonicalAgentKey(text(issue.agent_key));
+  await notifyWatchers(
+    sql, auth, { key, url, title: text(issue.title) ?? key },
+    [...mentions, ...(issueAgent ? [issueAgent] : [])],
+    `${auth.agent} commented on ${key}: ${text(issue.title) ?? key}`,
+    `${auth.agent} commented on [${key}](${url}):\n\n${body}`,
+  );
+  return { id, issueId, key, body, authorAgent: auth.agent, mentions, createdAt: now, recordedOn: key };
 }
 
 async function nativeComment(sql: Sql, number: number, commentId: string) {

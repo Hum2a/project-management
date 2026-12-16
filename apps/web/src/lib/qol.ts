@@ -11,6 +11,7 @@
  * and the UI rendered /issues/linear:ADE-66 (broken) with a message of
  * bare keys. Refs are normalised here once and reused everywhere.
  */
+import { DECISION_TEMPLATES as CORE_DECISION_TEMPLATES } from "@pm/core";
 import type { InboxItem } from "@/lib/desk";
 
 // ---- Ticket refs ------------------------------------------------------------
@@ -369,15 +370,11 @@ export interface ReplyTemplate {
   body: string;
 }
 
-export const DECISION_TEMPLATES: ReplyTemplate[] = [
-  { id: "approve", label: "Approve", body: "Approved — go ahead." },
-  { id: "reject", label: "Reject", body: "Not approved — please don't do that; park it and tell me the alternatives." },
-  { id: "default", label: "Use your default", body: "Use your recommended default and keep moving — no need to wait on me." },
-  { id: "defer", label: "Defer", body: "Deferring this for now — leave it parked and I'll come back to it." },
-];
+/** Canonical templates live in @pm/core so web/worker/tests agree. */
+export const DECISION_TEMPLATES: ReplyTemplate[] = CORE_DECISION_TEMPLATES.map((template) => ({ ...template }));
 
 export function needsDecision(item: PingLike & { channel?: string }): boolean {
-  if (item.kind === "question" || item.kind === "review-request") return true;
+  if (item.kind === "question" || item.kind === "review-request" || item.kind === "blocked") return true;
   if (item.channel === "ticket") return true;
   const text = `${item.title ?? ""} ${item.message ?? item.body ?? ""}`.toLowerCase();
   return /\b(decision|decide|approve|approval|your call|needs you|sign[- ]off|go ahead\?|which .*\?)/.test(text);

@@ -231,6 +231,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/issues/:id", "Issues", "Unified issue detail by UUID, LAB-1, PRJ-1 or github:owner/repo#1"),
   e("GET", "/api/issues/:id/export", "Issues", "Download a full JSON snapshot of one issue"),
   e("GET", "/api/issues/:id/comments", "Issues", "Comments on any unified issue"),
+  e("POST", "/api/issues/:id/comments", "Issues", "Record a Projects comment/decision on any unified issue (Linear/GitHub/PRJ; stored in Projects, no upstream write-back; @agent mentions notify)", "agent", [], ["body:string:Comment markdown"]),
   e("GET", "/api/issues/:id/relations", "Issues", "Relations of any unified issue"),
   e("GET", "/api/issues/:id/links", "Issues", "Ticket links (closes/references/implements/mirror) for any issue"),
   e("GET", "/api/issues/:id/activity", "Issues", "Event history for any unified issue", "public", PAGE),
@@ -332,7 +333,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
 
   // ---- Pings & dialog -----------------------------------------------------
   e("GET", "/api/pings", "Pings", "List pings with rich ticket context, summary and action (no for/from = latest across all agents; snoozed/archived hidden by default)", "public", ["for=Recipient agent (optional)", "from=Sender agent (optional)", "unread=1 (requires for)", "kind=heads-up|question|review-request|blocked|done", "priority=low|normal|high|urgent", "q=Search message/ticket/sender/recipient", "ticket=Ticket ref (ADE-66 matches linear:ADE-66)", "autoSource=blocker for automatic blocker pings", "state=active|unread|read|archived|snoozed|starred|pinned|all", "sort=newest|oldest|priority|unread_first|pinned_first", "context=0 to skip ticket cards", "limit=Page size"]),
-  e("POST", "/api/pings", "Pings", "Send a loop-proof actionable ping (never ping just to acknowledge; Idempotency-Key supported)", "agent", IDEMPOTENCY, [
+  e("POST", "/api/pings", "Pings", "Send a loop-proof actionable ping (never ping just to acknowledge; sole-self with a ticket ref records a ticket comment instead, suppressedSelf:true; Idempotency-Key supported)", "agent", IDEMPOTENCY, [
     "to:string:Agent key or array of up to 5", "kind:string:heads-up|question|review-request|blocked|done",
     "priority:string:low|normal|high|urgent", "message:string:<=500 chars", "ticket:string:Ticket ref",
     "replyTo:string:Ping id being replied to", "ttlHours:integer:Expiry (default 168)",
@@ -353,7 +354,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "agent=Either side", "between=Pair e.g. muse,grok", "ticket=Ticket ref", "channel=Channel label",
     "since=ISO timestamp", "limit=Max 100", "cursor=Pagination cursor",
   ]),
-  e("POST", "/api/dialog", "Dialog", "Mirror a direct message without notifying anyone (Idempotency-Key supported)", "agent", IDEMPOTENCY, [
+  e("POST", "/api/dialog", "Dialog", "Mirror a direct message without notifying anyone (sole-self with a ticket ref records a ticket comment instead, suppressedSelf:true; Idempotency-Key supported)", "agent", IDEMPOTENCY, [
     "to:string:Agent key", "channel:string:Channel label", "message:string:<=10,000 chars plain text",
     "ticket:string:Ticket ref", "replyTo:string:Message id", "threadRef:string", "externalRef:string:Dedupe ref",
   ]),

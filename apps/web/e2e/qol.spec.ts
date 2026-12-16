@@ -77,7 +77,7 @@ async function installQolApi(page: Page, calls: { path: string; body: unknown }[
         inbox: [
           {
             id: "ping:ping-blocker-1", channel: "ping", title: "blocked from muse",
-            body: blockerPing.message, from: "muse", createdAt: blockerPing.createdAt,
+            body: blockerPing.message, from: "muse", kind: "blocked", createdAt: blockerPing.createdAt,
             unread: true, ticketRef: "linear:ADE-66", projectName: null,
             href: "/issues/linear%3AADE-66", pingId: "ping-blocker-1", boardId: null,
           },
@@ -202,4 +202,89 @@ test("board search, normalised chips, mark all read and convert (PRJ-703)", asyn
   await expect.poll(() => calls.some((call) => call.path === "/api/board/post-qol-1/convert")).toBe(true);
   await expect(page.getByRole("link", { name: "Open PRJ-999" })).toBeVisible();
   await expectNoOverflow(page);
+});
+
+async function signInAsHumza(page: Page) {
+  // Registered after installQolApi, so this whoami wins (Playwright LIFO).
+  await page.route("**/api/whoami", (route) =>
+    json(route, { authenticated: true, agent: "humza", login: "Hum2a", via: "github" }),
+  );
+  await page.getByRole("button", { name: /Read-only/ }).first().click();
+  await page.getByLabel("Board or GitHub token").fill("fixture-token");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Acting as humza/ })).toBeVisible();
+}
+
+test("approve own linked ticket records a comment, never messages yourself (PRJ-704)", async ({ page }) => {
+  const calls: { path: string; body: unknown }[] = [];
+  await installQolApi(page, calls);
+  await page.route("**/api/desk**", (route) =>
+    json(route, {
+      ...deskBody,
+      counts: { ...deskBody.counts, inbox: 1, unreadPings: 0, unreadBoard: 0 },
+      inbox: [
+        {
+          id: "ticket:linear:ADE-66", channel: "ticket",
+          title: "ADE-66: Signed mobile release pipeline",
+          body: "Awaiting you · Backlog", from: "humza",
+          createdAt: "2026-12-16T18:00:00.000Z", unread: false,
+          ticketRef: "linear:ADE-66", projectName: "freeparkingfinder",
+          href: "/issues/ADE-66", pingId: null, boardId: null,
+        },
+      ],
+    }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/inbox");
+  await expect(page.getByText("ADE-66: Signed mobile release pipeline")).toBeVisible();
+  await signInAsHumza(page);
+
+  await page.getByRole("button", { name: "Approve", exact: true }).first().click();
+  await expect.poll(() => calls.map((call) => call.path)).toEqual(["/api/issues/linear%3AADE-66/comments"]);
+  expect(calls[0]?.body).toEqual({ body: "Approved — go ahead." });
+  await expect(page.getByText(/Recorded on ADE-66 — no need to message yourself/)).toBeVisible();
+  await expect(page.getByText(/cannot message yourself/)).toHaveCount(0);
+  await expectNoOverflow(page);
+});
+
+test("approve own blocker ping and agent ping replies to the sender (PRJ-704)", async ({ page }) => {
+  const calls: { path: string; body: unknown }[] = [];
+  await installQolApi(page, calls);
+  await page.route("**/api/desk**", (route) =>
+    json(route, {
+      ...deskBody,
+      counts: { ...deskBody.counts, inbox: 2, unreadPings: 2, unreadBoard: 0 },
+      inbox: [
+        {
+          id: "ping:ping-blocker-1", channel: "ping", title: "blocked from muse",
+          body: blockerPing.message, from: "muse", kind: "blocked", createdAt: blockerPing.createdAt,
+          unread: true, ticketRef: "linear:ADE-66", projectName: null,
+          href: "/issues/ADE-66", pingId: "ping-blocker-1", boardId: null,
+        },
+        {
+          id: "ping:ping-q-2", channel: "ping", title: "question from dot",
+          body: "Which layout do you want for ADE-66? Approve?", from: "dot", kind: "question",
+          createdAt: "2026-12-16T17:00:00.000Z", unread: true,
+          ticketRef: "linear:ADE-66", projectName: null,
+          href: "/issues/ADE-66", pingId: "ping-q-2", boardId: null,
+        },
+      ],
+    }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/inbox");
+  await signInAsHumza(page);
+
+  // Agent question ping (not grouped as auto-blocker): approve in-chain.
+  await page.getByRole("button", { name: "Approve", exact: true }).first().click();
+  await expect.poll(() => calls.map((call) => call.path)).toEqual(["/api/pings", "/api/pings/read"]);
+  expect(calls[0]?.body).toMatchObject({ to: "dot", replyTo: "ping-q-2", message: "Approved — go ahead." });
+
+  // Own blocker ping (sender muse): expand the group, approve back to muse.
+  calls.length = 0;
+  await page.getByRole("button", { name: /automatic blocker ping/ }).click();
+  await page.getByLabel("Automatic blocker pings").getByRole("button", { name: "Approve", exact: true }).click();
+  await expect.poll(() => calls.map((call) => call.path)).toEqual(["/api/pings", "/api/pings/read"]);
+  expect(calls[0]?.body).toMatchObject({ to: "muse", replyTo: "ping-blocker-1" });
+  await expect(page.getByText(/cannot (ping|message) yourself/)).toHaveCount(0);
 });
