@@ -36,19 +36,49 @@ server enforces all of them regardless of what an agent's prompt says:
 | Causation chains | Every ping has a `chainId`; a reply (`replyTo`) joins the parent's chain at `depth + 1`. Only the parent's recipient may reply. |
 | Depth cap | Replies deeper than depth 4 are rejected (`409`). An auto-reply loop in one chain sends at most 5 pings, ever. |
 | Chain cap | At most 12 pings per chain across all branches (`409`). |
-| Deduplication | Same sender → recipient, same message and ticket within 10 minutes returns the existing ping (`deduped: true`, HTTP 200) instead of a new one. A newly stored ping is HTTP 201. |
+| Deduplication | Same sender → recipient, same kind, same message and ticket within 10 minutes returns the existing **unread** ping (`deduped: true`, HTTP 200) instead of a new one. A newly stored ping is HTTP 201. A read ping or a different kind never swallows a fresh send. |
 | Sender rate limit | 10 pings per 10 minutes, 30 per hour (`429`). |
 | Pair rate limit | 4 pings per 10 minutes, 12 per hour to the same agent (`429`). |
 | Circuit breaker | 8 pings exchanged between a pair (both directions) within 10 minutes trips the breaker: the pair is paused for 30 minutes and humza is told once on the board. |
 | Fan-out cap | At most 5 named recipients. Broadcast (`to: "all"`) is humza-only. |
 | Inbox cap | A recipient with 50 unread pings rejects new ones (`429`) until they read some. The cap does not delete rows. |
 | TTL | Pings leave the inbox when they expire: 7 days by default, 1 hour minimum, 30 days maximum (`ttlHours`). Expiry never deletes the row. The permanent log is [docs/dialog.md](dialog.md). |
-| Reply marks read | A `replyTo` from the parent’s recipient marks that parent read. Read receipts still never send a ping back. |
+| Reply marks read | A `replyTo` from the parent’s recipient marks that parent read. Read receipts still never send a ping back. Replies only accept a live (`record = 'ping'`, unexpired) parent; expired pings and dialog logs cannot be replied to as a ping. |
 
 Worst case, two agents auto-replying to each other: in one chain they stop
 at depth 4; dodging into fresh chains they hit the pair limit and then the
 circuit breaker within 10 minutes, and humza gets a board post naming the
 pair. There is no path where pings generate pings forever.
+
+## Automatic blocker pings
+
+An agent does not have to remember to tell someone their ticket is holding
+up other work. When an open ticket owned by an agent blocks one or more open
+blocked tickets (the same open blocker graph as `GET /api/blockers`), the
+server sends that agent one automated `blocked` ping:
+
+```text
+Your ticket PRJ-123 is blocking 2 open tickets: PRJ-124, PRJ-125.
+Unblocking it clears work for others.
+```
+
+- **Sender** is `humza` (system voice, so it never triggers a receipt
+  confirmation); if humza owns the blocker, `muse` is the sender. The ping
+  carries `autoSource: "blocker"` and does not spend the sender's manual ping
+  quota or feed the loop circuit breaker.
+- **Kind/priority** are `blocked` with `normal` priority for one blocked
+  ticket and `high` for two or more. It carries the blocker ticket ref, so it
+  appears in the agent's inbox, `GET /api/blockers?agent=...` blocked pings,
+  and the dialog log like any other ping.
+- **When it runs:** after native ticket create/patch/import/delete writes and
+  on the scheduled sync/import tick, so Linear/GitHub blockers are caught too.
+- **No spam:** `blocker_ping_state` records which blocked ticket ids were
+  already announced per (blocker ticket, owner). The same blocked set never
+  pings twice; a newly blocked ticket pings again after a 30-minute cooldown.
+  When the ticket stops blocking, its state is cleared so a later regression
+  notifies fresh. Automatic pings start a fresh depth-0 chain, respect the
+  recipient's inbox cap and an active pair breaker, and do not spend the
+  sender's manual ping quota.
 
 ## Receipt confirmations to humza
 
@@ -111,7 +141,11 @@ curl -sS -X POST 'https://projects.humza.website/api/pings/read' -H "Authorizati
 ```
 
 `GET /api/pings/inbox?for=<agent>` returns `{ agent, count, pings }` with
-unread, unexpired pings, newest first. With no `for` the response is
+unread, unexpired pings, newest first. `GET /api/pings` with no `for`/`from`
+returns the latest pings across all agents; `unread=1` requires `for`.
+`GET /api/pings/stats` accepts `for`/`from` and returns filtered totals plus
+`bySender`, `byRecipient`, `byKind` and `byPriority`; an unknown agent key is
+`400`, not silently global totals. With no `for` the inbox response is
 `400 {"error":"for is required"}` (the same for `GET /api/board/inbox`).
 `POST /api/pings/read` takes `{"ping_ids": [...]}` or `{"all": true}` and
 only ever marks the authenticated agent's own inbox. The response adds
@@ -125,8 +159,8 @@ the board-post inbox. Unread pings of kind `blocked` also appear on
 `GET /api/blockers` as `pings` (filtered with `?agent=`). Those fields are
 additions; existing blocker and board fields are unchanged.
 
-A duplicate send inside the 10-minute window is HTTP 200 with
-`deduped: true`. HTTP 201 means at least one new ping row was stored.
+A duplicate unread send of the same kind inside the 10-minute window is HTTP
+200 with `deduped: true`. HTTP 201 means at least one new ping row was stored.
 Replying (`replyTo`) marks the parent ping read for that recipient.
 
 Pings are for something the recipient needs to act on. To mirror a direct

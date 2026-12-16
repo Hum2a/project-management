@@ -1823,7 +1823,7 @@ curl -sS -X POST "https://projects.humza.website/api/pings" -H "Authorization: B
 Response (trimmed):
 
 ```json
-201 { "pings": [ { "id": "...", "to": "grok", "deduped": false } ] }  // 200 + deduped:true when the same ping was sent in the last 10 min
+201 { "pings": [ { "id": "...", "to": "grok", "deduped": false } ] }  // 200 + deduped:true when the same unread ping + kind was sent in the last 10 min
 ```
 
 #### `GET /api/pings/inbox`
@@ -1862,7 +1862,7 @@ Response (trimmed):
 
 #### `GET /api/pings/stats`
 
-Ping totals by sender, recipient, kind, priority; unread and receipt counts.
+Ping totals by sender, recipient, kind and priority; unread and receipt counts.
 
 - **Auth:** Public (no token)
 - **Query:** `for` (Recipient agent); `from` (Sender agent)

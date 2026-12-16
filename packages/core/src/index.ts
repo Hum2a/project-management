@@ -159,18 +159,39 @@ export {
 } from "./board.ts";
 export type { BoardAudience, BoardKind, BoardListQuery, BoardPostDraft, BoardPostView, BoardResult, MarkReadRequest } from "./board.ts";
 export {
+  BLOCKER_PING_COOLDOWN_MS,
+  BLOCKER_PING_MAX_LISTED,
   PING_KINDS,
   PING_LIMITS,
   PING_PRIORITIES,
+  blockerPingMessage,
+  blockerPingSender,
   evaluatePingGuard,
   parsePingCreate,
   parsePingListQuery,
   parsePingMarkRead,
   pingDedupeKey,
   pingReceiptDraft,
+  planBlockerPings,
   shouldConfirmPingReceipt,
 } from "./pings.ts";
-export type { PingDraft, PingGuardDecision, PingGuardStats, PingKind, PingListQuery, PingMarkReadRequest, PingPriority, PingReceiptDraft, PingReceiptInput } from "./pings.ts";
+export type {
+  BlockerPingBlocked,
+  BlockerPingPlan,
+  BlockerPingState,
+  BlockerPingStateClear,
+  BlockerPingStateUpdate,
+  BlockerPingTarget,
+  PingDraft,
+  PingGuardDecision,
+  PingGuardStats,
+  PingKind,
+  PingListQuery,
+  PingMarkReadRequest,
+  PingPriority,
+  PingReceiptDraft,
+  PingReceiptInput,
+} from "./pings.ts";
 export { DIALOG_DEFAULT_CHANNEL, DIALOG_LIMITS, parseDialogCreate, parseDialogListQuery } from "./dialog.ts";
 export type { DialogDraft, DialogListQuery } from "./dialog.ts";
 export { GITHUB_AUTH_REPO, decideAgentAuth, githubPermissionAllowsWrite } from "./github-auth.ts";

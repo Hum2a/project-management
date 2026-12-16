@@ -1,13 +1,16 @@
 import {
   PING_LIMITS,
+  boardAgentKey,
   evaluatePingGuard,
   pingDedupeKey,
   pingReceiptDraft,
   shouldConfirmPingReceipt,
   type AgentAuth,
   type PingDraft,
+  type PingKind,
   type PingListQuery,
   type PingMarkReadRequest,
+  type PingPriority,
 } from "@pm/core";
 import type { Sql } from "./db.ts";
 import { text } from "./db.ts";
@@ -37,6 +40,8 @@ export interface PingJson {
   externalRef: string | null;
   senderLogin?: string | null;
   authVia?: string | null;
+  /** Set for system-generated pings (e.g. "blocker") so they are not manual quota. */
+  autoSource?: string | null;
   deduped?: boolean;
 }
 
@@ -69,11 +74,12 @@ interface PingRow {
   external_ref?: unknown;
   sender_login?: unknown;
   auth_via?: unknown;
+  auto_source?: unknown;
 }
 
 const COLUMNS = `id, sender, recipient, kind, priority, message, ticket, chain_id,
   parent_id, depth, created_at, expires_at, read_at, receipt_confirmed_at, receipt_board_post_id,
-  record, channel, external_ref, sender_login, auth_via`;
+  record, channel, external_ref, sender_login, auth_via, auto_source`;
 
 export function mapPing(row: PingRow): PingJson {
   const readAt = text(row.read_at);
@@ -100,6 +106,7 @@ export function mapPing(row: PingRow): PingJson {
     externalRef: text(row.external_ref),
     senderLogin: text(row.sender_login),
     authVia: text(row.auth_via),
+    autoSource: text(row.auto_source),
   };
 }
 
@@ -131,9 +138,10 @@ export async function createPings(
   let depth = 0;
 
   if (draft.replyTo) {
-    const parents = await sql`SELECT sender, recipient, chain_id, depth FROM agent_pings WHERE id = ${draft.replyTo} LIMIT 1`;
+    const parents = await sql`SELECT sender, recipient, chain_id, depth FROM agent_pings
+      WHERE id = ${draft.replyTo} AND record = 'ping' AND expires_at > now() LIMIT 1`;
     const parent = parents[0] as PingRow | undefined;
-    if (!parent) throw new PingError(404, "replyTo ping not found");
+    if (!parent) throw new PingError(404, "replyTo ping not found or expired");
     // Only the agent who received the parent may reply in its chain; this
     // stops third parties (or the original sender) fanning a chain out.
     if (text(parent.recipient) !== draft.sender) {
@@ -150,9 +158,15 @@ export async function createPings(
 
   for (const recipient of recipients) {
     const dedupeKey = pingDedupeKey(draft.sender, recipient, draft.message, draft.ticket);
+    // Only an unread ping with the same kind dedupes: once the recipient has
+    // read the earlier one, re-sending the same message is a new action, not
+    // a duplicate. A different kind (e.g. ready ΓåÆ blocked) is never swallowed.
     const existing = await sql`SELECT ${sql.unsafe(COLUMNS)} FROM agent_pings
       WHERE record = 'ping'
+        AND auto_source IS NULL
         AND dedupe_key = ${dedupeKey}
+        AND kind = ${draft.kind}
+        AND read_at IS NULL
         AND created_at > now() - (${PING_LIMITS.dedupeWindowMinutes} * interval '1 minute')
         AND expires_at > now()
       ORDER BY created_at DESC LIMIT 1`;
@@ -163,13 +177,13 @@ export async function createPings(
 
     const key = pairKey(draft.sender, recipient);
     const [chainPings, sender10, senderHour, pair10, pairHour, exchange10, unread, breaker] = await Promise.all([
-      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND chain_id = ${chainId}`),
-      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND sender = ${draft.sender} AND created_at > now() - interval '10 minutes'`),
-      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND sender = ${draft.sender} AND created_at > now() - interval '1 hour'`),
-      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND sender = ${draft.sender} AND recipient = ${recipient} AND created_at > now() - interval '10 minutes'`),
-      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND sender = ${draft.sender} AND recipient = ${recipient} AND created_at > now() - interval '1 hour'`),
+      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND auto_source IS NULL AND chain_id = ${chainId}`),
+      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND auto_source IS NULL AND sender = ${draft.sender} AND created_at > now() - interval '10 minutes'`),
+      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND auto_source IS NULL AND sender = ${draft.sender} AND created_at > now() - interval '1 hour'`),
+      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND auto_source IS NULL AND sender = ${draft.sender} AND recipient = ${recipient} AND created_at > now() - interval '10 minutes'`),
+      count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND auto_source IS NULL AND sender = ${draft.sender} AND recipient = ${recipient} AND created_at > now() - interval '1 hour'`),
       count(sql, sql`SELECT count(*)::int AS count FROM agent_pings
-        WHERE record = 'ping'
+        WHERE record = 'ping' AND auto_source IS NULL
           AND ((sender = ${draft.sender} AND recipient = ${recipient}) OR (sender = ${recipient} AND recipient = ${draft.sender}))
           AND created_at > now() - interval '10 minutes'`),
       count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND recipient = ${recipient} AND read_at IS NULL AND expires_at > now()`),
@@ -387,4 +401,74 @@ export async function listBlockedPings(sql: Sql, agent: string | null): Promise<
     ORDER BY created_at DESC, id DESC
     LIMIT ${PING_LIMITS.listMax}`;
   return rows.map((row) => mapPing(row as PingRow));
+}
+
+export interface AutomaticPingInput {
+  sender: string;
+  recipient: string;
+  kind: PingKind;
+  priority: PingPriority;
+  message: string;
+  ticket: string | null;
+  ttlHours?: number;
+  autoSource?: string;
+}
+
+export interface AutomaticPingResult {
+  ping: PingJson | null;
+  skipped?: "unknown_agent" | "self" | "invalid" | "deduped" | "inbox_full" | "breaker_paused" | "not_stored";
+}
+
+/**
+ * System-generated ping (e.g. automatic blocker notices). Not attributed to an
+ * agent's sender quota so scheduled sweeps cannot lock an agent out. It still
+ * honours the recipient's unread inbox cap, an active pair breaker, dedupe and
+ * TTL; it always starts a fresh depth-0 chain so agent replies remain guarded.
+ */
+export async function createAutomaticPing(sql: Sql, input: AutomaticPingInput): Promise<AutomaticPingResult> {
+  const sender = boardAgentKey(input.sender);
+  const recipient = boardAgentKey(input.recipient);
+  if (!sender || !recipient) return { ping: null, skipped: "unknown_agent" };
+  if (sender === recipient) return { ping: null, skipped: "self" };
+  const message = input.message.trim();
+  if (message.length < 1 || message.length > PING_LIMITS.message) return { ping: null, skipped: "invalid" };
+  const ticket = input.ticket?.trim() || null;
+  const autoSource = input.autoSource?.trim() || "system";
+
+  const dedupeKey = pingDedupeKey(sender, recipient, message, ticket);
+  const existing = await sql`SELECT ${sql.unsafe(COLUMNS)} FROM agent_pings
+    WHERE record = 'ping'
+      AND auto_source = ${autoSource}
+      AND dedupe_key = ${dedupeKey}
+      AND kind = ${input.kind}
+      AND read_at IS NULL
+      AND created_at > now() - (${PING_LIMITS.dedupeWindowMinutes} * interval '1 minute')
+      AND expires_at > now()
+    ORDER BY created_at DESC LIMIT 1`;
+  if (existing[0]) return { ping: mapPing(existing[0] as PingRow), skipped: "deduped" };
+
+  const key = pairKey(sender, recipient);
+  const [unread, breaker] = await Promise.all([
+    count(sql, sql`SELECT count(*)::int AS count FROM agent_pings WHERE record = 'ping' AND recipient = ${recipient} AND read_at IS NULL AND expires_at > now()`),
+    sql`SELECT pair_key FROM agent_ping_breakers WHERE pair_key = ${key} AND paused_until > now() LIMIT 1`,
+  ]);
+  if (breaker.length > 0) return { ping: null, skipped: "breaker_paused" };
+  if (unread >= PING_LIMITS.inboxUnreadCap) return { ping: null, skipped: "inbox_full" };
+
+  const ttlHours = Math.min(
+    PING_LIMITS.maxTtlHours,
+    Math.max(PING_LIMITS.minTtlHours, Math.floor(input.ttlHours ?? PING_LIMITS.defaultTtlHours)),
+  );
+  const expiresAt = new Date(Date.now() + ttlHours * 3_600_000).toISOString();
+  const id = crypto.randomUUID();
+  const chainId = crypto.randomUUID();
+  const rows = await sql`INSERT INTO agent_pings
+      (id, sender, recipient, kind, priority, message, ticket, chain_id, parent_id, depth,
+       dedupe_key, expires_at, sender_login, auth_via, record, channel, auto_source)
+    VALUES (${id}, ${sender}, ${recipient}, ${input.kind}, ${input.priority}, ${message},
+      ${ticket}, ${chainId}, ${null}, 0, ${dedupeKey}, ${expiresAt},
+      ${null}, ${null}, 'ping', 'ping', ${autoSource})
+    RETURNING ${sql.unsafe(COLUMNS)}`;
+  const ping = rows[0] ? mapPing(rows[0] as PingRow) : null;
+  return ping ? { ping } : { ping: null, skipped: "not_stored" };
 }

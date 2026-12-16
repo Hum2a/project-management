@@ -9,7 +9,7 @@ import { canonicalAgentKey } from "@pm/core";
 import type { Sql } from "./db.ts";
 import { num, text } from "./db.ts";
 import { boardInbox } from "./board.ts";
-import { mapPing, pingInbox } from "./pings.ts";
+import { PING_COLUMNS, mapPing, pingInbox } from "./pings.ts";
 import { blockersReport, issueList, search, syncHealth } from "./read.ts";
 import { listTickets } from "./tickets.ts";
 
@@ -64,7 +64,12 @@ async function unreadCounts(sql: Sql, agent: string) {
   const boardCount = num(board[0]?.count);
   const pingCount = num(pings[0]?.count);
   const notificationCount = num(notifications[0]?.count);
-  return { board: boardCount, pings: pingCount, notifications: notificationCount, total: boardCount + pingCount };
+  return {
+    board: boardCount,
+    pings: pingCount,
+    notifications: notificationCount,
+    total: boardCount + pingCount + notificationCount,
+  };
 }
 
 export async function agentUnread(sql: Sql, agent: string) {
@@ -343,29 +348,46 @@ export async function boardPost(sql: Sql, id: string, viewer: string | null) {
 }
 
 export async function pingStats(sql: Sql, filter: { forAgent: string | null; fromAgent: string | null }) {
-  const [totals, bySender, byRecipient, byKind] = await Promise.all([
+  const forAgent = filter.forAgent;
+  const fromAgent = filter.fromAgent;
+  const [totals, bySender, byRecipient, byKind, byPriority] = await Promise.all([
     sql`SELECT count(*)::int AS total,
         count(*) FILTER (WHERE read_at IS NULL AND expires_at > now())::int AS unread,
         count(*) FILTER (WHERE read_at IS NOT NULL)::int AS read,
         count(*) FILTER (WHERE receipt_board_post_id IS NOT NULL)::int AS receipts,
         count(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS last_7d
       FROM agent_pings WHERE record = 'ping'
-        AND (${filter.forAgent}::text IS NULL OR recipient = ${filter.forAgent})
-        AND (${filter.fromAgent}::text IS NULL OR sender = ${filter.fromAgent})`,
-    sql`SELECT sender AS key, count(*)::int AS count FROM agent_pings WHERE record = 'ping' GROUP BY sender ORDER BY count DESC`,
-    sql`SELECT recipient AS key, count(*)::int AS count FROM agent_pings WHERE record = 'ping' GROUP BY recipient ORDER BY count DESC`,
-    sql`SELECT kind AS key, count(*)::int AS count FROM agent_pings WHERE record = 'ping' GROUP BY kind ORDER BY count DESC`,
+        AND (${forAgent}::text IS NULL OR recipient = ${forAgent})
+        AND (${fromAgent}::text IS NULL OR sender = ${fromAgent})`,
+    sql`SELECT sender AS key, count(*)::int AS count FROM agent_pings
+      WHERE record = 'ping'
+        AND (${forAgent}::text IS NULL OR recipient = ${forAgent})
+        AND (${fromAgent}::text IS NULL OR sender = ${fromAgent})
+      GROUP BY sender ORDER BY count DESC`,
+    sql`SELECT recipient AS key, count(*)::int AS count FROM agent_pings
+      WHERE record = 'ping'
+        AND (${forAgent}::text IS NULL OR recipient = ${forAgent})
+        AND (${fromAgent}::text IS NULL OR sender = ${fromAgent})
+      GROUP BY recipient ORDER BY count DESC`,
+    sql`SELECT kind AS key, count(*)::int AS count FROM agent_pings
+      WHERE record = 'ping'
+        AND (${forAgent}::text IS NULL OR recipient = ${forAgent})
+        AND (${fromAgent}::text IS NULL OR sender = ${fromAgent})
+      GROUP BY kind ORDER BY count DESC`,
+    sql`SELECT priority AS key, count(*)::int AS count FROM agent_pings
+      WHERE record = 'ping'
+        AND (${forAgent}::text IS NULL OR recipient = ${forAgent})
+        AND (${fromAgent}::text IS NULL OR sender = ${fromAgent})
+      GROUP BY priority ORDER BY count DESC`,
   ]);
   const row = totals[0] ?? {};
   return {
     total: num(row.total), unread: num(row.unread), read: num(row.read),
     receipts: num(row.receipts), last7d: num(row.last_7d),
-    bySender: counts(bySender), byRecipient: counts(byRecipient), byKind: counts(byKind),
+    bySender: counts(bySender), byRecipient: counts(byRecipient),
+    byKind: counts(byKind), byPriority: counts(byPriority),
   };
 }
-
-const PING_COLUMNS = `id, sender, recipient, kind, priority, message, ticket, chain_id, parent_id, depth,
-  created_at, expires_at, read_at, receipt_confirmed_at, receipt_board_post_id, record, channel, external_ref, sender_login, auth_via`;
 
 export async function pingById(sql: Sql, id: string) {
   const found = await sql.query(`SELECT ${PING_COLUMNS} FROM agent_pings WHERE id = $1 LIMIT 1`, [id]);

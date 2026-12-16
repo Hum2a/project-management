@@ -26,6 +26,7 @@ import { runDigestCron } from "./digest.ts";
 import { runInsightCron } from "./narratives.ts";
 import type { Env } from "./env.ts";
 import { publicError } from "./env.ts";
+import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { importLinear, importPending, recomputeNativeBlocked } from "./tickets.ts";
 
 const NIGHTLY = "0 3 * * *";
@@ -668,4 +669,7 @@ async function runTicketImport(sql: Sql, env: Env): Promise<void> {
       console.error("blocked recompute failed", publicError(error));
     }
   }
+  // Sync/import can add or remove blocker relations (Linear, GitHub, PRJ
+  // imports); notify blocker owners once the graph is current.
+  await sweepBlockerPingsSafe(sql);
 }
