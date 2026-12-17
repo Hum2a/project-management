@@ -14,8 +14,11 @@ type Row = Record<string, unknown>;
 type Grant = { tokenHash: string; accountId: string; agent: string; projectIds: string[] };
 
 export class McpToolError extends Error {
-  constructor(readonly code: "invalid_arguments" | "not_found") {
+  readonly code: "invalid_arguments" | "not_found";
+
+  constructor(code: "invalid_arguments" | "not_found") {
     super(code === "not_found" ? "Not found" : "Invalid arguments");
+    this.code = code;
   }
 }
 
