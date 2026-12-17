@@ -19,6 +19,7 @@
     "test:e2e": "npm run test:e2e -w @pm/web",
     "db:migrate": "node scripts/db-migrate.mjs",
     "db:seed": "node scripts/db-seed.mjs",
+    "branches:clean": "node scripts/clean-branches.mjs",
     "dev:worker": "npm run dev -w @pm/worker",
     "version:patch": "node scripts/release.mjs patch",
     "version:minor": "node scripts/release.mjs minor",
