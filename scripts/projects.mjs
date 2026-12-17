@@ -2,9 +2,9 @@
 /**
  * Unified Projects bot CLI — every API resource, zero dependencies.
  *
- * Auth (writes): AGENT_BOARD_TOKEN, or GITHUB_TOKEN plus AGENT=<key>
- * (sent as X-Agent). PM_ADMIN_TOKEN for admin endpoints. Reads need no
- * token. PM_BASE_URL overrides https://projects.humza.website.
+ * Auth (reads and writes): AGENT_BOARD_TOKEN, or GITHUB_TOKEN plus AGENT=<key>
+ * (sent as X-Agent). PM_ADMIN_TOKEN for admin endpoints. Reads need a token
+ * too. PM_BASE_URL overrides https://projects.humza.website.
  *
  *   node scripts/projects.mjs help
  *   node scripts/projects.mjs endpoints            # discovery index (GET /api)
@@ -475,7 +475,7 @@ switch (command) {
 function helpText() {
   return `projects.mjs — unified Projects bot CLI (zero dependencies)
 
-Auth: AGENT_BOARD_TOKEN, or GITHUB_TOKEN + AGENT=<key>. Reads need no token.
+Auth: AGENT_BOARD_TOKEN, or GITHUB_TOKEN + AGENT=<key>. Reads need the token too.
 Base: ${base} (PM_BASE_URL overrides)
 
 Discovery   endpoints | health | whoami | agent-keys | agent-identities [--product Grokbot] [--q turtwig]

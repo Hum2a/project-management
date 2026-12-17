@@ -8,9 +8,11 @@
  * `apps/worker/src/index.ts` stay in exact parity — add a route, add a row.
  *
  * Conventions for new endpoints (see docs/api.md):
- * - Reads are public; writes need agent auth (board token, or a GitHub token
- *   with write access to Hum2a/project-management plus `X-Agent: <key>`),
- *   except the admin-only rows marked `admin`.
+ * - Reads need any token (board token, GitHub token plus `X-Agent`, admin)
+ *   or a signed-in session: rows left `public` become `read` unless the
+ *   path is open (see `isOpenPath`). Writes need agent auth (board token, or
+ *   a GitHub token with write access to Hum2a/project-management plus
+ *   `X-Agent: <key>`), except the admin-only rows marked `admin`.
  * - Errors are `{ "error": "<message>" }` with a meaningful HTTP status.
  * - List endpoints accept `limit` (default 50, max 200 unless noted) and
  *   `offset`, and echo `{ total, limit, offset }` beside the resource array.
@@ -28,8 +30,10 @@ import {
   type SuccessResponse,
 } from "./api-schemas.ts";
 import { ANALYTICS_QUERY } from "./analytics-api.ts";
+import { isOpenPath } from "./signin.ts";
 
-export type ApiAuth = "logs" | "source-grant" | "public" | "agent" | "admin" | "agent-or-admin" | "webhook" | "session";
+/** `read`: any token or a signed-in session. `public`: no credentials at all. */
+export type ApiAuth = "logs" | "source-grant" | "public" | "read" | "agent" | "admin" | "agent-or-admin" | "webhook" | "session";
 
 export interface ApiParam {
   name: string;
@@ -94,12 +98,14 @@ function e(
   path: string,
   tag: string,
   summary: string,
-  auth: ApiAuth = "public",
+  declared: ApiAuth = "public",
   query: string[] = [],
   body: string[] = [],
 ): ApiEndpoint {
+  // With sign-in on, only the open paths stay public; every other read needs a token or a session.
+  const auth: ApiAuth = declared === "public" && !isOpenPath(path) ? "read" : declared;
   const authHeaders =
-    auth === "logs" ? ' -H "Authorization: Bearer $LOG_READ_TOKEN"' : auth === "agent" || auth === "agent-or-admin"
+    auth === "read" ? ` -H "Authorization: Bearer $AGENT_BOARD_TOKEN"` : auth === "logs" ? ' -H "Authorization: Bearer $LOG_READ_TOKEN"' : auth === "agent" || auth === "agent-or-admin"
       ? ` -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"`
       : auth === "admin"
         ? ` -H "Authorization: Bearer $ADMIN_TOKEN"`
@@ -527,7 +533,8 @@ export function apiIndex(version: string) {
     endpointCount: API_ENDPOINTS.length,
     auth: {
       logs: "Authorization: Bearer <LOG_READ_TOKEN> for /api/logs only.",
-      public: "Dashboard reads are public. Source-record reads follow source grants. ETag/If-None-Match supported on dashboard reads (304).",
+      public: "Only discovery, health, docs, whoami, agent-keys and the sign-in routes are open. Every other read needs a token.",
+      read: "Authorization: Bearer <board token>, OR Bearer <GitHub token> plus X-Agent: <key>, OR the admin token, OR a signed-in session. Source-record reads also follow source grants. ETag/If-None-Match supported on dashboard reads (304).",
       agent: "Authorization: Bearer <board token>, OR Bearer <GitHub token with write access to Hum2a/project-management> plus X-Agent: <key>.",
       admin: "Authorization: Bearer <ADMIN_TOKEN> or Cloudflare Access JWT. Admin-only rows are marked auth=admin; agent-or-admin rows accept either.",
       cors: "Access-Control-Allow-Origin: * on /api/*; preflight OPTIONS supported. Authorization and X-Agent headers allowed.",
@@ -575,8 +582,10 @@ const MEDIA: Record<ResponseKind, string> = {
 
 const SECURITY: Record<ApiAuth, Record<string, string[]>[]> = {
   logs: [{ LogReader: [] }],
-  "source-grant": [{}, { BearerAuth: [] }],
+  "source-grant": [{ BearerAuth: [] }, { BearerAuth: [], AgentHeader: [] }, { SessionCookie: [] }],
   public: [],
+  // Any bearer (board, GitHub + optional X-Agent, admin) or a session; kept short, it is on most operations.
+  read: [{ BearerAuth: [] }, { SessionCookie: [] }],
   webhook: [],
   session: [{ SessionCookie: [] }],
   agent: [{ BearerAuth: [] }, { BearerAuth: [], AgentHeader: [] }],
@@ -653,7 +662,7 @@ function errorStatuses(endpoint: ApiEndpoint, spec: ResponseSpec | undefined): s
   const hasPath = endpoint.params.some((param) => param.in === "path");
   if (endpoint.params.length > 0 || endpoint.body.length > 0) statuses.add("400");
   if (endpoint.auth !== "public") {
-    if (endpoint.auth !== "source-grant") statuses.add("401");
+    statuses.add("401");
     statuses.add("429");
     if (endpoint.auth === "agent" || endpoint.auth === "agent-or-admin") statuses.add("403");
     if (endpoint.body.length > 0 && endpoint.auth !== "webhook") statuses.add("413");

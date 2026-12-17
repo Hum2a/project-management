@@ -207,7 +207,8 @@ describe("OpenAPI document (PRJ-634)", () => {
   });
 
   it("fits in a Worker bundle comfortably", () => {
-    expect(JSON.stringify(spec).length).toBeLessThan(400_000);
+    // 450 KB since sign-in: every read now documents its token, 401 and 429 (was 400 KB).
+    expect(JSON.stringify(spec).length).toBeLessThan(450_000);
   });
 });
 

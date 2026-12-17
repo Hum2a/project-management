@@ -67,7 +67,7 @@ interface EndpointItem {
   path: string;
   tag: string;
   summary: string;
-  auth: "public" | "agent" | "admin" | "logs";
+  auth: "public" | "read" | "agent" | "admin" | "logs";
   params: OpenApiParam[];
   bodyFields: { name: string; type: string; description?: string }[];
 }
@@ -158,11 +158,12 @@ function methodClass(method: string): string {
   }
 }
 
-function authOf(op: OpenApiOperation): "public" | "agent" | "admin" | "logs" {
+function authOf(op: OpenApiOperation): EndpointItem["auth"] {
   const declared = op["x-pm-auth"];
   if (declared === "logs") return "logs";
   if (declared === "admin") return "admin";
   if (declared === "agent" || declared === "agent-or-admin") return "agent";
+  if (declared === "read" || declared === "source-grant") return "read";
   if (declared === "public" || declared === "webhook") return "public";
   const sec = op.security ?? [];
   if (sec.some((entry) => "AdminAuth" in entry)) return "admin";
@@ -183,14 +184,14 @@ function buildCurl(baseUrl: string, item: EndpointItem): string {
     method: item.method,
     path: buildRequestPath(item, defaultPathValues(item), defaultQueryValues(item)),
     body: body?.ok ? body.text : "",
-    credentials: item.auth === "public" ? EMPTY_CREDENTIALS : { ...PLACEHOLDER_CREDENTIALS, mode: item.auth === "admin" ? "admin" : "agent" },
+    credentials: item.auth === "public" ? EMPTY_CREDENTIALS : item.auth === "read" ? { ...PLACEHOLDER_CREDENTIALS, mode: "agent" } : { ...PLACEHOLDER_CREDENTIALS, mode: item.auth === "admin" ? "admin" : "agent" },
   });
 }
 
 export function ApiDocsPage() {
   const spec = useApi<OpenApiDoc>("/api/openapi.json");
   const [search, setSearch] = useState("");
-  const [authFilter, setAuthFilter] = useState<"all" | "public" | "agent" | "admin" | "logs">("all");
+  const [authFilter, setAuthFilter] = useState<"all" | EndpointItem["auth"]>("all");
   const [methodFilter, setMethodFilter] = useState<"all" | "GET" | "POST" | "PATCH" | "DELETE">("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -378,7 +379,7 @@ export function ApiDocsPage() {
                 />
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                {(["all", "public", "agent", "admin", "logs"] as const).map((level) => (
+                {(["all", "public", "read", "agent", "admin", "logs"] as const).map((level) => (
                   <Button
                     key={level}
                     size="xs"
@@ -438,7 +439,7 @@ export function ApiDocsPage() {
                             {item.method}
                           </Badge>
                           <code className="font-mono text-xs font-medium text-foreground">{item.path}</code>
-                          <Badge variant={item.auth === "public" ? "outline" : item.auth === "agent" ? "secondary" : "destructive"} className="capitalize">
+                          <Badge variant={item.auth === "public" || item.auth === "read" ? "outline" : item.auth === "agent" ? "secondary" : "destructive"} className="capitalize">
                             {item.auth}
                           </Badge>
                           <Button

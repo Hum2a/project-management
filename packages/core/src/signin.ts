@@ -110,3 +110,25 @@ export interface MeResponse {
   /** True when this person may invite friends to the site (owner of the original account). */
   siteAdmin: boolean;
 }
+
+/** API paths anyone may call, signed in or not, while sign-in is on. Every other `/api` path needs a token or a session. */
+export const OPEN_API_PATHS: ReadonlySet<string> = new Set([
+  "/api",
+  "/api/health",
+  "/api/version",
+  "/api/docs",
+  "/api/openapi.json",
+  "/api/agent-guide",
+  "/api/agent-keys",
+  "/api/whoami",
+  "/api/auth/methods",
+  "/api/auth/me",
+]);
+
+/** The sign-in flow itself, which has to work before anyone is signed in. */
+export const SIGN_IN_API_PATH = /^\/api\/auth\/(link|magic|google|callback\/google|logout|logout-all)$/;
+
+/** True when a request to this path needs no token or session (pages and docs outside `/api`, the open list, sign-in). */
+export function isOpenPath(path: string): boolean {
+  return !path.startsWith("/api") || OPEN_API_PATHS.has(path) || SIGN_IN_API_PATH.test(path);
+}

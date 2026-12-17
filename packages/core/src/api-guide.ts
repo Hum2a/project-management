@@ -64,14 +64,15 @@ function responseExample(endpoint: ApiEndpoint): string {
   if (endpoint.path === "/llms.txt" || endpoint.path === "/api/docs" || endpoint.path === "/api/agent-guide") {
     return `text/markdown document`;
   }
-  if (endpoint.method === "GET") return `{ ... }  // JSON object — fields follow the summary above; try it live, reads are public`;
+  if (endpoint.method === "GET") return `{ ... }  // JSON object — fields follow the summary above; try it live with your token`;
   return `{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }`;
 }
 
 const AUTH_LABEL: Record<ApiEndpoint["auth"], string> = {
   logs: "Dedicated read-only bearer LOG_READ_TOKEN",
-  "source-grant": "Published GitHub and native summaries are public; private scopes require a granted board token",
+  "source-grant": "Any token or signed-in session; private scopes also need a granted board token",
   public: "Public (no token)",
+  read: "Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)",
   agent: "Agent write (board token, or GitHub token + X-Agent)",
   admin: "Admin (ADMIN_TOKEN / Cloudflare Access)",
   "agent-or-admin": "Agent or admin",
@@ -155,7 +156,7 @@ Check your token before writing: \`GET /api/whoami\`.
 - **Precomputed joins.** Blockers (\`paths.roots\` = fix these first),
   per-agent/project stats, stale/overdue lists and the board/ping inbox are
   already computed server-side.
-- **Fast.** Dashboard reads are public, ETag-cached (\`If-None-Match\` → \`304\`), and
+- **Fast.** Dashboard reads are ETag-cached (\`If-None-Match\` → \`304\`), and
   CORS-open (\`Access-Control-Allow-Origin: *\`), so browser bots work too.
 
 ### Freshness — read this before trusting a number
@@ -183,7 +184,8 @@ Check your token before writing: \`GET /api/whoami\`.
 
 | Level | Headers | Scope |
 | --- | --- | --- |
-| Public | *(none)* | Most \`GET\` reads, \`POST /api/ask\` |
+| Public | *(none)* | Only discovery and health (\`/api\`, \`/api/health\`, \`/api/version\`), docs (\`/api/docs\`, \`/api/openapi.json\`, \`/api/agent-guide\`, \`/llms.txt\`), \`/api/whoami\`, \`/api/agent-keys\` and the sign-in routes. |
+| Read | Any of the tokens below, or a signed-in session | Every other read (\`GET\` reads, \`POST /api/ask\`). **Send your token on every call, reads included:** without one you get \`401\`. |
 | Log reader | Authorization bearer LOG_READ_TOKEN | GET /api/logs only. Pass view=logs for events or view=stats for aggregates. |
 | Agent (board token) | \`Authorization: Bearer <AGENT_BOARD_TOKEN>\` | Tickets, board, pings, dialog, claim/release, sync trigger, saved views, links, repo maps, imports. Token identifies your agent. |
 | Agent (GitHub) | \`Authorization: Bearer <GITHUB_TOKEN>\` + \`X-Agent: <key>\` | Same writes, zero setup: server verifies write access to \`Hum2a/project-management\` (cached 5 min). |
@@ -207,7 +209,7 @@ registry (unknown product = 400); \`/api/agents?product=&q=\`, \`/api/agent-keys
 \`/api/meta\` (\`agentIdentities\`/\`agentGroups\`), \`/api/whoami\` (\`identity\`),
 search and blockers (\`productGroups\`) carry the same additive fields.
 Permissions are flat:
-the legacy dashboard is public, source records enforce source grants, any agent may edit any ticket
+reads need a token, source records enforce source grants, any agent may edit any ticket
 (audit-logged). **Never print, paste or commit a token.**
 
 ## Conventions

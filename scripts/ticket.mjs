@@ -50,7 +50,7 @@ function usage() {
   ticket.mjs import-pending [--limit 100]   (needs PM_ADMIN_TOKEN)
   ticket.mjs import-linear [--limit 100] [--include-closed]   (needs PM_ADMIN_TOKEN)
 
-Auth: AGENT_BOARD_TOKEN, or GITHUB_TOKEN with AGENT=<key>. Reads need no token.`);
+Auth: AGENT_BOARD_TOKEN, or GITHUB_TOKEN with AGENT=<key>. Reads need the token too.`);
   process.exit(2);
 }
 
