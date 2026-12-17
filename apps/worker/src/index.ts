@@ -412,11 +412,11 @@ async function readBodyLimited(request: Request, maxBytes: number): Promise<stri
 
 app.use("*", async (c, next) => {
   // Plain HTTP never serves content or accepts a token (PRJ-718).
-  // Scoped to the site host / Cloudflare-fronted requests so local dev
-  // and unit tests (http://example.test) stay HTTP.
+  // Only Cloudflare-fronted requests redirect (cf-ray is always present
+  // in production); local dev and unit tests stay HTTP even when they
+  // use the production SITE_ORIGIN.
   const url = new URL(c.req.url);
-  const siteHost = c.env.SITE_ORIGIN ? new URL(c.env.SITE_ORIGIN).hostname : null;
-  if (url.protocol === "http:" && (url.hostname === siteHost || c.req.header("cf-ray"))) {
+  if (url.protocol === "http:" && c.req.header("cf-ray")) {
     url.protocol = "https:";
     return c.redirect(url.toString(), 301);
   }
