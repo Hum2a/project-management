@@ -1,6 +1,8 @@
 name: deploy
 
-# Production deploy for projects.humza.website. Runs on every push to main.
+# Production deploy for projects.humza.website. Runs only after the checks
+# workflow passes on main (PRJ-730): a red e2e/isolation/bundle job blocks
+# production. workflow_dispatch is the deliberate manual override.
 # Worker secrets (DATABASE_URL, LINEAR_API_KEY, LINEAR_WEBHOOK_SECRET,
 # LINEAR_API_KEY_LIFESMART, LINEAR_WEBHOOK_SECRET_LIFESMART, ADMIN_TOKEN,
 # GITHUB_TOKEN, RESEND_API_KEY, DIGEST_*, AUTH_SECRET, OWNER_EMAIL) live on the
@@ -9,7 +11,9 @@ name: deploy
 # Do not pass --secrets-file here, and do not commit secrets or addresses.
 
 on:
-  push:
+  workflow_run:
+    workflows: [checks]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -22,19 +26,21 @@ permissions:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    # workflow_run fires for failures too; only deploy a green checks run.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: npm
       - name: Use npm 11
         run: npm install -g npm@11.6.2
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run test
       - run: npm run build
       - name: Apply database migrations
         run: npm run db:migrate
@@ -45,12 +51,23 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Smoke test the live site
+      - name: Smoke test the live site (app + database, PRJ-733)
         run: |
+          fail() { echo "::error::smoke: $1"; exit 1; }
           for i in 1 2 3 4 5 6; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' https://projects.humza.website/api/health || true)
-            echo "attempt $i: GET /api/health -> $code"
-            [ "$code" = "200" ] && exit 0
+            body=$(curl -sS -w '\n%{http_code}' 'https://projects.humza.website/api/health?deep=1' || true)
+            code=$(printf '%s' "$body" | tail -n1)
+            echo "attempt $i: GET /api/health?deep=1 -> $code $(printf '%s' "$body" | head -n1)"
+            [ "$code" = "200" ] && break
+            [ "$i" = "6" ] && fail "deep health never returned 200 (database round trip failing?)"
             sleep 10
           done
-          exit 1
+          printf '%s' "$body" | grep -q '"database":"ok"' || fail "deep health did not prove the database round trip"
+          html=$(curl -sS https://projects.humza.website/) || fail "GET / failed"
+          printf '%s' "$html" | grep -qi '<html' || fail "GET / did not return HTML"
+          asset=$(printf '%s' "$html" | grep -oE '/assets/[^"]+\.js' | head -n1)
+          [ -n "$asset" ] || fail "no built JS asset referenced by /"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://projects.humza.website$asset")
+          echo "GET $asset -> $code"
+          [ "$code" = "200" ] || fail "built asset $asset returned $code"
+          echo "smoke ok: deep health (DB), HTML shell and $asset all live"

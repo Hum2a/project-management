@@ -48,6 +48,10 @@ test("manifest names the app and the build does not embed the sample archive", a
 
 for (const viewport of MOBILE) {
   test(`mobile ${viewport.width}x${viewport.height} reads the API and stays in frame`, async ({ page }) => {
+    // Long multi-screen journey: the 30s default made slow CI runners
+    // fail mid-journey (PRJ-731); give it the same budget as other
+    // journey tests instead of relying on per-assert timeouts.
+    test.setTimeout(120_000);
     const overviewHits: string[] = [];
     await page.route("**/api/**", (route) => {
       if (new URL(route.request().url()).pathname === "/api/overview") overviewHits.push(route.request().url());
@@ -61,9 +65,6 @@ for (const viewport of MOBILE) {
     await expectNoOverflow(page);
     expect(overviewHits.length).toBeGreaterThan(0);
 
-    if (viewport.width === 390) {
-      await page.screenshot({ path: "/opt/cursor/artifacts/mobile-home-390.png" });
-    }
 
     await page.getByRole("button", { name: "Refresh" }).click();
     await expect.poll(() => overviewHits.length).toBeGreaterThan(1);
@@ -72,43 +73,40 @@ for (const viewport of MOBILE) {
     await expect(page.getByTestId("issue-card")).toBeVisible();
     await expect(page.getByText("API-306")).toBeVisible();
     await expectNoOverflow(page);
-    if (viewport.width === 390) await page.screenshot({ path: "/opt/cursor/artifacts/mobile-issues-390.png" });
 
     await page.getByTestId("filters-button").click();
     await expect(page.getByTestId("filters-drawer")).toBeVisible();
     await expect(page.getByRole("button", { name: "quill", exact: true })).toBeVisible();
-    if (viewport.width === 390) await page.screenshot({ path: "/opt/cursor/artifacts/mobile-filters-390.png" });
     await page.keyboard.press("Escape");
 
     await page.getByTestId("issue-card").click();
     await expect(page.getByTestId("issue-timeline")).toBeVisible();
     await expect(page.getByText("In Review", { exact: true })).toBeVisible();
     await expectNoOverflow(page);
-    if (viewport.width === 390) await page.screenshot({ path: "/opt/cursor/artifacts/mobile-issue-390.png" });
     await page.getByRole("button", { name: "Back" }).click();
 
     await page.getByRole("tab", { name: "Agents" }).click();
     await page.getByRole("link", { name: /quill/i }).click();
+    // Wait for the navigation and the agent payload explicitly, so a
+    // failure says which step stalled instead of "heatmap not found".
+    await expect(page).toHaveURL(/\/agents\//);
+    await expect(page.getByText("Activity", { exact: true })).toBeVisible();
     const heatmap = page.getByTestId("heatmap");
-    // The agent page loads its chunk and history first; slow CI runners need longer.
-    await expect(heatmap).toBeVisible({ timeout: 15_000 });
+    await expect(heatmap).toBeVisible();
     const ratio = await heatmap.evaluate((element) => element.scrollWidth / element.clientWidth);
     expect(ratio).toBeGreaterThan(1.7);
     await expectNoOverflow(page);
-    if (viewport.width === 390) await page.screenshot({ path: "/opt/cursor/artifacts/mobile-agents-390.png" });
     await page.getByRole("button", { name: "Back" }).click();
 
     await page.getByRole("tab", { name: "Projects" }).click();
     await expect(page.getByRole("link", { name: /Ledger/ })).toBeVisible();
     await expectNoOverflow(page);
-    if (viewport.width === 390) await page.screenshot({ path: "/opt/cursor/artifacts/mobile-projects-390.png" });
 
     await page.getByTestId("search-button").click();
     await expect(page.getByTestId("search-sheet")).toBeVisible();
     await page.getByRole("combobox", { name: "Search the archive" }).fill("API-306");
     await expect(page.getByText("Worker archive row")).toBeVisible();
     await expectNoOverflow(page);
-    if (viewport.width === 390) await page.screenshot({ path: "/opt/cursor/artifacts/mobile-search-390.png" });
   });
 }
 
@@ -156,23 +154,19 @@ test("desktop keeps the dense shell on the same API", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Overview" })).toBeVisible();
   await expect(page.getByText("306", { exact: true })).toBeVisible();
   await expectNoOverflow(page);
-  await page.screenshot({ path: "/opt/cursor/artifacts/desktop-overview-1440.png" });
 
   await page.getByRole("link", { name: "Issues", exact: true }).click();
   await expect(page.getByText("API-306")).toBeVisible();
   await expect(page.getByTestId("issue-card")).toHaveCount(0);
   await expectNoOverflow(page);
-  await page.screenshot({ path: "/opt/cursor/artifacts/desktop-issues-1440.png" });
 
   await page.getByRole("link", { name: /API-306/ }).click();
   await expect(page.getByTestId("issue-timeline")).toBeVisible();
-  await page.screenshot({ path: "/opt/cursor/artifacts/desktop-issue-1440.png" });
 
   await page.getByRole("link", { name: "Agents", exact: true }).click();
   await page.getByRole("link", { name: /quill/i }).click();
   await expect(page.getByText("Activity", { exact: true })).toBeVisible();
   await expectNoOverflow(page);
-  await page.screenshot({ path: "/opt/cursor/artifacts/desktop-agents-1440.png" });
 });
 
 test("mobile tab bar stays pinned and pages scroll on overview, issues and agents", async ({ page }) => {

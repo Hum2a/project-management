@@ -424,15 +424,27 @@ app.use("/api/*", async (c, next) => {
 
 registerAccountRoutes(app);
 
-app.get("/api/health", (c) =>
-  c.json({
+app.get("/api/health", async (c) => {
+  const base = {
     ok: true,
     version: APP_VERSION,
     time: new Date().toISOString(),
     endpoints: API_ENDPOINTS.length,
     databaseConfigured: Boolean(c.env.DATABASE_URL),
-  }),
-);
+  };
+  // ?deep=1 proves a database round trip (PRJ-733, post-deploy smoke).
+  // SELECT 1 only, on the unscoped client: no account data is read and
+  // no error detail leaks to this public route.
+  if (c.req.query("deep") !== "1") return c.json(base);
+  if (!c.env.DATABASE_URL) return c.json({ ...base, ok: false, database: "unconfigured" }, 503);
+  const started = Date.now();
+  try {
+    await getSystemSql(c.env.DATABASE_URL)`SELECT 1 AS ok`;
+    return c.json({ ...base, database: "ok", databaseMs: Date.now() - started });
+  } catch {
+    return c.json({ ...base, ok: false, database: "error", databaseMs: Date.now() - started }, 503);
+  }
+});
 app.get("/api", (c) => {
   c.header("cache-control", "public, max-age=300");
   return c.json(apiIndex(APP_VERSION));

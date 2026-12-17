@@ -32,7 +32,7 @@ export interface OperationDef {
 
 export const OPERATIONS = {
   index: { method: "GET", path: "/api", auth: "public", response: "JsonObject", query: [] },
-  health: { method: "GET", path: "/api/health", auth: "public", response: "Health", query: [] },
+  health: { method: "GET", path: "/api/health", auth: "public", response: "Health", query: ["deep"] },
   version: { method: "GET", path: "/api/version", auth: "public", response: "Version", query: [] },
   whoami: { method: "GET", path: "/api/whoami", auth: "public", response: "Whoami", query: [] },
   agentKeys: { method: "GET", path: "/api/agent-keys", auth: "public", response: "AgentKeys", query: [] },
