@@ -1,0 +1,100 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hashBoardToken } from "@pm/core";
+import { currentAccount } from "../src/account-scope.ts";
+import type { Env } from "../src/env.ts";
+import { resolveAgentAuth } from "../src/agent-auth.ts";
+import type { Sql } from "../src/db.ts";
+import { createMcpTools } from "../src/mcp-tools.ts";
+
+const fake = vi.hoisted(() => ({ sql: vi.fn(), isolation: vi.fn() }));
+vi.mock("../src/db.ts", async original => ({ ...(await original<typeof import("../src/db.ts")>()), getSql: () => fake.sql }));
+vi.mock("../src/accounts/session.ts", async original => ({
+  ...(await original<typeof import("../src/accounts/session.ts")>()), databaseEnforcesIsolation: fake.isolation,
+}));
+
+const account = "00000000-0000-4000-8000-000000000002";
+const token = "pm_mcp_" + "a".repeat(64);
+const request = (value = token, headers: HeadersInit = {}) =>
+  new Request("https://example.test/api/mcp", { headers: { ...headers, authorization: "Bearer " + value } });
+
+async function configured(other: Partial<Env> = {}): Promise<Env> {
+  return {
+    ASSETS: {} as Env["ASSETS"],
+    MCP_ENABLED: "true", ACCOUNTS_ENABLED: "true", DATABASE_URL: "postgres://fixture",
+    AUTH_SECRET: "mock".repeat(8), SITE_ORIGIN: "https://example.test",
+    MCP_READ_GRANTS: JSON.stringify([{ tokenHash: await hashBoardToken(token), accountId: account, agent: "dot", projectIds: ["p-one", "p-two"] }]),
+    ...other,
+  };
+}
+
+beforeEach(() => {
+  fake.sql.mockReset();
+  fake.isolation.mockReset().mockResolvedValue(true);
+});
+
+describe("scoped Projects MCP tools", () => {
+  it("does not fall back to owner, header, session or legacy credentials", async () => {
+    const env = await configured();
+    await expect(createMcpTools(request("github-secret", { "x-agent": "dot", cookie: "session=yes" }), env)).resolves.toBeNull();
+    await expect(createMcpTools(request(), { ...env, ACCOUNTS_ENABLED: "false" })).resolves.toBeNull();
+    await expect(createMcpTools(request(), { ...env, MCP_READ_GRANTS: "[]" })).resolves.toBeNull();
+    await expect(createMcpTools(request(), { ...env, MCP_READ_GRANTS: "bad json" })).resolves.toBeNull();
+    fake.isolation.mockResolvedValue(false);
+    await expect(createMcpTools(request(), env)).resolves.toBeNull();
+    expect(fake.sql).not.toHaveBeenCalled();
+  });
+
+  it("never sends a misrouted MCP credential to GitHub", async () => {
+    const send = vi.fn<typeof fetch>();
+    await expect(resolveAgentAuth(fake.sql as unknown as Sql, request(), send)).resolves.toMatchObject({ ok: false, status: 401 });
+    expect(send).not.toHaveBeenCalled();
+    expect(fake.sql).not.toHaveBeenCalled();
+  });
+
+  it("binds the account, restricts spaces and rejects a sibling reference before any query", async () => {
+    const registry = (await createMcpTools(request(token, { "x-agent": "grok" }), await configured()))!;
+    await expect(registry.call("projects_get_ticket", { spaceId: "ungranted", ticketRef: "PRJ-12" })).rejects.toThrow("Not found");
+    await expect(registry.call("projects_get_work", { spaceId: "p-one", agent: "grok" })).rejects.toThrow("Invalid arguments");
+    expect(fake.sql).not.toHaveBeenCalled();
+    fake.sql.mockImplementationOnce((s: TemplateStringsArray, ...args: unknown[]) => {
+      expect(currentAccount()).toBe(account);
+      expect(s.join("?")).toMatch(/account_id = \?::uuid[\s\S]+id IN/);
+      expect(args).toEqual([account, JSON.stringify(["p-one", "p-two"]), 21, 0]);
+      return Promise.resolve([{ id: "p-one", name: "One" }]);
+    });
+    await expect(registry.call("projects_list_spaces", {})).resolves.toEqual({ items: [{ spaceId: "p-one", name: "One" }], nextCursor: null });
+  });
+
+  it("binds ticket and both edge reads to the same account and project; emits no raw fields", async () => {
+    const registry = (await createMcpTools(request(), await configured()))!;
+    fake.sql
+      .mockResolvedValueOnce([{ id: "p-one" }])
+      .mockResolvedValueOnce([{ id: "correct", display_id: "PRJ-12", title: "Ticket", description: "not in projection", raw: { secret: "hidden" } }])
+      .mockResolvedValueOnce([{ identifier: "ADE-1", display_id: "linear:ADE-1", type: "blocks" }])
+      .mockResolvedValueOnce([]);
+    const result = await registry.call("projects_get_ticket", { spaceId: "p-one", ticketRef: "PRJ-12" });
+    expect(result).toMatchObject({ ticketRef: "PRJ-12", dependencies: [{ ticketRef: "ADE-1" }] });
+    expect(result).not.toHaveProperty("raw");
+    expect(result).not.toHaveProperty("description");
+    for (const [s, ...args] of fake.sql.mock.calls) {
+      expect((s as string[]).join("?")).toContain("account_id");
+      expect(args).toContain(account);
+      expect(args).toContain("p-one");
+    }
+    expect(fake.sql.mock.calls[1]![0].join("?")).toContain("project_id");
+    expect(fake.sql.mock.calls[2]![0].join("?")).toContain("b.project_id");
+    expect(fake.sql.mock.calls[3]![0].join("?")).toContain("b.project_id");
+  });
+
+  it("binds the work list to credential agent and does not reuse a cursor across tools or spaces", async () => {
+    const registry = (await createMcpTools(request(token, { "x-agent": "grok" }), await configured()))!;
+    fake.sql.mockResolvedValueOnce([{ id: "p-one" }]).mockResolvedValueOnce([{ display_id: "PRJ-1" }, { display_id: "PRJ-2" }]);
+    const data = await registry.call("projects_get_work", { spaceId: "p-one", limit: 1 }) as { nextCursor: string };
+    expect(data.nextCursor).toMatch(/^1\.[a-f0-9]{64}$/);
+    expect(fake.sql.mock.calls[1]).toContain(JSON.stringify(["dot"]));
+    await expect(registry.call("projects_list_spaces", { cursor: data.nextCursor })).rejects.toThrow("Invalid arguments");
+    fake.sql.mockResolvedValueOnce([{ id: "p-two" }]);
+    await expect(registry.call("projects_get_work", { spaceId: "p-two", cursor: data.nextCursor })).rejects.toThrow("Invalid arguments");
+  });
+});
+
