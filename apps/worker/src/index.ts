@@ -1855,7 +1855,10 @@ app.get("/api/issues/:id", async (c) => {
   if (!detail) return c.json({ error: "not found" }, 404);
   return c.json(detail);
 });
-app.get("/api/meta", (c) => withDb(c, (sql) => meta(sql, filterOf(c))));
+app.get("/api/meta", (c) => withDb(c, async (sql) => {
+  const result = await meta(sql, filterOf(c), c.req.query("include") ?? null);
+  return "error" in result && result.error ? { error: result.error } : result;
+}));
 app.get("/api/sources", (c) => withDb(c, async (sql) => {
   const match = sql.unsafe(SOURCE_ISSUE_MATCH_SQL);
   const rows = await sql`SELECT s.id, s.kind, s.name, s.config, s.sync_state, s.last_sync_at, s.last_error,

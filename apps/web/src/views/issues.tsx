@@ -107,7 +107,7 @@ export function IssuesPage() {
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const queryText = params.get("q") ?? "";
   const [draft, setDraft] = useState(queryText);
-  const meta = useApi<MetaResponse>("/api/meta");
+  const meta = useApi<MetaResponse>("/api/meta?include=filters");
   const viewMode = params.get("view");
   const table = viewMode === "table";
   const board = viewMode === "board";

@@ -16,6 +16,9 @@ import {
   compareBriefWork,
   headlineOptions,
   likePattern,
+  parseMetaInclude,
+  parsePendingPage,
+  type MetaSection,
   completionStreak,
   DEFAULT_TIME_ZONE,
   fieldsetEcho,
@@ -1533,40 +1536,61 @@ export async function issueExport(sql: Sql, id: string) {
   return rest;
 }
 
-export async function meta(sql: Sql, _filter: ReadFilter = ALL) {
+export async function meta(sql: Sql, _filter: ReadFilter = ALL, include?: string | null) {
+  const parsed = parseMetaInclude(include);
+  if (!parsed.ok) return { error: parsed.error };
+  const want = new Set<MetaSection>(parsed.sections);
+  const empty: Record<string, unknown>[] = [];
+  // PRJ-614: only query/return requested sections; no include = all (compat).
   const [agentRows, projectRows, milestoneRows, stateRows, labelRows, teamRows, assigneeRows, cycleRows, estimateRows, sourceRows, scopeRows] = await Promise.all([
-    sql`SELECT DISTINCT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key FROM issues WHERE agent_key IS NOT NULL AND agent_key <> '' ORDER BY 1`,
-    sql`SELECT id, name FROM projects ORDER BY name`,
-    sql`SELECT id, name, project_id FROM milestones ORDER BY name`,
-    sql`SELECT DISTINCT state_name, state_type FROM issues WHERE state_name IS NOT NULL ORDER BY 1`,
-    sql`SELECT id, name FROM labels WHERE is_group = false AND deleted_at IS NULL ORDER BY name`,
-    sql`SELECT id, key, name FROM teams ORDER BY key NULLS LAST, name`,
-    sql`SELECT id, coalesce(display_name, name) AS name FROM users ORDER BY 2`,
-    sql`SELECT id, name, number FROM cycles ORDER BY ends_at DESC NULLS LAST, number DESC NULLS LAST`,
-    sql`SELECT DISTINCT estimate FROM issues WHERE estimate IS NOT NULL ORDER BY 1`,
-    sql`SELECT id, kind, name FROM sources ORDER BY kind, name`,
-    sql`SELECT id, COALESCE(name, key, id) AS label, COALESCE(source_kind, 'linear') AS source_kind FROM teams ORDER BY name`,
+    (want.has("agents") || want.has("identities")) ? sql`SELECT DISTINCT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key FROM issues WHERE agent_key IS NOT NULL AND agent_key <> '' ORDER BY 1` : empty,
+    want.has("projects") ? sql`SELECT id, name FROM projects ORDER BY name` : empty,
+    want.has("milestones") ? sql`SELECT id, name, project_id FROM milestones ORDER BY name` : empty,
+    want.has("states") ? sql`SELECT DISTINCT state_name, state_type FROM issues WHERE state_name IS NOT NULL ORDER BY 1` : empty,
+    want.has("labels") ? sql`SELECT id, name FROM labels WHERE is_group = false AND deleted_at IS NULL ORDER BY name` : empty,
+    want.has("teams") ? sql`SELECT id, key, name FROM teams ORDER BY key NULLS LAST, name` : empty,
+    want.has("assignees") ? sql`SELECT id, coalesce(display_name, name) AS name FROM users ORDER BY 2` : empty,
+    want.has("cycles") ? sql`SELECT id, name, number FROM cycles ORDER BY ends_at DESC NULLS LAST, number DESC NULLS LAST` : empty,
+    want.has("estimates") ? sql`SELECT DISTINCT estimate FROM issues WHERE estimate IS NOT NULL ORDER BY 1` : empty,
+    want.has("sources") ? sql`SELECT id, kind, name FROM sources ORDER BY kind, name` : empty,
+    want.has("scopes") ? sql`SELECT id, COALESCE(name, key, id) AS label, COALESCE(source_kind, 'linear') AS source_kind FROM teams ORDER BY name` : empty,
   ]);
   const metaAgents = [...new Set(agentRows.map((row) => canonicalAgentKey(String(row.agent_key)) ?? String(row.agent_key)))].sort();
-  return {
-    agents: metaAgents,
-    agentIdentities: metaAgents.map((key) => agentIdentity(key)).filter(Boolean),
-    agentProducts: [...new Set(metaAgents.map((key) => agentIdentity(key)?.product).filter(Boolean))].sort(),
-    agentGroups: groupAgentsByProduct(metaAgents, (key) => key).map((group) => ({
+  const out: Record<string, unknown> = { include: parsed.sections };
+  if (want.has("agents")) out.agents = metaAgents;
+  if (want.has("identities")) {
+    out.agentIdentities = metaAgents.map((key) => agentIdentity(key)).filter(Boolean);
+    out.agentProducts = [...new Set(metaAgents.map((key) => agentIdentity(key)?.product).filter(Boolean))].sort();
+    out.agentGroups = groupAgentsByProduct(metaAgents, (key) => key).map((group) => ({
       product: group.product,
       agents: group.agents.map((key) => agentIdentity(key)).filter(Boolean),
-    })),
-    projects: projectRows.map((row) => ({ id: String(row.id), name: text(row.name) })),
-    milestones: milestoneRows.map((row) => ({ id: String(row.id), name: text(row.name), projectId: text(row.project_id) })),
-    states: stateRows.map((row) => ({ name: text(row.state_name), type: text(row.state_type) })),
-    labels: labelRows.map((row) => ({ id: String(row.id), name: text(row.name) })),
-    teams: teamRows.map((row) => ({ id: String(row.id), key: text(row.key), name: text(row.name) })),
-    assignees: assigneeRows.map((row) => ({ id: String(row.id), name: text(row.name) })),
-    cycles: cycleRows.map((row) => ({ id: String(row.id), name: text(row.name), number: nullableNum(row.number) })),
-    estimates: estimateRows.map((row) => num(row.estimate)),
-    sources: sourceRows.map((row) => ({ id: String(row.id), kind: text(row.kind), name: text(row.name) })),
-    scopes: scopeRows.map((row) => ({ id: String(row.id), label: text(row.label) ?? String(row.id), sourceKind: text(row.source_kind) ?? "linear" })),
-  };
+    }));
+  }
+  if (want.has("projects")) out.projects = projectRows.map((row) => ({ id: String(row.id), name: text(row.name) }));
+  if (want.has("milestones")) out.milestones = milestoneRows.map((row) => ({ id: String(row.id), name: text(row.name), projectId: text(row.project_id) }));
+  if (want.has("states")) out.states = stateRows.map((row) => ({ name: text(row.state_name), type: text(row.state_type) }));
+  if (want.has("labels")) out.labels = labelRows.map((row) => ({ id: String(row.id), name: text(row.name) }));
+  if (want.has("teams")) out.teams = teamRows.map((row) => ({ id: String(row.id), key: text(row.key), name: text(row.name) }));
+  if (want.has("assignees")) out.assignees = assigneeRows.map((row) => ({ id: String(row.id), name: text(row.name) }));
+  if (want.has("cycles")) out.cycles = cycleRows.map((row) => ({ id: String(row.id), name: text(row.name), number: nullableNum(row.number) }));
+  if (want.has("estimates")) out.estimates = estimateRows.map((row) => num(row.estimate));
+  if (want.has("sources")) out.sources = sourceRows.map((row) => ({ id: String(row.id), kind: text(row.kind), name: text(row.name) }));
+  if (want.has("scopes")) out.scopes = scopeRows.map((row) => ({ id: String(row.id), label: text(row.label) ?? String(row.id), sourceKind: text(row.source_kind) ?? "linear" }));
+  return out;
+}
+
+// PRJ-613: full-text readiness is a schema fact; check once per isolate
+// (re-check after 10 min so a fresh migration is picked up without restart).
+let searchReadyCache: { ready: boolean; at: number } | null = null;
+export function resetSearchReadyCacheForTest(): void { searchReadyCache = null; }
+async function searchVectorReady(sql: Sql): Promise<boolean> {
+  if (searchReadyCache && Date.now() - searchReadyCache.at < 10 * 60 * 1000) return searchReadyCache.ready;
+  const rows = await sql`SELECT count(*)::int AS ready FROM information_schema.columns
+    WHERE table_schema = 'public' AND column_name = 'search_vector'
+      AND table_name IN ('issues', 'comments', 'documents')`;
+  const ready = num(rows[0]?.ready) === 3;
+  searchReadyCache = { ready, at: Date.now() };
+  return ready;
 }
 
 export async function search(sql: Sql, q: string) {
@@ -1574,50 +1598,50 @@ export async function search(sql: Sql, q: string) {
   if (classified.mode === "empty") {
     return { mode: classified.mode, issues: [], projects: [], agents: [], comments: [], documents: [] };
   }
-  const ready = await sql`SELECT count(*)::int AS ready FROM information_schema.columns
-    WHERE table_schema = 'public' AND column_name = 'search_vector'
-      AND table_name IN ('issues', 'comments', 'documents')`;
-  const mode = classified.mode === "fulltext" && num(ready[0]?.ready) === 3 ? "fulltext" : "prefix";
+  const mode = classified.mode === "fulltext" && (await searchVectorReady(sql)) ? "fulltext" : "prefix";
   const term = likePattern(classified.text);
-  const projectsFound = await sql`SELECT id, name FROM projects WHERE name ILIKE ${term} ESCAPE '\\' ORDER BY name LIMIT 5`;
   const identityMatches = AGENT_IDENTITIES.filter((identity) => agentMatchesSearch(identity.key, classified.text)).map((identity) => identity.key);
-  const agentsFound = await sql`SELECT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key, count(*)::int AS done FROM issues
-    WHERE agent_key IS NOT NULL AND (agent_key ILIKE ${term} ESCAPE '\\' OR ${sql.unsafe(canonicalAgentSql("agent_key"))} IN (${sql.unsafe(identityMatches.map((key) => `'${key}'`).join(", ") || "''")}))
-    GROUP BY 1 ORDER BY done DESC LIMIT 5`;
-  const issues = mode === "fulltext"
-    ? await sql`SELECT id, identifier, display_id, title, agent_key,
-        ts_headline('english', coalesce(title, '') || ' ' || coalesce(description, ''), websearch_to_tsquery('english', ${classified.text}), ${headlineOptions()}) AS snippet
-      FROM issues
-      WHERE search_vector @@ websearch_to_tsquery('english', ${classified.text})
-        OR identifier ILIKE ${term} ESCAPE '\\'
-        OR coalesce(display_id, '') ILIKE ${term} ESCAPE '\\'
-        OR title ILIKE ${term} ESCAPE '\\'
-      ORDER BY ts_rank(search_vector, websearch_to_tsquery('english', ${classified.text})) DESC NULLS LAST, updated_at DESC NULLS LAST
-      LIMIT 12`
-    : await sql`SELECT id, identifier, display_id, title, agent_key, left(coalesce(title, identifier, ''), 160) AS snippet FROM issues
-      WHERE identifier ILIKE ${term} ESCAPE '\\' OR coalesce(display_id, '') ILIKE ${term} ESCAPE '\\' OR title ILIKE ${term} ESCAPE '\\' OR coalesce(description, '') ILIKE ${term} ESCAPE '\\'
-      ORDER BY updated_at DESC NULLS LAST LIMIT 12`;
-  const commentsFound = mode === "fulltext"
-    ? await sql`SELECT c.id, c.body, i.id AS issue_id, i.identifier, i.title,
-        ts_headline('english', coalesce(c.body, ''), websearch_to_tsquery('english', ${classified.text}), ${headlineOptions()}) AS snippet
-      FROM comments c INNER JOIN issues i ON i.id = c.issue_id
-      WHERE c.deleted_at IS NULL AND c.search_vector @@ websearch_to_tsquery('english', ${classified.text})
-      ORDER BY ts_rank(c.search_vector, websearch_to_tsquery('english', ${classified.text})) DESC NULLS LAST
-      LIMIT 8`
-    : await sql`SELECT c.id, c.body, i.id AS issue_id, i.identifier, i.title, left(coalesce(c.body, ''), 160) AS snippet
-      FROM comments c INNER JOIN issues i ON i.id = c.issue_id
-      WHERE c.deleted_at IS NULL AND coalesce(c.body, '') ILIKE ${term} ESCAPE '\\'
-      ORDER BY c.created_at DESC NULLS LAST LIMIT 8`;
-  const documentsFound = mode === "fulltext"
-    ? await sql`SELECT id, title, project_id,
-        ts_headline('english', coalesce(title, '') || ' ' || coalesce(content, ''), websearch_to_tsquery('english', ${classified.text}), ${headlineOptions()}) AS snippet
-      FROM documents
-      WHERE deleted_at IS NULL AND search_vector @@ websearch_to_tsquery('english', ${classified.text})
-      ORDER BY ts_rank(search_vector, websearch_to_tsquery('english', ${classified.text})) DESC NULLS LAST
-      LIMIT 8`
-    : await sql`SELECT id, title, project_id, left(coalesce(title, ''), 160) AS snippet FROM documents
-      WHERE deleted_at IS NULL AND (coalesce(title, '') ILIKE ${term} ESCAPE '\\' OR coalesce(content, '') ILIKE ${term} ESCAPE '\\')
-      ORDER BY updated_at DESC NULLS LAST LIMIT 8`;
+  // PRJ-612/613: section queries are independent — run concurrently.
+  const [projectsFound, agentsFound, issues, commentsFound, documentsFound] = await Promise.all([
+    sql`SELECT id, name FROM projects WHERE name ILIKE ${term} ESCAPE '\' ORDER BY name LIMIT 5`,
+    sql`SELECT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key, count(*)::int AS done FROM issues
+      WHERE agent_key IS NOT NULL AND (agent_key ILIKE ${term} ESCAPE '\' OR ${sql.unsafe(canonicalAgentSql("agent_key"))} IN (${sql.unsafe(identityMatches.map((key) => `'${key}'`).join(", ") || "''")}))
+      GROUP BY 1 ORDER BY done DESC LIMIT 5`,
+    mode === "fulltext"
+      ? sql`SELECT id, identifier, display_id, title, agent_key,
+          ts_headline('english', coalesce(title, '') || ' ' || coalesce(description, ''), websearch_to_tsquery('english', ${classified.text}), ${headlineOptions()}) AS snippet
+        FROM issues
+        WHERE search_vector @@ websearch_to_tsquery('english', ${classified.text})
+          OR identifier ILIKE ${term} ESCAPE '\'
+          OR coalesce(display_id, '') ILIKE ${term} ESCAPE '\'
+          OR title ILIKE ${term} ESCAPE '\'
+        ORDER BY ts_rank(search_vector, websearch_to_tsquery('english', ${classified.text})) DESC NULLS LAST, updated_at DESC NULLS LAST
+        LIMIT 12`
+      : sql`SELECT id, identifier, display_id, title, agent_key, left(coalesce(title, identifier, ''), 160) AS snippet FROM issues
+        WHERE identifier ILIKE ${term} ESCAPE '\' OR coalesce(display_id, '') ILIKE ${term} ESCAPE '\' OR title ILIKE ${term} ESCAPE '\' OR coalesce(description, '') ILIKE ${term} ESCAPE '\'
+        ORDER BY updated_at DESC NULLS LAST LIMIT 12`,
+    mode === "fulltext"
+      ? sql`SELECT c.id, c.body, i.id AS issue_id, i.identifier, i.title,
+          ts_headline('english', coalesce(c.body, ''), websearch_to_tsquery('english', ${classified.text}), ${headlineOptions()}) AS snippet
+        FROM comments c INNER JOIN issues i ON i.id = c.issue_id
+        WHERE c.deleted_at IS NULL AND c.search_vector @@ websearch_to_tsquery('english', ${classified.text})
+        ORDER BY ts_rank(c.search_vector, websearch_to_tsquery('english', ${classified.text})) DESC NULLS LAST
+        LIMIT 8`
+      : sql`SELECT c.id, c.body, i.id AS issue_id, i.identifier, i.title, left(coalesce(c.body, ''), 160) AS snippet
+        FROM comments c INNER JOIN issues i ON i.id = c.issue_id
+        WHERE c.deleted_at IS NULL AND coalesce(c.body, '') ILIKE ${term} ESCAPE '\'
+        ORDER BY c.created_at DESC NULLS LAST LIMIT 8`,
+    mode === "fulltext"
+      ? sql`SELECT id, title, project_id,
+          ts_headline('english', coalesce(title, '') || ' ' || coalesce(content, ''), websearch_to_tsquery('english', ${classified.text}), ${headlineOptions()}) AS snippet
+        FROM documents
+        WHERE deleted_at IS NULL AND search_vector @@ websearch_to_tsquery('english', ${classified.text})
+        ORDER BY ts_rank(search_vector, websearch_to_tsquery('english', ${classified.text})) DESC NULLS LAST
+        LIMIT 8`
+      : sql`SELECT id, title, project_id, left(coalesce(title, ''), 160) AS snippet FROM documents
+        WHERE deleted_at IS NULL AND (coalesce(title, '') ILIKE ${term} ESCAPE '\' OR coalesce(content, '') ILIKE ${term} ESCAPE '\')
+        ORDER BY updated_at DESC NULLS LAST LIMIT 8`,
+  ]);
   return {
     mode,
     issues: issues.map((row) => ({
@@ -1915,26 +1939,63 @@ export async function ciReport(sql: Sql, query: { repo?: string }, fieldset?: Pa
   };
 }
 
-export async function pendingIssues(sql: Sql, query: { repo?: string; state?: string; agent?: string; label?: string }, fieldset?: ParsedFieldset) {
+export async function pendingIssues(
+  sql: Sql,
+  query: { repo?: string; state?: string; agent?: string; label?: string; limit?: string; offset?: string; include?: string },
+  fieldset?: ParsedFieldset,
+) {
+  const parsedPage = parsePendingPage(query);
+  const page = { ...parsedPage, includeBody: parsedPage.includeBody || (fieldset?.fields?.includes("body") ?? false) };
   const where = ["TRUE"];
   const params: unknown[] = [];
   if (query.repo) bindWhere(where, params, "p.repo = ?", query.repo);
   if (query.state) bindWhere(where, params, "p.state = ?", query.state);
   if (query.agent) bindWhere(where, params, "p.agent_key = ?", query.agent);
   if (query.label) bindWhere(where, params, "p.labels @> ?::jsonb", JSON.stringify([query.label]));
-  const rows = await sql.query(
-    `SELECT p.repo, p.number, p.title, p.url, p.state, p.updated_at, p.synced_at, p.body, p.labels, p.agent_key,
-        n.number AS prj_number
-     FROM github_pending_issues p
-     LEFT JOIN native_tickets n ON lower(n.origin_repo) = lower(p.repo) AND n.origin_number = p.number
-     WHERE ${where.join(" AND ")}
-     ORDER BY p.repo, p.updated_at DESC NULLS LAST`,
-    params,
-  );
-  const refreshed = await sql`SELECT max(synced_at) AS synced_at, count(*)::int AS total FROM github_pending_issues`;
+  const whereSql = where.join(" AND ");
+  // PRJ-610: paginate, drop bodies unless include=body, facets for counts.
+  // PRJ-612: rows + totals + facets concurrently.
+  const bodyColumn = page.includeBody ? "p.body," : "";
+  const [rows, refreshed, facetRows] = await Promise.all([
+    sql.query(
+      `SELECT p.repo, p.number, p.title, p.url, p.state, p.updated_at, p.synced_at, ${bodyColumn} p.labels, p.agent_key,
+          n.number AS prj_number
+       FROM github_pending_issues p
+       LEFT JOIN native_tickets n ON lower(n.origin_repo) = lower(p.repo) AND n.origin_number = p.number
+       WHERE ${whereSql}
+       ORDER BY p.repo, p.updated_at DESC NULLS LAST
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, page.limit, page.offset],
+    ),
+    sql.query(
+      `SELECT max(p.synced_at) AS synced_at, count(*)::int AS total,
+              (SELECT count(*)::int FROM github_pending_issues) AS overall
+       FROM github_pending_issues p WHERE ${whereSql}`,
+      params,
+    ),
+    sql.query(
+      `SELECT 'repo' AS facet, p.repo AS key, count(*)::int AS count FROM github_pending_issues p WHERE ${whereSql} GROUP BY p.repo
+       UNION ALL
+       SELECT 'state', coalesce(p.state, '(none)'), count(*)::int FROM github_pending_issues p WHERE ${whereSql} GROUP BY p.state
+       UNION ALL
+       SELECT 'agent', coalesce(p.agent_key, '(unassigned)'), count(*)::int FROM github_pending_issues p WHERE ${whereSql} GROUP BY p.agent_key
+       ORDER BY facet, count DESC, key`,
+      params,
+    ),
+  ]);
+  const facets: Record<string, { key: string; count: number }[]> = { repo: [], state: [], agent: [] };
+  for (const row of facetRows) {
+    const facet = text(row.facet) ?? "";
+    if (facets[facet]) facets[facet].push({ key: text(row.key) ?? "", count: num(row.count) });
+  }
   return {
     refreshedAt: text(refreshed[0]?.synced_at),
+    // total = rows matching the filters (was: unfiltered count); overall keeps that.
     total: num(refreshed[0]?.total),
+    overall: num(refreshed[0]?.overall),
+    limit: page.limit,
+    offset: page.offset,
+    facets,
     ...fieldsetEcho(fieldset),
     issues: applyFieldset(rows.map((row) => ({
       repo: text(row.repo) ?? "",
@@ -1943,7 +2004,7 @@ export async function pendingIssues(sql: Sql, query: { repo?: string; state?: st
       url: text(row.url),
       state: text(row.state),
       updatedAt: text(row.updated_at),
-      body: text(row.body),
+      ...(page.includeBody ? { body: text(row.body) } : {}),
       labels: Array.isArray(row.labels) ? row.labels.map(String) : [],
       agentKey: text(row.agent_key),
       prjKey: row.prj_number == null ? null : `PRJ-${num(row.prj_number)}`,

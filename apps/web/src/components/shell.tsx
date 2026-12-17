@@ -78,7 +78,7 @@ function DesktopShell() {
   const { refresh } = useRefresh();
   const health = useApi<{ freshness?: string; lastError?: string | null; alerts?: { message: string }[] }>("/api/sync");
   const saved = useApi<{ views: SavedView[] }>(viewTick ? `/api/saved-views?t=${viewTick}` : "/api/saved-views");
-  const meta = useApi<MetaResponse>("/api/meta");
+  const meta = useApi<MetaResponse>("/api/meta?include=shell");
   const unreadCounts = useUnreadCounts();
   const navigate = useNavigate();
   const location = useLocation();

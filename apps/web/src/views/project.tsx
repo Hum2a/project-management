@@ -1,5 +1,5 @@
 import { Calendar, ExternalLink, Flag, Gauge, Kanban } from "@/components/animate-ui";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ShieldAlert } from "lucide-react";
 import { NarrativeCard } from "@/components/narrative-card";
@@ -33,12 +33,16 @@ export function ProjectPage() {
   const { data, error, loading } = useSourcedApi<ProjectDetail>(id ? `/api/projects/${encodeURIComponent(id)}` : null);
   const insights = useProjectInsights(id || null);
   const chartIssues = useMemo(() => toInsightIssues(insights.data?.issues), [insights.data]);
+  const [refreshSummary, setRefreshSummary] = useState(false);
   const summary = useApi<{
     aiConfigured: boolean;
     structured: string;
     narrative: string | null;
+    cached?: boolean;
+    narrativePending?: boolean;
+    narrativeGeneratedAt?: string | null;
     citations: { id: string; identifier: string | null; title: string | null }[];
-  }>(id ? `/api/projects/${encodeURIComponent(id)}/summary` : null);
+  }>(id ? `/api/projects/${encodeURIComponent(id)}/summary${refreshSummary ? "?refresh=1" : ""}` : null);
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Project"><ErrorState message={error ?? "Not found"} /></Page>;
   const eta = data.eta.projectedDate
@@ -138,6 +142,11 @@ export function ProjectPage() {
           narrative={summary.data.narrative}
           aiConfigured={summary.data.aiConfigured}
           citations={summary.data.citations}
+          cached={summary.data.cached}
+          narrativePending={summary.data.narrativePending}
+          narrativeGeneratedAt={summary.data.narrativeGeneratedAt}
+          onRefresh={() => setRefreshSummary(true)}
+          refreshing={refreshSummary && summary.loading}
         />
       ) : null}
 

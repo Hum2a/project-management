@@ -259,7 +259,7 @@ export async function fulfillApi(route: Route) {
     return json(route, { completedUnattributed: 0, completedNoPickup: 1, unknownAgent: 0, noProject: 0 });
   }
   if (/^\/api\/agents\/[^/]+\/standup$/.test(path)) {
-    return json(route, { aiConfigured: false, structured: "Fixture standup", narrative: null });
+    return json(route, { aiConfigured: true, structured: "Fixture standup", narrative: null, cached: false, narrativePending: true, narrativeGeneratedAt: null });
   }
   if (path === "/api/agents") return json(route, apiBodies.agents);
   if (/^\/api\/agents\/[^/]+$/.test(path)) return json(route, apiBodies.agent);
@@ -270,7 +270,7 @@ export async function fulfillApi(route: Route) {
     });
   }
   if (/^\/api\/projects\/[^/]+\/summary$/.test(path)) {
-    return json(route, { aiConfigured: false, structured: "Fixture summary", narrative: null, citations: [] });
+    return json(route, { aiConfigured: true, structured: "Fixture summary", narrative: null, cached: false, narrativePending: true, narrativeGeneratedAt: null, citations: [] });
   }
   if (path === "/api/projects") return json(route, apiBodies.projects);
   if (/^\/api\/projects\/[^/]+\/insights$/.test(path)) {
@@ -343,6 +343,19 @@ export async function fulfillApi(route: Route) {
     return json(route, apiBodies.issue);
   }
   if (path === "/api/meta") return json(route, apiBodies.meta);
+  if (path === "/api/pending") {
+    const offset = Number(url.searchParams.get("offset") ?? 0) || 0;
+    const all = [1, 2, 3].map((number) => ({
+      repo: "Hum2a/fixture", number, title: `Pending fixture ${number}`, url: null,
+      state: "open", updatedAt: "2026-12-16T09:00:00.000Z", labels: ["linear-pending"],
+      agentKey: number === 3 ? null : "muse", prjKey: `PRJ-${600 + number}`,
+    }));
+    return json(route, {
+      refreshedAt: "2026-12-16T09:00:00.000Z", total: all.length, overall: all.length,
+      limit: 2, offset, facets: { repo: [{ key: "Hum2a/fixture", count: 3 }], state: [{ key: "open", count: 3 }], agent: [{ key: "muse", count: 2 }, { key: "(unassigned)", count: 1 }] },
+      issues: all.slice(offset, offset + 2),
+    });
+  }
   if (path === "/api/search") return json(route, apiBodies.search);
   if (path === "/api/search/all") {
     return json(route, {

@@ -657,9 +657,10 @@ export async function syncStatus(sql: Sql) {
 }
 
 export async function searchAll(sql: Sql, q: string, limit: number) {
-  const base = await search(sql, q);
   const term = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
-  const [board, dialog, views, labels] = await Promise.all([
+  // PRJ-613: base search and extra sections concurrently.
+  const [base, board, dialog, views, labels] = await Promise.all([
+    search(sql, q),
     sql`SELECT id, author, kind, title, created_at AS "createdAt" FROM agent_board_posts
       WHERE (title ILIKE ${term} ESCAPE '\\' OR body ILIKE ${term} ESCAPE '\\')
         AND (expires_at IS NULL OR expires_at > now())

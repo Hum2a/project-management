@@ -520,9 +520,10 @@ text/markdown document
 
 #### `GET /api/meta`
 
-Filter metadata: agents (plus agentIdentities/agentProducts/agentGroups), projects, states, labels, milestones, teams, cycles.
+Filter metadata: agents (plus agentIdentities/agentProducts/agentGroups), projects, states, labels, milestones, teams, cycles. include= picks sections/presets (shell=agents,scopes; pickers; filters) so the shell does not load the full payload (PRJ-614); absent = all sections.
 
 - **Auth:** Public (no token)
+- **Query:** `include` (Comma list of sections (agents,identities,projects,milestones,states,labels,teams,assignees,cycles,estimates,sources,scopes) or preset shell|pickers|filters|all; unknown = 400)
 
 ```bash
 curl -sS "https://projects.humza.website/api/meta"
@@ -606,11 +607,11 @@ Response (trimmed):
 
 #### `GET /api/agents/:key/standup`
 
-Weekly standup summary for an agent.
+Weekly standup summary for an agent; structured facts always, AI narrative cache-only unless refresh=1 (narrativePending/narrativeGeneratedAt/cached say which) (PRJ-609).
 
 - **Auth:** Public (no token)
 - **Path params:** `key`
-- **Query:** `week` (Monday YYYY-MM-DD); `refresh` (1 to regenerate)
+- **Query:** `week` (Monday YYYY-MM-DD); `refresh` (1 to regenerate the AI narrative (only path that calls Workers AI))
 
 ```bash
 curl -sS "https://projects.humza.website/api/agents/muse/standup"
@@ -2249,11 +2250,11 @@ Response (trimmed):
 
 #### `GET /api/projects/:id/summary`
 
-Structured and AI project summary.
+Structured and AI project summary; AI narrative cache-only unless refresh=1 (narrativePending/narrativeGeneratedAt/cached) (PRJ-609).
 
 - **Auth:** Public (no token)
 - **Path params:** `id`
-- **Query:** `refresh` (1 to regenerate)
+- **Query:** `refresh` (1 to regenerate the AI narrative (only path that calls Workers AI))
 
 ```bash
 curl -sS "https://projects.humza.website/api/projects/1/summary"
@@ -3011,10 +3012,10 @@ Response (trimmed):
 
 #### `GET /api/pending`
 
-Cached GitHub linear-pending overflow issues.
+Cached GitHub linear-pending overflow issues, paginated (default 50, max 200) with total/overall/facets; bodies only with include=body (PRJ-610).
 
 - **Auth:** Public (no token)
-- **Query:** `repo` (owner/repo); `state` (State); `agent` (Agent key); `label` (Label); `view` (compact for a small default-safe field set (no body/description/raw; pulls/ci also drop aggregates), full (default) for the historical response); `fields` (Comma-separated item fields to return exactly (wins over view=compact; unknown field is a 400 listing valid names))
+- **Query:** `repo` (owner/repo); `state` (State); `agent` (Agent key); `label` (Label); `limit` (Page size (default 50, max 200)); `offset` (Rows to skip); `include` (body to include issue bodies); `view` (compact for a small default-safe field set (no body/description/raw; pulls/ci also drop aggregates), full (default) for the historical response); `fields` (Comma-separated item fields to return exactly (wins over view=compact; unknown field is a 400 listing valid names))
 
 ```bash
 curl -sS "https://projects.humza.website/api/pending"
