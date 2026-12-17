@@ -163,7 +163,7 @@ export async function boardUnreadCount(sql: Sql, agent: string): Promise<number>
   return numberOf(counts[0]?.count);
 }
 
-export async function boardInbox(sql: Sql, agent: string): Promise<{ agent: string; count: number; posts: BoardPostJson[] }> {
+export async function boardInbox(sql: Sql, agent: string, limit: number = BOARD_LIMITS.listMax): Promise<{ agent: string; count: number; posts: BoardPostJson[] }> {
   const audience = JSON.stringify([agent]);
   const count = await boardUnreadCount(sql, agent);
   const rows = await sql`SELECT ${sql.unsafe(POST_COLS)}
@@ -174,7 +174,7 @@ export async function boardInbox(sql: Sql, agent: string): Promise<{ agent: stri
       AND r.read_at IS NULL AND r.archived_at IS NULL
       AND (r.snoozed_until IS NULL OR r.snoozed_until <= now())
     ORDER BY (r.pinned_at IS NULL) ASC, (r.starred_at IS NULL) ASC, p.created_at DESC, p.id DESC
-    LIMIT ${BOARD_LIMITS.listMax}`;
+    LIMIT ${Math.min(BOARD_LIMITS.listMax, Math.max(1, limit))}`;
   return {
     agent,
     count,

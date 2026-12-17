@@ -1550,20 +1550,22 @@ export async function meta(sql: Sql, _filter: ReadFilter = ALL, include?: string
   const parsed = parseMetaInclude(include);
   if (!parsed.ok) return { error: parsed.error };
   const want = new Set<MetaSection>(parsed.sections);
-  const empty: Record<string, unknown>[] = [];
   // PRJ-614: only query/return requested sections; no include = all (compat).
-  const [agentRows, projectRows, milestoneRows, stateRows, labelRows, teamRows, assigneeRows, cycleRows, estimateRows, sourceRows, scopeRows] = await Promise.all([
-    (want.has("agents") || want.has("identities")) ? sql`SELECT DISTINCT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key FROM issues WHERE agent_key IS NOT NULL AND agent_key <> '' ORDER BY 1` : empty,
-    want.has("projects") ? sql`SELECT id, name FROM projects ORDER BY name` : empty,
-    want.has("milestones") ? sql`SELECT id, name, project_id FROM milestones ORDER BY name` : empty,
-    want.has("states") ? sql`SELECT DISTINCT state_name, state_type FROM issues WHERE state_name IS NOT NULL ORDER BY 1` : empty,
-    want.has("labels") ? sql`SELECT id, name FROM labels WHERE is_group = false AND deleted_at IS NULL ORDER BY name` : empty,
-    want.has("teams") ? sql`SELECT id, key, name FROM teams ORDER BY key NULLS LAST, name` : empty,
-    want.has("assignees") ? sql`SELECT id, coalesce(display_name, name) AS name FROM users ORDER BY 2` : empty,
-    want.has("cycles") ? sql`SELECT id, name, number FROM cycles ORDER BY ends_at DESC NULLS LAST, number DESC NULLS LAST` : empty,
-    want.has("estimates") ? sql`SELECT DISTINCT estimate FROM issues WHERE estimate IS NOT NULL ORDER BY 1` : empty,
-    want.has("sources") ? sql`SELECT id, kind, name FROM sources ORDER BY kind, name` : empty,
-    want.has("scopes") ? sql`SELECT id, COALESCE(name, key, id) AS label, COALESCE(source_kind, 'linear') AS source_kind FROM teams ORDER BY name` : empty,
+  // One round trip (readAll): the scoped client otherwise sends each
+  // Promise.all query as its own HTTP transaction (batch 6 meta latency).
+  const none = sql`SELECT NULL AS none WHERE false`;
+  const [agentRows, projectRows, milestoneRows, stateRows, labelRows, teamRows, assigneeRows, cycleRows, estimateRows, sourceRows, scopeRows] = await readAll(sql, [
+    (want.has("agents") || want.has("identities")) ? sql`SELECT DISTINCT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key FROM issues WHERE agent_key IS NOT NULL AND agent_key <> '' ORDER BY 1` : none,
+    want.has("projects") ? sql`SELECT id, name FROM projects ORDER BY name` : none,
+    want.has("milestones") ? sql`SELECT id, name, project_id FROM milestones ORDER BY name` : none,
+    want.has("states") ? sql`SELECT DISTINCT state_name, state_type FROM issues WHERE state_name IS NOT NULL ORDER BY 1` : none,
+    want.has("labels") ? sql`SELECT id, name FROM labels WHERE is_group = false AND deleted_at IS NULL ORDER BY name` : none,
+    want.has("teams") ? sql`SELECT id, key, name FROM teams ORDER BY key NULLS LAST, name` : none,
+    want.has("assignees") ? sql`SELECT id, coalesce(display_name, name) AS name FROM users ORDER BY 2` : none,
+    want.has("cycles") ? sql`SELECT id, name, number FROM cycles ORDER BY ends_at DESC NULLS LAST, number DESC NULLS LAST` : none,
+    want.has("estimates") ? sql`SELECT DISTINCT estimate FROM issues WHERE estimate IS NOT NULL ORDER BY 1` : none,
+    want.has("sources") ? sql`SELECT id, kind, name FROM sources ORDER BY kind, name` : none,
+    want.has("scopes") ? sql`SELECT id, COALESCE(name, key, id) AS label, COALESCE(source_kind, 'linear') AS source_kind FROM teams ORDER BY name` : none,
   ]);
   const metaAgents = [...new Set(agentRows.map((row) => canonicalAgentKey(String(row.agent_key)) ?? String(row.agent_key)))].sort();
   const out: Record<string, unknown> = { include: parsed.sections };
@@ -2118,18 +2120,22 @@ export async function blockersReport(
   if (cached) return cached;
 
   const [syncRows, matched] = await Promise.all([
-    sql`SELECT updated_at FROM sync_state WHERE id = 1`,
+    sql`SELECT updated_at, (SELECT max(updated_at) FROM issues) AS issues_updated_at FROM sync_state WHERE id = 1`,
     filter.project
       ? sql`SELECT id FROM projects WHERE id = ${filter.project} OR slug = ${filter.project} OR lower(name) = lower(${filter.project})`
       : Promise.resolve(null),
   ]);
   const lastSyncAt = text(syncRows[0]?.updated_at);
+  // Stable generatedAt (batch 6): the newest data the report reflects,
+  // not wall-clock time, so an unchanged report keeps its ETag instead
+  // of churning every cache expiry.
+  const generatedAt = text(syncRows[0]?.issues_updated_at) ?? lastSyncAt ?? now.toISOString();
   const projectIds = matched == null ? null : matched.map((row) => String(row.id));
   if (projectIds && projectIds.length === 0) {
     return storeBlockers(cacheKey, buildBlockersReport({
       issues: [],
       edges: [],
-      generatedAt: now.toISOString(),
+      generatedAt,
       lastSyncAt,
       agent: filter.agent,
       project: filter.project,
@@ -2193,7 +2199,7 @@ export async function blockersReport(
   return storeBlockers(cacheKey, buildBlockersReport({
     issues,
     edges,
-    generatedAt: now.toISOString(),
+    generatedAt,
     lastSyncAt,
     agent: filter.agent,
     project: filter.project,

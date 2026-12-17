@@ -1,14 +1,27 @@
 import { VisualEffects } from "@/components/visual-effects";
-import { ClickSpark } from "@/components/react-bits";
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "next-themes";
 import { App } from "@/App";
 import { ThemePreferencesProvider } from "@/components/theme-preferences-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Toaster } from "@/components/ui/sonner";
 import "@/index.css";
 import "@/components/react-bits/effects.css";
+
+// Decorative/toast layers load after first paint (PRJ-759 entry trim).
+const ClickSpark = lazy(() =>
+  import("@/components/react-bits").then((module) => ({ default: module.ClickSpark })));
+const Toaster = lazy(() =>
+  import("@/components/ui/sonner").then((module) => ({ default: module.Toaster })));
+
+// Stale lazy chunk after a deploy: reload once, never loop (PRJ-758).
+window.addEventListener("vite:preloadError", (event) => {
+  event.preventDefault();
+  const key = "pm-chunk-reload";
+  if (sessionStorage.getItem(key)) return;
+  sessionStorage.setItem(key, "1");
+  window.location.reload();
+});
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing root");
@@ -20,8 +33,10 @@ createRoot(root).render(
         <TooltipProvider>
           <VisualEffects>
             <App />
-            <ClickSpark />
-            <Toaster />
+            <Suspense fallback={null}>
+              <ClickSpark />
+              <Toaster />
+            </Suspense>
           </VisualEffects>
         </TooltipProvider>
       </ThemePreferencesProvider>

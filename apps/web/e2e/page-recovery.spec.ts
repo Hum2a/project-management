@@ -100,3 +100,10 @@ test("a document with a valid source record renders its title and body", async (
   await expect(page.getByRole("heading", { name: "Document fixture" })).toBeVisible();
   await expect(page.getByText("The seeded documentation body.")).toBeVisible();
 });
+
+test("a failed lazy chunk shows the error boundary, not a blank page (PRJ-758)", async ({ page }) => {
+  await page.route("**/assets/galaxy-*.js", (route) => route.abort());
+  await page.goto("/galaxy");
+  await expect(page.getByRole("heading", { name: "Something broke on this page" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reload page" })).toBeVisible();
+});

@@ -43,7 +43,7 @@ describe("meta include subsets (PRJ-614)", () => {
     expect(result.scopes).toEqual([]);
     expect(result).not.toHaveProperty("projects");
     expect(result).not.toHaveProperty("milestones");
-    expect(statements).toHaveLength(2);
+    expect(statements.filter((text) => !text.includes("WHERE false"))).toHaveLength(2);
   });
 
   it("no include keeps the full backwards-compatible shape", async () => {
@@ -52,7 +52,7 @@ describe("meta include subsets (PRJ-614)", () => {
     for (const key of ["agents", "agentIdentities", "projects", "milestones", "states", "labels", "teams", "assignees", "cycles", "estimates", "sources", "scopes"]) {
       expect(result).toHaveProperty(key);
     }
-    expect(statements).toHaveLength(11);
+    expect(statements.filter((text) => !text.includes("WHERE false"))).toHaveLength(11);
   });
 
   it("unknown include is an error, not a silent full load", async () => {

@@ -109,3 +109,24 @@ selects sections/presets (`shell`=agents+scopes only, ~8 KB live, for shell+sour
 `projects` for QuickAdd, `filters` for Issues) with ETag/304 unchanged
 and no-include backwards compatible. After numbers are measured live
 post-deploy and recorded on the tickets/PR.
+
+## Batch 6/7 measurements (2026-12-17)
+
+Live baseline before (3 samples each, this VM): agents inbox 260,008 B
+(222 KB in the original baseline; board section alone 176 KB / 100
+posts), blockers 270,953 B (pings 145 KB, paths 86 KB), tickets?limit=200
+354,748 B, overview 21,200 B / ~0.55–0.70 s TTFB, meta 52,895 B /
+~0.42–0.57 s TTFB. Even public /api/health took 0.45–1.16 s from this
+VM, so absolute TTFB here is network-bound; payload and query counts
+are the controllable part.
+
+Changes: cheap stamp ETags on overview/meta/blockers/tickets/inbox
+(one stamp query decides 304, PRJ-753); meta batched into one round
+trip; blockers `generatedAt` is the data stamp, not wall clock, pings
+default to 20 and `view=compact` drops the path graph; agent inbox
+defaults to 20 per section with `limit`/`view=compact`. Entry bundle
+154,897 → 90,996 B gzip (lazy shell/toaster/effects, PRJ-759; target
+was <130 KB). Galaxy stays: lazy route, demand frameloop, 2D on
+mobile/reduced-motion; drei removed but three core dominates
+(245,210 → 244,955 B gzip, budget tightened 280 KB → 260 KB, entry
+budget 200 KB → 120 KB in scripts/check-bundle.mjs).

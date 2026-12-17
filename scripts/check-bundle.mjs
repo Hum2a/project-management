@@ -13,7 +13,7 @@ rows.sort((left, right) => right.gzip - left.gzip);
 const entry = rows.find((row) => row.name.startsWith("index-"));
 const chart = rows.find((row) => row.name.startsWith("series-chart-"));
 const galaxy = rows.find((row) => row.name.startsWith("galaxy-scene-"));
-const limits = { entry: 200_000, chart: 160_000, galaxy: 280_000, other: 80_000 };
+const limits = { entry: 120_000, chart: 160_000, galaxy: 260_000, other: 80_000 };
 const failures = [];
 if (!entry) failures.push("missing entry chunk");
 else if (entry.gzip > limits.entry) failures.push(`entry ${entry.name} is ${entry.gzip} bytes gzip`);
