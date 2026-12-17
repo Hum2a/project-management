@@ -84,22 +84,19 @@ touched by the workflow.
    - Optional Google: create an OAuth client (Web application) with redirect
      URI `https://projects.humza.website/api/auth/callback/google`, then set
      `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-6. **Site origin:** add `"SITE_ORIGIN": "https://projects.humza.website"` to
-   `vars` in `apps/worker/wrangler.jsonc`.
-7. **Sign-in mail.** Deploy the mail Worker once:
-   `npx wrangler deploy -c apps/worker/wrangler.link-mail.jsonc`. It sends only
-   two fixed templates (a sign-in link to `/login`, an invitation notice) from
-   `signin@projects-signin.humza.website`. Then bind it in
-   `apps/worker/wrangler.jsonc`:
-   ```jsonc
-   "services": [{ "binding": "LINK_MAIL", "service": "projects-link-mail" }]
-   ```
-   Cost note: on Workers Free, Email Sending only delivers to addresses
-   verified in the Cloudflare account. Mailing any invited friend needs
-   Workers Paid (3,000 emails a month included, then $0.35 per 1,000). That is
-   the owner's decision. Google sign-in needs no mail at all.
-8. **Deploy** the main Worker: commit steps 6 and 7 and push to `main` (the
-   workflow deploys), or run `npm run deploy` by hand. Sign-in is still off.
+6. **Site origin:** `"SITE_ORIGIN": "https://projects.humza.website"` is in
+   `vars` in `apps/worker/wrangler.jsonc` (done).
+7. **Sign-in mail (Resend).** The separate `projects-link-mail` Worker sends
+   only two fixed templates (a sign-in link to `/login`, an invitation
+   notice) from `signin@humza.website`, a domain verified in Resend. The
+   deploy workflow deploys it before the main Worker, which binds it as
+   `LINK_MAIL`. Give it its own Resend key: in Resend create a new API key
+   with **Sending access** only, limited to `humza.website`, then
+   `npx wrangler secret put SIGNIN_RESEND_API_KEY -c apps/worker/wrangler.link-mail.jsonc`
+   and paste it at the prompt. Do not reuse the digest's `RESEND_API_KEY`.
+   Without the key, magic links fail closed (no mail is sent). Google
+   sign-in needs no mail at all.
+8. **Deploy:** any push to `main` deploys both Workers. Sign-in is still off.
 9. **Switch it on last:** add `"ACCOUNTS_ENABLED": "true"` to `vars` and push
    to `main`.
    Sign in at `/login` with `OWNER_EMAIL`. You land in the original account
