@@ -144,7 +144,7 @@ import {
   storeWeek,
 } from "./narratives.ts";
 import { OPEN_API_PATHS, SIGN_IN_API_PATH } from "@pm/core";
-import { filterInbox, filterProjects, parseInboxQuery, parseProjectListQuery, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
+import { filterInbox, filterProjects, parseDeskAction, parseDeskUndo, parseDeskUpdatesQuery, parseInboxQuery, parseProjectListQuery, parseQuickSubmit, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
 import { ANALYTICS_METRICS, ANALYTICS_QUERY, analyticsMetric, computeAchievements, isMonday, mondayOf, parsePreferencesPatch, projectCharts, widenProjectIssues } from "@pm/core";
 import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
@@ -154,13 +154,14 @@ import { exportArchiveStream } from "./archive.ts";
 import { boardInbox, boardUnreadCount, createBoardPost, getBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
 import { listChanges } from "./changes.ts";
 import { desk } from "./desk.ts";
+import { DeskActionError, deskUpdates, quickSubmit, runDeskAction, runDeskUndo } from "./desk-actions.ts";
+import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { agentWork, ticketContext } from "./agent-work.ts";
 import { PingError, assignPing, createPings, getPing, listBlockedPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
 import {
   applyBoardState, applyNotificationState, applyPingState,
   getNotificationPreferences, putNotificationPreferences, toggleBoardReaction,
 } from "./inbox.ts";
-import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { createDialog, listDialog } from "./dialog.ts";
 import { resolveAgentAuth, type AgentAuth } from "./agent-auth.ts";
 import {
@@ -466,6 +467,54 @@ app.get("/api/desk", (c) => {
     if (!inboxFilter.value) return body;
     return { ...body, inbox: filterInbox(body.inbox, inboxFilter.value), inboxFilter: inboxFilter.value };
   });
+});
+// My Desk one-tap actions (PRJ-983): one call per tap, undo descriptor back.
+app.post("/api/desk/actions", (c) => agentWrite(c, "desk-action", 60, async (sql, _agent, body, auth) => {
+  const parsed = parseDeskAction(body);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  try {
+    const result = await runDeskAction(sql, parsed.value, auth);
+    await sweepBlockerPingsSafe(sql);
+    return { status: 200, body: result };
+  } catch (error) {
+    if (error instanceof DeskActionError) {
+      return { status: error.status, body: { error: error.message, undo: error.undo } };
+    }
+    throw error;
+  }
+}));
+app.post("/api/desk/actions/undo", (c) => agentWrite(c, "desk-action-undo", 60, async (sql, _agent, body, auth) => {
+  const parsed = parseDeskUndo(body);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  try {
+    const result = await runDeskUndo(sql, parsed.value, auth);
+    await sweepBlockerPingsSafe(sql);
+    return { status: 200, body: result };
+  } catch (error) {
+    if (error instanceof DeskActionError) {
+      return { status: error.status, body: { error: error.message, undo: error.undo } };
+    }
+    throw error;
+  }
+}));
+app.post("/api/desk/quick-submit", (c) => agentWrite(c, "desk-quick-submit", 30, async (sql, _agent, body, auth) => {
+  const parsed = parseQuickSubmit(body, auth.agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  try {
+    const result = await quickSubmit(sql, parsed.value, auth);
+    await sweepBlockerPingsSafe(sql);
+    return { status: 201, body: result };
+  } catch (error) {
+    if (error instanceof DeskActionError) {
+      return { status: error.status, body: { error: error.message, undo: error.undo } };
+    }
+    throw error;
+  }
+}));
+app.get("/api/desk/updates", (c) => {
+  const parsed = parseDeskUpdatesQuery(c.req.query());
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  return withDb(c, (sql) => deskUpdates(sql, parsed.value));
 });
 app.get("/api/history/meta", (c) => withDb(c, (sql) => historyMeta(sql)));
 app.get("/api/history/completions", (c) => withDb(c, (sql) => historyCompletions(sql, filterOf(c))));

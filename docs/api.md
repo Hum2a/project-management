@@ -409,7 +409,15 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/agents/:key/stats` | public | Per-agent counts: open, in progress, in review, blocked, blocking, done, overdue, stale, unread |
 | `GET` | `/api/agents/:key/inbox` | public | Unified inbox: unread board posts, unread pings, assigned open tickets, counts |
 | `GET` | `/api/agents/:key/work` | public | Prioritised next-actions queue: ranked next work with reasons, inProgress, inReview, blocked (root blockers owned + waiting on others), unread pings/board, open PRs with CI/review state and review requests, recentlyCompleted, counts (bounded, ETag/304) |
-| `GET` | `/api/desk` | public | Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox (pings/board with rich ticket context, summary, action, star/pin; snoozed/archived hidden; mentions, DMs, tickets), CI failures, stale and recent work |
+| `GET` | `/api/desk` | public | My Desk: decisionCards (deduped, full context, one-tap actions) + grouped updates, owner tickets, PR buckets, blocked waiting on you, unified inbox, CI, stale/recent (docs/my-desk.md) |
+| `POST` | `/api/desk/actions` | agent | One-tap done/approve/reject/unblock/submit, executed server-side; returns message, route, undo descriptor |
+| `POST` | `/api/desk/actions/undo` | agent | Undo a desk action/quick-submit from its descriptor (24h, actor-bound; correction follow-up for sent pings/dialogs) |
+| `POST` | `/api/desk/quick-submit` | agent | Title-only ticket create (task/todo, assignee muse for humza) with undo |
+| `GET` | `/api/desk/updates` | public | Readable recent updates, deduped, grouped by day/project/agent |
+| `GET` | `/api/categories` | public | Category folders + uncategorisedProjectIds (docs/categories.md) |
+| `GET` | `/api/categories/assignments` | public | Filing map: folders, assignments, counts, uncategorised projects |
+| `POST` | `/api/categories/assign` | agent | Bulk filing; exclusive (default) moves each project into exactly one folder |
+| `POST` | `/api/categories/migrate` | agent | Replace the folder set: slug-matched rename in place, exact filing, archive others |
 | `GET` | `/api/agents/:key/unread` | public | Unread counts only: board, pings, notifications, total |
 | `GET` | `/api/agents/:key/tickets` | public | Native PRJ tickets assigned to an agent |
 | `GET` | `/api/agents/:key/issues` | public | Unified issues assigned to an agent |

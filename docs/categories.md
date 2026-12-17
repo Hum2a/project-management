@@ -258,3 +258,61 @@ sub-folders, move folders earlier/later, archive/restore, delete, and run
 bulk actions on checked folders. Uncategorised projects sit in their own
 tray waiting to be filed. Everything the UI does goes through the
 endpoints above, so anything you can click, a bot can script.
+
+## One-tap filing + replacing the set (PRJ-985)
+
+Humza's live taxonomy is exactly eight top-level folders, in order:
+**Lifesmart, Bgr8, B8, Aden, Games, Webapps, Npm packages, Forgotten** —
+every project filed in exactly one (Forgotten for stale/unknown). That
+replaced the starter set (Games / Apps & Tools / Infrastructure / Client
+Work / Experiments) via the migration endpoint below; the starter seed in
+core is unchanged for fresh workspaces. Filing must be one tap — no
+clicking through screens/modals, and drag does not work while scrolling a
+long list — so the API is built for inline tap chips:
+
+- `GET /api/categories/assignments` — everything a chip UI needs in one
+  read: unarchived folders (id/name/slug/colour/icon/sortOrder/count),
+  `assignments` (projectId → categoryIds), `counts`, every project with
+  its `categoryIds`, `uncategorisedProjectIds`, `totalProjects`.
+- `POST /api/categories/assign` — bulk filing in one call.
+  `{ "categoryId": "cat-games", "projectIds": [...] }` or the general
+  `{ "assignments": [{ "projectId": "…", "categoryId": "…" }] }`.
+  `exclusive` defaults **true**: a move, removing each project from every
+  other folder so it ends in exactly one category (tap chip = move, never
+  a second home). `exclusive: false` is a plain many-to-many add. Needs
+  manage on target folders (and on folders moved out of, when exclusive);
+  all-or-nothing validation; returns assignments/counts/uncategorised.
+- `POST /api/categories/migrate` — replace the folder set in one call:
+  `{ "categories": [{ "name", "slug"?, "colour"?, "icon"?, "description"?,
+  "permissionsFrom"?, "projectIds" }], "archiveOthers": true,
+  "exclusive": true }`. Listed folders become the top-level set in list
+  order. A folder matched by slug is renamed/recoloured **in place** (id,
+  permissions and audit history preserved — e.g. LifeSmart → Lifesmart,
+  unparented); a new folder may copy permissions from `permissionsFrom`
+  (a folder being replaced). `projectIds` is the exact filing per folder;
+  exclusive unfiles listed projects from everywhere else. Other
+  unarchived folders are **archived, never purged** — restorable with
+  their audit trail. Returns folders with counts, `archivedCategoryIds`,
+  `uncategorisedProjectIds`.
+
+### Tap-chip UI contract (frontend batch)
+
+No modal, no drag required (drag may stay as an optional extra):
+
+1. One project row per project: name, current folder highlighted, and
+   **all eight category chips inline on the row**. Tapping a chip calls
+   `POST /api/categories/assign` exclusive for that one project and
+   re-highlights optimistically; toast with the new folder.
+2. A **sticky category bar** (the eight chips) pinned while scrolling:
+   with rows multi-selected (checkbox/tap-to-select), tapping a bar chip
+   bulk-assigns the whole selection in one `assign` call.
+3. **Search** filters rows by project name; "uncategorised only" filter
+   for the filing inbox. Counts in the bar come from
+   `GET /api/categories/assignments` and update from each assign response
+   (`counts` + `uncategorisedProjectIds`) without a refetch.
+4. Chips must be thumb-sized, wrap on narrow screens, and never require
+   horizontal scrolling of the page.
+
+CLI: `categories-assignments`, `categories-assign <categoryId> id1,id2
+[--add]`, `categories-migrate file.json`. Client: `categories.assignments
+/ assign / migrate` in `@pm/client`.

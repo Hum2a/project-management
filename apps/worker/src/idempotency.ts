@@ -21,6 +21,8 @@ export const IDEMPOTENT_SCOPES = new Set([
   "board-post",
   "ping-post",
   "dialog-post",
+  "desk-action",
+  "desk-quick-submit",
 ]);
 
 export interface IdempotencyClaim {

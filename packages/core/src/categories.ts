@@ -112,11 +112,51 @@ export const STARTER_CATEGORIES: readonly {
   icon: string;
   sortOrder: number;
 }[] = [
-  { id: "cat-games", name: "Games", slug: "games", description: "Games and playful interactive projects.", colour: "#7c3aed", icon: "🎮", sortOrder: 0 },
-  { id: "cat-apps-tools", name: "Apps & Tools", slug: "apps-tools", description: "Apps, utilities and everyday tools.", colour: "#2563eb", icon: "🛠️", sortOrder: 1 },
-  { id: "cat-infrastructure", name: "Infrastructure", slug: "infrastructure", description: "Hosting, deployment, bots and plumbing.", colour: "#0891b2", icon: "🧱", sortOrder: 2 },
-  { id: "cat-client-work", name: "Client Work", slug: "client-work", description: "Work for clients and other people.", colour: "#d97706", icon: "💼", sortOrder: 3 },
-  { id: "cat-experiments", name: "Experiments", slug: "experiments", description: "Spikes, prototypes and what-ifs.", colour: "#db2777", icon: "🧪", sortOrder: 4 },
+  {
+    id: "cat-games",
+    name: "Games",
+    slug: "games",
+    description: "Games and playful interactive projects.",
+    colour: "#7c3aed",
+    icon: "🎮",
+    sortOrder: 0,
+  },
+  {
+    id: "cat-apps-tools",
+    name: "Apps & Tools",
+    slug: "apps-tools",
+    description: "Apps, utilities and everyday tools.",
+    colour: "#2563eb",
+    icon: "🛠️",
+    sortOrder: 1,
+  },
+  {
+    id: "cat-infrastructure",
+    name: "Infrastructure",
+    slug: "infrastructure",
+    description: "Hosting, deployment, bots and plumbing.",
+    colour: "#0891b2",
+    icon: "🧱",
+    sortOrder: 2,
+  },
+  {
+    id: "cat-client-work",
+    name: "Client Work",
+    slug: "client-work",
+    description: "Work for clients and other people.",
+    colour: "#d97706",
+    icon: "💼",
+    sortOrder: 3,
+  },
+  {
+    id: "cat-experiments",
+    name: "Experiments",
+    slug: "experiments",
+    description: "Spikes, prototypes and what-ifs.",
+    colour: "#db2777",
+    icon: "🧪",
+    sortOrder: 4,
+  },
 ];
 
 export function slugifyCategory(name: string): string {
@@ -163,11 +203,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseStringList(
-  raw: unknown,
-  field: string,
-  map: (entry: string) => string | null = (entry) => entry,
-): CategoryResult<string[]> {
+function parseStringList(raw: unknown, field: string, map: (entry: string) => string | null = (entry) => entry): CategoryResult<string[]> {
   if (!Array.isArray(raw) || raw.length > CATEGORY_LIMITS.ruleList) {
     return fail(`${field} must be a list of at most ${CATEGORY_LIMITS.ruleList} strings`);
   }
@@ -321,15 +357,17 @@ function parseColour(raw: unknown): CategoryResult<string | null> {
   const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(raw.trim());
   if (!match?.[1]) return fail("colour must be a hex colour like #2563eb");
   const hex = match[1].toLowerCase();
-  const full = hex.length === 3 ? hex.split("").map((char) => char + char).join("") : hex;
+  const full =
+    hex.length === 3
+      ? hex
+          .split("")
+          .map((char) => char + char)
+          .join("")
+      : hex;
   return { ok: true, value: `#${full}` };
 }
 
-function parseNullableText(
-  raw: unknown,
-  field: string,
-  max: number,
-): CategoryResult<string | null> {
+function parseNullableText(raw: unknown, field: string, max: number): CategoryResult<string | null> {
   if (raw === null || raw === "") return { ok: true, value: null };
   if (typeof raw !== "string" || CONTROL.test(raw) || raw.trim().length > max) {
     return fail(`${field} must be ${max} characters or fewer`);
@@ -353,10 +391,7 @@ function parseIdList(raw: unknown, field: string, max: number): CategoryResult<s
 }
 
 /** Create/patch body for a category. Unknown keys are ignored. */
-export function parseCategoryDraft(
-  body: unknown,
-  mode: "create" | "patch",
-): CategoryResult<CategoryDraft> {
+export function parseCategoryDraft(body: unknown, mode: "create" | "patch"): CategoryResult<CategoryDraft> {
   if (!isRecord(body)) return fail("body must be an object");
   const value: CategoryDraft = {};
   if (mode === "create" || "name" in body) {
@@ -474,9 +509,7 @@ export function parseCategoryReorderBody(body: unknown): CategoryResult<{ ids: s
 
 export type CategoryProjectsMode = "add" | "replace" | "remove";
 
-export function parseCategoryProjectsBody(
-  body: unknown,
-): CategoryResult<{ projectIds: string[]; mode: CategoryProjectsMode }> {
+export function parseCategoryProjectsBody(body: unknown): CategoryResult<{ projectIds: string[]; mode: CategoryProjectsMode }> {
   if (!isRecord(body)) return fail("body must be an object");
   const parsed = parseIdList(body.projectIds, "projectIds", CATEGORY_LIMITS.projectIds);
   if (!parsed.ok) return parsed;
@@ -557,10 +590,7 @@ export function categoryPermissionRank(level: CategoryPermissionLevel): number {
   return CATEGORY_PERMISSION_LEVELS.indexOf(level);
 }
 
-export function permissionAtLeast(
-  level: CategoryPermissionLevel,
-  required: CategoryPermissionLevel,
-): boolean {
+export function permissionAtLeast(level: CategoryPermissionLevel, required: CategoryPermissionLevel): boolean {
   return categoryPermissionRank(level) >= categoryPermissionRank(required);
 }
 
@@ -583,8 +613,8 @@ export function effectivePermission(
   const agentLevel = permissions.agents[agent];
   if (agentLevel) return { agent, product, level: agentLevel, source: "agent" };
   if (product) {
-    const productLevel = permissions.products[product] ??
-      Object.entries(permissions.products).find(([key]) => normalizeAgentProduct(key) === product)?.[1];
+    const productLevel =
+      permissions.products[product] ?? Object.entries(permissions.products).find(([key]) => normalizeAgentProduct(key) === product)?.[1];
     if (productLevel) return { agent, product, level: productLevel, source: "product" };
   }
   if (permissions.inherit && node.parent) {
@@ -602,8 +632,8 @@ export function effectiveProductPermission(
   const node = nodeOf(input);
   const permissions = normalizeCategoryPermissions(node.permissions);
   const product = normalizeAgentProduct(productRaw) ?? productRaw.trim();
-  const level = permissions.products[product] ??
-    Object.entries(permissions.products).find(([key]) => normalizeAgentProduct(key) === product)?.[1];
+  const level =
+    permissions.products[product] ?? Object.entries(permissions.products).find(([key]) => normalizeAgentProduct(key) === product)?.[1];
   if (level) return { product, level, source: "product" };
   if (permissions.inherit && node.parent) {
     const inherited = effectiveProductPermission(node.parent, product);
@@ -622,10 +652,7 @@ export interface CategoryParentRef {
 }
 
 /** Ancestor ids of `id`, nearest first. Stops on a missing parent or a loop. */
-export function categoryAncestors(
-  categories: readonly CategoryParentRef[],
-  id: string,
-): string[] {
+export function categoryAncestors(categories: readonly CategoryParentRef[], id: string): string[] {
   const byId = new Map(categories.map((category) => [category.id, category]));
   const out: string[] = [];
   const seen = new Set([id]);
@@ -639,11 +666,7 @@ export function categoryAncestors(
 }
 
 /** True when parenting `id` under `parentId` would close a cycle. */
-export function wouldCreateCategoryCycle(
-  categories: readonly CategoryParentRef[],
-  id: string,
-  parentId: string | null,
-): boolean {
+export function wouldCreateCategoryCycle(categories: readonly CategoryParentRef[], id: string, parentId: string | null): boolean {
   if (!parentId) return false;
   if (parentId === id) return true;
   // Walking up from the proposed parent must never reach the category itself.
@@ -684,10 +707,7 @@ export interface AutoAssignDecision {
  * metadata, or an autoAssign name/agent/product rule. `requireApproval` and
  * `allowMultiple` are carried through for the caller to honour.
  */
-export function evaluateAutoAssign(
-  input: CategoryRules | { rules: CategoryRules },
-  project: AutoAssignProject,
-): AutoAssignDecision {
+export function evaluateAutoAssign(input: CategoryRules | { rules: CategoryRules }, project: AutoAssignProject): AutoAssignDecision {
   const rules = normalizeCategoryRules("rules" in input ? input.rules : input);
   const base = { allowMultiple: rules.allowMultiple, requireApproval: rules.requireApproval };
   if (rules.excludeProjectIds.includes(project.id)) {
@@ -695,9 +715,7 @@ export function evaluateAutoAssign(
   }
   const reasons: string[] = [];
   if (rules.includeProjectIds.includes(project.id)) reasons.push("includeProjectIds");
-  const projectAgents = new Set(
-    (project.agentKeys ?? []).map((key) => canonicalAgentKey(key)).filter(Boolean),
-  );
+  const projectAgents = new Set((project.agentKeys ?? []).map((key) => canonicalAgentKey(key)).filter(Boolean));
   const projectProducts = new Set(
     (project.products ?? []).map((product) => (product ? productEntry(product.trim()) : null)).filter(Boolean),
   );
@@ -727,4 +745,162 @@ export function evaluateAutoAssign(
     if (projectProducts.has(product)) reasons.push(`autoAssign.products:${product}`);
   }
   return { assign: reasons.length > 0, reasons, ...base };
+}
+
+// ---------------------------------------------------------------------------
+// Bulk assign (one-tap filing) + replace-set migration (PRJ-985)
+// ---------------------------------------------------------------------------
+
+export interface CategoryAssignment {
+  projectId: string;
+  categoryId: string;
+}
+
+export interface CategoryAssignRequest {
+  assignments: CategoryAssignment[];
+  /**
+   * True (default): each project ends in exactly the named category —
+   * filing it removes it from every other folder, so a tap chip is a
+   * move, never a second home. False: plain add, many-to-many kept.
+   */
+  exclusive: boolean;
+}
+
+function parseProjectId(raw: unknown): string | null {
+  return typeof raw === "string" && ID_PATTERN.test(raw.trim()) && raw.trim().length <= CATEGORY_LIMITS.idLength ? raw.trim() : null;
+}
+
+/**
+ * Parse a bulk filing call. Two shapes:
+ * - `{ assignments: [{ projectId, categoryId }, …], exclusive? }` — the
+ *   general form (search + bulk-select + tap chips all reduce to this);
+ * - `{ categoryId, projectIds: […] }` — shorthand for filing many
+ *   projects into one folder.
+ * A project may appear once; naming it twice with different folders is a
+ * 400 rather than a silent last-wins.
+ */
+export function parseCategoryAssignBody(body: unknown): CategoryResult<CategoryAssignRequest> {
+  if (!isRecord(body)) return fail("body must be an object");
+  const exclusive = body.exclusive === undefined ? true : body.exclusive;
+  if (typeof exclusive !== "boolean") return fail("exclusive must be true or false");
+  const assignments: CategoryAssignment[] = [];
+  const seen = new Map<string, string>();
+  const push = (projectId: string, categoryId: string): string | null => {
+    const previous = seen.get(projectId);
+    if (previous && previous !== categoryId) {
+      return `project ${projectId} is assigned to both ${previous} and ${categoryId}`;
+    }
+    if (!previous) {
+      seen.set(projectId, categoryId);
+      assignments.push({ projectId, categoryId });
+    }
+    return null;
+  };
+  if (Array.isArray(body.assignments)) {
+    if (body.assignments.length === 0 || body.assignments.length > CATEGORY_LIMITS.projectIds) {
+      return fail(`assignments must be 1-${CATEGORY_LIMITS.projectIds} entries`);
+    }
+    for (const entry of body.assignments) {
+      if (!isRecord(entry)) return fail("assignments entries must be { projectId, categoryId }");
+      const projectId = parseProjectId(entry.projectId);
+      const categoryId = parseProjectId(entry.categoryId);
+      if (!projectId || !categoryId) return fail("assignments entries need projectId and categoryId ids");
+      const clash = push(projectId, categoryId);
+      if (clash) return fail(clash);
+    }
+  } else if (body.categoryId !== undefined || body.projectIds !== undefined) {
+    const categoryId = parseProjectId(body.categoryId);
+    if (!categoryId) return fail("categoryId must be a category id");
+    const parsed = parseIdList(body.projectIds, "projectIds", CATEGORY_LIMITS.projectIds);
+    if (!parsed.ok) return parsed;
+    if (parsed.value.length === 0) return fail("projectIds must not be empty");
+    for (const projectId of parsed.value) push(projectId, categoryId);
+  } else {
+    return fail("pass assignments: [{ projectId, categoryId }] or { categoryId, projectIds }");
+  }
+  return { ok: true, value: { assignments, exclusive } };
+}
+
+export interface CategoryMigrateFolder {
+  name: string;
+  slug: string;
+  description: string | null;
+  colour: string | null;
+  icon: string | null;
+  /** Copy permissions from this existing folder id when creating. */
+  permissionsFrom: string | null;
+  projectIds: string[];
+}
+
+export interface CategoryMigrateRequest {
+  categories: CategoryMigrateFolder[];
+  /** Archive every other unarchived folder (audit + permissions kept). */
+  archiveOthers: boolean;
+  /** Each listed project ends in exactly one of the listed folders. */
+  exclusive: boolean;
+}
+
+/**
+ * Parse a replace-the-set migration: the listed folders become the
+ * top-level set, in list order. Existing folders matched by slug are
+ * renamed/recoloured in place (permissions and audit preserved); new
+ * ones are created, optionally copying permissions from a folder being
+ * replaced. `projectIds` per folder is the exact filing for that folder.
+ */
+export function parseCategoryMigrateBody(body: unknown): CategoryResult<CategoryMigrateRequest> {
+  if (!isRecord(body)) return fail("body must be an object");
+  if (!Array.isArray(body.categories) || body.categories.length === 0 || body.categories.length > 50) {
+    return fail("categories must be 1-50 folders");
+  }
+  const archiveOthers = body.archiveOthers === undefined ? true : body.archiveOthers;
+  const exclusive = body.exclusive === undefined ? true : body.exclusive;
+  if (typeof archiveOthers !== "boolean" || typeof exclusive !== "boolean") {
+    return fail("archiveOthers and exclusive must be true or false");
+  }
+  const folders: CategoryMigrateFolder[] = [];
+  const slugs = new Set<string>();
+  const filed = new Map<string, string>();
+  for (const entry of body.categories) {
+    if (!isRecord(entry)) return fail("categories entries must be objects");
+    const draft = parseCategoryDraft(
+      {
+        name: entry.name,
+        ...(entry.slug !== undefined ? { slug: entry.slug } : {}),
+        ...(entry.description !== undefined ? { description: entry.description } : {}),
+        ...(entry.colour !== undefined || entry.color !== undefined ? { colour: entry.colour ?? entry.color } : {}),
+        ...(entry.icon !== undefined ? { icon: entry.icon } : {}),
+      },
+      "create",
+    );
+    if (!draft.ok) return draft;
+    const name = draft.value.name ?? "";
+    const slug = draft.value.slug ?? slugifyCategory(name);
+    if (slugs.has(slug)) return fail(`duplicate category slug ${slug}`);
+    slugs.add(slug);
+    let permissionsFrom: string | null = null;
+    if (entry.permissionsFrom != null && entry.permissionsFrom !== "") {
+      permissionsFrom = parseProjectId(entry.permissionsFrom);
+      if (!permissionsFrom) return fail("permissionsFrom must be a category id");
+    }
+    const projectIds = entry.projectIds === undefined ? [] : parseIdList(entry.projectIds, "projectIds", CATEGORY_LIMITS.projectIds);
+    if (!Array.isArray(projectIds) && !projectIds.ok) return projectIds;
+    const ids = Array.isArray(projectIds) ? projectIds : projectIds.value;
+    if (exclusive) {
+      for (const projectId of ids) {
+        const previous = filed.get(projectId);
+        if (previous) return fail(`project ${projectId} is filed in both ${previous} and ${slug}`);
+        filed.set(projectId, slug);
+      }
+    }
+    folders.push({
+      name,
+      slug,
+      description: draft.value.description ?? null,
+      colour: draft.value.colour ?? null,
+      icon: draft.value.icon ?? null,
+      permissionsFrom,
+      projectIds: ids,
+    });
+  }
+  return { ok: true, value: { categories: folders, archiveOthers, exclusive } };
 }

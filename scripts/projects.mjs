@@ -11,6 +11,11 @@
  *   node scripts/projects.mjs whoami
  *   node scripts/projects.mjs agent-identities [--product Grokbot] [--q turtwig]  # product+nickname registry
  *   node scripts/projects.mjs work muse [--limit 5] [--include next,pulls,unread]
+ *   node scripts/projects.mjs desk [humza]         # decision cards + grouped updates + inbox
+ *   node scripts/projects.mjs desk-action approve --ticket PRJ-1 [--ping <id>|--board <id>] [--note x] [--blocker PRJ-2]
+ *   node scripts/projects.mjs desk-undo '<undo-json>'   # descriptor from desk-action/quick-submit
+ *   node scripts/projects.mjs desk-quick-submit "Title" [--agent muse] [--project x] [--body x]
+ *   node scripts/projects.mjs desk-updates [--agent humza] [--days 7] [--group-by day|project|agent] [--scope mine]
  *   node scripts/projects.mjs inbox muse           # board + pings + tickets
  *   node scripts/projects.mjs unread muse
  *   node scripts/projects.mjs changes [--since CURSOR|ISO] [--types tickets,comments] [--agent muse] [--project x] [--limit 50]
@@ -28,6 +33,9 @@
  *   node scripts/projects.mjs category-permissions <id> [--agent persona-bot]   # read effective level
  *   node scripts/projects.mjs category-permissions <id> --grant product:Grokbot=edit --grant agent:slopbot=none [--default view] [--no-inherit] [--humans manage]
  *   node scripts/projects.mjs categories-audit [--category <id>] [--limit 20]
+ *   node scripts/projects.mjs categories-assignments   # filing map + counts + uncategorised
+ *   node scripts/projects.mjs categories-assign <categoryId> projId1,projId2 [--add]   # exclusive move by default
+ *   node scripts/projects.mjs categories-migrate migrate.json   # replace the folder set
  *   node scripts/projects.mjs tickets [--agent muse] [--status todo] [--q text] [--limit 20]
  *   node scripts/projects.mjs tickets --agent muse --view compact   # no bodies/relations, ~80% smaller
  *   node scripts/projects.mjs tickets --fields key,title,status,agent,priority,updatedAt
@@ -177,6 +185,45 @@ switch (command) {
     if (!a) usage();
     await call("GET", `/api/agents/${encodeURIComponent(a)}/work${qs(flags, ["limit", "include"])}`);
     break;
+  case "desk":
+    await call("GET", `/api/desk${qs({ ...flags, agent: a ?? flags.agent ?? "humza" }, ["agent", "channel", "project", "unread", "maxAgeDays"])}`);
+    break;
+  case "desk-action": {
+    if (!a) usage();
+    const target = {};
+    if (flags.channel) target.channel = String(flags.channel);
+    if (flags.ticket) target.ticketRef = String(flags.ticket);
+    if (flags.ping) target.pingId = String(flags.ping);
+    if (flags.board) target.boardId = String(flags.board);
+    const body = { action: a, target };
+    if (flags.note) body.note = String(flags.note);
+    if (flags.blocker) body.blocker = String(flags.blocker);
+    await call("POST", "/api/desk/actions", body);
+    break;
+  }
+  case "desk-undo": {
+    if (!a) usage();
+    let undo;
+    try { undo = JSON.parse(a); } catch { console.error("desk-undo needs the undo descriptor as JSON"); process.exit(2); }
+    await call("POST", "/api/desk/actions/undo", { undo });
+    break;
+  }
+  case "desk-quick-submit": {
+    if (!a) usage();
+    const body = { title: a };
+    for (const name of ["body", "agent", "project", "type", "priority"]) {
+      if (flags[name] != null && flags[name] !== true) body[name] = String(flags[name]);
+    }
+    if (typeof flags.labels === "string") body.labels = flags.labels.split(",").map((v) => v.trim()).filter(Boolean);
+    await call("POST", "/api/desk/quick-submit", body);
+    break;
+  }
+  case "desk-updates": {
+    const params = { ...flags };
+    if (flags["group-by"]) params.groupBy = flags["group-by"];
+    await call("GET", `/api/desk/updates${qs(params, ["agent", "days", "limit", "groupBy", "scope", "tz"])}`);
+    break;
+  }
   case "inbox":
     if (!a) usage();
     await call("GET", `/api/agents/${encodeURIComponent(a)}/inbox`);
@@ -325,6 +372,24 @@ switch (command) {
     if (flags.limit != null && flags.limit !== true) params.set("limit", String(flags.limit));
     const query = params.toString();
     await call("GET", `/api/categories/audit${query ? `?${query}` : ""}`);
+    break;
+  }
+  case "categories-assignments":
+    await call("GET", "/api/categories/assignments");
+    break;
+  case "categories-assign": {
+    if (!a || !b) usage();
+    await call("POST", "/api/categories/assign", {
+      categoryId: a,
+      projectIds: b.split(",").map((v) => v.trim()).filter(Boolean),
+      exclusive: !flags.add,
+    });
+    break;
+  }
+  case "categories-migrate": {
+    if (!a) usage();
+    const { readFileSync } = await import("node:fs");
+    await call("POST", "/api/categories/migrate", JSON.parse(readFileSync(a, "utf8")));
     break;
   }
   case "tickets":
@@ -602,6 +667,8 @@ Base: ${base} (PM_BASE_URL overrides)
 
 Discovery   endpoints | health | whoami | agent-keys | agent-identities [--product Grokbot] [--q turtwig]
 Pickup      work <agent> [--limit 5] [--include next,pulls] | inbox <agent> | unread <agent> | blockers [--agent x]
+Desk        desk [humza] | desk-action done|approve|reject|unblock|submit --ticket PRJ-1 [--ping id|--board id] [--note x]
+            desk-undo '<undo-json>' | desk-quick-submit "Title" [--agent muse] | desk-updates [--group-by day|project|agent]
 Agents      agents | agent <key> [stats|work|inbox|unread|tickets|issues|board|pings|blockers|activity|standup]
 Projects    projects | project <id> [stats|tickets|issues|blockers|milestones|updates|agents|activity|summary]
 Categories  categories [--q x] [--archived hide|only|all] [--agent muse] [--product Grokbot]
@@ -614,6 +681,7 @@ Categories  categories [--q x] [--archived hide|only|all] [--agent muse] [--prod
             category-permissions <id> [--agent persona-bot]  (read)
             category-permissions <id> --grant product:Grokbot=edit --grant agent:slopbot=none [--default view] [--no-inherit] [--humans manage]  (replace wholesale)
             categories-audit [--category <id>] [--limit 20]
+            categories-assignments | categories-assign <categoryId> projId1,projId2 [--add] | categories-migrate file.json
 Tickets     tickets [filters] | ticket PRJ-1 [context|relations|watchers|links|children|comments|activity|attachments]
             ticket-types [--category testing] [--q integration] [--type unit-test]
             ticket-import tickets.json [--batch-size 50] [--dry-run] [--idempotency-key KEY]

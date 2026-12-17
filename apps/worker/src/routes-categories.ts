@@ -198,7 +198,9 @@ import {
   ticketsToCsv,
 } from "./tickets.ts";
 import {
+  parseCategoryAssignBody,
   parseCategoryBulkBody,
+  parseCategoryMigrateBody,
   parseCategoryDraft,
   parseCategoryListQuery,
   parseCategoryPermissions,
@@ -207,7 +209,10 @@ import {
 } from "@pm/core";
 import {
   CategoryError,
+  assignCategoryProjects,
   bulkCategories,
+  categoryAssignments,
+  migrateCategories,
   createCategory,
   deleteCategory,
   getCategoryDetail,
@@ -297,6 +302,7 @@ function categoryWrite(
   c: Parameters<typeof agentWrite>[0],
   scope: string,
   run: (sql: ReturnType<typeof getSql>, agent: string, body: unknown) => Promise<{ status: number; body: unknown }>,
+  payloadBytes = 32_000,
 ) {
   return agentWrite(c, scope, 40, async (sql, agent, body) => {
     try {
@@ -305,7 +311,7 @@ function categoryWrite(
       if (error instanceof CategoryError) return { status: error.status, body: { error: error.message } };
       throw error;
     }
-  });
+  }, payloadBytes);
 }
 app.get("/api/categories", (c) => {
   const parsed = parseCategoryListQuery(c.req.query());
@@ -328,6 +334,18 @@ app.post("/api/categories/bulk", (c) => categoryWrite(c, "category-bulk", async 
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
   return { status: 200, body: await bulkCategories(sql, agent, parsed.value) };
 }));
+app.get("/api/categories/assignments", (c) =>
+  withDb(c, (sql) => categoryAssignments(sql)));
+app.post("/api/categories/assign", (c) => categoryWrite(c, "category-assign", async (sql, agent, body) => {
+  const parsed = parseCategoryAssignBody(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 200, body: await assignCategoryProjects(sql, agent, parsed.value) };
+}, 256_000));
+app.post("/api/categories/migrate", (c) => categoryWrite(c, "category-migrate", async (sql, agent, body) => {
+  const parsed = parseCategoryMigrateBody(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 200, body: await migrateCategories(sql, agent, parsed.value) };
+}, 256_000));
 app.post("/api/categories", (c) => categoryWrite(c, "category-create", async (sql, agent, body) => {
   const parsed = parseCategoryDraft(body, "create");
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };

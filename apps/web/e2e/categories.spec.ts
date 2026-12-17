@@ -82,12 +82,12 @@ async function installApi(page: Page) {
     row({ id: "cat-apps-tools", name: "Apps & Tools", slug: "apps-tools", colour: "#2563eb", icon: "🛠️", sortOrder: 1 }),
   ];
   const created: Array<Record<string, unknown>> = [];
+  const assigned: Array<Record<string, unknown>> = [];
 
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    const json = (body: unknown, status = 200) =>
-      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 
     if (path === "/api/categories" && request.method() === "GET") {
       return json({ categories, uncategorisedProjectIds: [], total: categories.length });
@@ -96,7 +96,11 @@ async function installApi(page: Page) {
       const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
       created.push(body);
       const name = String(body.name ?? "Untitled");
-      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "category";
+      const slug =
+        name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "") || "category";
       const category = row({
         id: `cat-${slug}`,
         name,
@@ -106,6 +110,26 @@ async function installApi(page: Page) {
       });
       categories.push(category);
       return json({ category }, 201);
+    }
+    if (path === "/api/categories/assign" && request.method() === "POST") {
+      const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
+      assigned.push(body);
+      const target = categories.find((entry) => entry.id === body.categoryId);
+      const ids = Array.isArray(body.projectIds) ? body.projectIds.map(String) : [];
+      for (const category of categories) {
+        category.projectIds = category.projectIds.filter((id) => !ids.includes(id));
+      }
+      if (target) target.projectIds = [...new Set([...target.projectIds, ...ids])];
+      for (const category of categories) category.projectCount = category.projectIds.length;
+      return json({
+        ok: true,
+        exclusive: true,
+        assigned: ids.length,
+        assignments: {},
+        counts: {},
+        uncategorisedProjectIds: [],
+        totalProjects: 1,
+      });
     }
     if (path === "/api/categories/audit") {
       return json({
@@ -125,14 +149,12 @@ async function installApi(page: Page) {
     const detail = /^\/api\/categories\/([^/]+)$/.exec(path);
     if (detail && request.method() === "GET") {
       const category = categories.find((entry) => entry.id === detail[1]);
-      return category
-        ? json({ category, projects: category.projectIds, audit: [] })
-        : json({ error: "not found" }, 404);
+      return category ? json({ category, projects: category.projectIds, audit: [] }) : json({ error: "not found" }, 404);
     }
     return fulfillApi(route);
   });
 
-  return { categories, created };
+  return { categories, created, assigned };
 }
 
 test("categories page loads and shows the folders (PRJ-708)", async ({ page }) => {
@@ -149,9 +171,7 @@ test("categories page loads and shows the folders (PRJ-708)", async ({ page }) =
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/categories");
   await expect(page.getByText("Games", { exact: true }).first()).toBeVisible();
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
@@ -168,4 +188,28 @@ test("creating a folder posts to the API and it appears (PRJ-708)", async ({ pag
   await expect(page.getByText("Shipped", { exact: true }).first()).toBeVisible();
   expect(created).toHaveLength(1);
   expect(created[0]).toMatchObject({ name: "Shipped" });
+});
+
+test("tap chips file a project in one tap, no modal or drag (PRJ-985)", async ({ page }) => {
+  const { assigned } = await installApi(page);
+  await page.goto("/categories");
+  await expect(page.getByRole("heading", { name: "File projects" })).toBeVisible();
+
+  // Ledger starts in Games (chip pressed/disabled); tap Apps & Tools on its row.
+  const row = page.getByRole("listitem").filter({ hasText: "Ledger" });
+  await expect(row.getByRole("button", { name: "Games", exact: true })).toBeDisabled();
+  await row.getByRole("button", { name: "Apps & Tools", exact: true }).click();
+  await expect.poll(() => assigned.length).toBe(1);
+  expect(assigned[0]).toEqual({
+    categoryId: "cat-apps-tools",
+    projectIds: ["project-ledger"],
+    exclusive: true,
+  });
+  await expect(row.getByRole("button", { name: "Apps & Tools", exact: true })).toBeDisabled();
+
+  // Bulk: tick the row, tap Games in the sticky bar.
+  await row.getByLabel("Select Ledger for bulk filing").check();
+  await page.getByRole("group", { name: "Bulk file selected projects into a category" }).getByRole("button", { name: /Games/ }).click();
+  await expect.poll(() => assigned.length).toBe(2);
+  expect(assigned[1]).toMatchObject({ categoryId: "cat-games", exclusive: true });
 });
