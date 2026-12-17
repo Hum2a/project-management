@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { api, useApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
+import { AgentOptions } from "@/components/agent-options";
 
 interface DialogMessage {
   id: string;
@@ -136,18 +137,14 @@ export function DialogPage() {
               Dialog agent
               <select aria-label="Dialog agent" className="min-w-40 flex-1 sm:flex-none" value={agent} onChange={(event) => setParam("agent", event.target.value)}>
                 <option value="">Anyone</option>
-                {BOARD_AGENTS.map((key) => (
-                  <option key={key} value={key}>{agentLabel(key)}</option>
-                ))}
+                <AgentOptions agents={BOARD_AGENTS} />
               </select>
             </label>
             <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
               Pair with
               <select aria-label="Pair with" className="min-w-40 flex-1 sm:flex-none" value={withAgent} onChange={(event) => setParam("with", event.target.value)}>
                 <option value="">Anyone</option>
-                {BOARD_AGENTS.map((key) => (
-                  <option key={key} value={key}>{agentLabel(key)}</option>
-                ))}
+                <AgentOptions agents={BOARD_AGENTS} />
               </select>
             </label>
             <span className="text-xs text-muted-foreground tabular-nums sm:ml-auto">

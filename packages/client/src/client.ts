@@ -159,8 +159,10 @@ export function createClient(options: ClientOptions = {}) {
     version: (opts?: RequestOptions) => call("version", o(opts)),
     /** GET /api/whoami: which agent does this token resolve to? Throws `UnauthorizedError` for a bad token. */
     whoami: (opts?: RequestOptions) => call("whoami", o(opts)),
-    /** GET /api/agent-keys: canonical agent keys, aliases and maintainers. */
+    /** GET /api/agent-keys: canonical agent keys, aliases, identities and maintainers. */
     agentKeys: (opts?: RequestOptions) => call("agentKeys", o(opts)),
+    /** GET /api/agent-identities: product + nickname registry grouped by product (`?product=Grokbot`, `?q=turtwig`). */
+    agentIdentities: (query?: QueryOf<"agentIdentities">, opts?: RequestOptions) => call("agentIdentities", { query, options: opts }),
     /** GET /api/meta */
     meta: (opts?: RequestOptions) => call("meta", o(opts)),
     /** GET /api/openapi.json: the OpenAPI 3.1 document. */

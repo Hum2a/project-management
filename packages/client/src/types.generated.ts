@@ -151,10 +151,39 @@ export type Version = {
   endpoints: number;
 };
 
+export type AgentIdentity = {
+  /** Stable canonical agent key, e.g. muse (never changes) */
+  key: string;
+  /** Product the bot runs on, e.g. Muse, Grokbot, GPT */
+  product: string;
+  /** Nickname for this independent bot, e.g. Turtwig, Mudkip, Dot */
+  nickname: string;
+  /** Nickname (Product), or just the nickname when both are the same */
+  displayName: string;
+};
+
+export type AgentIdentityGroup = {
+  product: string;
+  agents: AgentIdentity[];
+};
+
+export type AgentIdentities = {
+  identities: AgentIdentity[];
+  products: string[];
+  groups: AgentIdentityGroup[];
+  filters: {
+    product: string | null;
+    q: string | null;
+  };
+};
+
 export type AgentKeys = {
   agents: string[];
   /** Alias to canonical key, for example `turtwig` to `muse`. */
   aliases: Record<string, string>;
+  identities: AgentIdentity[];
+  products: string[];
+  groups: AgentIdentityGroup[];
   maintainers: string[];
   note: string;
 };
@@ -164,7 +193,9 @@ export type Whoami = {
   authenticated: boolean;
   /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
   agent?: string | null;
+  identity?: unknown;
   agents?: string[];
+  identities?: AgentIdentity[];
   hint?: string;
   admin?: boolean;
   login?: string | null;
@@ -1209,6 +1240,12 @@ export type BlockersReport = {
     blocking: number;
   };
   agents: Record<string, unknown>[];
+  productGroups?: {
+    product: string;
+    agents: string[];
+    blocked: number;
+    blocking: number;
+  }[];
   unassigned: Record<string, unknown>;
   projects: Record<string, unknown>[];
   paths: {
@@ -1733,6 +1770,9 @@ export type SearchResult = {
   }>;
   agents: Array<{
     agentKey: string | null;
+    product: string | null;
+    nickname: string | null;
+    displayName: string | null;
     done: number;
   }>;
   comments: Array<{
@@ -1988,6 +2028,9 @@ export interface SchemaMap {
   Health: Health;
   Traffic: Traffic;
   Version: Version;
+  AgentIdentity: AgentIdentity;
+  AgentIdentityGroup: AgentIdentityGroup;
+  AgentIdentities: AgentIdentities;
   AgentKeys: AgentKeys;
   Whoami: Whoami;
   TicketStatus: TicketStatus;

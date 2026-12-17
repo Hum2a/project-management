@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { useWriteAuth } from "@/components/write-auth-context";
 import { api, useApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
+import { AgentOptions } from "@/components/agent-options";
 import { extractTicketRefs, isHidden, normalizeTicketRef } from "@/lib/qol";
 import { useRefresh } from "@/lib/refresh";
 
@@ -203,9 +204,7 @@ export function BoardPage() {
                 onChange={(event) => setFilter("author", event.target.value)}
               >
                 <option value="all">All authors</option>
-                {BOARD_AGENTS.map((agent) => (
-                  <option key={agent} value={agent}>{agentLabel(agent)}</option>
-                ))}
+                <AgentOptions agents={BOARD_AGENTS} />
               </select>
             </label>
             <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
@@ -217,9 +216,7 @@ export function BoardPage() {
                 onChange={(event) => setFilter("agent", event.target.value)}
               >
                 <option value="all">Everyone</option>
-                {viewerOptions.map((agent) => (
-                  <option key={agent} value={agent}>{agentLabel(agent)}</option>
-                ))}
+                <AgentOptions agents={viewerOptions} />
               </select>
             </label>
             <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">

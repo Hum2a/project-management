@@ -1,3 +1,4 @@
+import { AgentSelectItems } from "@/components/agent-options";
 import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
 import { APP_VERSION } from "@pm/core";
@@ -388,9 +389,7 @@ function DesktopShell() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All agents</SelectItem>
-                  {(meta.data?.agents ?? []).map((agent) => (
-                    <SelectItem key={agent} value={agent}>{agent}</SelectItem>
-                  ))}
+                  <AgentSelectItems agents={meta.data?.agents ?? []} />
                 </SelectContent>
               </Select>
               {hasScopeFilter ? (

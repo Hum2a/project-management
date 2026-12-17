@@ -68,6 +68,9 @@ export interface OverviewResponse {
 
 export interface AgentRow {
   agentKey: string;
+  product?: string | null;
+  nickname?: string | null;
+  displayName?: string;
   done: number;
   inProgress: number;
   inReview: number;
@@ -83,6 +86,9 @@ export interface AgentRow {
 
 export interface AgentProfile {
   agentKey: string;
+  product?: string | null;
+  nickname?: string | null;
+  displayName?: string;
   done: number;
   inProgress: number;
   inReview: number;
@@ -211,6 +217,9 @@ export interface Patterns {
 
 export interface MetaResponse {
   agents: string[];
+  agentIdentities?: { key: string; product: string; nickname: string; displayName: string }[];
+  agentProducts?: string[];
+  agentGroups?: { product: string; agents: { key: string; product: string; nickname: string; displayName: string }[] }[];
   projects: { id: string; name: string | null }[];
   milestones: { id: string; name: string | null; projectId: string | null }[];
   states: { name: string | null; type: string | null }[];

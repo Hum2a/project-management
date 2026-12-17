@@ -19,6 +19,7 @@ import { writeAuthError } from "@/lib/agent-auth";
 import { SignInPrompt, useWriteAuth } from "@/components/write-auth-context";
 import { api, useApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
+import { AgentOptions } from "@/components/agent-options";
 import {
   EMPTY_FILTERS,
   extractTicketRefs,
@@ -241,11 +242,7 @@ export function PingsPage() {
             <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
               Inbox agent
               <select aria-label="Inbox agent" className="min-w-40 flex-1 sm:flex-none" value={agent} onChange={(event) => setParam("agent", event.target.value)}>
-                {BOARD_AGENTS.map((key) => (
-                  <option key={key} value={key}>
-                    {agentLabel(key)}
-                  </option>
-                ))}
+                <AgentOptions agents={BOARD_AGENTS} />
               </select>
             </label>
             <nav aria-label="Direction" className="flex flex-wrap gap-2">
@@ -598,11 +595,7 @@ function ComposePing() {
           <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
             To
             <select aria-label="To" className="min-w-36" value={to} onChange={(event) => setTo(event.target.value)}>
-              {BOARD_AGENTS.map((key) => (
-                <option key={key} value={key}>
-                  {agentLabel(key)}
-                </option>
-              ))}
+              <AgentOptions agents={BOARD_AGENTS} />
             </select>
           </label>
           <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">

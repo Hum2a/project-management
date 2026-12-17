@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { TICKET_AGENTS, TICKET_PRIORITIES, TICKET_STATUSES, writeAuthError } from "@/lib/agent-auth";
 import { agentLabel } from "@/lib/agents";
+import { AgentSelectItems } from "@/components/agent-options";
 import { ApiError, api } from "@/lib/api";
 import { useRefresh } from "@/lib/refresh";
 import { planPingPerson } from "@/lib/item-actions";
@@ -138,11 +139,7 @@ export function TicketQuickActions({ issue }: { issue: IssueDetail }) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {TICKET_AGENTS.map((key) => (
-                  <SelectItem key={key} value={key}>
-                    {agentLabel(key)}
-                  </SelectItem>
-                ))}
+                <AgentSelectItems agents={TICKET_AGENTS} />
               </SelectContent>
             </Select>
           </label>

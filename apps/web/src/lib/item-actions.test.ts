@@ -91,7 +91,7 @@ describe("replyRequest (PRJ-704)", () => {
 
   it("hints explain self-recording; controls always usable; qol templates match core", () => {
     expect(replyHint(ownLinked)).toContain("won't message yourself");
-    expect(replyHint({ identity: "humza", from: "dot", channel: "ping", pingId: "p1" })).toContain("dot");
+    expect(replyHint({ identity: "humza", from: "dot", channel: "ping", pingId: "p1" })).toContain("Dot (GPT)");
     expect(canDecide(ownLinked)).toBe(true);
     expect(QOL_TEMPLATES).toEqual(DECISION_TEMPLATES.map((t) => ({ ...t })));
   });

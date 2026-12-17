@@ -1,6 +1,10 @@
 import { draftColumn } from "./draft.ts";
 import {
+  AGENT_IDENTITIES,
+  agentIdentity,
   agentKeysMatching,
+  agentMatchesSearch,
+  groupAgentsByProduct,
   applyFieldset,
   briefCiState,
   bucketDurations,
@@ -254,7 +258,7 @@ export async function overview(sql: Sql, scope: ResolvedScope = resolveScope({})
   };
 }
 
-export async function agents(sql: Sql, scope: ResolvedScope = resolveScope({}), filter: ReadFilter = ALL) {
+export async function agents(sql: Sql, scope: ResolvedScope = resolveScope({}), filter: ReadFilter = ALL, identityFilter: { product?: string | null; q?: string | null } = {}) {
   const zone = scope.timeZone;
   const doneWindow = timeSql("completed_at", scope);
   const who = agentSql("agent_key", scope.agent);
@@ -293,9 +297,14 @@ export async function agents(sql: Sql, scope: ResolvedScope = resolveScope({}), 
     done: num(row.done),
     active: num(row.active),
   }));
-  return {
-    agents: rows.map((row) => ({
-      agentKey: canonicalAgentKey(String(row.agent_key)) ?? String(row.agent_key),
+  const allAgents = rows.map((row) => {
+    const agentKey = canonicalAgentKey(String(row.agent_key)) ?? String(row.agent_key);
+    const identity = agentIdentity(agentKey);
+    return {
+      agentKey,
+      product: identity?.product ?? null,
+      nickname: identity?.nickname ?? null,
+      displayName: identity?.displayName ?? agentKey,
       done: num(row.done),
       inProgress: num(row.in_progress),
       inReview: num(row.in_review),
@@ -307,7 +316,21 @@ export async function agents(sql: Sql, scope: ResolvedScope = resolveScope({}), 
       medianLeadMs: nullableNum(row.median_lead_ms),
       prsOpened: num(prByAgent.get(String(row.agent_key))?.opened),
       prsMerged: num(prByAgent.get(String(row.agent_key))?.merged),
+    };
+  });
+  const filteredAgents = allAgents.filter(
+    (agent) =>
+      (!identityFilter.product || agent.product === identityFilter.product) &&
+      (!identityFilter.q || agentMatchesSearch(agent.agentKey, identityFilter.q)),
+  );
+  return {
+    agents: filteredAgents,
+    groups: groupAgentsByProduct(filteredAgents, (agent) => agent.agentKey).map((group) => ({
+      product: group.product,
+      agents: group.agents,
     })),
+    products: [...new Set(allAgents.map((agent) => agent.product).filter(Boolean))].sort(),
+    filters: { product: identityFilter.product ?? null, q: identityFilter.q ?? null },
     bySource: sourceBreakdown,
   };
 }
@@ -381,8 +404,12 @@ export async function agentProfile(sql: Sql, agentKey: string, scope: ResolvedSc
     FROM attachments a JOIN issues i ON i.id = a.issue_id
     WHERE ${sql.unsafe(keySqlI)} = ${canonical} AND a.deleted_at IS NULL AND a.url ~* 'github\\.com/.+/pull/[0-9]+'
     ORDER BY a.created_at DESC NULLS LAST LIMIT 20`;
+  const profileIdentity = agentIdentity(canonical);
   return {
     agentKey: canonical,
+    product: profileIdentity?.product ?? null,
+    nickname: profileIdentity?.nickname ?? null,
+    displayName: profileIdentity?.displayName ?? canonical,
     done: num(summary.done),
     inProgress: num(summary.in_progress),
     inReview: num(summary.in_review),
@@ -1503,8 +1530,15 @@ export async function meta(sql: Sql, _filter: ReadFilter = ALL) {
     sql`SELECT id, kind, name FROM sources ORDER BY kind, name`,
     sql`SELECT id, COALESCE(name, key, id) AS label, COALESCE(source_kind, 'linear') AS source_kind FROM teams ORDER BY name`,
   ]);
+  const metaAgents = [...new Set(agentRows.map((row) => canonicalAgentKey(String(row.agent_key)) ?? String(row.agent_key)))].sort();
   return {
-    agents: [...new Set(agentRows.map((row) => canonicalAgentKey(String(row.agent_key)) ?? String(row.agent_key)))].sort(),
+    agents: metaAgents,
+    agentIdentities: metaAgents.map((key) => agentIdentity(key)).filter(Boolean),
+    agentProducts: [...new Set(metaAgents.map((key) => agentIdentity(key)?.product).filter(Boolean))].sort(),
+    agentGroups: groupAgentsByProduct(metaAgents, (key) => key).map((group) => ({
+      product: group.product,
+      agents: group.agents.map((key) => agentIdentity(key)).filter(Boolean),
+    })),
     projects: projectRows.map((row) => ({ id: String(row.id), name: text(row.name) })),
     milestones: milestoneRows.map((row) => ({ id: String(row.id), name: text(row.name), projectId: text(row.project_id) })),
     states: stateRows.map((row) => ({ name: text(row.state_name), type: text(row.state_type) })),
@@ -1529,8 +1563,9 @@ export async function search(sql: Sql, q: string) {
   const mode = classified.mode === "fulltext" && num(ready[0]?.ready) === 3 ? "fulltext" : "prefix";
   const term = likePattern(classified.text);
   const projectsFound = await sql`SELECT id, name FROM projects WHERE name ILIKE ${term} ESCAPE '\\' ORDER BY name LIMIT 5`;
+  const identityMatches = AGENT_IDENTITIES.filter((identity) => agentMatchesSearch(identity.key, classified.text)).map((identity) => identity.key);
   const agentsFound = await sql`SELECT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key, count(*)::int AS done FROM issues
-    WHERE agent_key IS NOT NULL AND agent_key ILIKE ${term} ESCAPE '\\'
+    WHERE agent_key IS NOT NULL AND (agent_key ILIKE ${term} ESCAPE '\\' OR ${sql.unsafe(canonicalAgentSql("agent_key"))} IN (${sql.unsafe(identityMatches.map((key) => `'${key}'`).join(", ") || "''")}))
     GROUP BY 1 ORDER BY done DESC LIMIT 5`;
   const issues = mode === "fulltext"
     ? await sql`SELECT id, identifier, display_id, title, agent_key,
@@ -1577,10 +1612,17 @@ export async function search(sql: Sql, q: string) {
       snippet: text(row.snippet),
     })),
     projects: projectsFound.map((row) => ({ id: String(row.id), name: text(row.name) })),
-    agents: agentsFound.map((row) => ({
-      agentKey: canonicalAgentKey(text(row.agent_key)),
-      done: num(row.done),
-    })),
+    agents: agentsFound.map((row) => {
+      const agentKey = canonicalAgentKey(text(row.agent_key));
+      const identity = agentIdentity(agentKey);
+      return {
+        agentKey,
+        product: identity?.product ?? null,
+        nickname: identity?.nickname ?? null,
+        displayName: identity?.displayName ?? agentKey,
+        done: num(row.done),
+      };
+    }),
     comments: commentsFound.map((row) => ({
       id: String(row.id),
       body: text(row.body),

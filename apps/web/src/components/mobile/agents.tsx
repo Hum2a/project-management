@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { AgentMark } from "@/components/agent-mark";
 import { MobileFrame } from "@/components/mobile-frame";
-import { agentLabel } from "@/lib/agents";
+import { agentLabel, groupAgentsByProduct } from "@/lib/agents";
 import { delta, formatDuration } from "@/lib/format";
 import type { AgentRow } from "@/lib/types";
 
@@ -11,7 +11,11 @@ export function MobileAgents({ agents, top }: { agents: AgentRow[]; top?: ReactN
     <MobileFrame title="Agents" description="Attributed from the agent label group.">
       {top ? <div className="mb-3">{top}</div> : null}
       <div className="flex flex-col gap-3">
-        {agents.map((agent) => (
+        {groupAgentsByProduct(agents, (agent) => agent.agentKey).flatMap((group) => [
+          <h2 key={`product-${group.product}`} className="pt-2 text-xs font-semibold tracking-wide uppercase text-muted-foreground">
+            {group.product}
+          </h2>,
+          ...group.agents.map((agent) => (
           <Link
             key={agent.agentKey}
             to={`/agents/${encodeURIComponent(agent.agentKey)}`}
@@ -28,7 +32,8 @@ export function MobileAgents({ agents, top }: { agents: AgentRow[]; top?: ReactN
               <Metric label="Cycle" value={formatDuration(agent.medianCycleMs)} />
             </span>
           </Link>
-        ))}
+          )),
+        ])}
       </div>
     </MobileFrame>
   );

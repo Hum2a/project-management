@@ -1,4 +1,4 @@
-import { canonicalAgentKey } from "./agents.ts";
+import { agentIdentity, canonicalAgentKey, groupAgentsByProduct } from "./agents.ts";
 
 /**
  * Open blocked work, grouped for an orchestrator.
@@ -40,6 +40,10 @@ export interface BlockingTicket {
 
 export interface AgentBlockerGroup {
   agent: string | null;
+  /** Product/nickname identity (PRJ-707); null product/nickname when unassigned. */
+  product: string | null;
+  nickname: string | null;
+  displayName: string;
   blocked: number;
   blocking: number;
   blockedTickets: BlockedTicket[];
@@ -98,6 +102,8 @@ export interface BlockersReport {
   filters: { agent: string | null; project: string | null };
   totals: { blocked: number; blocking: number };
   agents: AgentBlockerGroup[];
+  /** Same agent groups bucketed by product, then nickname. */
+  productGroups: { product: string; agents: string[]; blocked: number; blocking: number }[];
   unassigned: AgentBlockerGroup;
   projects: ProjectBlockerCount[];
   paths: BlockerPaths;
@@ -168,7 +174,17 @@ function partyOf(issue: BlockerIssueInput): BlockerParty {
 }
 
 function emptyGroup(agent: string | null): AgentBlockerGroup {
-  return { agent, blocked: 0, blocking: 0, blockedTickets: [], blockingTickets: [] };
+  const identity = agentIdentity(agent);
+  return {
+    agent,
+    product: identity?.product ?? null,
+    nickname: identity?.nickname ?? null,
+    displayName: identity?.displayName ?? "Unassigned",
+    blocked: 0,
+    blocking: 0,
+    blockedTickets: [],
+    blockingTickets: [],
+  };
 }
 
 const PATH_CAP = 16;
@@ -455,6 +471,12 @@ export function buildBlockersReport(input: {
       blocking: agents.reduce((sum, group) => sum + group.blocking, 0) + unassignedOut.blocking,
     },
     agents,
+    productGroups: groupAgentsByProduct(agents, (group) => group.agent).map((group) => ({
+      product: group.product,
+      agents: group.agents.map((entry) => entry.agent ?? "unassigned"),
+      blocked: group.agents.reduce((sum, entry) => sum + entry.blocked, 0),
+      blocking: group.agents.reduce((sum, entry) => sum + entry.blocking, 0),
+    })),
     unassigned: unassignedOut,
     projects: [...projects.values()].sort(
       (a, b) => b.blocked - a.blocked || b.blocking - a.blocking || (a.name ?? "\uffff").localeCompare(b.name ?? "\uffff"),

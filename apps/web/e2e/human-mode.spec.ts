@@ -26,7 +26,7 @@ test("desktop: unified sign-in, quick actions and review queue (PRJ-620/621/624)
   await page.getByRole("button", { name: /Read-only/ }).first().click();
   await page.getByLabel("Board or GitHub token").fill("fixture-token");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Acting as muse/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Acting as Turtwig \(Muse\)/ })).toBeVisible();
 
   await page.goto("/pulls?bucket=ready");
   await expect(page.getByTestId("pull-buckets")).toContainText("Ready (1)");
@@ -104,7 +104,7 @@ test("overseer nav defaults, Fun group, breadcrumbs, recent pages, and shortcuts
   await page.goto("/agents/agent%3Aquill");
   const agentBreadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
   await expect(agentBreadcrumb.getByRole("link", { name: "Agents" })).toBeVisible();
-  await expect(agentBreadcrumb).toContainText("quill");
+  await expect(agentBreadcrumb).toContainText("Quill");
   await expectNoOverflow(page);
 
   // Recent section surfaces non-pinned detail visits in sidebar and Command Palette.

@@ -1,3 +1,4 @@
+import { AgentSelectItems } from "@/components/agent-options";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { PlusIcon } from "lucide-react";
@@ -148,11 +149,7 @@ export function QuickAddTicket({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {TICKET_AGENTS.map((key) => (
-                    <SelectItem key={key} value={key}>
-                      {key}
-                    </SelectItem>
-                  ))}
+                  <AgentSelectItems agents={TICKET_AGENTS} />
                 </SelectContent>
               </Select>
             </div>

@@ -5,6 +5,11 @@ import { sourceRecord } from "./source-record.ts";
 import { Hono, type Context } from "hono";
 import {
   AGENT_ALIASES,
+  AGENT_IDENTITIES,
+  AGENT_PRODUCTS,
+  agentIdentity,
+  agentIdentityGroups,
+  normalizeAgentProduct,
   API_ENDPOINTS,
   APP_VERSION,
   BOARD_AGENTS,
@@ -344,10 +349,31 @@ app.get("/api/agent-keys", (c) =>
   c.json({
     agents: [...BOARD_AGENTS],
     aliases: AGENT_ALIASES,
+    identities: AGENT_IDENTITIES.filter((identity) => (BOARD_AGENTS as readonly string[]).includes(identity.key)),
+    products: [...AGENT_PRODUCTS],
+    groups: agentIdentityGroups().map((group) => ({
+      product: group.product,
+      agents: group.agents.filter((identity) => (BOARD_AGENTS as readonly string[]).includes(identity.key)),
+    })).filter((group) => group.agents.length > 0),
     maintainers: ["humza", "muse", "grok"],
-    note: "Maintainers (humza/muse/grok) may hard-purge tickets and archive Done Linear issues; every other write is open to any agent.",
+    note: "Maintainers (humza/muse/grok) may hard-purge tickets and archive Done Linear issues; every other write is open to any agent. Keys are stable; product/nickname/displayName are the grouping/display layer (PRJ-707).",
   }),
 );
+app.get("/api/agent-identities", (c) => {
+  const productRaw = c.req.query("product");
+  const product = productRaw ? normalizeAgentProduct(productRaw) : null;
+  if (productRaw && !product) {
+    return c.json({ error: `unknown product "${productRaw}" (valid: ${AGENT_PRODUCTS.join(", ")})` }, 400);
+  }
+  const q = c.req.query("q")?.trim() || null;
+  const groups = agentIdentityGroups(product, q);
+  return c.json({
+    identities: groups.flatMap((group) => group.agents),
+    products: [...AGENT_PRODUCTS],
+    groups,
+    filters: { product, q },
+  });
+});
 app.get("/api/whoami", async (c) => {
   const presented = bearerToken(c.req.header("authorization") ?? null);
   if (!presented) {
@@ -355,6 +381,7 @@ app.get("/api/whoami", async (c) => {
       authenticated: false,
       agent: null,
       agents: [...BOARD_AGENTS],
+      identities: AGENT_IDENTITIES.filter((identity) => (BOARD_AGENTS as readonly string[]).includes(identity.key)),
       hint: "Send Authorization: Bearer <board token>, or a GitHub token plus X-Agent: <key>.",
     });
   }
@@ -362,7 +389,7 @@ app.get("/api/whoami", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const auth = await resolveAgentAuth(getSql(c.env.DATABASE_URL), c.req.raw);
   if (!auth.ok) return c.json({ authenticated: false, error: auth.error }, auth.status);
-  return c.json({ authenticated: true, agent: auth.value.agent, login: auth.value.login, via: auth.value.via });
+  return c.json({ authenticated: true, agent: auth.value.agent, identity: agentIdentity(auth.value.agent), login: auth.value.login, via: auth.value.via });
 });
 app.get("/llms.txt", () => new Response(LLMS_TXT, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300" } }));
 app.get("/api/agent-guide", () => new Response(AGENT_GUIDE_MD, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300" } }));
@@ -400,7 +427,15 @@ app.get("/api/history", async (c) => {
     return c.json({ error: publicError(error) }, 500);
   }
 });
-app.get("/api/agents", (c) => withDb(c, (sql) => agents(sql, readScope(c), filterOf(c))));
+app.get("/api/agents", (c) => {
+  const productRaw = c.req.query("product");
+  const product = productRaw ? normalizeAgentProduct(productRaw) : null;
+  if (productRaw && !product) {
+    return c.json({ error: `unknown product "${productRaw}" (valid: ${AGENT_PRODUCTS.join(", ")})` }, 400);
+  }
+  const q = c.req.query("q")?.trim() || null;
+  return withDb(c, (sql) => agents(sql, readScope(c), filterOf(c), { product, q }));
+});
 app.get("/api/agents/:key", (c) => withDb(c, (sql) => agentProfile(sql, c.req.param("key"), readScope(c), filterOf(c))));
 const agentKeyOf = (c: { req: { param: (name: string) => string } }) => boardAgentKey(c.req.param("key"));
 const withAgent = (

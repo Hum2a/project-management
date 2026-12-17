@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useWriteAuth } from "@/components/write-auth-context";
 import { TICKET_AGENTS } from "@/lib/agent-auth";
 import { agentLabel } from "@/lib/agents";
+import { AgentOptions } from "@/components/agent-options";
 import { api } from "@/lib/api";
 import { assignRequest, replyHint, replyRequest, type DecisionItemInput } from "@/lib/item-actions";
 import {
@@ -334,11 +335,7 @@ export function ItemActions(props: ItemActionsProps) {
         </Button>
         <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
           <select aria-label="Assign to" value={assignTo} onChange={(event) => setAssignTo(event.target.value)}>
-            {TICKET_AGENTS.map((agent) => (
-              <option key={agent} value={agent}>
-                {agentLabel(agent)}
-              </option>
-            ))}
+            <AgentOptions agents={TICKET_AGENTS} />
           </select>
         </label>
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act(assign, false)}>
