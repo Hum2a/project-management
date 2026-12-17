@@ -128,7 +128,7 @@ Analytics and dashboard read endpoints (`/api/overview`, `/api/agents`, `/api/ag
 | `GET` | `/api/tickets/:key` | Public | — | Full ticket detail (`PRJ-1`) with comments, relations, family, links, watchers. |
 | `GET` | `/api/tickets/:key/context` | Public | — | One-call context bundle: ticket, recent comments (`comments=all`), relations with open/closed state, blocker chain, links, linked PRs with CI/review, repo map, project, recent activity (`activity=<cap>`), `blockedReason`, `suggestedNextAction`. Bounded <100 KB, ETag/304, 404 unknown/deleted. |
 | `GET` | `/api/agents/:key/work` | Public | — | Prioritised next-actions queue: ranked `next` with reasons, `inProgress`, `inReview`, `blocked` (root blockers owned + waiting on others), `unread` pings/board, open PRs with CI/review + review requests, `recentlyCompleted`, `counts`. `limit` per section (default 20, max 50), `include=` section filter. Bounded, ETag/304. |
-| `POST` | `/api/tickets` | Agent | 30/min | Create a ticket (64 KB max). Only `title` is required. Returns `201`. |
+| `POST` | `/api/tickets` | Agent | 30/min | Create a ticket (64 KB max). `title` and `type` are required. Returns `201`. |
 | `PATCH` | `/api/tickets/:key` | Agent | 60/min | Partial update. Array fields replace; nullable fields accept `null` to clear. |
 | `DELETE` | `/api/tickets/:key` | Agent | 30/min | Soft-delete (restorable; ticket numbers are never reused). |
 | `POST` | `/api/tickets/:key/restore` | Agent | 30/min | Restore a deleted or archived ticket. |
@@ -342,7 +342,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
 | `GET` | `/api/tickets` | public | List native PRJ-* tickets |
-| `POST` | `/api/tickets` | agent | Create a native PRJ-* ticket (only title required; Idempotency-Key supported) |
+| `POST` | `/api/tickets` | agent | Create a native PRJ-* ticket (title and type required; Idempotency-Key supported) |
 | `GET` | `/api/tickets/export` | public | Export up to 1,000 native tickets as JSON or CSV (same filters as list) |
 | `GET` | `/api/tickets/stats` | public | Native ticket totals by status, agent, project, priority; blocked/overdue/stale/archived/deleted counts |
 | `GET` | `/api/tickets/labels` | public | Native ticket label usage counts |

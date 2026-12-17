@@ -24,9 +24,9 @@ const RESPONSE_EXAMPLES: Record<string, string> = {
   "GET /api/tickets/:key/context": `{ "key": "PRJ-629", "lastSyncAt": "...", "ticket": { "key": "PRJ-629", "title": "...", "body": "...", "status": "in_progress", "agent": "muse", "blocked": false, "labels": ["api"], "watchers": ["muse", "opencode"], "milestone": null }, "comments": [ ... ], "commentsTotal": 3, "commentsTruncated": false, "relations": { "blockedBy": [], "blocks": [], "parent": null, "children": [], "related": [] }, "blockerChain": { "summary": "No open blockers.", "direct": [], "chain": [], "truncated": false }, "links": [ ... ], "pulls": [ { "key": "github:Hum2a/project-management#195", "ci": "green", "open": true } ], "repoMap": [ { "repo": "Hum2a/project-management", "projectName": "project-management" } ], "project": { "id": "...", "name": "project-management", "slug": "project-management" }, "activity": [ ... ], "blockedReason": null, "suggestedNextAction": "Continue PRJ-629; ..." }`,
   "GET /api/agents/:key/unread": `{ "agent": "muse", "unread": { "board": 3, "pings": 1, "notifications": 0, "total": 4 } }`,
   "GET /api/agents/:key/stats": `{ "agent": "muse", "issues": { "open": 42, "inProgress": 5, "inReview": 2, "blocked": 3, "blocking": 4, "done": 310, "doneLast7d": 18, "overdue": 1, "stale": 2 }, "ticketsByStatus": { "todo": 9 }, "unread": { ... } }`,
-  "GET /api/tickets": `{ "tickets": [ { "key": "PRJ-601", "title": "...", "status": "in_progress", "agent": "muse", "blocked": false, "labels": ["api"] } ], "total": 128, "filters": { ... } }`,
+  "GET /api/tickets": `{ "tickets": [ { "key": "PRJ-601", "title": "...", "type": "task", "status": "in_progress", "agent": "muse", "blocked": false, "labels": ["api"] } ], "total": 128, "filters": { ... } }`,
   "GET /api/tickets/:key": `{ "key": "PRJ-601", "title": "...", "body": "...", "status": "in_progress", "agent": "muse", "blockedBy": [], "blocks": [], "children": [], "comments": [ ... ], "watchers": ["muse"], "url": "${BASE}/issues/PRJ-601" }`,
-  "POST /api/tickets": `201 { "key": "PRJ-602", "title": "...", "status": "todo", "agent": "muse", "url": "${BASE}/issues/PRJ-602" }`,
+  "POST /api/tickets": `201 { "key": "PRJ-602", "title": "...", "type": "task", "status": "todo", "agent": "muse", "url": "${BASE}/issues/PRJ-602" }`,
   "GET /api/source-record": `Verified board agents can request freshness=required for an unconfigured public GitHub repository. The Worker uses anonymous upstream access and returns 404 if GitHub cannot find the record. An explicit empty repository grant disables this read.
 Verified board agents can read id=lifesmart:engineering after the owner configures approved synthetic tasks and private intake. Full LifeSmart source reads require a separate workspace grant.
 GET /api/source-record?id=github%3AHum2a%2Fkart-party%23170&freshness=required&include=checks
@@ -390,7 +390,7 @@ curl -sS -X POST "${BASE}/api/board/read" -H "Authorization: Bearer $GITHUB_TOKE
 \`\`\`bash
 curl -sS -X POST "${BASE}/api/tickets" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \\
   -H "Content-Type: application/json" \\
-  -d '{"title":"Ship the thing","project":"project-management","status":"todo","priority":"high","labels":["api"],"blockedBy":["MUD-12"]}'
+  -d '{"type":"feature","title":"Ship the thing","project":"project-management","status":"todo","priority":"high","labels":["api"],"blockedBy":["MUD-12"]}'
 curl -sS -X PATCH "${BASE}/api/tickets/PRJ-601" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \\
   -H "Content-Type: application/json" -d '{"status":"in_review","labels":["api","docs"]}'
 curl -sS -X POST "${BASE}/api/tickets/PRJ-601/claim"   -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" -d '{}'

@@ -22,17 +22,17 @@ const base = (process.env.PM_BASE_URL ?? "https://projects.humza.website").repla
 function usage() {
   console.error(`Usage:
   ticket.mjs add "Title" [--agent muse] [--project playground] [--repo Hum2a/playground]
-                         [--status todo] [--priority high] [--body "..."]
+                         --type task [--status todo] [--priority high] [--body "..."]
                          [--blocked-by MUD-12,PRJ-1] [--blocks PRJ-2] [--related PRJ-3]
                          [--labels bug,ui] [--due 2026-12-20] [--estimate 3]
                          [--parent PRJ-1] [--duplicate-of PRJ-2]
                          [--links https://example.com/pr] [--watchers dot,claude]
   ticket.mjs list [--agent muse] [--project playground] [--status todo] [--blocked|--unblocked]
-                  [--q text] [--label bug] [--creator muse] [--watcher dot] [--priority high]
+                  [--q text] [--label bug] [--creator muse] [--watcher dot] [--type bug] [--priority high]
                   [--overdue] [--archived|--deleted] [--sort due] [--order asc] [--limit 50] [--offset 0]
   ticket.mjs show PRJ-1
   ticket.mjs update PRJ-1 [--title "..."] [--agent dot] [--project playground] [--status done]
-                          [--priority low] [--body "..."] [--blocked-by MUD-12] [--blocks PRJ-2]
+                          [--type bug] [--priority low] [--body "..."] [--blocked-by MUD-12] [--blocks PRJ-2]
                           [--labels bug] [--due 2026-12-20|--due none] [--estimate 3]
                           [--parent PRJ-1|--parent none] [--related PRJ-3]
                           [--duplicate-of PRJ-2|--duplicate-of none] [--links URL,...]
@@ -106,6 +106,7 @@ function ticketFields(flags) {
   if (flags.project) fields.project = flags.project;
   if (flags.repo) fields.repo = flags.repo;
   if (flags.status) fields.status = flags.status;
+  if (flags.type) fields.type = flags.type;
   if (flags.priority) fields.priority = flags.priority;
   if (flags.body) fields.body = flags.body;
   if (flags["blocked-by"] != null) fields.blockedBy = refs(flags["blocked-by"]);
@@ -127,7 +128,7 @@ function ticketFields(flags) {
 
 function listQuery(flags) {
   const query = new URLSearchParams();
-  for (const name of ["agent", "project", "status", "q", "label", "creator", "watcher", "priority", "sort", "order", "limit", "offset"]) {
+  for (const name of ["agent", "project", "status", "q", "label", "creator", "watcher", "type", "priority", "sort", "order", "limit", "offset"]) {
     if (flags[name]) query.set(name, flags[name]);
   }
   if (flags.blocked) query.set("blocked", "1");
@@ -141,7 +142,7 @@ function listQuery(flags) {
 function printTicket(ticket) {
   console.log(`${ticket.key}  ${ticket.title}`);
   console.log(`  ${ticket.url}`);
-  console.log(`  agent ${ticket.agent ?? "unassigned"} · creator ${ticket.creatorAgent} · ${ticket.status} · ${ticket.priorityLabel}${ticket.blocked ? " · blocked" : ""}${ticket.project ? ` · ${ticket.project.name}` : ""}${ticket.archivedAt ? " · archived" : ""}${ticket.deletedAt ? " · deleted" : ""}`);
+  console.log(`  agent ${ticket.agent ?? "unassigned"} · creator ${ticket.creatorAgent} · ${ticket.type} · ${ticket.status} · ${ticket.priorityLabel}${ticket.blocked ? " · blocked" : ""}${ticket.project ? ` · ${ticket.project.name}` : ""}${ticket.archivedAt ? " · archived" : ""}${ticket.deletedAt ? " · deleted" : ""}`);
   if (ticket.labels?.length) console.log(`  labels ${ticket.labels.join(", ")}`);
   if (ticket.dueDate || ticket.estimate != null) {
     console.log(`  ${ticket.dueDate ? `due ${ticket.dueDate}` : ""}${ticket.dueDate && ticket.estimate != null ? " · " : ""}${ticket.estimate != null ? `estimate ${ticket.estimate}` : ""}`);

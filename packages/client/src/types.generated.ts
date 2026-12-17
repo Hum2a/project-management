@@ -202,6 +202,9 @@ export type Whoami = {
   via?: string | null;
 };
 
+/** Stable ticket type identifier */
+export type TicketType = "task" | "subtask" | "feature" | "enhancement" | "bug" | "user-story" | "epic" | "initiative" | "follow-up" | "milestone" | "deliverable" | "change-request" | "dependency" | "blocker" | "risk" | "decision" | "estimate" | "release-planning" | "backlog-refinement" | "spike" | "investigation" | "research" | "feasibility-study" | "proof-of-concept" | "prototype" | "experiment" | "a-b-test" | "user-interview" | "usability-study" | "customer-feedback" | "feature-request" | "requirements" | "acceptance-criteria" | "product-specification" | "competitive-analysis" | "ux-design" | "ui-design" | "wireframe" | "interaction-design" | "design-review" | "design-system" | "component" | "visual-polish" | "animation" | "responsive-layout" | "accessibility" | "accessibility-audit" | "content-design" | "localization" | "internationalization" | "theming" | "regression" | "hotfix" | "crash" | "data-loss" | "data-corruption" | "race-condition" | "memory-leak" | "compatibility-issue" | "visual-defect" | "intermittent-failure" | "build-failure" | "reproduction" | "triage" | "root-cause-analysis" | "known-issue" | "architecture" | "technical-design" | "design-proposal" | "architecture-decision" | "refactor" | "technical-debt" | "code-cleanup" | "code-review" | "pair-programming" | "dependency-upgrade" | "framework-upgrade" | "deprecation" | "removal" | "migration" | "modernization" | "developer-experience" | "tooling" | "automation" | "frontend" | "backend" | "full-stack" | "mobile" | "desktop" | "embedded-software" | "firmware" | "game-development" | "rendering" | "hardware-integration" | "offline-support" | "state-management" | "background-job" | "scheduling" | "notifications" | "search" | "file-handling" | "payments" | "billing" | "api" | "api-contract" | "endpoint" | "webhook" | "integration" | "third-party-service" | "sdk" | "cli" | "library" | "plugin" | "protocol" | "message-queue" | "event-streaming" | "service-integration" | "versioning" | "backward-compatibility" | "database" | "schema-change" | "data-migration" | "backfill" | "data-repair" | "data-validation" | "data-quality" | "data-model" | "etl" | "data-pipeline" | "reporting" | "analytics" | "dashboard" | "instrumentation" | "data-retention" | "data-export" | "data-import" | "indexing" | "query-optimization" | "dataset" | "data-labeling" | "model-training" | "fine-tuning" | "model-evaluation" | "inference" | "prompt-engineering" | "agent-workflow" | "retrieval" | "embeddings" | "ai-safety" | "model-deployment" | "model-monitoring" | "test-plan" | "test-case" | "unit-test" | "integration-test" | "end-to-end-test" | "regression-test" | "smoke-test" | "acceptance-test" | "exploratory-testing" | "manual-qa" | "test-automation" | "test-coverage" | "flaky-test" | "test-fixture" | "test-environment" | "contract-test" | "visual-test" | "load-test" | "stress-test" | "security-test" | "chaos-test" | "qa-sign-off" | "vulnerability" | "security-patch" | "security-review" | "threat-modeling" | "penetration-test" | "authentication" | "authorization" | "permissions" | "secrets-rotation" | "certificate-management" | "encryption" | "privacy" | "privacy-review" | "compliance" | "audit" | "hardening" | "abuse-prevention" | "supply-chain-security" | "infrastructure" | "cloud" | "networking" | "dns" | "container" | "orchestration" | "infrastructure-as-code" | "environment" | "configuration" | "provisioning" | "storage" | "scaling" | "capacity-planning" | "cost-optimization" | "platform-engineering" | "build-tooling" | "ci-cd" | "continuous-integration" | "continuous-delivery" | "release" | "deployment" | "rollback" | "rollout" | "feature-flag" | "package-publishing" | "app-store-submission" | "release-notes" | "changelog" | "version-bump" | "release-candidate" | "upgrade" | "installation" | "distribution" | "launch-checklist" | "incident" | "outage" | "incident-response" | "postmortem" | "corrective-action" | "on-call" | "monitoring" | "alerting" | "observability" | "logging" | "tracing" | "metrics" | "service-level-objective" | "backup" | "restore" | "disaster-recovery" | "maintenance-window" | "operational-readiness" | "runbook" | "performance-optimization" | "performance-regression" | "benchmark" | "profiling" | "latency" | "throughput" | "caching" | "memory-optimization" | "bundle-size" | "startup-time" | "battery-usage" | "resource-usage" | "documentation" | "api-documentation" | "technical-writing" | "tutorial" | "example" | "knowledge-base" | "support-request" | "customer-issue" | "question" | "onboarding" | "training" | "knowledge-transfer" | "demo" | "internal-process" | "retrospective-action" | "coordination" | "vendor-request" | "access-request" | "approval";
+
 export type TicketStatus = "backlog" | "todo" | "in_progress" | "in_review" | "done" | "cancelled";
 
 export type TicketProject = {
@@ -297,6 +300,7 @@ export type AttachmentUpload = {
 };
 
 export type Ticket = {
+  type: TicketType;
   /** PRJ-<number> */
   key: string;
   number: number;
@@ -459,6 +463,7 @@ export type TicketSummaryRow = {
   title: string | null;
   agent?: string | null;
   status: string;
+  type?: TicketType;
   priority?: number;
   blocked?: boolean;
   dueDate?: string | null;
@@ -501,6 +506,10 @@ export type TicketStats = {
     key: string | null;
     count: number;
   }>;
+  byType: Array<{
+    key: string | null;
+    count: number;
+  }>;
   byPriority: Array<{
     key: string | null;
     count: number;
@@ -515,6 +524,7 @@ export type TicketLabels = {
 };
 
 export type Issue = {
+  type: TicketType;
   id: string;
   identifier: string | null;
   displayId: string | null;
@@ -1862,8 +1872,9 @@ export type AskResult = {
   queryId?: string | null;
 };
 
-/** Only `title` is required. The creator is always the token's agent; the assignee defaults to it. */
+/** `title` and `type` are required. The creator is always the token's agent; the assignee defaults to it. */
 export type TicketCreate = {
+  type: TicketType;
   /** Required, 1-200 chars */
   title: string;
   /** Markdown, up to 20,000 chars */
@@ -1899,6 +1910,7 @@ export type TicketCreate = {
 
 /** Partial update. Array fields replace (`[]` clears); nullable fields accept `null` to clear. Optimistic concurrency: send `If-Match: "<updatedAt>"` or `expectedUpdatedAt`; a stale precondition is 409 with the current ticket — re-read and retry. */
 export type TicketPatch = {
+  type?: TicketType;
   title?: string;
   body?: string;
   /** Null unassigns */
@@ -1991,6 +2003,7 @@ export type PingAssign = {
 };
 
 export type ConvertCreate = {
+  type?: TicketType;
   title?: string;
   body?: string;
   /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
@@ -2087,6 +2100,7 @@ export interface SchemaMap {
   AgentIdentities: AgentIdentities;
   AgentKeys: AgentKeys;
   Whoami: Whoami;
+  TicketType: TicketType;
   TicketStatus: TicketStatus;
   TicketProject: TicketProject;
   TicketRef: TicketRef;

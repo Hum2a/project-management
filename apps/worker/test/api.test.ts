@@ -871,7 +871,7 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       );
 
       const created = await write("/api/tickets", museToken, "POST", {
-        title: "test-tickets: blocked thing",
+        type: "bug", title: "test-tickets: blocked thing",
         body: "Markdown **body**",
         agent: "dot",
         project: "test-overflow-project",
@@ -884,12 +884,12 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
         project: { name: string }; blockedBy: { key: string }[]; priorityLabel: string; status: string;
       };
       expect(ticket.key).toMatch(/^PRJ-\d+$/);
-      expect(ticket).toMatchObject({ agent: "dot", creatorAgent: "muse", blocked: true, boardPosted: true, priorityLabel: "High", status: "todo" });
+      expect(ticket).toMatchObject({ type: "bug", agent: "dot", creatorAgent: "muse", blocked: true, boardPosted: true, priorityLabel: "High", status: "todo" });
       expect(ticket.project.name).toBe("test-overflow-project");
       expect(ticket.blockedBy.map((ref) => ref.key).sort()).toEqual(["github:Hum2a/playground#12", "linear:LAB-2"]);
 
       const spaced = await write("/api/tickets", museToken, "POST", {
-        title: "test-tickets: spaced project name",
+        type: "bug", title: "test-tickets: spaced project name",
         project: "Test Overflow Project",
       }, "198.51.100.70");
       expect(spaced.status).toBe(201);
@@ -919,12 +919,17 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
 
       const detail = await call(`/api/issues/${ticket.key}`);
       const detailBody = await detail.json() as { native: { key: string; creatorAgent: string }; relations: { role: string }[] };
+      expect(detailBody).toMatchObject({ type: "bug" });
       expect(detailBody.native).toMatchObject({ key: ticket.key, creatorAgent: "muse" });
+      const filtered = await call("/api/agents/dot/tickets?type=bug&project=test-overflow-project");
+      expect(await filtered.json()).toMatchObject({ tickets: expect.arrayContaining([expect.objectContaining({ key: ticket.key, type: "bug" })]) });
+      const excluded = await call("/api/tickets?type=feature&project=test-overflow-project");
+      expect(await excluded.json()).toMatchObject({ total: 0 });
       expect(detailBody.relations.filter((row) => row.role === "blocked-by")).toHaveLength(2);
 
-      const patched = await write(`/api/tickets/${ticket.key}`, grokToken, "PATCH", { status: "in progress" }, "198.51.100.61");
+      const patched = await write(`/api/tickets/${ticket.key}`, grokToken, "PATCH", { type: "regression", status: "in progress" }, "198.51.100.61");
       expect(patched.status).toBe(200);
-      expect(await patched.json()).toMatchObject({ status: "in_progress" });
+      expect(await patched.json()).toMatchObject({ type: "regression", status: "in_progress" });
 
       const creatorChange = await write(`/api/tickets/${ticket.key}`, grokToken, "PATCH", { creatorAgent: "grok" }, "198.51.100.62");
       expect(creatorChange.status).toBe(403);
@@ -1022,10 +1027,10 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       ]);
 
       const parent = await (await write("/api/tickets", museToken, "POST", {
-        title: "test-essentials: parent epic", labels: ["epic"],
+        type: "epic", title: "test-essentials: parent epic", labels: ["epic"],
       })).json() as { key: string };
       const created = await write("/api/tickets", museToken, "POST", {
-        title: "test-essentials: child thing",
+        type: "subtask", title: "test-essentials: child thing",
         agent: "dot",
         labels: ["bug", "ui"],
         dueDate: "2020-01-01",
@@ -1122,7 +1127,7 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       expect(relabelled.labels).toContain("bulk-added");
       expect(relabelled.labels).not.toContain("triaged");
       const imported = await (await write("/api/tickets/import", museToken, "POST", {
-        tickets: [{ title: "test-essentials: imported one" }, { title: "" }],
+        tickets: [{ type: "task", title: "test-essentials: imported one" }, { title: "" }],
       })).json() as { created: string[]; failed: { index: number }[] };
       expect(imported.created).toHaveLength(1);
       expect(imported.failed).toEqual([{ index: 1, error: expect.any(String) }]);
@@ -1130,6 +1135,7 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       expect(csv.status).toBe(200);
       const csvBody = await csv.text();
       expect(csvBody).toContain("key,title,status");
+      expect(csvBody.split("\n")[0]).toMatch(/,type$/);
       expect(csvBody).toContain(ticket.key);
 
       // Archive hides from the default list; delete hides everywhere; restore brings it back.

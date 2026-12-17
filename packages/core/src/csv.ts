@@ -12,6 +12,7 @@ export interface IssueCsvRow {
   completed: string;
   archived: string;
   url: string;
+  type: string;
 }
 
 export const ISSUE_CSV_HEADER = [
@@ -28,6 +29,7 @@ export const ISSUE_CSV_HEADER = [
   "completed",
   "archived",
   "URL",
+  "type",
 ] as const;
 
 export function csvCell(value: unknown): string {
@@ -55,6 +57,7 @@ export function issuesToCsv(rows: readonly IssueCsvRow[]): string {
         row.completed,
         row.archived,
         row.url,
+        row.type,
       ].map((cell) => csvCell(cell)).join(","),
     ),
   ];

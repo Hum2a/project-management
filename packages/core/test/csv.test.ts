@@ -13,6 +13,7 @@ describe("csv", () => {
     const row: IssueCsvRow = {
       identifier: "MUD-1",
       title: "Retry, please",
+      type: "task",
       state: "In Progress",
       agent: "muse",
       project: "Herald",
@@ -26,7 +27,7 @@ describe("csv", () => {
       url: "https://linear.app/example",
     };
     const csv = issuesToCsv([row]);
-    expect(csv.split("\n")[0]).toBe("identifier,title,state,agent,project,milestone,priority,estimate,created,picked up,completed,archived,URL");
+    expect(csv.split("\n")[0]).toBe("identifier,title,state,agent,project,milestone,priority,estimate,created,picked up,completed,archived,URL,type");
     expect(csv).toContain('"Retry, please"');
     expect(csv).toContain("MUD-1");
   });

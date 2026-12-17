@@ -626,3 +626,5 @@ export {
 export type { AttachmentValidation, TicketAttachmentJson } from "./attachments.ts";
 export { ACCOUNT_COOKIE, INVITE_DAYS, MAGIC_LINK_SECONDS, MAGIC_TOKEN, SESSION_COOKIE_PREFIX, SESSION_SECONDS, accountName, magicLinkUrl, normalEmail, parseMagicFragment, safeNext, signInMethods } from "./signin.ts";
 export type { AccountRole, AccountSummary, MeResponse, SignInMethods } from "./signin.ts";
+
+export { DEFAULT_TICKET_TYPE, TICKET_TYPES, TICKET_TYPE_GROUPS, isTicketType, ticketTypeLabel, type TicketType } from "./ticket-types.ts";

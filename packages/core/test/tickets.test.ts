@@ -18,8 +18,8 @@ import {
 } from "../src/tickets.ts";
 
 describe("ticket create validation", () => {
-  it("needs only a title and defaults the agent to the token agent", () => {
-    const parsed = parseTicketCreate({ title: "Ship it" }, "muse");
+  it("requires a title and type and defaults the agent to the token agent", () => {
+    const parsed = parseTicketCreate({ type: "task", title: "Ship it" }, "muse");
     expect(parsed).toMatchObject({
       ok: true,
       value: { title: "Ship it", agent: "muse", creatorAgent: "muse", status: "todo", priority: 0 },
@@ -28,7 +28,7 @@ describe("ticket create validation", () => {
 
   it("creates for any agent label while the creator stays the token agent", () => {
     const parsed = parseTicketCreate(
-      { title: "For dot", agent: "agent:dot", creatorAgent: "grok", priority: "high", status: "in progress" },
+      { type: "bug", title: "For dot", agent: "agent:dot", creatorAgent: "grok", priority: "high", status: "in progress" },
       "turtwig",
     );
     expect(parsed).toMatchObject({
@@ -38,17 +38,17 @@ describe("ticket create validation", () => {
   });
 
   it("rejects unknown agents, bad status, bad priority, and long titles", () => {
-    expect(parseTicketCreate({ title: "x", agent: "not-a-bot" }, "muse")).toMatchObject({ ok: false, status: 400 });
-    expect(parseTicketCreate({ title: "x", status: "doing" }, "muse")).toMatchObject({ ok: false, status: 400 });
-    expect(parseTicketCreate({ title: "x", priority: 9 }, "muse")).toMatchObject({ ok: false, status: 400 });
-    expect(parseTicketCreate({ title: "x".repeat(201) }, "muse")).toMatchObject({ ok: false, status: 400 });
+    expect(parseTicketCreate({ type: "task", title: "x", agent: "not-a-bot" }, "muse")).toMatchObject({ ok: false, status: 400 });
+    expect(parseTicketCreate({ type: "task", title: "x", status: "doing" }, "muse")).toMatchObject({ ok: false, status: 400 });
+    expect(parseTicketCreate({ type: "task", title: "x", priority: 9 }, "muse")).toMatchObject({ ok: false, status: 400 });
+    expect(parseTicketCreate({ type: "task", title: "x".repeat(201) }, "muse")).toMatchObject({ ok: false, status: 400 });
     expect(parseTicketCreate({}, "muse")).toMatchObject({ ok: false, status: 400 });
-    expect(parseTicketCreate({ title: "x" }, "not-a-bot")).toMatchObject({ ok: false, status: 401 });
+    expect(parseTicketCreate({ type: "task", title: "x" }, "not-a-bot")).toMatchObject({ ok: false, status: 401 });
   });
 
   it("accepts every agent from the brief", () => {
     for (const agent of ["grok", "muse", "dot", "claude", "antigravity", "masterb8er", "bgr8m8", "adens-bot", "slopbot", "lifesmart-junior", "persona-bot", "humza"]) {
-      expect(parseTicketCreate({ title: "x", agent }, "muse"), agent).toMatchObject({ ok: true, value: { agent } });
+      expect(parseTicketCreate({ type: "task", title: "x", agent }, "muse"), agent).toMatchObject({ ok: true, value: { agent } });
     }
   });
 
@@ -56,7 +56,7 @@ describe("ticket create validation", () => {
     expect(repoFromInput("https://github.com/Hum2a/playground")).toBe("Hum2a/playground");
     expect(repoFromInput("https://github.com/Hum2a/playground/issues/12")).toBe("Hum2a/playground");
     expect(repoFromInput("Hum2a/playground")).toBe("Hum2a/playground");
-    expect(parseTicketCreate({ title: "x", repo: "https://github.com/Hum2a/26" }, "muse")).toMatchObject({ ok: false, status: 400 });
+    expect(parseTicketCreate({ type: "task", title: "x", repo: "https://github.com/Hum2a/26" }, "muse")).toMatchObject({ ok: false, status: 400 });
     expect(ticketRepoExcluded("Hum2a/26")).toBe(true);
     expect(ticketRepoExcluded("Hum2a/playground")).toBe(false);
   });
@@ -196,6 +196,7 @@ describe("blocker paths cross sources", () => {
 describe("ticket essentials validation", () => {
   it("parses labels, due date, estimate, relations, links and watchers on create", () => {
     const parsed = parseTicketCreate({
+      type: "feature",
       title: "Full ticket",
       labels: ["bug", "UI", "bug"],
       dueDate: "2026-12-20",
@@ -222,14 +223,14 @@ describe("ticket essentials validation", () => {
   });
 
   it("rejects reserved labels, impossible dates, bad estimates and non-http links", () => {
-    expect(parseTicketCreate({ title: "x", labels: ["agent:dot"] }, "muse")).toMatchObject({ ok: false });
-    expect(parseTicketCreate({ title: "x", labels: ["blocked"] }, "muse")).toMatchObject({ ok: false });
-    expect(parseTicketCreate({ title: "x", dueDate: "2026-02-30" }, "muse")).toMatchObject({ ok: false });
-    expect(parseTicketCreate({ title: "x", dueDate: "tomorrow" }, "muse")).toMatchObject({ ok: false });
-    expect(parseTicketCreate({ title: "x", estimate: -1 }, "muse")).toMatchObject({ ok: false });
-    expect(parseTicketCreate({ title: "x", estimate: 1.5 }, "muse")).toMatchObject({ ok: false });
-    expect(parseTicketCreate({ title: "x", links: ["javascript:alert(1)"] }, "muse")).toMatchObject({ ok: false });
-    expect(parseTicketCreate({ title: "x", watchers: ["nobody"] }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ type: "task", title: "x", labels: ["agent:dot"] }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ type: "task", title: "x", labels: ["blocked"] }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ type: "task", title: "x", dueDate: "2026-02-30" }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ type: "task", title: "x", dueDate: "tomorrow" }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ type: "task", title: "x", estimate: -1 }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ type: "task", title: "x", estimate: 1.5 }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ type: "task", title: "x", links: ["javascript:alert(1)"] }, "muse")).toMatchObject({ ok: false });
+    expect(parseTicketCreate({ type: "task", title: "x", watchers: ["nobody"] }, "muse")).toMatchObject({ ok: false });
   });
 
   it("patches clear nullable fields and toggle archive", () => {
@@ -258,7 +259,7 @@ describe("ticket essentials validation", () => {
     expect(parseTicketBulk({ keys: ["PRJ-1"], patch: { labels: ["bug"] }, addLabels: ["ui"] }, "muse"))
       .toMatchObject({ ok: false });
     expect(parseTicketBulk({ keys: ["PRJ-1"] }, "muse")).toMatchObject({ ok: false });
-    const imported = parseTicketImport({ tickets: [{ title: "One" }, { title: "" }] }, "muse");
+    const imported = parseTicketImport({ tickets: [{ type: "task", title: "One" }, { title: "No type" }] }, "muse");
     expect(imported.ok).toBe(true);
     if (imported.ok) {
       expect(imported.value.drafts[0]).toMatchObject({ title: "One" });

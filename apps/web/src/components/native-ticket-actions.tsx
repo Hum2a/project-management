@@ -1,4 +1,6 @@
 import { AgentSelectItems } from "@/components/agent-options";
+import { TicketTypePicker } from "@/components/ticket-type-picker";
+import { DEFAULT_TICKET_TYPE } from "@pm/core";
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -39,6 +41,7 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
     .map((attachment) => attachment.url)
     .join("\n");
 
+  const [ticketType, setTicketType] = useState<string>(issue.type ?? DEFAULT_TICKET_TYPE);
   const [title, setTitle] = useState(issue.title ?? "");
   const [body, setBody] = useState(issue.description ?? "");
   const [status, setStatus] = useState<string>(native?.status ?? "todo");
@@ -95,6 +98,7 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
     const fields: Record<string, unknown> = {};
     if (title.trim() !== (issue.title ?? "")) fields.title = title.trim();
     if (body !== (issue.description ?? "")) fields.body = body;
+    if (ticketType !== (issue.type ?? DEFAULT_TICKET_TYPE)) fields.type = ticketType;
     if (status !== native!.status) fields.status = status;
     if (agent !== (issue.agentKey ?? "")) fields.agent = agent;
     if (Number(priority) !== (issue.priority ?? 0)) fields.priority = Number(priority);
@@ -157,6 +161,10 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
         <div className="grid gap-1.5">
           <Label htmlFor="native-title">Title</Label>
           <Input id="native-title" value={title} onChange={(event) => setTitle(event.target.value)} />
+        </div>
+        <div className="grid gap-1.5">
+          <Label>Ticket type (required)</Label>
+          <TicketTypePicker value={ticketType} onChange={setTicketType} />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="native-body">Body (markdown)</Label>

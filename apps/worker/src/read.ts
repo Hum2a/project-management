@@ -97,7 +97,7 @@ const REVIEW_AT_WEEK = `(
 )`;
 
 const ISSUE_COLUMNS = `i.id, i.identifier, i.display_id, i.source_kind, i.source_id, i.kind, i.scope_key,
-  i.title, i.state_name, i.state_type, i.priority, i.estimate, i.agent_key,
+  i.title, i.state_name, i.state_type, i.ticket_type, i.priority, i.estimate, i.agent_key,
   i.project_id, p.name AS project_name, m.name AS milestone_name, u.name AS assignee_name,
   i.created_at, i.completed_at, i.archived_at, i.deleted_at, i.url, i.blocked, i.started_at, i.updated_at, i.picked_up_at,
   i.merged_at, ${draftColumn("i")} AS draft, i.review_state, i.ci_status`;
@@ -114,6 +114,7 @@ function issueItem(row: Record<string, unknown>) {
     title: text(row.title),
     stateName: text(row.state_name),
     stateType: text(row.state_type),
+    type: String(row.ticket_type),
     priority: nullableNum(row.priority),
     estimate: nullableNum(row.estimate),
     agentKey: canonicalAgentKey(text(row.agent_key)),
@@ -1279,6 +1280,7 @@ export interface IssueQuery {
   notState?: string;
   label?: string;
   notLabel?: string;
+  type?: string;
   priority?: string;
   notPriority?: string;
   estimate?: string;
@@ -1508,7 +1510,7 @@ export async function issueCsv(sql: Sql, query: IssueQuery): Promise<string> {
   const rows = await sql.query(
     `SELECT i.identifier, i.display_id, i.title, i.state_name, i.agent_key, p.name AS project_name,
             m.name AS milestone_name, i.priority, i.estimate, i.created_at, i.picked_up_at,
-            i.completed_at, i.archived_at, i.url
+            i.completed_at, i.archived_at, i.url, i.ticket_type
      ${ISSUE_FROM} ${filter.whereSql} ${filter.orderSql}`,
     filter.params,
   );
@@ -1526,6 +1528,7 @@ export async function issueCsv(sql: Sql, query: IssueQuery): Promise<string> {
     completed: text(row.completed_at) ?? "",
     archived: text(row.archived_at) ?? "",
     url: text(row.url) ?? "",
+    type: String(row.ticket_type),
   })));
 }
 

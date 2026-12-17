@@ -1,3 +1,4 @@
+import { ticketTypeLabel } from "@pm/core";
 import { Link } from "react-router";
 import { AgentMark } from "@/components/agent-mark";
 import { issueHref, SourceBadge } from "@/components/source-badge";
@@ -26,6 +27,7 @@ export function IssueTitle({ issue }: { issue: Pick<IssueItem, "id" | "identifie
 export function IssueMeta({ issue }: { issue: IssueItem }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
+      {issue.sourceKind === "projects" && issue.type ? <Badge variant="outline">{ticketTypeLabel(issue.type)}</Badge> : null}
       <Badge variant={stateVariant(issue.stateType)}>{issue.stateName ?? issue.stateType ?? "Unknown"}</Badge>
       {issue.blocked ? <Badge variant="destructive">Blocked</Badge> : null}
       {issue.archivedAt ? <Badge variant="outline">Archived</Badge> : null}

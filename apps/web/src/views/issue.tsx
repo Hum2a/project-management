@@ -1,3 +1,4 @@
+import { ticketTypeLabel } from "@pm/core";
 import { Download, ExternalLink, Link2 } from "@/components/animate-ui";
 import { useState } from "react";
 import { describeEvent } from "@pm/core";
@@ -187,6 +188,7 @@ export function IssuePage() {
               <div className="flex flex-wrap items-center gap-1.5">
                 <SourceBadge kind={data.sourceKind} />
                 <Badge variant="outline" className="font-mono">{data.displayId ?? data.identifier}</Badge>
+                {data.sourceKind === "projects" && data.type ? <Badge variant="outline">{ticketTypeLabel(data.type)}</Badge> : null}
                 <Badge variant={stateVariant(data.stateType)}>{data.stateName ?? data.stateType}</Badge>
                 {data.prStatus ? <Badge>{data.prStatus}</Badge> : null}
                 {data.draft ? <Badge variant="outline">Draft</Badge> : null}

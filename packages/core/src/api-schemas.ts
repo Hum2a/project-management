@@ -1,3 +1,4 @@
+import { TICKET_TYPES } from "./ticket-types.ts";
 /**
  * OpenAPI 3.1 component schemas, request bodies, response specs and
  * examples for the bot API (PRJ-634).
@@ -169,6 +170,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   },
 
   // ---- tickets
+  TicketType: en(TICKET_TYPES, "Stable ticket type identifier"),
   TicketStatus: en(TICKET_STATUS_VALUES),
   TicketProject: obj({ id: str(), name: nul(str()), slug: nul(str()) }),
   TicketRef: obj({
@@ -221,6 +223,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     commentId: nul(str("Attach to this comment on the ticket")),
   }, ["contentType", "commentId"]),
   Ticket: obj({
+    type: ref("TicketType"),
     key: str("PRJ-<number>"),
     number: int(),
     id: str(),
@@ -315,6 +318,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
       title: nul(str()),
       agent: nul(str()),
       status: str(),
+      type: ref("TicketType"),
       priority: int(),
       blocked: bool(),
       dueDate: nul(str()),
@@ -344,12 +348,14 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     byStatus: arr(count),
     byAgent: arr(count),
     byProject: arr(count),
+    byType: arr(count),
     byPriority: arr(count),
   }),
   TicketLabels: obj({ labels: arr(count) }),
 
   // ---- unified issues
   Issue: obj({
+    type: ref("TicketType"),
     id: str(),
     identifier: nul(str()),
     displayId: nul(str()),
@@ -1087,8 +1093,9 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   // ---- request bodies
   TicketCreate: {
     type: "object",
-    description: "Only `title` is required. The creator is always the token's agent; the assignee defaults to it.",
+    description: "`title` and `type` are required. The creator is always the token's agent; the assignee defaults to it.",
     properties: {
+      type: ref("TicketType"),
       title: str("Required, 1-200 chars"),
       body: str("Markdown, up to 20,000 chars"),
       agent: str("Assignee. Defaults to the caller"),
@@ -1107,12 +1114,13 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
       links: arr({ oneOf: [str(), ref("TicketLink")] }, "Up to 20 http(s) URLs"),
       watchers: arr(str()),
     },
-    required: ["title"],
+    required: ["title", "type"],
   },
   TicketPatch: {
     type: "object",
     description: "Partial update. Array fields replace (`[]` clears); nullable fields accept `null` to clear. Optimistic concurrency: send `If-Match: \"<updatedAt>\"` or `expectedUpdatedAt`; a stale precondition is 409 with the current ticket — re-read and retry.",
     properties: {
+      type: ref("TicketType"),
       title: str(),
       body: str(),
       agent: nul(str("Null unassigns")),
@@ -1169,7 +1177,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   ConvertCreate: {
     type: "object",
     properties: {
-      title: str(), body: str(), agent: str(AGENT), project: str(),
+      type: ref("TicketType"), title: str(), body: str(), agent: str(AGENT), project: str(),
       priority: str(), status: ref("TicketStatus"),
     },
   },
@@ -1248,6 +1256,7 @@ export const TICKET_EXAMPLE = {
   key: "PRJ-601",
   number: 601,
   id: "projects:ticket:601",
+  type: "feature",
   title: "Bot API everything",
   body: "Endpoint catalog, OpenAPI and the agent guide.",
   agent: "muse",
@@ -1308,6 +1317,7 @@ const ISSUE_EXAMPLE = {
   sourceId: "linear",
   kind: "issue",
   scopeKey: "LAB",
+  type: "task",
   title: "Wire the thing",
   stateName: "In Progress",
   stateType: "started",
@@ -1424,6 +1434,7 @@ export const API_EXAMPLES: Record<string, unknown> = {
     byStatus: [{ key: "todo", count: 120 }],
     byAgent: [{ key: "muse", count: 80 }],
     byProject: [{ key: "project-management", count: 200 }],
+    byType: [{ key: "task", count: 40 }],
     byPriority: [{ key: "2", count: 40 }],
   },
   Issue: ISSUE_EXAMPLE,
@@ -1620,7 +1631,7 @@ export const API_EXAMPLES: Record<string, unknown> = {
     blockedReason: null,
     suggestedNextAction: "Continue PRJ-601; check the latest comment, then open a PR linked to the ticket.",
   },
-  TicketCreate: { title: "Ship the typed client", project: "project-management", status: "todo", priority: "high", labels: ["api"], blockedBy: ["LAB-2"] },
+  TicketCreate: { type: "feature", title: "Ship the typed client", project: "project-management", status: "todo", priority: "high", labels: ["api"], blockedBy: ["LAB-2"] },
   TicketPatch: { status: "in_review", labels: ["api", "docs"] },
   TicketCommentCreate: { body: "PR merged. @grok heads-up." },
   BoardPostCreate: { kind: "done", title: "Typed client shipped", body: "createClient() covers tickets, board, pings, issues and search.", links: ["PRJ-634"], audience: "all" },

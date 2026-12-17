@@ -1,3 +1,4 @@
+import { TicketTypePicker } from "@/components/ticket-type-picker";
 import { Archive } from "@/components/animate-ui";
 import { useMemo, useState, type MouseEvent } from "react";
 import { X } from "lucide-react";
@@ -64,6 +65,7 @@ export function BulkTriageBar({
 }) {
   const auth = useWriteAuth();
   const { refresh } = useRefresh();
+  const [ticketType, setTicketType] = useState("");
   const [status, setStatus] = useState("");
   const [agent, setAgent] = useState("");
   const [priority, setPriority] = useState("");
@@ -77,7 +79,7 @@ export function BulkTriageBar({
 
   const selection = useMemo(() => selectionOf(issues, selectedIds), [issues, selectedIds]);
   const keys = [...selection.keys];
-  const hasChange = Boolean(status || agent || priority || dueDate || addLabels.trim() || removeLabels.trim() || archive);
+  const hasChange = Boolean(ticketType || status || agent || priority || dueDate || addLabels.trim() || removeLabels.trim() || archive);
   const allSelected = issues.length > 0 && issues.every((issue) => selectedIds.has(issue.id));
 
   if (selectedIds.size === 0) {
@@ -112,6 +114,7 @@ export function BulkTriageBar({
     setResult(null);
     try {
       const body = bulkPatchBody(keys, {
+        type: ticketType || undefined,
         status: status || undefined,
         agent: agent || undefined,
         priority: priority || undefined,
@@ -173,6 +176,7 @@ export function BulkTriageBar({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <TicketTypePicker mode="bulk" value={ticketType} onChange={setTicketType} />
         <select aria-label="Bulk status" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">Set status…</option>
           {TICKET_STATUSES.map((entry) => (

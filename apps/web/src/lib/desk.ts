@@ -161,6 +161,7 @@ export function toggleSelection(
 export interface BulkPatchInput {
   status?: string;
   agent?: string;
+  type?: string;
   priority?: string;
   dueDate?: string;
   addLabels?: string;
@@ -176,6 +177,7 @@ export function bulkPatchBody(
   const patch: Record<string, unknown> = {};
   if (input.status) patch.status = input.status;
   if (input.agent) patch.agent = input.agent;
+  if (input.type) patch.type = input.type;
   if (input.priority) patch.priority = input.priority;
   if (input.dueDate) patch.dueDate = input.dueDate;
   if (input.archived != null) patch.archived = input.archived;

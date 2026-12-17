@@ -66,8 +66,8 @@ describe("createClient requests", () => {
   it("sends JSON bodies with a content type, and fixed query for export variants", async () => {
     const { fetch, calls } = mockFetch({ status: 201, body: { key: "PRJ-9" } }, { text: "key,title\n" });
     const client = createClient({ baseUrl: BASE, token: "t", agent: "muse", fetch });
-    await client.tickets.create({ title: "Hello", priority: "high", labels: ["api"] });
-    expect(calls[0]).toMatchObject({ method: "POST", body: { title: "Hello", priority: "high", labels: ["api"] } });
+    await client.tickets.create({ type: "feature", title: "Hello", priority: "high", labels: ["api"] });
+    expect(calls[0]).toMatchObject({ method: "POST", body: { type: "feature", title: "Hello", priority: "high", labels: ["api"] } });
     expect(calls[0]?.headers["content-type"]).toBe("application/json");
     const csv = await client.tickets.exportCsv({ agent: "muse" });
     expect(csv).toBe("key,title\n");

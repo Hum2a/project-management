@@ -80,6 +80,7 @@ export interface IssueListQuery {
   notState?: string;
   label?: string;
   notLabel?: string;
+  type?: string;
   priority?: string;
   notPriority?: string;
   estimate?: string;
@@ -249,6 +250,7 @@ export function issueFilterSql(query: IssueListQuery): IssueFilterSql {
   exclude(where, lists.notAssignee, (value) => assigneeMatch(bind(value)));
   include(where, lists.cycle, (value) => cycleMatch(bind(value)));
   exclude(where, lists.notCycle, (value) => cycleMatch(bind(value)));
+  if (query.type) where.push(`i.ticket_type = ${bind(query.type)}`);
   addPriority(where, bind, lists.priority, false);
   addPriority(where, bind, lists.notPriority, true);
   addEstimate(where, bind, lists.estimate, false);

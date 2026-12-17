@@ -202,7 +202,7 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
   });
 
   it("keeps each account's tickets, numbering and agent tokens to itself", async () => {
-    const created = await friend.json<{ key: string; id: string }>("/api/tickets", { method: "POST", body: { title: "friend-only ticket" } });
+    const created = await friend.json<{ key: string; id: string }>("/api/tickets", { method: "POST", body: { type: "task", title: "friend-only ticket" } });
     expect(created.status).toBe(201);
     expect(created.body.key).toBe("PRJ-1");
     expect(created.body.id).toContain(friendAccount);
