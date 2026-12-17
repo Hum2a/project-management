@@ -9,7 +9,8 @@ import type { Sql } from "./db.ts";
  * stored response (no duplicate resource); the same key with a different
  * body is a 409; a retry while the first request is still in flight is a
  * 409 the client can retry. Expired rows are deleted opportunistically on
- * each keyed write, so no cron is needed.
+ * each keyed write, so no cron is needed. Migration 0904 owns the table: the
+ * site's database role cannot run DDL, so nothing here creates it.
  */
 
 /** agentWrite scopes that honour Idempotency-Key (write POSTs that create). */
@@ -40,25 +41,6 @@ export async function hashRequestBody(raw: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function ensureTable(sql: Sql): Promise<void> {
-  // Migration 0904 creates this in deploy; creating it lazily too keeps a
-  // keyed write working if code ever lands ahead of the migration.
-  await sql`
-    CREATE TABLE IF NOT EXISTS idempotency_keys (
-      agent text NOT NULL,
-      method text NOT NULL,
-      path text NOT NULL,
-      key text NOT NULL,
-      request_hash text NOT NULL,
-      response_status integer,
-      response_body jsonb,
-      created_at timestamptz NOT NULL DEFAULT now(),
-      expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours',
-      PRIMARY KEY (agent, method, path, key)
-    )`;
-  await sql`CREATE INDEX IF NOT EXISTS idempotency_keys_expires_idx ON idempotency_keys (expires_at)`;
-}
-
 /** Delete expired keys; returns how many were removed. */
 export async function cleanupExpiredIdempotencyKeys(sql: Sql): Promise<number> {
   const rows = await sql`
@@ -70,7 +52,6 @@ export async function claimIdempotencyKey(
   sql: Sql,
   claim: IdempotencyClaim,
 ): Promise<IdempotencyOutcome> {
-  await ensureTable(sql);
   await cleanupExpiredIdempotencyKeys(sql);
   const inserted = await sql`
     INSERT INTO idempotency_keys (agent, method, path, key, request_hash)
