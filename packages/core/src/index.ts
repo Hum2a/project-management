@@ -612,3 +612,5 @@ export {
 export type { AttachmentValidation, TicketAttachmentJson } from "./attachments.ts";
 export { DEFAULT_WORKSPACE_QUOTA, MAGIC_LINK_SECONDS, MAGIC_TOKEN, MAX_WORKSPACE_QUOTA, SITE_INVITE_DAYS, magicLinkUrl, parseMagicFragment, safeNext, signInMethods, workspaceName } from "./private-signin.ts";
 export type { SignInMethods } from "./private-signin.ts";
+
+export { DEFAULT_TICKET_TYPE, TICKET_TYPES, TICKET_TYPE_GROUPS, isTicketType, ticketTypeLabel, type TicketType } from "./ticket-types.ts";

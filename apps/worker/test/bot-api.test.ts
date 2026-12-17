@@ -416,7 +416,7 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       const created = await dbCall("/api/tickets", {
         method: "POST",
         headers,
-        body: JSON.stringify({ title: "test-botapi: claim flow", status: "todo" }),
+        body: JSON.stringify({ type: "task", title: "test-botapi: claim flow", status: "todo" }),
       });
       expect(created.status).toBe(201);
       const ticket = (await created.json()) as { key: string };

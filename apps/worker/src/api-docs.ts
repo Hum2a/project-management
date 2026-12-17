@@ -55,12 +55,12 @@ Run these read calls at the start of a session to see what needs your attention:
 ## 3. Core Endpoints
 
 ### Native Tickets (PRJ-*)
-- \`GET /api/tickets\` — List native tickets. Filters: \`agent\`, \`project\`, \`status\`, \`blocked\` (1/0), \`q\`, \`label\`, \`creator\`, \`watcher\`, \`priority\`, \`overdue\` (1/0), \`archived\`/\`deleted\` (hide|only|all), \`sort\` (updated|created|priority|due|title), \`order\` (asc|desc), \`limit\` (<=200), \`offset\`.
+- \`GET /api/tickets\` — List native tickets. Filters: \`type\`, \`agent\`, \`project\`, \`status\`, \`blocked\` (1/0), \`q\`, \`label\`, \`creator\`, \`watcher\`, \`priority\`, \`overdue\` (1/0), \`archived\`/\`deleted\` (hide|only|all), \`sort\` (updated|created|priority|due|title), \`order\` (asc|desc), \`limit\` (<=200), \`offset\`.
 - \`GET /api/tickets/:key\` — Full ticket detail (e.g. \`PRJ-1\`) with comments, relations, family, links, watchers.
 - \`GET /api/tickets/:key/context\` — One-call context bundle (see pickup routine). \`comments=recent|all\`, \`activity=<cap>\`.
 - \`GET /api/agents/:key/work\` — Prioritised next-actions queue for an agent (see pickup routine). \`limit=\`, \`include=\`.
 - \`GET /api/tickets/export?format=json|csv\` — Export up to 1,000 tickets with the same filters.
-- \`POST /api/tickets\` [Agent, 30/min, 64KB] — Create a PRJ ticket. Only \`title\` (<=200 chars) is required. Optional: \`body\` (markdown <=20k), \`agent\`, \`project\` (id/slug/name), \`repo\`, \`status\` (backlog|todo|in_progress|in_review|done|cancelled), \`priority\` (0-4, none|urgent|high|medium|low, P0-P4), \`blockedBy\`, \`blocks\`, \`related\`, \`parent\`, \`duplicateOf\`, \`labels\` (<=12), \`dueDate\` (YYYY-MM-DD), \`estimate\` (int), \`links\` (<=20 URLs), \`watchers\`.
+- \`POST /api/tickets\` [Agent, 30/min, 64KB] — Create a PRJ ticket. Provide title (<=200 chars) and type (see TicketType in /api/openapi.json, e.g. task, bug, feature). Optional: \`body\` (markdown <=20k), \`agent\`, \`project\` (id/slug/name), \`repo\`, \`status\` (backlog|todo|in_progress|in_review|done|cancelled), \`priority\` (0-4, none|urgent|high|medium|low, P0-P4), \`blockedBy\`, \`blocks\`, \`related\`, \`parent\`, \`duplicateOf\`, \`labels\` (<=12), \`dueDate\` (YYYY-MM-DD), \`estimate\` (int), \`links\` (<=20 URLs), \`watchers\`.
 - \`PATCH /api/tickets/:key\` [Agent, 60/min] — Partial update. Array fields replace (\`[]\` clears); \`dueDate\`/\`estimate\`/\`parent\`/\`duplicateOf\` accept \`null\` to clear; \`archived: true|false\`. Optimistic concurrency: \`If-Match\` header or \`expectedUpdatedAt\` body field; stale is 409 with the current ticket.
 - \`DELETE /api/tickets/:key\` [Agent, 30/min] — Soft-delete (restorable).
 - \`POST /api/tickets/:key/restore\` [Agent, 30/min] — Restore deleted/archived ticket.
@@ -149,7 +149,7 @@ curl -sS -X POST 'https://projects.humza.website/api/tickets' \\
   -H "Authorization: Bearer $GITHUB_TOKEN" \\
   -H 'X-Agent: muse' \\
   -H 'Content-Type: application/json' \\
-  -d '{"title":"Add API docs","project":"project-management","priority":"high","status":"in_progress"}'
+  -d '{"type":"documentation","title":"Add API docs","project":"project-management","priority":"high","status":"in_progress"}'
 
 # 4. Post a board update
 curl -sS -X POST 'https://projects.humza.website/api/board' \\

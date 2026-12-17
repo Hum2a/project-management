@@ -41,7 +41,7 @@ export const OPERATIONS = {
   agentGuide: { method: "GET", path: "/api/agent-guide", auth: "public", response: "text", query: [] },
   docs: { method: "GET", path: "/api/docs", auth: "public", response: "text", query: [] },
   llmsTxt: { method: "GET", path: "/llms.txt", auth: "public", response: "text", query: [] },
-  "tickets.list": { method: "GET", path: "/api/tickets", auth: "public", response: "TicketList", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "updatedSince", "updatedBefore", "view", "fields"] },
+  "tickets.list": { method: "GET", path: "/api/tickets", auth: "public", response: "TicketList", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "updatedSince", "updatedBefore", "view", "fields"] },
   "tickets.create": { method: "POST", path: "/api/tickets", auth: "agent", response: "TicketDetail", query: [], body: "TicketCreate", status: 201 },
   "tickets.stats": { method: "GET", path: "/api/tickets/stats", auth: "public", response: "TicketStats", query: [] },
   "tickets.labels": { method: "GET", path: "/api/tickets/labels", auth: "public", response: "TicketLabels", query: [] },
@@ -77,7 +77,7 @@ export const OPERATIONS = {
   "tickets.watch": { method: "POST", path: "/api/tickets/:key/watch", auth: "agent", response: "TicketWatchers", query: [] },
   "tickets.unwatch": { method: "DELETE", path: "/api/tickets/:key/watch", auth: "agent", response: "TicketWatchers", query: [] },
   "issues.sourceRecord": { method: "GET", path: "/api/source-record", auth: "source-grant", response: "SourceRead", query: ["id", "freshness", "include"] },
-  "issues.list": { method: "GET", path: "/api/issues", auth: "public", response: "IssueList", query: ["q", "source", "agent", "notAgent", "project", "milestone", "state", "notState", "label", "priority", "team", "assignee", "cycle", "hasPr", "blocked", "stale", "archived", "deleted", "sort", "dir", "page", "limit", "completedFrom", "completedTo", "completedRange", "updatedSince", "updatedBefore", "view", "fields"] },
+  "issues.list": { method: "GET", path: "/api/issues", auth: "public", response: "IssueList", query: ["q", "source", "agent", "notAgent", "project", "milestone", "state", "notState", "label", "type", "priority", "team", "assignee", "cycle", "hasPr", "blocked", "stale", "archived", "deleted", "sort", "dir", "page", "limit", "completedFrom", "completedTo", "completedRange", "updatedSince", "updatedBefore", "view", "fields"] },
   "issues.csv": { method: "GET", path: "/api/issues.csv", auth: "public", response: "csv", query: [] },
   "issues.stats": { method: "GET", path: "/api/issues/stats", auth: "public", response: "JsonObject", query: [] },
   "issues.stale": { method: "GET", path: "/api/issues/stale", auth: "public", response: "JsonObject", query: ["days", "agent", "limit", "offset"] },
@@ -96,7 +96,7 @@ export const OPERATIONS = {
   "preferences.update": { method: "PATCH", path: "/api/preferences", auth: "agent-or-admin", response: "JsonObject", query: [] },
   desk: { method: "GET", path: "/api/desk", auth: "public", response: "Desk", query: ["agent", "channel", "project", "unread", "maxAgeDays"] },
   "agents.unread": { method: "GET", path: "/api/agents/:key/unread", auth: "public", response: "AgentUnread", query: [] },
-  "agents.tickets": { method: "GET", path: "/api/agents/:key/tickets", auth: "public", response: "TicketList", query: ["status", "limit", "offset"] },
+  "agents.tickets": { method: "GET", path: "/api/agents/:key/tickets", auth: "public", response: "TicketList", query: ["type", "status", "limit", "offset"] },
   "agents.issues": { method: "GET", path: "/api/agents/:key/issues", auth: "public", response: "IssueList", query: ["state", "source", "limit", "page"] },
   "agents.board": { method: "GET", path: "/api/agents/:key/board", auth: "public", response: "BoardList", query: ["kind", "for", "q", "ticket", "state", "sort", "limit"] },
   "agents.pings": { method: "GET", path: "/api/agents/:key/pings", auth: "public", response: "PingList", query: ["direction", "unread", "kind", "priority", "q", "ticket", "state", "sort", "limit"] },
@@ -155,8 +155,8 @@ export const OPERATIONS = {
   "search.query": { method: "GET", path: "/api/search", auth: "public", response: "SearchResult", query: ["q"] },
   "search.all": { method: "GET", path: "/api/search/all", auth: "public", response: "SearchAllResult", query: ["q", "limit"] },
   "search.ask": { method: "POST", path: "/api/ask", auth: "public", response: "AskResult", query: [], body: "AskRequest" },
-  "tickets.export": { method: "GET", path: "/api/tickets/export", auth: "public", response: "TicketExport", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "format"], fixedQuery: { format: "json" } },
-  "tickets.exportCsv": { method: "GET", path: "/api/tickets/export", auth: "public", response: "csv", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "format"], fixedQuery: { format: "csv" } },
+  "tickets.export": { method: "GET", path: "/api/tickets/export", auth: "public", response: "TicketExport", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "format"], fixedQuery: { format: "json" } },
+  "tickets.exportCsv": { method: "GET", path: "/api/tickets/export", auth: "public", response: "csv", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "format"], fixedQuery: { format: "csv" } },
 } as const satisfies Record<string, OperationDef>;
 
 export type OperationName = keyof typeof OPERATIONS;

@@ -65,6 +65,7 @@ export interface TicketJson {
   project: { id: string; name: string | null; slug: string | null } | null;
   repo: string | null;
   status: TicketStatus;
+  type: TicketDraft["type"];
   priority: number;
   priorityLabel: string;
   blocked: boolean;
@@ -133,7 +134,7 @@ export class TicketError extends Error {
 }
 
 const TICKET_SELECT = `SELECT i.id, i.identifier, i.title, i.description, i.state_name, i.state_type,
-    i.priority, i.agent_key, i.project_id, p.name AS project_name, p.slug AS project_slug,
+    i.ticket_type, i.priority, i.agent_key, i.project_id, p.name AS project_name, p.slug AS project_slug,
     i.url, i.blocked, i.scope_key, i.created_at, i.updated_at, i.completed_at,
     i.due_date, i.estimate, i.parent_id, i.archived_at, i.deleted_at,
     n.number, n.creator_agent, n.creator_login, n.auth_via, n.status, n.origin,
@@ -164,6 +165,7 @@ function mapTicket(row: Record<string, unknown>): TicketJson {
       : null,
     repo: text(row.scope_key),
     status: (text(row.status) ?? "todo") as TicketStatus,
+    type: row.ticket_type as TicketDraft["type"],
     priority,
     priorityLabel: ticketPriorityLabel(priority),
     blocked: row.blocked === true,
@@ -357,6 +359,7 @@ export async function listTickets(sql: Sql, query: TicketListQuery, fieldset?: P
   }
   if (query.creator) where.push(`n.creator_agent = ${bind(query.creator)}`);
   if (query.watcher) where.push(`n.watchers @> ${bind(JSON.stringify([query.watcher]))}::jsonb`);
+  if (query.type != null) where.push(`i.ticket_type = ${bind(query.type)}`);
   if (query.priority != null) where.push(`coalesce(i.priority, 0) = ${bind(query.priority)}`);
   if (query.overdue != null) {
     const overdue = `(i.due_date IS NOT NULL AND i.due_date < to_char(current_date, 'YYYY-MM-DD') AND n.status NOT IN ('done', 'cancelled'))`;
@@ -399,7 +402,7 @@ export async function listTickets(sql: Sql, query: TicketListQuery, fieldset?: P
     filters: {
       agent: query.agent, project: query.project, status: query.status, blocked: query.blocked,
       q: query.q, label: query.label, creator: query.creator, watcher: query.watcher,
-      priority: query.priority, overdue: query.overdue, archived: query.archived,
+      type: query.type, priority: query.priority, overdue: query.overdue, archived: query.archived,
       deleted: query.deleted, sort: query.sort, order: query.order,
       ...(query.updatedSince ? { updatedSince: query.updatedSince } : {}),
       ...(query.updatedBefore ? { updatedBefore: query.updatedBefore } : {}),
@@ -777,11 +780,11 @@ export async function createTicket(sql: Sql, draft: TicketDraft, auth: AgentAuth
           id, identifier, display_id, title, description, state_name, state_type, priority,
           project_id, agent_key, url, created_at, updated_at, started_at, completed_at, canceled_at,
           picked_up_at, blocked, labels, raw, source_id, source_kind, external_id, kind, scope_key,
-          counts_in_stats, synced_at, due_date, estimate, parent_id
+          counts_in_stats, synced_at, due_date, estimate, parent_id, ticket_type
         ) VALUES (
           $1, $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, $11::timestamptz,
           $12::timestamptz, $13::timestamptz, $14::timestamptz, $12::timestamptz, $15,
-          $16::jsonb, $17::jsonb, 'projects', 'projects', $2, 'issue', $18, true, now(), $19, $20, $21
+          $16::jsonb, $17::jsonb, 'projects', 'projects', $2, 'issue', $18, true, now(), $19, $20, $21, $22
         )`,
       params: [
         id, key, draft.title, draft.body, state.stateName, state.stateType, draft.priority,
@@ -789,7 +792,7 @@ export async function createTicket(sql: Sql, draft: TicketDraft, auth: AgentAuth
         draft.status === "done" ? now : null,
         draft.status === "cancelled" ? now : null,
         blocked, JSON.stringify(ticketLabels(draft.agent, blocked, draft.labels)),
-        JSON.stringify(raw), draft.repo, draft.dueDate, draft.estimate, parentId,
+        JSON.stringify(raw), draft.repo, draft.dueDate, draft.estimate, parentId, draft.type,
       ],
     },
     {
@@ -817,7 +820,7 @@ export async function createTicket(sql: Sql, draft: TicketDraft, auth: AgentAuth
     "",
     draft.title,
     "",
-    `Status: ${draft.status} · Priority: ${ticketPriorityLabel(draft.priority)}${blocked ? " · Blocked" : ""}`,
+    `Type: ${draft.type} · Status: ${draft.status} · Priority: ${ticketPriorityLabel(draft.priority)}${blocked ? " · Blocked" : ""}`,
   ];
   if (draft.labels.length > 0) lines.push(`Labels: ${draft.labels.join(", ")}`);
   if (draft.dueDate) lines.push(`Due: ${draft.dueDate}`);
@@ -940,7 +943,7 @@ export async function patchTicket(
           picked_up_at = CASE WHEN $11::boolean THEN coalesce(picked_up_at, $10::timestamptz) ELSE picked_up_at END,
           completed_at = CASE WHEN $12::text = 'done' THEN coalesce(completed_at, $10::timestamptz) ELSE NULL END,
           canceled_at = CASE WHEN $12::text = 'cancelled' THEN coalesce(canceled_at, $10::timestamptz) ELSE NULL END,
-          due_date = $13, estimate = $14, parent_id = $15, archived_at = $16::timestamptz,
+          due_date = $13, estimate = $14, parent_id = $15, archived_at = $16::timestamptz, ticket_type = $17,
           synced_at = now()
         WHERE id = $1`,
       params: [
@@ -960,6 +963,7 @@ export async function patchTicket(
         patch.estimate !== undefined ? patch.estimate : existing.estimate,
         parentId,
         archivedAt,
+        patch.type ?? existing.type,
       ],
     },
     {
@@ -1035,6 +1039,7 @@ export async function patchTicket(
   track("title", existing.title, patch.title ?? existing.title);
   track("status", existing.status, status);
   track("agent", existing.agent, agent);
+  track("type", existing.type, patch.type ?? existing.type);
   track("priority", existing.priority, patch.priority ?? existing.priority);
   track("labels", existing.labels, labels);
   track("dueDate", existing.dueDate, patch.dueDate !== undefined ? patch.dueDate : existing.dueDate);
@@ -1233,7 +1238,7 @@ export async function importTickets(
 export function ticketsToCsv(tickets: readonly TicketJson[]): string {
   const header = [
     "key", "title", "status", "priority", "agent", "creator", "project", "labels",
-    "due", "estimate", "blocked", "blockedBy", "parent", "created", "updated", "url",
+    "due", "estimate", "blocked", "blockedBy", "parent", "created", "updated", "url", "type",
   ];
   const lines = [header.join(",")];
   for (const ticket of tickets) {
@@ -1242,7 +1247,7 @@ export function ticketsToCsv(tickets: readonly TicketJson[]): string {
       ticket.creatorAgent, ticket.project?.name ?? "", ticket.labels.join("; "),
       ticket.dueDate ?? "", ticket.estimate ?? "", ticket.blocked ? "yes" : "no",
       ticket.blockedBy.map((ref) => ref.key).join("; "), ticket.parent?.key ?? "",
-      ticket.createdAt ?? "", ticket.updatedAt ?? "", ticket.url,
+      ticket.createdAt ?? "", ticket.updatedAt ?? "", ticket.url, ticket.type,
     ].map(csvCell).join(","));
   }
   return `${lines.join("\n")}\n`;

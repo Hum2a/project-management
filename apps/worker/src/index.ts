@@ -431,17 +431,13 @@ app.get("/api/agents/:key/work", (c) => {
   return withDb(c, (sql) => agentWork(sql, agent, parsed.value));
 });
 app.get("/api/agents/:key/unread", (c) => withAgent(c, (sql, agent) => agentUnread(sql, agent)));
-app.get("/api/agents/:key/tickets", (c) =>
-  withAgent(c, (sql, agent) => {
-    const page = parsePage(c.req.query());
-    const status = c.req.query("status");
-    return listTickets(sql, {
-      agent, project: null, status: (status as never) ?? null, blocked: null, q: null, label: null,
-      creator: null, watcher: null, priority: null, overdue: null, archived: "hide", deleted: "hide",
-      sort: "updated", order: "desc", limit: page.limit, offset: page.offset,
-    });
-  }),
-);
+app.get("/api/agents/:key/tickets", (c) => {
+  const agent = agentKeyOf(c);
+  if (!agent) return c.json({ error: "unknown agent" }, 404);
+  const parsed = parseTicketListQuery({ ...c.req.query(), agent });
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
+  return dbJson(c, (sql) => listTickets(sql, parsed.value));
+});
 app.get("/api/agents/:key/issues", (c) =>
   withAgent(c, (sql, agent) => issueList(sql, { ...c.req.query(), agent })),
 );
@@ -572,7 +568,7 @@ app.get("/api/projects/:id/tickets", (c) =>
     return listTickets(sql, {
       agent: boardAgentKey(c.req.query("agent")), project: String(project.id),
       status: (c.req.query("status") as never) ?? null, blocked: null, q: null, label: null,
-      creator: null, watcher: null, priority: null, overdue: null, archived: "hide", deleted: "hide",
+      creator: null, watcher: null, type: null, priority: null, overdue: null, archived: "hide", deleted: "hide",
       sort: "updated", order: "desc", limit: page.limit, offset: page.offset,
     });
   }),
@@ -895,6 +891,7 @@ async function convertToTicket(
     ? record.title.trim().slice(0, 200)
     : source.title.slice(0, 200);
   const parsed = parseTicketCreate({
+    type: record.type === undefined ? "follow-up" : record.type,
     title,
     body: [
       typeof record.body === "string" && record.body.trim() ? record.body.trim() : source.body,
@@ -1123,6 +1120,7 @@ const ticketListQueryOf = (
       label: c.req.query("label"),
       creator: c.req.query("creator"),
       watcher: c.req.query("watcher"),
+      type: c.req.query("type"),
       priority: c.req.query("priority"),
       overdue: c.req.query("overdue"),
       archived: c.req.query("archived"),

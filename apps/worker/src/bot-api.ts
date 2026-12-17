@@ -134,7 +134,7 @@ export async function agentInbox(sql: Sql, agent: string) {
     pingInbox(sql, agent),
     listTickets(sql, {
       agent, project: null, status: null, blocked: null, q: null, label: null, creator: null,
-      watcher: null, priority: null, overdue: null, archived: "hide", deleted: "hide",
+      watcher: null, type: null, priority: null, overdue: null, archived: "hide", deleted: "hide",
       sort: "updated", order: "desc", limit: 50, offset: 0,
     }),
     unreadCounts(sql, agent),
@@ -233,7 +233,7 @@ export async function projectActivity(sql: Sql, projectId: string, page: Page) {
 }
 
 export async function ticketStats(sql: Sql) {
-  const [byStatus, byAgent, byProject, byPriority, totals] = await Promise.all([
+  const [byStatus, byAgent, byProject, byPriority, byType, totals] = await Promise.all([
     sql`SELECT status AS key, count(*)::int AS count FROM native_tickets WHERE deleted_at IS NULL GROUP BY status`,
     sql`SELECT lower(i.agent_key) AS key, count(*)::int AS count FROM native_tickets n
       JOIN issues i ON i.id = n.issue_id WHERE n.deleted_at IS NULL AND i.agent_key IS NOT NULL GROUP BY 1 ORDER BY count DESC`,
@@ -242,6 +242,8 @@ export async function ticketStats(sql: Sql) {
       WHERE n.deleted_at IS NULL GROUP BY 1 ORDER BY count DESC LIMIT 50`,
     sql`SELECT coalesce(i.priority, 0)::text AS key, count(*)::int AS count FROM native_tickets n
       JOIN issues i ON i.id = n.issue_id WHERE n.deleted_at IS NULL GROUP BY 1 ORDER BY 1`,
+    sql`SELECT i.ticket_type AS key, count(*)::int AS count FROM native_tickets n
+      JOIN issues i ON i.id = n.issue_id WHERE n.deleted_at IS NULL GROUP BY 1 ORDER BY count DESC, 1`,
     sql`SELECT count(*)::int AS total,
         count(*) FILTER (WHERE n.archived_at IS NOT NULL)::int AS archived,
         count(*) FILTER (WHERE n.deleted_at IS NOT NULL)::int AS deleted,
@@ -254,7 +256,7 @@ export async function ticketStats(sql: Sql) {
   return {
     total: num(row.total), archived: num(row.archived), deleted: num(row.deleted),
     blocked: num(row.blocked), overdue: num(row.overdue), stale: num(row.stale),
-    byStatus: counts(byStatus), byAgent: counts(byAgent), byProject: counts(byProject), byPriority: counts(byPriority),
+    byStatus: counts(byStatus), byAgent: counts(byAgent), byProject: counts(byProject), byPriority: counts(byPriority), byType: counts(byType),
   };
 }
 
@@ -269,7 +271,7 @@ async function nativeTicketRows(sql: Sql, where: string, page: Page, days?: numb
   const found = days == null
     ? await sql.query(
         `SELECT 'PRJ-' || n.number AS key, n.number, i.title, lower(i.agent_key) AS agent, n.status,
-           coalesce(i.priority, 0) AS priority, i.blocked, i.due_date AS "dueDate",
+           i.ticket_type AS type, coalesce(i.priority, 0) AS priority, i.blocked, i.due_date AS "dueDate",
            i.updated_at AS "updatedAt", i.created_at AS "createdAt", p.name AS project
          FROM native_tickets n JOIN issues i ON i.id = n.issue_id
          LEFT JOIN projects p ON p.id = i.project_id
@@ -278,7 +280,7 @@ async function nativeTicketRows(sql: Sql, where: string, page: Page, days?: numb
       )
     : await sql.query(
         `SELECT 'PRJ-' || n.number AS key, n.number, i.title, lower(i.agent_key) AS agent, n.status,
-           coalesce(i.priority, 0) AS priority, i.blocked, i.due_date AS "dueDate",
+           i.ticket_type AS type, coalesce(i.priority, 0) AS priority, i.blocked, i.due_date AS "dueDate",
            i.updated_at AS "updatedAt", i.created_at AS "createdAt", p.name AS project
          FROM native_tickets n JOIN issues i ON i.id = n.issue_id
          LEFT JOIN projects p ON p.id = i.project_id

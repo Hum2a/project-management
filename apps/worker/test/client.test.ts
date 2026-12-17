@@ -83,7 +83,7 @@ describe("@pm/client against the Worker (no database)", () => {
     expect((unavailable as UnavailableError).body).toEqual({ error: "database is not configured" });
     expect((unavailable as UnavailableError).requestId).toBeTruthy();
 
-    const unauthorized = await client.tickets.create({ title: "no token" }).catch((error: unknown) => error);
+    const unauthorized = await client.tickets.create({ type: "task", title: "no token" }).catch((error: unknown) => error);
     expect(unauthorized).toBeInstanceOf(UnauthorizedError);
 
     const missingFor = await client.board.inbox("").catch((error: unknown) => error);
@@ -132,7 +132,7 @@ describe.skipIf(!enabled)("@pm/client against the Worker (database)", () => {
       expectShape("whoami", whoami);
 
       // tickets: create, read, list, comment, claim, review, release
-      const created = await muse.tickets.create({ title: "test-client: typed client smoke", body: "Body", priority: "high", labels: ["api"], dueDate: "2030-01-01" });
+      const created = await muse.tickets.create({ type: "task", title: "test-client: typed client smoke", body: "Body", priority: "high", labels: ["api"], dueDate: "2030-01-01" });
       expectShape("tickets.create", created);
       expect(created.key).toMatch(/^PRJ-\d+$/);
       expect(created.agent).toBe("muse");
@@ -240,10 +240,10 @@ describe.skipIf(!enabled)("@pm/client against the Worker (database)", () => {
       // errors
       const missing = await muse.tickets.get("PRJ-99999999").catch((error: unknown) => error);
       expect(missing).toBeInstanceOf(NotFoundError);
-      const invalid = await muse.tickets.create({ title: "" }).catch((error: unknown) => error);
+      const invalid = await muse.tickets.create({ type: "task", title: "" }).catch((error: unknown) => error);
       expect(invalid).toBeInstanceOf(BadRequestError);
       const anonymous = createClient({ baseUrl: "http://pm.test", fetch });
-      expect(await anonymous.tickets.create({ title: "test-client: nope" }).catch((error: unknown) => error)).toBeInstanceOf(UnauthorizedError);
+      expect(await anonymous.tickets.create({ type: "task", title: "test-client: nope" }).catch((error: unknown) => error)).toBeInstanceOf(UnauthorizedError);
     } finally {
       await reset();
       await pgClient.end();

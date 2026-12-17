@@ -9,6 +9,7 @@ export interface SavedView {
 }
 
 export interface IssueItem {
+  type?: string;
   id: string;
   identifier: string | null;
   displayId?: string | null;

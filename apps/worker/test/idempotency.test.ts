@@ -109,12 +109,12 @@ describe.skipIf(!enabled)("idempotency keys + optimistic concurrency (PRJ-628)",
         await hashBoardToken(token),
       ]);
 
-      const created = await write("/api/tickets", "POST", { title: "test-idem: concurrency", status: "todo" }, "198.51.100.70", {
+      const created = await write("/api/tickets", "POST", { type: "task", title: "test-idem: concurrency", status: "todo" }, "198.51.100.70", {
         "idempotency-key": "test-idem:ticket-1",
       });
       expect(created.status).toBe(201);
       const ticket = (await created.json()) as { key: string; updatedAt: string };
-      const replay = await write("/api/tickets", "POST", { title: "test-idem: concurrency", status: "todo" }, "198.51.100.71", {
+      const replay = await write("/api/tickets", "POST", { type: "task", title: "test-idem: concurrency", status: "todo" }, "198.51.100.71", {
         "idempotency-key": "test-idem:ticket-1",
       });
       expect(replay.status).toBe(201);

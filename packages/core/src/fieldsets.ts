@@ -38,7 +38,7 @@ export type FieldsetResult =
 export const TICKET_FIELDSET: FieldsetSpec = {
   valid: [
     "key", "number", "id", "title", "body", "agent", "creatorAgent", "creatorLogin",
-    "authVia", "project", "repo", "status", "priority", "priorityLabel", "blocked",
+    "authVia", "type", "project", "repo", "status", "priority", "priorityLabel", "blocked",
     "blockedBy", "blocks", "labels", "dueDate", "estimate", "parent", "children",
     "related", "duplicateOf", "duplicates", "links", "watchers", "archivedAt",
     "deletedAt", "url", "origin", "originRepo", "originNumber", "originUrl",
@@ -54,7 +54,7 @@ export const TICKET_FIELDSET: FieldsetSpec = {
 export const ISSUE_FIELDSET: FieldsetSpec = {
   valid: [
     "id", "identifier", "displayId", "sourceKind", "sourceId", "kind", "scopeKey",
-    "title", "stateName", "stateType", "priority", "estimate", "agentKey",
+    "title", "type", "stateName", "stateType", "priority", "estimate", "agentKey",
     "projectId", "projectName", "milestoneName", "assigneeName", "createdAt",
     "completedAt", "archivedAt", "deletedAt", "url", "blocked", "startedAt",
     "updatedAt", "pickedUpAt", "mergedAt", "draft", "reviewState", "ciStatus",

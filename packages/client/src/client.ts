@@ -179,7 +179,7 @@ export function createClient(options: ClientOptions = {}) {
     tickets: {
       /** GET /api/tickets: filter by agent, project, status, label, q, blocked, overdue... */
       list: (query?: QueryOf<"tickets.list">, opts?: RequestOptions) => call("tickets.list", { query, options: opts }),
-      /** POST /api/tickets: only `title` is required. Returns the created ticket (201). */
+      /** POST /api/tickets: `title` and `type` are required. Returns the created ticket (201). */
       create: (body: TicketCreate, opts?: RequestOptions) => call("tickets.create", { body, options: opts }),
       /** GET /api/tickets/export (JSON). */
       export: (query?: QueryOf<"tickets.export">, opts?: RequestOptions) => call("tickets.export", { query, options: opts }),

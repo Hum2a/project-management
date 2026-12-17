@@ -1,3 +1,4 @@
+import { isTicketType, type TicketType } from "./ticket-types.ts";
 import { boardAgentKey } from "./board.ts";
 import { parseUpdatedRange } from "./fieldsets.ts";
 import { parseExpectedUpdatedAt } from "./idempotency.ts";
@@ -95,6 +96,7 @@ export type TicketResult<T> =
   | { ok: false; status: 400 | 401 | 403 | 404; error: string };
 
 export interface TicketDraft {
+  type: TicketType;
   title: string;
   body: string;
   /** Assigned agent. Defaults to the token's agent. */
@@ -122,6 +124,7 @@ export interface TicketDraft {
 }
 
 export interface TicketPatch {
+  type?: TicketType;
   title?: string;
   body?: string;
   /** Null unassigns the ticket. */
@@ -166,6 +169,7 @@ export interface TicketListQuery {
   label: string | null;
   creator: string | null;
   watcher: string | null;
+  type: TicketType | null;
   priority: number | null;
   overdue: boolean | null;
   archived: TicketVisibility;
@@ -447,7 +451,7 @@ export function ticketMentions(body: string): string[] {
   return mentions;
 }
 
-/** Only `title` is required. The assigned agent defaults to the token's agent. */
+/** `title` and `type` are required. The assigned agent defaults to the token's agent. */
 export function parseTicketCreate(input: unknown, tokenAgent: string): TicketResult<TicketDraft> {
   const creatorAgent = ticketAgentKey(tokenAgent);
   if (!creatorAgent) return { ok: false, status: 401, error: "unauthorized" };
@@ -456,6 +460,7 @@ export function parseTicketCreate(input: unknown, tokenAgent: string): TicketRes
 
   const title = parseTitle(record.title);
   if (!title.ok) return title;
+  if (!isTicketType(record.type)) return { ok: false, status: 400, error: "A valid ticket type is required. See TicketType in /api/openapi.json (e.g. task, feature, bug)." };
   const body = parseBody(record.body ?? record.description);
   if (!body.ok) return body;
 
@@ -510,6 +515,7 @@ export function parseTicketCreate(input: unknown, tokenAgent: string): TicketRes
   return {
     ok: true,
     value: {
+      type: record.type,
       title: title.value,
       body: body.value,
       agent,
@@ -537,6 +543,10 @@ export function parseTicketPatch(input: unknown, tokenAgent: string): TicketResu
   const record = recordOf(input);
   if (!record) return { ok: false, status: 400, error: "invalid json" };
   const patch: TicketPatch = {};
+  if ("type" in record) {
+    if (!isTicketType(record.type)) return { ok: false, status: 400, error: "invalid ticket type" };
+    patch.type = record.type;
+  }
 
   if ("title" in record) {
     const title = parseTitle(record.title);
@@ -691,6 +701,7 @@ export function parseTicketListQuery(
     label?: string | null;
     creator?: string | null;
     watcher?: string | null;
+    type?: string | null;
     priority?: string | null;
     overdue?: string | null;
     archived?: string | null;
@@ -736,6 +747,8 @@ export function parseTicketListQuery(
     watcher = ticketAgentKey(input.watcher);
     if (!watcher) return { ok: false, status: 400, error: "unknown watcher agent" };
   }
+  const type = input.type ?? null;
+  if (type !== null && !isTicketType(type)) return { ok: false, status: 400, error: "invalid ticket type" };
   let priority: number | null = null;
   if (input.priority?.trim()) {
     priority = parseTicketPriority(input.priority.trim());
@@ -776,7 +789,7 @@ export function parseTicketListQuery(
   return {
     ok: true,
     value: {
-      agent, project, status, blocked: blocked.value, q, label, creator, watcher, priority,
+      agent, project, status, blocked: blocked.value, q, label, creator, watcher, type, priority,
       overdue: overdue.value, archived: archived.value, deleted: deleted.value,
       updatedSince: updated.value.updatedSince, updatedBefore: updated.value.updatedBefore,
       sort, order, limit, offset,
@@ -785,7 +798,7 @@ export function parseTicketListQuery(
 }
 
 /** Fields a bulk patch may touch; relations and text stay per-ticket. */
-const BULK_FIELDS = new Set(["agent", "project", "status", "priority", "labels", "dueDate", "estimate", "archived"]);
+const BULK_FIELDS = new Set(["type", "agent", "project", "status", "priority", "labels", "dueDate", "estimate", "archived"]);
 
 export function parseTicketBulk(
   input: unknown,

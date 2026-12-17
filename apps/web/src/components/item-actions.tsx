@@ -210,6 +210,7 @@ export function ItemActions(props: ItemActionsProps) {
           method: "POST",
           headers: auth.headers(),
           body: JSON.stringify({
+            type: "follow-up",
             title: props.title.slice(0, 200) || "Follow up",
             body: source,
             agent: assignTo,

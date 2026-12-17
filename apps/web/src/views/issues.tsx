@@ -1,3 +1,4 @@
+import { TicketTypePicker } from "@/components/ticket-type-picker";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { applySearchToParams, groupIssues, isIssueGroup, priorityLabel, SEARCH_HINTS, type IssueGroupBy } from "@pm/core";
@@ -79,6 +80,7 @@ const ALL_FILTER_KEYS = [
   "agent",
   "project",
   "state",
+  "type",
   "priority",
   "blocked",
   "stale",
@@ -462,6 +464,7 @@ export function IssuesPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Filter label="Agent" value={params.get("agent") ?? "all"} onChange={(value) => setFilter("agent", value)} options={meta.data.agents.map((agent) => ({ value: agent, label: agentLabel(agent) }))} />
           <Filter label="Project" value={params.get("project") ?? "all"} onChange={(value) => setFilter("project", value)} options={meta.data.projects.map((project) => ({ value: project.id, label: project.name ?? project.id }))} />
+          <TicketTypePicker mode="filter" value={params.get("type") ?? ""} onChange={(value) => setFilter("type", value || "all")} />
           <Filter label="State" value={params.get("state") ?? "all"} onChange={(value) => setFilter("state", value)} options={meta.data.states.map((state) => ({ value: state.name ?? state.type ?? "", label: state.name ?? state.type ?? "" }))} />
           <Filter
             label="Priority"

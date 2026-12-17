@@ -1,3 +1,4 @@
+import { TicketTypePicker } from "@/components/ticket-type-picker";
 import { Plus as PlusIcon } from "@/components/animate-ui";
 import { useState } from "react";
 import { useNavigate } from "react-router";
@@ -43,6 +44,7 @@ export function QuickAddTicket({
   const navigate = useNavigate();
   const meta = useApi<MetaResponse>("/api/meta");
   const [open, setOpen] = useState(false);
+  const [ticketType, setTicketType] = useState("");
   const [title, setTitle] = useState("");
   const [agent, setAgent] = useState<string | null>(null);
   const effectiveAgent = agent ?? (TICKET_AGENTS.includes(defaultAgent as (typeof TICKET_AGENTS)[number]) ? defaultAgent : "muse");
@@ -61,6 +63,10 @@ export function QuickAddTicket({
       setError("Title is required.");
       return;
     }
+    if (!ticketType) {
+      setError("Choose a ticket type.");
+      return;
+    }
     if (!signedIn) {
       setError("Sign in to write first — one sign-in covers every form.");
       openSignIn();
@@ -74,6 +80,7 @@ export function QuickAddTicket({
         method: "POST",
         headers: headers(),
         body: JSON.stringify({
+          type: ticketType,
           title: title.trim(),
           agent: effectiveAgent,
           project: project === "none" ? undefined : project,
@@ -90,6 +97,7 @@ export function QuickAddTicket({
       toast.success(`Created ${ticket.key}`);
       setOpen(false);
       setTitle("");
+      setTicketType("");
       setBody("");
       setBlockedBy("");
       navigate(`/issues/${ticket.key}`);
@@ -125,8 +133,7 @@ export function QuickAddTicket({
         <DialogHeader>
           <DialogTitle>New native ticket</DialogTitle>
           <DialogDescription>
-            Creates a PRJ ticket{projectName ? ` in ${projectName}` : ""}. Only the title is required; the assigned
-            agent gets a board update.
+            Creates a PRJ ticket{projectName ? ` in ${projectName}` : ""}. Enter a title and choose a type. The assigned agent gets a board update.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
@@ -139,6 +146,10 @@ export function QuickAddTicket({
               placeholder="What needs doing?"
               autoFocus
             />
+          </div>
+          <div className="grid gap-1.5">
+            <Label>Ticket type (required)</Label>
+            <TicketTypePicker value={ticketType} onChange={setTicketType} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">

@@ -162,10 +162,16 @@ test("quick-add creates a native ticket and opens it", async ({ page }) => {
   await page.getByRole("button", { name: "New ticket" }).click();
   await expect(page.getByRole("heading", { name: "New native ticket" })).toBeVisible();
   await page.getByLabel("Title").fill("E2E native ticket");
+  await page.getByRole("button", { name: "Create ticket" }).click();
+  await expect(page.getByText("Choose a ticket type.")).toBeVisible();
+  await page.getByRole("button", { name: "Ticket type: Choose a type" }).click();
+  await page.getByPlaceholder("Search types or categories…").fill("memory leak");
+  await page.getByRole("option", { name: "Memory leak", exact: true }).click();
   await page.getByLabel("Blocked by").fill("LAB-2");
   await page.getByRole("button", { name: "Create ticket" }).click();
   await expect(page).toHaveURL(/\/issues\/PRJ-\d+$/);
   await expect(page.getByText("E2E native ticket").first()).toBeVisible();
+  await expect(page.getByText("Memory leak", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Native ticket", { exact: true })).toBeVisible();
   await expect(page.getByText("PROJECTS").first()).toBeVisible();
 });
@@ -183,7 +189,7 @@ test("native tickets show under the projects source filter and on blockers", asy
 test("native ticket editor saves fields, comments, archives and restores", async ({ page }) => {
   const created = await page.request.post("/api/tickets", {
     headers: { authorization: "Bearer local-dev-board-token", "content-type": "application/json" },
-    data: { title: "E2E essentials ticket", agent: "dot" },
+    data: { type: "task", title: "E2E essentials ticket", agent: "dot" },
   });
   expect(created.ok()).toBeTruthy();
   const ticket = (await created.json()) as { key: string };
@@ -191,12 +197,16 @@ test("native ticket editor saves fields, comments, archives and restores", async
   await expect(page.getByText("Native ticket", { exact: true })).toBeVisible();
 
   await signInToWrite(page);
+  await page.getByRole("button", { name: "Ticket type: Task" }).click();
+  await page.getByPlaceholder("Search types or categories…").fill("regression");
+  await page.getByRole("option", { name: "Regression", exact: true }).click();
   await page.getByLabel("Labels").fill("e2e-label");
   await page.getByLabel("Due date").fill("2026-12-20");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText(`${ticket.key} updated`)).toBeVisible();
   await expect(page.getByText("e2e-label", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Due 2026-12-20")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ticket type: Regression" })).toBeVisible();
 
   await page.getByLabel("Add a comment").fill("E2E comment @dot");
   await page.getByRole("button", { name: "Post comment" }).click();
