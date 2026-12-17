@@ -77,6 +77,9 @@ export function CategoriesPage() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropId, setDropId] = useState<string | null>(null);
   const [checkedCategories, setCheckedCategories] = useState<ReadonlySet<string>>(new Set());
+  const [fileSearch, setFileSearch] = useState("");
+  const [fileSelected, setFileSelected] = useState<ReadonlySet<string>>(new Set());
+  const [fileUncategorisedOnly, setFileUncategorisedOnly] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [editor, setEditor] = useState<{ draft: CategoryDraft; editing: Category | null; tab: EditorTab } | null>(null);
 
@@ -91,7 +94,11 @@ export function CategoriesPage() {
   const categoryById = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
   const projectName = (id: string) => projectById.get(id)?.name ?? id;
   const uncategorised = useMemo(
-    () => uncategorisedIds(response, projects.map((project) => project.id)),
+    () =>
+      uncategorisedIds(
+        response,
+        projects.map((project) => project.id),
+      ),
     [response, projects],
   );
   const visible = useMemo(
@@ -105,8 +112,8 @@ export function CategoriesPage() {
     () => new Map(flattenTree(categoryTree(categories)).map((node) => [node.category.id, node.depth])),
     [categories],
   );
-  const selected = selectedId ? categoryById.get(selectedId) ?? null : null;
-  const picked = pickedId ? projectById.get(pickedId) ?? null : null;
+  const selected = selectedId ? (categoryById.get(selectedId) ?? null) : null;
+  const picked = pickedId ? (projectById.get(pickedId) ?? null) : null;
   const activeCategories = categories.filter((category) => !category.archived);
   const filedCount = projects.length - uncategorised.length;
 
@@ -139,7 +146,9 @@ export function CategoriesPage() {
       toast.error(
         error instanceof ApiError && error.status === 401
           ? "Sign in to organise categories: set an admin token or an agent token first."
-          : error instanceof Error ? error.message : "Request failed",
+          : error instanceof Error
+            ? error.message
+            : "Request failed",
       );
       return false;
     } finally {
@@ -159,6 +168,17 @@ export function CategoriesPage() {
       `${verb} ${category.name}: ${projectIds.map(projectName).join(", ")}`,
     );
     if (ok) setPickedId(null);
+  }
+
+  /** One-tap filing (PRJ-985): exclusive move via the bulk assign endpoint. */
+  async function tapAssign(projectIds: string[], category: Category) {
+    if (projectIds.length === 0) return;
+    const ok = await write(
+      `tap-${category.id}`,
+      () => post("/api/categories/assign", { categoryId: category.id, projectIds, exclusive: true }),
+      projectIds.length === 1 ? `${projectName(projectIds[0]!)} → ${category.name}` : `${projectIds.length} projects → ${category.name}`,
+    );
+    if (ok) setFileSelected(new Set());
   }
 
   async function unfile(projectId: string) {
@@ -198,16 +218,22 @@ export function CategoriesPage() {
     const payload = draftPayload(editor.draft);
     const ok = await write(
       "save-category",
-      () => editor.editing
-        ? post(`/api/categories/${encodeURIComponent(editor.editing.id)}`, payload, "PATCH")
-        : post("/api/categories", payload),
+      () =>
+        editor.editing
+          ? post(`/api/categories/${encodeURIComponent(editor.editing.id)}`, payload, "PATCH")
+          : post("/api/categories", payload),
       editor.editing ? `Saved ${editor.draft.name.trim()}` : `Created folder ${editor.draft.name.trim()}`,
     );
     if (ok) setEditor(null);
   }
 
   async function deleteCategory(category: Category) {
-    if (!window.confirm(`Permanently delete the “${category.name}” folder? Projects inside it are not deleted, and sub-folders move to top level. Archive instead if you might want it back.`)) return;
+    if (
+      !window.confirm(
+        `Permanently delete the “${category.name}” folder? Projects inside it are not deleted, and sub-folders move to top level. Archive instead if you might want it back.`,
+      )
+    )
+      return;
     const ok = await write(
       `delete-${category.id}`,
       () => api(`/api/categories/${encodeURIComponent(category.id)}?hard=1`, { method: "DELETE", headers: agentOrAdminHeaders() }),
@@ -230,9 +256,11 @@ export function CategoriesPage() {
     const ids = [...checkedCategories];
     if (ids.length === 0) return;
     const body =
-      action === "set-colour" ? { ids, action, colour: bulkColour }
-      : action === "set-parent" ? { ids, action, parentId: bulkParent || null }
-      : { ids, action };
+      action === "set-colour"
+        ? { ids, action, colour: bulkColour }
+        : action === "set-parent"
+          ? { ids, action, parentId: bulkParent || null }
+          : { ids, action };
     const ok = await write(
       "bulk",
       () => post("/api/categories/bulk", body),
@@ -269,7 +297,10 @@ export function CategoriesPage() {
         event.dataTransfer.setData("text/plain", projectId);
         event.dataTransfer.effectAllowed = "move";
       },
-      onDragEnd: () => { setDragId(null); setDropId(null); },
+      onDragEnd: () => {
+        setDragId(null);
+        setDropId(null);
+      },
     };
   }
   function dropProps(targetId: string, onDropProject: (projectId: string) => void) {
@@ -295,7 +326,11 @@ export function CategoriesPage() {
     return <PageSkeleton />;
   }
   if (projectsQuery.error && !projectsQuery.data) {
-    return <Page title="Categories"><ErrorState message={projectsQuery.error} /></Page>;
+    return (
+      <Page title="Categories">
+        <ErrorState message={projectsQuery.error} />
+      </Page>
+    );
   }
 
   const chip = (project: ProjectRow, assignable = true) => (
@@ -339,7 +374,8 @@ export function CategoriesPage() {
           <option value="">File in…</option>
           {activeCategories.map((category) => (
             <option key={category.id} value={category.id} disabled={category.projectIds.includes(project.id)}>
-              {category.icon ? `${category.icon} ` : ""}{category.name}
+              {category.icon ? `${category.icon} ` : ""}
+              {category.name}
             </option>
           ))}
         </select>
@@ -356,7 +392,9 @@ export function CategoriesPage() {
       <div key={category.id} className="min-w-0">
         <article
           aria-label={`${category.name} folder`}
-          {...dropProps(category.id, (projectId) => { if (!category.archived) void assign([projectId], category, "add"); })}
+          {...dropProps(category.id, (projectId) => {
+            if (!category.archived) void assign([projectId], category, "add");
+          })}
           className={cn(
             "flex h-full flex-col gap-2 rounded-2xl border bg-card p-3 shadow-xs transition-shadow",
             selectedId === category.id && "border-primary/60 ring-2 ring-primary/30",
@@ -392,7 +430,9 @@ export function CategoriesPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <span aria-hidden className="text-base leading-none">{category.icon ?? "📁"}</span>
+            <span aria-hidden className="text-base leading-none">
+              {category.icon ?? "📁"}
+            </span>
             <h3 className="min-w-0 truncate font-semibold tracking-tight">{category.name}</h3>
             <Badge variant="secondary" className="tabular-nums">
               {category.projectCount} {category.projectCount === 1 ? "project" : "projects"}
@@ -417,7 +457,11 @@ export function CategoriesPage() {
                 return project ? chip(project) : null;
               })}
               {category.projectIds.length > 4 ? (
-                <button type="button" className="text-xs font-medium text-primary underline-offset-2 hover:underline" onClick={() => select(category)}>
+                <button
+                  type="button"
+                  className="text-xs font-medium text-primary underline-offset-2 hover:underline"
+                  onClick={() => select(category)}
+                >
                   +{category.projectIds.length - 4} more in contents
                 </button>
               ) : null}
@@ -437,22 +481,59 @@ export function CategoriesPage() {
             <Button size="sm" variant="ghost" onClick={() => openEditor(category)}>
               <Pencil className="size-3.5" /> Edit
             </Button>
-            <Button size="icon-sm" variant="ghost" aria-label={`Add a sub-folder inside ${category.name}`} title="Add sub-folder" onClick={() => openEditor(null, "details", category.id)}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Add a sub-folder inside ${category.name}`}
+              title="Add sub-folder"
+              onClick={() => openEditor(null, "details", category.id)}
+            >
               <FolderPlus className="size-4" />
             </Button>
-            <Button size="icon-sm" variant="ghost" aria-label={`Move ${category.name} earlier`} title="Move earlier" disabled={busy !== null} onClick={() => void reorder(category, -1)}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Move ${category.name} earlier`}
+              title="Move earlier"
+              disabled={busy !== null}
+              onClick={() => void reorder(category, -1)}
+            >
               <ArrowUp className="size-4" />
             </Button>
-            <Button size="icon-sm" variant="ghost" aria-label={`Move ${category.name} later`} title="Move later" disabled={busy !== null} onClick={() => void reorder(category, 1)}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Move ${category.name} later`}
+              title="Move later"
+              disabled={busy !== null}
+              onClick={() => void reorder(category, 1)}
+            >
               <ArrowDown className="size-4" />
             </Button>
-            <Button size="icon-sm" variant="ghost" aria-label={`${category.archived ? "Restore" : "Archive"} ${category.name}`} title={category.archived ? "Restore" : "Archive"} disabled={busy !== null} onClick={() => void archiveToggle(category)}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`${category.archived ? "Restore" : "Archive"} ${category.name}`}
+              title={category.archived ? "Restore" : "Archive"}
+              disabled={busy !== null}
+              onClick={() => void archiveToggle(category)}
+            >
               {category.archived ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}
             </Button>
-            <Button size="icon-sm" variant="ghost" aria-label={`Delete ${category.name}`} title="Permanently delete folder" disabled={busy !== null} onClick={() => void deleteCategory(category)}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Delete ${category.name}`}
+              title="Permanently delete folder"
+              disabled={busy !== null}
+              onClick={() => void deleteCategory(category)}
+            >
               <Trash2 className="size-4 text-destructive" />
             </Button>
-            <Link to={`/projects?category=${encodeURIComponent(category.id)}`} className="ml-auto text-xs font-medium text-primary underline-offset-2 hover:underline">
+            <Link
+              to={`/projects?category=${encodeURIComponent(category.id)}`}
+              className="ml-auto text-xs font-medium text-primary underline-offset-2 hover:underline"
+            >
               View projects
             </Link>
           </div>
@@ -469,7 +550,7 @@ export function CategoriesPage() {
   return (
     <Page
       title="Categories"
-      description="Organise projects into folders. Drag a project onto a folder, pick it up and tap a folder, or use its “File in…” menu."
+      description="Organise projects into folders. Tap a category chip on any project row to file it in one tap — drag and menus still work too."
       breadcrumbs={[{ label: "Projects", to: "/projects" }]}
       currentCrumb="Categories"
       actions={
@@ -480,23 +561,56 @@ export function CategoriesPage() {
     >
       {categoriesQuery.error ? (
         <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
-          Could not load categories ({categoriesQuery.error}). Your projects are below; folder actions will
-          start working once the categories API responds.
+          Could not load categories ({categoriesQuery.error}). Your projects are below; folder actions will start working once the
+          categories API responds.
         </div>
       ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KpiCard compact label="Folders" value={activeCategories.length} hint={`${categories.length - activeCategories.length} archived`} icon={<Layers className="size-4" />} tone="info" />
-        <KpiCard compact label="Filed projects" value={`${filedCount}/${projects.length}`} hint={projects.length ? `${Math.round((filedCount / projects.length) * 100)}% organised` : undefined} icon={<FolderOpen className="size-4" />} tone="success" />
-        <KpiCard compact label="Uncategorised" value={uncategorised.length} hint={uncategorised.length ? "Drag them into a folder" : "Everything is filed"} icon={<Sparkles className="size-4" />} tone={uncategorised.length ? "warning" : "success"} />
-        <KpiCard compact label="Auto-file rules" value={categories.filter((c) => !rulesAreEmpty(c.rules)).length} hint="Folders with rules" icon={<ShieldCheck className="size-4" />} />
+        <KpiCard
+          compact
+          label="Folders"
+          value={activeCategories.length}
+          hint={`${categories.length - activeCategories.length} archived`}
+          icon={<Layers className="size-4" />}
+          tone="info"
+        />
+        <KpiCard
+          compact
+          label="Filed projects"
+          value={`${filedCount}/${projects.length}`}
+          hint={projects.length ? `${Math.round((filedCount / projects.length) * 100)}% organised` : undefined}
+          icon={<FolderOpen className="size-4" />}
+          tone="success"
+        />
+        <KpiCard
+          compact
+          label="Uncategorised"
+          value={uncategorised.length}
+          hint={uncategorised.length ? "Tap a chip below to file them" : "Everything is filed"}
+          icon={<Sparkles className="size-4" />}
+          tone={uncategorised.length ? "warning" : "success"}
+        />
+        <KpiCard
+          compact
+          label="Auto-file rules"
+          value={categories.filter((c) => !rulesAreEmpty(c.rules)).length}
+          hint="Folders with rules"
+          icon={<ShieldCheck className="size-4" />}
+        />
       </div>
 
       <ToolbarCard>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-48 flex-1 sm:max-w-72">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input className="pl-8" aria-label="Search folders and filed projects" placeholder="Search folders or projects…" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <Input
+              className="pl-8"
+              aria-label="Search folders and filed projects"
+              placeholder="Search folders or projects…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
           </div>
           <select aria-label="Filter folders" value={filter} onChange={(event) => setFilter(event.target.value as CategoryFilter)}>
             <option value="all">All folders</option>
@@ -505,30 +619,175 @@ export function CategoriesPage() {
             <option value="filled">With projects</option>
             <option value="empty">Empty</option>
           </select>
-          <span className="text-xs text-muted-foreground tabular-nums">{visible.length} of {categories.length} shown</span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {visible.length} of {categories.length} shown
+          </span>
           {checkedCategories.size > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto" role="group" aria-label="Bulk folder actions">
               <span className="text-xs font-medium">{checkedCategories.size} selected</span>
-              <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void bulk("archive")}>Archive</Button>
-              <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void bulk("restore")}>Restore</Button>
-              <input type="color" aria-label="Bulk folder colour" className="h-7 w-10 cursor-pointer rounded border bg-background p-0.5" value={bulkColour} onChange={(event) => setBulkColour(event.target.value)} />
-              <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void bulk("set-colour")}>Set colour</Button>
+              <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void bulk("archive")}>
+                Archive
+              </Button>
+              <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void bulk("restore")}>
+                Restore
+              </Button>
+              <input
+                type="color"
+                aria-label="Bulk folder colour"
+                className="h-7 w-10 cursor-pointer rounded border bg-background p-0.5"
+                value={bulkColour}
+                onChange={(event) => setBulkColour(event.target.value)}
+              />
+              <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void bulk("set-colour")}>
+                Set colour
+              </Button>
               <select aria-label="Bulk parent folder" value={bulkParent} onChange={(event) => setBulkParent(event.target.value)}>
                 <option value="">Top level</option>
-                {categories.filter((category) => !checkedCategories.has(category.id)).map((category) => (
-                  <option key={category.id} value={category.id}>{category.name}</option>
-                ))}
+                {categories
+                  .filter((category) => !checkedCategories.has(category.id))
+                  .map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
               </select>
-              <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void bulk("set-parent")}>Set parent</Button>
-              <Button size="sm" variant="ghost" onClick={() => setCheckedCategories(new Set())}>Clear</Button>
+              <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void bulk("set-parent")}>
+                Set parent
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setCheckedCategories(new Set())}>
+                Clear
+              </Button>
             </div>
           ) : null}
         </div>
       </ToolbarCard>
 
+      <section aria-label="File projects" className="rounded-2xl border bg-card p-4 shadow-xs">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h2 className="font-semibold tracking-tight">File projects</h2>
+          <p className="text-xs text-muted-foreground">
+            Tap a category chip on a row to move that project — one tap, no menus, no dragging. Tick rows, then tap a chip in the sticky bar
+            to file them in bulk.
+          </p>
+        </div>
+        <div className="sticky top-16 z-10 mt-3 flex flex-col gap-2 rounded-xl border bg-background/95 p-2.5 shadow-xs backdrop-blur">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-48 flex-1 sm:max-w-72">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="pl-8"
+                aria-label="Search projects to file"
+                placeholder="Search projects…"
+                value={fileSearch}
+                onChange={(event) => setFileSearch(event.target.value)}
+              />
+            </div>
+            <label className="flex items-center gap-1.5 text-xs font-medium">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={fileUncategorisedOnly}
+                onChange={(event) => setFileUncategorisedOnly(event.target.checked)}
+              />
+              Uncategorised only ({uncategorised.length})
+            </label>
+            <span className="text-xs text-muted-foreground tabular-nums" role="status">
+              {fileSelected.size > 0 ? `${fileSelected.size} selected — tap a category:` : "No rows selected"}
+            </span>
+            {fileSelected.size > 0 ? (
+              <Button size="sm" variant="ghost" onClick={() => setFileSelected(new Set())}>
+                Clear
+              </Button>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Bulk file selected projects into a category">
+            {[...activeCategories]
+              .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+              .map((category) => (
+                <button
+                  key={category.id}
+                  type="button"
+                  disabled={busy !== null || fileSelected.size === 0}
+                  onClick={() => void tapAssign([...fileSelected], category)}
+                  className="min-h-9 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+                  style={{ borderColor: category.colour ?? undefined }}
+                >
+                  {category.icon ? `${category.icon} ` : ""}
+                  {category.name}
+                  <span className="ml-1 tabular-nums opacity-70">{category.projectCount}</span>
+                </button>
+              ))}
+          </div>
+        </div>
+        <ul className="mt-2 divide-y">
+          {[...projects]
+            .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id))
+            .filter((project) => {
+              if (fileUncategorisedOnly && !uncategorised.includes(project.id)) return false;
+              const q = fileSearch.trim().toLowerCase();
+              return !q || (project.name ?? project.id).toLowerCase().includes(q);
+            })
+            .map((project) => {
+              const current = categoriesForProject(activeCategories, project.id);
+              return (
+                <li key={project.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2">
+                  <label className="flex min-w-44 flex-1 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${project.name ?? project.id} for bulk filing`}
+                      className="size-4 shrink-0 accent-primary"
+                      checked={fileSelected.has(project.id)}
+                      onChange={() => setFileSelected(toggleId(fileSelected, project.id))}
+                    />
+                    <span className="min-w-0 truncate text-sm font-medium">{project.name ?? project.id}</span>
+                    {current.length === 0 ? <Badge variant="outline">Uncategorised</Badge> : null}
+                  </label>
+                  <div className="flex flex-wrap gap-1" role="group" aria-label={`File ${project.name ?? project.id} into a category`}>
+                    {[...activeCategories]
+                      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+                      .map((category) => {
+                        const isCurrent = current.some((entry) => entry.id === category.id);
+                        return (
+                          <button
+                            key={category.id}
+                            type="button"
+                            aria-pressed={isCurrent}
+                            disabled={busy !== null || isCurrent}
+                            title={
+                              isCurrent
+                                ? `${project.name ?? project.id} is in ${category.name}`
+                                : `Move ${project.name ?? project.id} to ${category.name}`
+                            }
+                            onClick={() => void tapAssign([project.id], category)}
+                            className={cn(
+                              "min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              isCurrent ? "border-transparent text-white" : "hover:border-primary disabled:opacity-50",
+                            )}
+                            style={
+                              isCurrent
+                                ? { backgroundColor: category.colour ?? "var(--primary)" }
+                                : { borderColor: category.colour ?? undefined }
+                            }
+                          >
+                            {category.name}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </li>
+              );
+            })}
+        </ul>
+      </section>
+
       {picked ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/50 bg-primary/10 px-4 py-2.5 text-sm" role="status">
-          <span>Picked up <strong>{picked.name ?? picked.id}</strong> — file it in:</span>
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/50 bg-primary/10 px-4 py-2.5 text-sm"
+          role="status"
+        >
+          <span>
+            Picked up <strong>{picked.name ?? picked.id}</strong> — file it in:
+          </span>
           <select
             aria-label={`File ${picked.name ?? "project"} in a folder`}
             value=""
@@ -541,7 +800,9 @@ export function CategoriesPage() {
             <option value="">Choose a folder…</option>
             {activeCategories.map((category) => (
               <option key={category.id} value={category.id} disabled={category.projectIds.includes(picked.id)}>
-                {"  ".repeat(depthById.get(category.id) ?? 0)}{category.icon ? `${category.icon} ` : ""}{category.name}
+                {"  ".repeat(depthById.get(category.id) ?? 0)}
+                {category.icon ? `${category.icon} ` : ""}
+                {category.name}
               </option>
             ))}
           </select>
@@ -564,7 +825,9 @@ export function CategoriesPage() {
           >
             <div className="flex flex-wrap items-baseline gap-2">
               <h2 className="font-semibold tracking-tight">Uncategorised tray</h2>
-              <Badge variant="secondary" className="tabular-nums">{uncategorised.length}</Badge>
+              <Badge variant="secondary" className="tabular-nums">
+                {uncategorised.length}
+              </Badge>
               <p className="text-xs text-muted-foreground">
                 Drag projects from here onto a folder. Drag a filed project back here to unfile it.
               </p>
@@ -587,7 +850,9 @@ export function CategoriesPage() {
               description="Create your first category folder, or start with a starter set and drag projects in."
               action={
                 <>
-                  <Button onClick={() => openEditor(null)}><Plus className="size-4" /> New folder</Button>
+                  <Button onClick={() => openEditor(null)}>
+                    <Plus className="size-4" /> New folder
+                  </Button>
                   <Button variant="outline" disabled={busy !== null} onClick={() => void createStarters()}>
                     <Sparkles className="size-4" /> Add starter folders
                   </Button>
@@ -620,13 +885,18 @@ export function CategoriesPage() {
           ) : (
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2"><FolderOpen className="size-4" /> Folder contents</CardTitle>
+                <CardTitle className="flex items-center gap-2">
+                  <FolderOpen className="size-4" /> Folder contents
+                </CardTitle>
                 <CardDescription>
                   Open a folder to bulk-add or remove projects, tune its auto-file rules and permissions, and see its audit trail.
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
-                <p>Tip: folders can nest — use the sub-folder button on any folder. Rules can auto-file new projects by name, agent or product, and permissions control who can view, edit or manage each folder.</p>
+                <p>
+                  Tip: folders can nest — use the sub-folder button on any folder. Rules can auto-file new projects by name, agent or
+                  product, and permissions control who can view, edit or manage each folder.
+                </p>
                 {response.audit.length > 0 ? (
                   <div>
                     <h3 className="mb-1.5 font-medium text-foreground">Recent activity</h3>
@@ -657,4 +927,3 @@ export function CategoriesPage() {
     </Page>
   );
 }
-

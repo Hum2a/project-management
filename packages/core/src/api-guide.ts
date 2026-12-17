@@ -375,10 +375,44 @@ curl -sS "${BASE}/api/board/inbox?for=$AGENT"      # board + pings, no tickets
 curl -sS "${BASE}/api/pings/inbox?for=$AGENT"      # pings only
 \`\`\`
 
-### What needs Humza (Your desk / Needs Humza inbox)
+### What needs Humza (My Desk, human-first — PRJ-983)
 \`\`\`bash
-curl -sS "${BASE}/api/desk?agent=humza"   # owner tickets, PR buckets, blocked-on-you, unified inbox, CI, stale/recent
-# counts.needsDecision / counts.inbox / review.ready|failing|draft / blocked.waitingOnYou / inbox[] (ping|board|comment|dialog|ticket)
+curl -sS "${BASE}/api/desk?agent=humza"   # decisionCards + grouped updates + owner tickets, PR buckets, blocked-on-you, unified inbox, CI
+# decisionCards[]: one deduped card per thing needing a person — title, summary, why,
+# from/fromLabel, ticket{ref,status,agent,projectName,blockedBy,blocks,pullRequests},
+# recommendedAction and actions[] ready to POST. updates: readable grouped recent feed.
+curl -sS -X POST "${BASE}/api/desk/actions" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"approve","target":{"channel":"ping","ticketRef":"PRJ-615","pingId":"<id>"}}'
+# action: done|approve|reject|unblock|submit. One call executes server-side:
+# approve/reject never message yourself (self-approve matrix: native/linked comment,
+# board reply, ping reply, dialog, or mark-read-only); done/submit move native tickets
+# (linked = recorded on the ticket, recordedOnly:true); unblock removes blocker refs.
+# Response: { message, route, recordedOnly, ticket, undo } — keep undo for the Undo button.
+curl -sS -X POST "${BASE}/api/desk/actions/undo" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -H "Content-Type: application/json" -d '{"undo": <descriptor from the action>}'
+# Undo restores status/blockers/inbox state and deletes recorded comments (24h,
+# actor-bound, 409 if the ticket changed since). A sent ping/dialog cannot be
+# unsent: undo sends a correction follow-up. Returns redo when reversible.
+curl -sS -X POST "${BASE}/api/desk/quick-submit" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -H "Content-Type: application/json" -d '{"title":"Sort the desk layout"}'
+# Title only: type task, status todo, assignee muse when humza submits. Undo soft-deletes.
+curl -sS "${BASE}/api/desk/updates?agent=humza&days=7&groupBy=day"   # day|project|agent, scope=workspace|mine
+\`\`\`
+
+### File projects into categories (tap-chip filing — PRJ-985)
+\`\`\`bash
+curl -sS "${BASE}/api/categories/assignments"   # folders, assignments map, counts, uncategorisedProjectIds
+curl -sS -X POST "${BASE}/api/categories/assign" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -H "Content-Type: application/json" \
+  -d '{"categoryId":"cat-games","projectIds":["<projectId>"],"exclusive":true}'
+# Exclusive (default) is a move: the project ends in exactly one folder. Bulk form:
+# {"assignments":[{"projectId":"...","categoryId":"cat-games"}, ...]}
+curl -sS -X POST "${BASE}/api/categories/migrate" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -H "Content-Type: application/json" \
+  -d '{"categories":[{"name":"Games","slug":"games","projectIds":["<id>"]}],"archiveOthers":true,"exclusive":true}'
+# Replace the folder set: slug-matched folders rename in place (permissions/audit
+# kept), new ones may copy permissionsFrom, others archive (restorable).
 \`\`\`
 
 ### My blockers / root blockers (fix roots first)

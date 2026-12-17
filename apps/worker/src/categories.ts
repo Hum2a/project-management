@@ -9,7 +9,9 @@ import {
   permissionAtLeast,
   slugifyCategory,
   wouldCreateCategoryCycle,
+  type CategoryAssignRequest,
   type CategoryBulkRequest,
+  type CategoryMigrateRequest,
   type CategoryDraft,
   type CategoryListQuery,
   type CategoryPermissionNode,
@@ -54,16 +56,12 @@ function jsonObject(value: unknown): Record<string, unknown> {
   if (typeof value === "string") {
     try {
       const parsed = JSON.parse(value) as unknown;
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : {};
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
     } catch {
       return {};
     }
   }
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function categoryView(row: Record<string, unknown>, projectIds: string[]): ProjectCategory {
@@ -111,14 +109,8 @@ async function loadCategories(sql: Sql): Promise<LoadedCategories> {
 }
 
 /** Category plus its parent chain, for permission inheritance. */
-function permissionNode(
-  category: ProjectCategory,
-  byId: Map<string, ProjectCategory>,
-  seen = new Set<string>(),
-): CategoryPermissionNode {
-  const parent = category.parentId && !seen.has(category.parentId)
-    ? byId.get(category.parentId)
-    : undefined;
+function permissionNode(category: ProjectCategory, byId: Map<string, ProjectCategory>, seen = new Set<string>()): CategoryPermissionNode {
+  const parent = category.parentId && !seen.has(category.parentId) ? byId.get(category.parentId) : undefined;
   seen.add(category.id);
   return {
     permissions: category.permissions,
@@ -126,17 +118,10 @@ function permissionNode(
   };
 }
 
-function requireManage(
-  agent: string,
-  category: ProjectCategory,
-  byId: Map<string, ProjectCategory>,
-): EffectiveCategoryPermission {
+function requireManage(agent: string, category: ProjectCategory, byId: Map<string, ProjectCategory>): EffectiveCategoryPermission {
   const effective = effectivePermission(permissionNode(category, byId), agent);
   if (!permissionAtLeast(effective.level, "manage")) {
-    throw new CategoryError(
-      403,
-      `${agent} has ${effective.level} on category ${category.id}; manage is required to change it`,
-    );
+    throw new CategoryError(403, `${agent} has ${effective.level} on category ${category.id}; manage is required to change it`);
   }
   return effective;
 }
@@ -147,13 +132,7 @@ function mustFind(loaded: LoadedCategories, id: string): ProjectCategory {
   return category;
 }
 
-async function audit(
-  sql: Sql,
-  categoryId: string | null,
-  action: string,
-  actor: string,
-  detail: Record<string, unknown>,
-): Promise<void> {
+async function audit(sql: Sql, categoryId: string | null, action: string, actor: string, detail: Record<string, unknown>): Promise<void> {
   await sql`INSERT INTO category_audit (id, category_id, action, actor, detail)
     VALUES (${crypto.randomUUID()}, ${categoryId}, ${action}, ${actor}, ${JSON.stringify(detail)}::jsonb)`;
 }
@@ -215,9 +194,7 @@ export async function listCategories(sql: Sql, query: CategoryListQuery) {
     if (query.archived === "only" && !category.archived) return false;
     if (query.q) {
       const needle = query.q.toLowerCase();
-      const haystack = [category.name, category.slug, category.description ?? ""]
-        .join("\n")
-        .toLowerCase();
+      const haystack = [category.name, category.slug, category.description ?? ""].join("\n").toLowerCase();
       if (!haystack.includes(needle)) return false;
     }
     if (query.agent) {
@@ -266,11 +243,7 @@ export async function getCategoryDetail(sql: Sql, id: string) {
   return { category, projects: category.projectIds, audit: entries };
 }
 
-export async function createCategory(
-  sql: Sql,
-  agent: string,
-  draft: CategoryDraft,
-): Promise<ProjectCategory> {
+export async function createCategory(sql: Sql, agent: string, draft: CategoryDraft): Promise<ProjectCategory> {
   const loaded = await loadCategories(sql);
   const name = draft.name ?? "Category";
   if (draft.parentId && !loaded.byId.has(draft.parentId)) {
@@ -293,8 +266,7 @@ export async function createCategory(
   if (!isCategoryAdmin(agent) && !permissions.agents[agent]) {
     permissions.agents[agent] = "manage";
   }
-  const sortOrder = draft.sortOrder ??
-    loaded.categories.reduce((max, category) => Math.max(max, category.sortOrder), -1) + 1;
+  const sortOrder = draft.sortOrder ?? loaded.categories.reduce((max, category) => Math.max(max, category.sortOrder), -1) + 1;
 
   await sql`INSERT INTO project_categories
       (id, name, slug, description, colour, icon, parent_id, sort_order, rules, permissions, archived_at, created_by)
@@ -311,12 +283,7 @@ export async function createCategory(
   return created;
 }
 
-export async function patchCategory(
-  sql: Sql,
-  agent: string,
-  id: string,
-  draft: CategoryDraft,
-): Promise<ProjectCategory> {
+export async function patchCategory(sql: Sql, agent: string, id: string, draft: CategoryDraft): Promise<ProjectCategory> {
   const loaded = await loadCategories(sql);
   const category = mustFind(loaded, id);
   requireManage(agent, category, loaded.byId);
@@ -365,13 +332,17 @@ export async function patchCategory(
     await set("rules", () => sql`UPDATE project_categories SET rules = ${JSON.stringify(draft.rules)}::jsonb WHERE id = ${id}`);
   }
   if (draft.permissions !== undefined) {
-    await set("permissions", () => sql`UPDATE project_categories SET permissions = ${JSON.stringify(draft.permissions)}::jsonb WHERE id = ${id}`);
+    await set(
+      "permissions",
+      () => sql`UPDATE project_categories SET permissions = ${JSON.stringify(draft.permissions)}::jsonb WHERE id = ${id}`,
+    );
   }
   if (draft.archived !== undefined) {
     await set("archived", () =>
       draft.archived
         ? sql`UPDATE project_categories SET archived_at = coalesce(archived_at, now()) WHERE id = ${id}`
-        : sql`UPDATE project_categories SET archived_at = NULL WHERE id = ${id}`);
+        : sql`UPDATE project_categories SET archived_at = NULL WHERE id = ${id}`,
+    );
   }
   if (draft.projectIds !== undefined) {
     // A projectIds list on PATCH replaces the assignment, like mode=replace.
@@ -414,9 +385,7 @@ export async function reorderCategories(sql: Sql, agent: string, ids: string[]) 
     await audit(sql, id, "reorder", agent, { sortOrder: index });
   }
   const reloaded = await loadCategories(sql);
-  const categories = ids
-    .map((id) => reloaded.byId.get(id))
-    .filter((category): category is ProjectCategory => Boolean(category));
+  const categories = ids.map((id) => reloaded.byId.get(id)).filter((category): category is ProjectCategory => Boolean(category));
   return { categories, total: categories.length };
 }
 
@@ -469,9 +438,7 @@ export async function bulkCategories(sql: Sql, agent: string, request: CategoryB
     });
   }
   const reloaded = await loadCategories(sql);
-  const categories = request.ids
-    .map((id) => reloaded.byId.get(id))
-    .filter((category): category is ProjectCategory => Boolean(category));
+  const categories = request.ids.map((id) => reloaded.byId.get(id)).filter((category): category is ProjectCategory => Boolean(category));
   return { categories, total: categories.length };
 }
 
@@ -483,13 +450,7 @@ export async function getCategoryPermissions(sql: Sql, id: string, agent: string
   return { categoryId: id, ...effective, permissions: category.permissions };
 }
 
-export async function putCategoryPermissions(
-  sql: Sql,
-  actor: string,
-  id: string,
-  permissions: CategoryPermissions,
-  agent: string,
-) {
+export async function putCategoryPermissions(sql: Sql, actor: string, id: string, permissions: CategoryPermissions, agent: string) {
   const loaded = await loadCategories(sql);
   const category = mustFind(loaded, id);
   requireManage(actor, category, loaded.byId);
@@ -499,4 +460,220 @@ export async function putCategoryPermissions(
   const result = await getCategoryPermissions(sql, id, agent);
   if (!result) throw new CategoryError(404, "not found");
   return result;
+}
+
+// ---- bulk assign + replace-set migration (PRJ-985) --------------------------
+
+/** Assignments map + counts + uncategorised, for tap-chip filing UIs. */
+export async function categoryAssignments(sql: Sql) {
+  const [loaded, projectRows] = await Promise.all([
+    loadCategories(sql),
+    sql`SELECT id, name, archived_at FROM projects ORDER BY name ASC, id ASC`,
+  ]);
+  const assignments: Record<string, string[]> = {};
+  const counts: Record<string, number> = {};
+  for (const category of loaded.categories) {
+    if (category.archived) continue;
+    counts[category.id] = category.projectCount;
+    for (const projectId of category.projectIds) {
+      (assignments[projectId] ??= []).push(category.id);
+    }
+  }
+  const projects = (projectRows as Record<string, unknown>[]).map((row) => ({
+    id: String(row.id),
+    name: text(row.name),
+    archived: row.archived_at != null,
+    categoryIds: assignments[String(row.id)] ?? [],
+  }));
+  const uncategorisedProjectIds = projects
+    .filter((project) => !project.archived && project.categoryIds.length === 0)
+    .map((project) => project.id);
+  return {
+    categories: loaded.categories
+      .filter((category) => !category.archived)
+      .map((category) => ({
+        id: category.id,
+        name: category.name,
+        slug: category.slug,
+        colour: category.colour,
+        icon: category.icon,
+        parentId: category.parentId,
+        sortOrder: category.sortOrder,
+        projectCount: category.projectCount,
+      })),
+    assignments,
+    counts,
+    projects,
+    uncategorisedProjectIds,
+    totalProjects: projects.filter((project) => !project.archived).length,
+  };
+}
+
+/**
+ * Bulk filing for tap chips / bulk select: many projects, one call.
+ * Exclusive (default) is a move — each project is removed from every
+ * other folder first, so it ends in exactly one category. All-or-nothing
+ * validation: unknown category/project or missing manage fails before
+ * anything changes.
+ */
+export async function assignCategoryProjects(sql: Sql, agent: string, request: CategoryAssignRequest) {
+  const loaded = await loadCategories(sql);
+  const categoryIds = [...new Set(request.assignments.map((entry) => entry.categoryId))];
+  const targets = categoryIds.map((id) => mustFind(loaded, id));
+  for (const target of targets) {
+    if (target.archived) throw new CategoryError(400, `category ${target.id} is archived`);
+    requireManage(agent, target, loaded.byId);
+  }
+  if (request.exclusive) {
+    // Moving out of folders also needs manage there (maintainers always do).
+    const moving = new Set(request.assignments.map((entry) => entry.projectId));
+    for (const category of loaded.categories) {
+      if (category.archived || categoryIds.includes(category.id)) continue;
+      if (category.projectIds.some((projectId) => moving.has(projectId))) {
+        requireManage(agent, category, loaded.byId);
+      }
+    }
+  }
+  await assertProjectsExist(
+    sql,
+    request.assignments.map((entry) => entry.projectId),
+  );
+  const projectIdsJson = JSON.stringify(request.assignments.map((entry) => entry.projectId));
+  if (request.exclusive) {
+    await sql`DELETE FROM category_projects
+      WHERE project_id IN (SELECT jsonb_array_elements_text(${projectIdsJson}::jsonb))`;
+  }
+  for (const entry of request.assignments) {
+    await sql`INSERT INTO category_projects (category_id, project_id, added_by)
+      VALUES (${entry.categoryId}, ${entry.projectId}, ${agent})
+      ON CONFLICT (account_id, category_id, project_id) DO NOTHING`;
+  }
+  for (const target of targets) {
+    await sql`UPDATE project_categories SET updated_at = now() WHERE id = ${target.id}`;
+    await audit(sql, target.id, "assign", agent, {
+      exclusive: request.exclusive,
+      projectIds: request.assignments.filter((entry) => entry.categoryId === target.id).map((entry) => entry.projectId),
+    });
+  }
+  const after = await categoryAssignments(sql);
+  return {
+    ok: true,
+    exclusive: request.exclusive,
+    assigned: request.assignments.length,
+    assignments: after.assignments,
+    counts: after.counts,
+    uncategorisedProjectIds: after.uncategorisedProjectIds,
+    totalProjects: after.totalProjects,
+  };
+}
+
+/**
+ * Replace the folder set (PRJ-985): listed folders become the top-level
+ * set in list order. A folder matched by slug is renamed/recoloured in
+ * place — id, permissions and audit history preserved; a new folder is
+ * created, copying permissions from `permissionsFrom` when given.
+ * Filing is exact per folder; exclusive filing also unfiles listed
+ * projects from everywhere else. Other unarchived folders are archived
+ * (never purged), so the old set stays restorable with its audit trail.
+ */
+export async function migrateCategories(sql: Sql, agent: string, request: CategoryMigrateRequest) {
+  const loaded = await loadCategories(sql);
+  const bySlug = new Map(loaded.categories.map((category) => [category.slug, category]));
+  // Validate everything before changing anything.
+  for (const folder of request.categories) {
+    const existing = bySlug.get(folder.slug);
+    if (existing) requireManage(agent, existing, loaded.byId);
+    if (folder.permissionsFrom && !loaded.byId.has(folder.permissionsFrom)) {
+      throw new CategoryError(400, `unknown permissionsFrom ${folder.permissionsFrom}`);
+    }
+    await assertProjectsExist(sql, folder.projectIds);
+  }
+  if (request.archiveOthers) {
+    const keepSlugs = new Set(request.categories.map((folder) => folder.slug));
+    for (const category of loaded.categories) {
+      if (!category.archived && !keepSlugs.has(category.slug)) {
+        requireManage(agent, category, loaded.byId);
+      }
+    }
+  }
+
+  const results: { id: string; name: string; slug: string; created: boolean; projectCount: number }[] = [];
+  const keepIds = new Set<string>();
+  for (const [index, folder] of request.categories.entries()) {
+    const existing = bySlug.get(folder.slug);
+    let id: string;
+    if (existing) {
+      id = existing.id;
+      await sql`UPDATE project_categories SET
+          name = ${folder.name},
+          description = ${folder.description ?? existing.description},
+          colour = ${folder.colour ?? existing.colour},
+          icon = ${folder.icon ?? existing.icon},
+          parent_id = NULL, sort_order = ${index}, archived_at = NULL, updated_at = now()
+        WHERE id = ${id}`;
+      await audit(sql, id, "migrate", agent, { slug: folder.slug, sortOrder: index, renamedFrom: existing.name });
+    } else {
+      const source = folder.permissionsFrom ? loaded.byId.get(folder.permissionsFrom) : undefined;
+      const permissions = source ? { ...source.permissions } : defaultCategoryPermissions();
+      if (!isCategoryAdmin(agent) && !permissions.agents[agent]) permissions.agents[agent] = "manage";
+      id = `cat-${folder.slug}`.slice(0, 80);
+      if (loaded.byId.has(id)) id = `${id.slice(0, 73)}-${crypto.randomUUID().slice(0, 6)}`;
+      await sql`INSERT INTO project_categories
+          (id, name, slug, description, colour, icon, parent_id, sort_order, rules, permissions, archived_at, created_by)
+        VALUES (${id}, ${folder.name}, ${folder.slug}, ${folder.description}, ${folder.colour},
+          ${folder.icon}, NULL, ${index}, '{}'::jsonb, ${JSON.stringify(permissions)}::jsonb, NULL, ${agent})`;
+      await audit(sql, id, "migrate-create", agent, {
+        slug: folder.slug,
+        sortOrder: index,
+        permissionsFrom: folder.permissionsFrom,
+      });
+    }
+    keepIds.add(id);
+    results.push({ id, name: folder.name, slug: folder.slug, created: !existing, projectCount: folder.projectIds.length });
+  }
+
+  // Exact filing per folder; exclusive unfiles listed projects elsewhere.
+  const allFiled = request.categories.flatMap((folder) => folder.projectIds);
+  if (request.exclusive && allFiled.length > 0) {
+    await sql`DELETE FROM category_projects
+      WHERE project_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(allFiled)}::jsonb))`;
+  }
+  for (const [index, folder] of request.categories.entries()) {
+    const id = results[index]!.id;
+    if (!request.exclusive) {
+      await applyProjectIds(sql, agent, id, folder.projectIds, "replace");
+    } else {
+      for (const projectId of folder.projectIds) {
+        await sql`INSERT INTO category_projects (category_id, project_id, added_by)
+          VALUES (${id}, ${projectId}, ${agent})
+          ON CONFLICT (account_id, category_id, project_id) DO NOTHING`;
+      }
+    }
+    await audit(sql, id, "assign", agent, { exclusive: request.exclusive, projectIds: folder.projectIds, migrate: true });
+  }
+
+  const archived: string[] = [];
+  if (request.archiveOthers) {
+    const after = await loadCategories(sql);
+    for (const category of after.categories) {
+      if (category.archived || keepIds.has(category.id)) continue;
+      await sql`UPDATE project_categories
+        SET archived_at = coalesce(archived_at, now()), updated_at = now() WHERE id = ${category.id}`;
+      await audit(sql, category.id, "migrate-archive", agent, { name: category.name, slug: category.slug });
+      archived.push(category.id);
+    }
+  }
+
+  const assignments = await categoryAssignments(sql);
+  return {
+    ok: true,
+    categories: results.map((result) => ({
+      ...result,
+      projectCount: assignments.counts[result.id] ?? 0,
+    })),
+    archivedCategoryIds: archived,
+    counts: assignments.counts,
+    uncategorisedProjectIds: assignments.uncategorisedProjectIds,
+    totalProjects: assignments.totalProjects,
+  };
 }

@@ -122,6 +122,16 @@ Run these read calls at the start of a session to see what needs your attention:
 - \`GET /api/ci\` — Latest CI conclusion & pass-rate history per repo. Filter: \`repo\`.
 - \`GET /api/pending\` — Cached GitHub \`linear-pending\` overflow issues. Filters: \`repo\`, \`state\`, \`agent\`, \`label\`.
 
+### My Desk (human-first) & Category Filing (PRJ-983, PRJ-985)
+- \`GET /api/desk?agent=humza\` — \`decisionCards[]\` (one deduped card per thing needing a person: summary, why, from/fromLabel, ticket context with blockers/PRs, recommendedAction, one-tap \`actions[]\`) and \`updates\` (readable grouped recent feed), plus the classic sections.
+- \`POST /api/desk/actions\` [Agent, 60/min] — \`{ "action": "done|approve|reject|unblock|submit", "target": { "channel", "ticketRef", "pingId", "boardId" }, "note"? }\`. Executes server-side in one call; approve/reject follow the self-approve matrix (never message yourself); linked-ticket done/submit/unblock are recorded on the ticket (\`recordedOnly: true\`, no upstream write-back). Returns \`{ message, route, ticket, undo }\`; Idempotency-Key honoured.
+- \`POST /api/desk/actions/undo\` [Agent, 60/min] — \`{ "undo": <descriptor> }\` reverses an action/quick-submit within 24h (actor-bound; 409 if the ticket changed since). Sent pings/dialogs get a correction follow-up instead of an unsend. Returns \`redo\` when reversible.
+- \`POST /api/desk/quick-submit\` [Agent, 30/min] — Title-only ticket create (type task, todo, assignee muse when humza submits); returns ticket + undo.
+- \`GET /api/desk/updates\` — Readable recent updates, deduped/collapsed, \`groupBy=day|project|agent\`, \`days\`, \`limit\`, \`scope=workspace|mine\`, \`tz\`.
+- \`GET /api/categories/assignments\` — Filing map for tap-chip UIs: folders, assignments (projectId -> categoryIds), counts, every project, \`uncategorisedProjectIds\`.
+- \`POST /api/categories/assign\` [Agent] — Bulk filing: \`{ "assignments": [{projectId, categoryId}] }\` or \`{ "categoryId", "projectIds" }\`; \`exclusive\` (default) moves so each project ends in exactly one folder.
+- \`POST /api/categories/migrate\` [Agent] — Replace the folder set: \`{ "categories": [{name, slug?, colour?, icon?, permissionsFrom?, projectIds}], "archiveOthers": true, "exclusive": true }\`. Slug-matched folders rename in place (permissions/audit kept); others archive, restorable.
+
 ### Overview, Projects, Agents, Flow & Analytics
 - \`GET /api/overview\` — Workspace totals, weekly series, streak, orphans, GitHub stats. Supports global scope (\`source\`, \`range\`, \`from\`, \`to\`, \`agent\`, \`tz\`).
 - \`GET /api/projects\` / \`GET /api/projects/:id\` / \`GET /api/projects/:id/summary\` — Project list, detail (ETA, milestones, burn-up, contributors, blocked), and AI/structured summary.

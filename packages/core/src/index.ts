@@ -552,6 +552,38 @@ export {
 } from "./agent-work.ts";
 export type { ContextQuery, RankableWork, TicketContextState, WorkQuery, WorkSection } from "./agent-work.ts";
 export type { DecisionItem, ProjectSignals, PullBucket } from "./desk.ts";
+export {
+  DESK_ACTIONS,
+  DESK_ACTION_LABELS,
+  DESK_UNDO_WINDOW_MS,
+  buildDecisionCards,
+  deskActionMessage,
+  describeDeskUpdate,
+  groupDeskUpdates,
+  makeDeskUndo,
+  parseDeskAction,
+  parseDeskUndo,
+  parseDeskUpdatesQuery,
+  parseQuickSubmit,
+} from "./my-desk.ts";
+export type {
+  DecisionCard,
+  DeskCardAction,
+  DecisionCardInput,
+  DeskAction,
+  DeskActionRequest,
+  DeskActionTarget,
+  DeskCardTicket,
+  DeskResult,
+  DeskUndo,
+  DeskUndoStep,
+  DeskUpdate,
+  DeskUpdateGroup,
+  DeskUpdateInput,
+  DeskUpdatesGroupBy,
+  DeskUpdatesQuery,
+  QuickSubmit,
+} from "./my-desk.ts";
 export { collectRefs, resolveSchemaRef, validateJson } from "./api-validate.ts";
 export {
   ACCENTS,
@@ -645,7 +677,9 @@ export {
   isCategoryAdmin,
   normalizeCategoryPermissions,
   normalizeCategoryRules,
+  parseCategoryAssignBody,
   parseCategoryBulkBody,
+  parseCategoryMigrateBody,
   parseCategoryDraft,
   parseCategoryListQuery,
   parseCategoryPermissions,
@@ -661,7 +695,11 @@ export type {
   AutoAssignProject,
   CategoryAutoAssignRules,
   CategoryBulkAction,
+  CategoryAssignRequest,
+  CategoryAssignment,
   CategoryBulkRequest,
+  CategoryMigrateFolder,
+  CategoryMigrateRequest,
   CategoryDraft,
   CategoryListQuery,
   CategoryParentRef,

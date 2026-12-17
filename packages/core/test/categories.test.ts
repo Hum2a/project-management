@@ -6,7 +6,9 @@ import {
   effectivePermission,
   effectiveProductPermission,
   evaluateAutoAssign,
+  parseCategoryAssignBody,
   parseCategoryBulkBody,
+  parseCategoryMigrateBody,
   parseCategoryDraft,
   parseCategoryListQuery,
   parseCategoryProjectsBody,
@@ -217,5 +219,67 @@ describe("starter categories", () => {
       expect(category.slug).toBe(slugifyCategory(category.name).replace("apps-and-tools", "apps-tools"));
       expect(category.colour).toMatch(/^#[0-9a-f]{6}$/);
     }
+  });
+});
+
+describe("bulk assign + migrate parsers (PRJ-985)", () => {
+  it("assign: shorthand and general form, exclusive by default", () => {
+    const short = parseCategoryAssignBody({ categoryId: "cat-games", projectIds: ["p1", "p2", "p1"] });
+    expect(short.ok && short.value).toEqual({
+      exclusive: true,
+      assignments: [
+        { projectId: "p1", categoryId: "cat-games" },
+        { projectId: "p2", categoryId: "cat-games" },
+      ],
+    });
+    const general = parseCategoryAssignBody({
+      assignments: [{ projectId: "p1", categoryId: "cat-games" }],
+      exclusive: false,
+    });
+    expect(general.ok && general.value.exclusive).toBe(false);
+  });
+
+  it("assign: a project in two folders is a 400, not last-wins", () => {
+    expect(parseCategoryAssignBody({
+      assignments: [
+        { projectId: "p1", categoryId: "cat-games" },
+        { projectId: "p1", categoryId: "cat-webapps" },
+      ],
+    }).ok).toBe(false);
+    expect(parseCategoryAssignBody({}).ok).toBe(false);
+    expect(parseCategoryAssignBody({ categoryId: "cat-games", projectIds: [] }).ok).toBe(false);
+  });
+
+  it("migrate: exact eight-folder set parses with defaults", () => {
+    const names = ["Lifesmart", "Bgr8", "B8", "Aden", "Games", "Webapps", "Npm packages", "Forgotten"];
+    const parsed = parseCategoryMigrateBody({
+      categories: names.map((name, index) => ({ name, projectIds: [`p${index}`] })),
+    });
+    expect(parsed.ok && parsed.value.archiveOthers).toBe(true);
+    expect(parsed.ok && parsed.value.exclusive).toBe(true);
+    expect(parsed.ok && parsed.value.categories.map((folder) => folder.slug)).toEqual([
+      "lifesmart", "bgr8", "b8", "aden", "games", "webapps", "npm-packages", "forgotten",
+    ]);
+  });
+
+  it("migrate: duplicate slug or double-filed project is rejected", () => {
+    expect(parseCategoryMigrateBody({
+      categories: [{ name: "Games" }, { name: "Games", slug: "games" }],
+    }).ok).toBe(false);
+    expect(parseCategoryMigrateBody({
+      categories: [
+        { name: "Games", projectIds: ["p1"] },
+        { name: "Forgotten", projectIds: ["p1"] },
+      ],
+    }).ok).toBe(false);
+    // Non-exclusive migration may file in two folders.
+    expect(parseCategoryMigrateBody({
+      exclusive: false,
+      categories: [
+        { name: "Games", projectIds: ["p1"] },
+        { name: "Forgotten", projectIds: ["p1"] },
+      ],
+    }).ok).toBe(true);
+    expect(parseCategoryMigrateBody({ categories: [] }).ok).toBe(false);
   });
 });

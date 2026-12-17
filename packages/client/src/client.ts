@@ -273,6 +273,14 @@ export function createClient(options: ClientOptions = {}) {
 
     /** GET /api/desk?agent=humza: Your desk / Needs Humza aggregation. */
     desk: (query?: QueryOf<"desk">, opts?: RequestOptions) => call("desk", { query, options: opts }),
+    /** POST /api/desk/actions: one-tap done/approve/reject/unblock/submit (PRJ-983). */
+    deskAction: (body: SchemaMap["DeskActionRequest"], opts?: RequestOptions) => call("deskAction", { body, options: opts }),
+    /** POST /api/desk/actions/undo: reverse a desk action from its descriptor. */
+    deskUndo: (body: SchemaMap["DeskUndoRequest"], opts?: RequestOptions) => call("deskUndo", { body, options: opts }),
+    /** POST /api/desk/quick-submit: title-only ticket create with undo. */
+    deskQuickSubmit: (body: SchemaMap["DeskQuickSubmitRequest"], opts?: RequestOptions) => call("deskQuickSubmit", { body, options: opts }),
+    /** GET /api/desk/updates: readable grouped recent updates. */
+    deskUpdates: (query?: QueryOf<"deskUpdates">, opts?: RequestOptions) => call("deskUpdates", { query, options: opts }),
     preferences: {
       /** GET /api/preferences: shared UI preferences (favourites, columns, layout, appearance). */
       get: (opts?: RequestOptions) => call("preferences.get", { options: opts }),
@@ -317,6 +325,9 @@ export function createClient(options: ClientOptions = {}) {
         set: (id: string, body: SchemaMap["CategoryPermissionsUpdate"], query?: QueryOf<"categories.permissions.set">, opts?: RequestOptions) => call("categories.permissions.set", { path: [id], body, query, options: opts }),
       },
       audit: (query?: QueryOf<"categories.audit">, opts?: RequestOptions) => call("categories.audit", { query, options: opts }),
+      assignments: (opts?: RequestOptions) => call("categories.assignments", { options: opts }),
+      assign: (body: SchemaMap["CategoryAssignRequest"], opts?: RequestOptions) => call("categories.assign", { body, options: opts }),
+      migrate: (body: SchemaMap["CategoryMigrateRequest"], opts?: RequestOptions) => call("categories.migrate", { body, options: opts }),
     },
     projects: {
       list: (query?: QueryOf<"projects.list">, opts?: RequestOptions) => call("projects.list", { query, options: opts }),

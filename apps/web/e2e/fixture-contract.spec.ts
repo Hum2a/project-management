@@ -13,6 +13,7 @@ const actions = new Set([
   "POST /api/tickets/:id/comments",
   "POST /api/categories", "PATCH /api/categories/:id", "PUT /api/categories/:id/permissions",
   "POST /api/categories/:id/projects", "POST /api/categories/reorder", "POST /api/categories/bulk",
+  "POST /api/categories/assign",
   "DELETE /api/categories/:id",
 ]);
 
