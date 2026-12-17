@@ -196,7 +196,7 @@ export function SecurityPage() {
           }
         >
           {loading ? (
-            <div className="space-y-2" aria-busy="true" aria-label="Loading sessions">
+            <div className="space-y-2" role="status" aria-busy="true" aria-label="Loading sessions">
               <Skeleton className="h-14 w-full rounded-xl" />
               <Skeleton className="h-14 w-full rounded-xl" />
             </div>

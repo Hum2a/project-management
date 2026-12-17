@@ -260,7 +260,7 @@ export function LoginPage() {
         {problem && <Alert>{problem}</Alert>}
 
         {methods === null ? (
-          <div className="space-y-3" aria-busy="true" aria-label="Loading sign-in options">
+          <div className="space-y-3" role="status" aria-busy="true" aria-label="Loading sign-in options">
             <Skeleton className="h-11 w-full rounded-lg" />
             <Skeleton className="h-5 w-36 rounded-md" />
             <Skeleton className="h-11 w-full rounded-lg" />
