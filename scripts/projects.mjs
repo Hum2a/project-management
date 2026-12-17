@@ -17,6 +17,17 @@
  *   node scripts/projects.mjs agent-changes muse [--since CURSOR|ISO] [--types ...] [--limit 50]
  *   node scripts/projects.mjs agent muse stats|work|inbox|tickets|issues|board|pings|blockers|activity
  *   node scripts/projects.mjs project project-management stats|insights|tickets|issues|blockers|milestones|updates|agents|activity|brief
+ *   node scripts/projects.mjs categories [--q games] [--archived hide|only|all] [--agent muse] [--product Grokbot]
+ *   node scripts/projects.mjs category <id> [permissions] [--agent persona-bot]
+ *   node scripts/projects.mjs category-create "Games" [--parent <id>] [--slug games] [--colour '#7c3aed'] [--icon 🎮] [--projects id1,id2]
+ *   node scripts/projects.mjs category-update <id> [--name x] [--parent <id>|root] [--sort-order 0] [--archived|--restore]
+ *   node scripts/projects.mjs category-delete <id> [--hard]   # archive (soft) by default; --hard purges (maintainers)
+ *   node scripts/projects.mjs categories-reorder id1,id2,id3
+ *   node scripts/projects.mjs category-projects <id> projId1,projId2 [--mode add|replace|remove]
+ *   node scripts/projects.mjs categories-bulk archive|restore|set-colour|set-parent id1,id2 [--colour '#7c3aed'] [--parent <id>|root]
+ *   node scripts/projects.mjs category-permissions <id> [--agent persona-bot]   # read effective level
+ *   node scripts/projects.mjs category-permissions <id> --grant product:Grokbot=edit --grant agent:slopbot=none [--default view] [--no-inherit] [--humans manage]
+ *   node scripts/projects.mjs categories-audit [--category <id>] [--limit 20]
  *   node scripts/projects.mjs tickets [--agent muse] [--status todo] [--q text] [--limit 20]
  *   node scripts/projects.mjs tickets --agent muse --view compact   # no bodies/relations, ~80% smaller
  *   node scripts/projects.mjs tickets --fields key,title,status,agent,priority,updatedAt
@@ -75,11 +86,11 @@ function parseArgs(argv) {
     if (arg.startsWith("--")) {
       const name = arg.slice(2);
       const next = argv[i + 1];
-      if (next == null || next.startsWith("--")) flags[name] = true;
-      else {
-        flags[name] = next;
-        i += 1;
-      }
+      const value = next == null || next.startsWith("--") ? true : next;
+      if (value !== true) i += 1;
+      // Repeated flags (e.g. --grant) collect into an array; single use stays scalar.
+      if (name in flags) flags[name] = [...(Array.isArray(flags[name]) ? flags[name] : [flags[name]]), value];
+      else flags[name] = value;
     } else positional.push(arg);
   }
   return { positional, flags };
@@ -206,6 +217,116 @@ switch (command) {
   case "projects":
     await call("GET", "/api/projects");
     break;
+  case "categories":
+    await call("GET", `/api/categories${qs(flags, ["q", "archived", "agent", "product"])}`);
+    break;
+  case "category": {
+    if (!a) usage();
+    const sub = b === "permissions" ? "/permissions" : "";
+    await call("GET", `/api/categories/${encodeURIComponent(a)}${sub}${sub ? qs(flags, ["agent"]) : ""}`);
+    break;
+  }
+  case "category-create":
+  case "category-update": {
+    if (!a) usage();
+    const body = command === "category-create" ? { name: a } : {};
+    for (const name of ["name", "slug", "description", "icon"]) {
+      if (command === "category-update" && flags[name] != null && flags[name] !== true) {
+        body[name] = flags[name] === "null" ? null : flags[name];
+      }
+    }
+    if (command === "category-create") {
+      for (const name of ["slug", "description", "icon"]) {
+        if (flags[name] != null && flags[name] !== true) body[name] = flags[name];
+      }
+    }
+    const colour = flags.colour ?? flags.color;
+    if (colour != null && colour !== true) body.colour = colour === "null" ? null : colour;
+    if (flags.parent) body.parentId = flags.parent === "root" ? null : String(flags.parent);
+    if (flags["sort-order"] != null) body.sortOrder = Number(flags["sort-order"]);
+    if (flags.archived) body.archived = true;
+    if (flags.restore) body.archived = false;
+    if (typeof flags.projects === "string") {
+      body.projectIds = flags.projects.split(",").map((v) => v.trim()).filter(Boolean);
+    }
+    if (command === "category-update" && !Object.keys(body).length) usage();
+    await call(
+      command === "category-create" ? "POST" : "PATCH",
+      command === "category-create" ? "/api/categories" : `/api/categories/${encodeURIComponent(a)}`,
+      body,
+    );
+    break;
+  }
+  case "category-delete": {
+    if (!a) usage();
+    await call("DELETE", `/api/categories/${encodeURIComponent(a)}${flags.hard ? "?hard=1" : ""}`);
+    break;
+  }
+  case "categories-reorder": {
+    if (!a) usage();
+    await call("POST", "/api/categories/reorder", {
+      ids: a.split(",").map((v) => v.trim()).filter(Boolean),
+    });
+    break;
+  }
+  case "category-projects": {
+    if (!a || !b) usage();
+    await call("POST", `/api/categories/${encodeURIComponent(a)}/projects`, {
+      projectIds: b.split(",").map((v) => v.trim()).filter(Boolean),
+      mode: flags.mode ?? "add",
+    });
+    break;
+  }
+  case "categories-bulk": {
+    if (!a || !b) usage();
+    const body = { action: a, ids: b.split(",").map((v) => v.trim()).filter(Boolean) };
+    const colour = flags.colour ?? flags.color;
+    if (colour != null && colour !== true) body.colour = colour === "null" ? null : colour;
+    if (flags.parent) body.parentId = flags.parent === "root" ? null : String(flags.parent);
+    await call("POST", "/api/categories/bulk", body);
+    break;
+  }
+  case "category-permissions": {
+    if (!a) usage();
+    const raw = flags.grant == null ? [] : Array.isArray(flags.grant) ? flags.grant : [flags.grant];
+    const writing = raw.length > 0 || flags.default || flags.humans || flags.inherit || flags["no-inherit"];
+    if (!writing) {
+      await call("GET", `/api/categories/${encodeURIComponent(a)}/permissions${qs(flags, ["agent"])}`);
+      break;
+    }
+    // PUT replaces permissions wholesale; omitted fields fall back to
+    // defaults server-side, so send the full object every time.
+    // --grant agent:muse=manage | product:Grokbot=edit
+    const permissions = {
+      defaultLevel: flags.default ?? "view",
+      inherit: !flags["no-inherit"],
+      agents: {},
+      products: {},
+      humans: { level: flags.humans ?? "manage" },
+    };
+    for (const entry of raw) {
+      const match = /^(agent|product):([^=]+)=(none|view|edit|manage)$/.exec(String(entry));
+      if (!match) {
+        console.error(`Bad --grant "${entry}" (want agent:<key>=<level> or product:<name>=<level>)`);
+        process.exit(2);
+      }
+      permissions[match[1] === "agent" ? "agents" : "products"][match[2]] = match[3];
+    }
+    await call(
+      "PUT",
+      `/api/categories/${encodeURIComponent(a)}/permissions${qs(flags, ["agent"])}`,
+      permissions,
+    );
+    break;
+  }
+  case "categories-audit": {
+    const params = new URLSearchParams();
+    if (flags.category) params.set("categoryId", String(flags.category));
+    if (flags.limit != null && flags.limit !== true) params.set("limit", String(flags.limit));
+    const query = params.toString();
+    await call("GET", `/api/categories/audit${query ? `?${query}` : ""}`);
+    break;
+  }
   case "tickets":
     await call("GET", `/api/tickets${qs(flags, ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "category", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "view", "fields", "updatedSince", "updatedBefore"])}`);
     break;
@@ -460,6 +581,7 @@ switch (command) {
     break;
   case "get":
   case "post":
+  case "put":
   case "patch":
   case "delete": {
     if (!a) usage();
@@ -482,6 +604,16 @@ Discovery   endpoints | health | whoami | agent-keys | agent-identities [--produ
 Pickup      work <agent> [--limit 5] [--include next,pulls] | inbox <agent> | unread <agent> | blockers [--agent x]
 Agents      agents | agent <key> [stats|work|inbox|unread|tickets|issues|board|pings|blockers|activity|standup]
 Projects    projects | project <id> [stats|tickets|issues|blockers|milestones|updates|agents|activity|summary]
+Categories  categories [--q x] [--archived hide|only|all] [--agent muse] [--product Grokbot]
+            category <id> [permissions] [--agent persona-bot]
+            category-create "Games" [--parent <id>] [--slug games] [--colour '#7c3aed'] [--icon 🎮] [--projects id1,id2]
+            category-update <id> [--name x] [--parent <id>|root] [--sort-order 0] [--archived|--restore]
+            category-delete <id> [--hard] | categories-reorder id1,id2,id3
+            category-projects <id> projId1,projId2 [--mode add|replace|remove]
+            categories-bulk archive|restore|set-colour|set-parent id1,id2 [--colour '#7c3aed'] [--parent <id>|root]
+            category-permissions <id> [--agent persona-bot]  (read)
+            category-permissions <id> --grant product:Grokbot=edit --grant agent:slopbot=none [--default view] [--no-inherit] [--humans manage]  (replace wholesale)
+            categories-audit [--category <id>] [--limit 20]
 Tickets     tickets [filters] | ticket PRJ-1 [context|relations|watchers|links|children|comments|activity|attachments]
             ticket-types [--category testing] [--q integration] [--type unit-test]
             ticket-import tickets.json [--batch-size 50] [--dry-run] [--idempotency-key KEY]
@@ -507,7 +639,7 @@ Ops         sync-status | sync-trigger [--source id] [--restart] | linear-capaci
             pulls [--stats] | ci [--stats] | pending | repos | sources
 Reference   labels | teams | users | milestones | cycles | documents | comments | saved-views | saved-views-starters | notifications
 Analytics   overview | heatmap | flow | velocity | cycle-time | insights | activity | patterns | quality | meta
-Raw         get|post|patch|delete /api/path [--data '{...}'] [--admin]
+Raw         get|post|put|patch|delete /api/path [--data '{...}'] [--admin]
 
 Full reference: ${base}/api-docs · ${base}/api (index) · ${base}/llms.txt`;
 }

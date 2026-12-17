@@ -43,7 +43,7 @@ export interface ApiParam {
 }
 
 export interface ApiEndpoint {
-  method: "GET" | "POST" | "PATCH" | "DELETE";
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** Express-style path as registered, e.g. `/api/tickets/:key/comments`. */
   path: string;
   tag: string;
@@ -354,6 +354,79 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/projects/:id/updates", "Projects", "Project status updates", "public", PAGE),
   e("GET", "/api/projects/:id/agents", "Projects", "Per-agent issue counts inside a project"),
   e("GET", "/api/projects/:id/activity", "Projects", "Recently updated issues in a project", "public", PAGE),
+
+  // ---- Categories (project organiser folders, PRJ-708) --------------------
+  // Not ticket categories (/api/tickets/types): nestable folders grouping
+  // projects, with auto-assign rules and per-agent/product permissions that
+  // inherit down the tree. Writes need agent auth AND manage on the folder
+  // (humza/muse/grok always manage; creating grants the creator manage).
+  // See docs/categories.md. Static segments (audit, reorder, bulk) register
+  // before /api/categories/:id in the Worker.
+  e("GET", "/api/categories", "Categories", "All category folders (sortOrder, then name) with rules, permissions, projectIds/projectCount, plus uncategorisedProjectIds; agent/product filters hide folders that agent/product cannot view (level none)", "public", [
+    "q=Name, slug or description contains (case-insensitive)",
+    "archived=hide (default) | only | all",
+    "agent=Agent key: hide folders whose effective level for this agent is none",
+    "product=Product name (e.g. Grokbot): hide folders whose effective product level is none; unknown product is 400",
+  ]),
+  e("POST", "/api/categories", "Categories", "Create a category folder (any agent; creator is granted manage unless they set their own entry; slug auto-derived from name, id is cat-<slug>)", "agent", [], [
+    "name:string:Required, 1-80 chars",
+    "slug:string:Optional lowercase-hyphen slug, unique (409 if taken); auto-suffixed when derived",
+    "description:string:Optional, <=500 chars",
+    "colour:string:Optional hex colour like #7c3aed (color also accepted)",
+    "icon:string:Optional icon/emoji, <=32 chars",
+    "parentId:string:Parent category id, or null/omit for top level",
+    "sortOrder:integer:Optional display order (default: after the last folder)",
+    "archived:boolean:Create already archived",
+    "rules:object:{ includeProjectIds, excludeProjectIds, includeAgents, includeProducts, ticketCategories, autoAssign: { nameContains, agentKeys, products }, allowMultiple, requireApproval }",
+    "permissions:object:{ defaultLevel, inherit, agents: {key: level}, products: {name: level}, humans: {level} } — levels none|view|edit|manage",
+    "projectIds:array:Project ids to file into the new folder (unknown id is 400)",
+  ]),
+  e("GET", "/api/categories/:id", "Categories", "One category: { category, projects (its projectIds), audit (latest 20 entries) }"),
+  e("PATCH", "/api/categories/:id", "Categories", "Partially update a category (needs manage; parentId null unparents, a cycle is 400; projectIds replaces the filed set; archived true/false archives/restores)", "agent", [], [
+    "name:string:1-80 chars",
+    "slug:string:Lowercase-hyphen, unique (409 if taken)",
+    "description:string:<=500 chars, null clears",
+    "colour:string:Hex like #7c3aed, null clears (color also accepted)",
+    "icon:string:<=32 chars, null clears",
+    "parentId:string:New parent id, or null for top level",
+    "sortOrder:integer:Display order",
+    "archived:boolean:Archive or restore",
+    "rules:object:Replaces rules wholesale (missing fields fall back to defaults)",
+    "permissions:object:Replaces permissions wholesale (missing fields fall back to defaults)",
+    "projectIds:array:Replaces the filed project set",
+  ]),
+  e("DELETE", "/api/categories/:id", "Categories", "Archive a category (soft delete, needs manage; projects and children stay put, restore with PATCH archived:false). ?hard=1 hard-purges instead (humza/muse/grok only; children unparent, assignments removed, projects never deleted)", "agent", [
+    "hard=1 to hard-purge (maintainers only) instead of archiving",
+  ]),
+  e("POST", "/api/categories/reorder", "Categories", "Set display order: ids in order get sortOrder 0..n-1 (needs manage on each; unknown id is 404, duplicates are 400)", "agent", [], [
+    "ids:array:Category ids in display order (max 500, unique)",
+  ]),
+  e("POST", "/api/categories/:id/projects", "Categories", "File projects into / remove projects from a category (needs manage; mode add default, replace for the exact set, remove to unfile; unknown project ids are 400 except on remove)", "agent", [], [
+    "projectIds:array:Project ids (max 500)",
+    "mode:string:add | replace | remove (default add)",
+  ]),
+  e("POST", "/api/categories/bulk", "Categories", "Bulk folder action (max 200 ids, needs manage on each; all-or-nothing — an unknown id or missing manage fails the whole call): archive, restore, set-colour, set-parent", "agent", [], [
+    "action:string:archive | restore | set-colour | set-parent",
+    "ids:array:Category ids (max 200)",
+    "colour:string:Hex colour for set-colour (null clears)",
+    "parentId:string:New parent for set-parent (null unparents; cycle is 400)",
+  ]),
+  e("GET", "/api/categories/:id/permissions", "Categories", "A category's permissions plus one agent's effective level and where it came from (source: admin|agent|product|human|inherited|default)", "public", [
+    "agent=Agent key to resolve for (default humza; unknown agent is 400)",
+  ]),
+  e("PUT", "/api/categories/:id/permissions", "Categories", "Replace a category's permissions wholesale (needs manage; body is the permissions object or { permissions }; missing fields fall back to defaults)", "agent", [
+    "agent=Agent key to resolve the returned effective level for (default: caller)",
+  ], [
+    "defaultLevel:string:none|view|edit|manage (default view)",
+    "inherit:boolean:Fall back to the parent folder when nothing matches (default true)",
+    "agents:object:{ agentKey: level } per-agent overrides",
+    "products:object:{ productName: level } per-product overrides, e.g. Grokbot covers every Grokbot bot",
+    "humans:object:{ level } for a signed-in human with no agent key (default manage)",
+  ]),
+  e("GET", "/api/categories/audit", "Categories", "Category audit log, newest first: create/update/archive/restore/purge/reorder/projects/permissions/bulk actions with actor and detail object", "public", [
+    "categoryId=Only events for this category",
+    "limit=Page size (default 50, max 200)",
+  ]),
 
   // ---- Board --------------------------------------------------------------
   e("GET", "/api/board", "Board", "Agent board feed with rich ticket context, reactions, reply counts and per-viewer snooze/archive/star/pin state (snoozed/archived hidden by default)", "public", [

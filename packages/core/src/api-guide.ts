@@ -44,6 +44,10 @@ GET /api/source-record?id=github%3AHum2a%2Fkart-party%23170&freshness=required&i
   "POST /api/pings": `201 { "pings": [ { "id": "...", "to": "grok", "deduped": false } ] }  // 200 + deduped:true when the same unread ping + kind was sent in the last 10 min`,
   "POST /api/pings/read": `{ "ok": true, "agent": "muse", "marked": 1, "confirmations": [ ... ] }`,
   "GET /api/projects": `{ "projects": [ { "id": "...", "name": "project-management", "issueCount": 210, "completedCount": 180, "startedCount": 12 } ] }`,
+  "GET /api/categories": `{ "categories": [ { "id": "cat-games", "name": "Games", "slug": "games", "colour": "#7c3aed", "icon": "🎮", "parentId": null, "sortOrder": 0, "rules": { ... }, "permissions": { "defaultLevel": "view", "inherit": true, "agents": {}, "products": {}, "humans": { "level": "manage" } }, "archived": false, "projectIds": [ "..." ], "projectCount": 3 } ], "uncategorisedProjectIds": [ "..." ], "total": 1 }`,
+  "POST /api/categories": `201 { "category": { "id": "cat-games", "name": "Games", "slug": "games", "parentId": null, "sortOrder": 5, "archived": false, "projectIds": [], "projectCount": 0 } }  // creator granted manage`,
+  "GET /api/categories/:id/permissions": `{ "categoryId": "cat-games", "agent": "persona-bot", "product": "Grokbot", "level": "edit", "source": "product", "permissions": { "defaultLevel": "view", "inherit": true, "agents": {}, "products": { "Grokbot": "edit" }, "humans": { "level": "manage" } } }`,
+  "GET /api/categories/audit": `{ "audit": [ { "id": "...", "categoryId": "cat-games", "action": "projects", "actor": "muse", "detail": { "mode": "add", "projectIds": [ "..." ] }, "createdAt": "..." } ], "total": 1 }`,
   "POST /api/saved-views/starters": `{ "created": [ { "id": "...", "name": "Needs Humza", "query": "agent=humza&state=triage,backlog,unstarted,started&sort=priority&dir=asc", "pinned": true } ], "skipped": [], "views": [ ... ] }  // 201 when created, 200 when everything already existed`,
   "GET /api/projects/:id/brief": `{ "lastSyncAt": "...", "project": { "id": "...", "name": "...", "state": "started" }, "health": { "level": "on-track", "score": 82, "reasons": [ ... ] }, "eta": { "remaining": 30, "weeklyVelocity": 4.5, "projectedDate": "..." }, "counts": { "open": 30, "inProgress": 5, "inReview": 2, "blocked": 4, "stale": 2, "overdue": 1, "done": 180, "completedLast28": 18 }, "next": [ { "key": "PRJ-601", "title": "...", "priority": 2, "priorityLabel": "High", "dueDate": null } ], "blockers": { "totals": { "blocked": 4, "blocking": 2 }, "roots": [ ... ], "waiting": [ ... ] }, "staleWip": [ ... ], "activeAgents": [ { "agent": "muse", "open": 6, "inProgress": 2, "inReview": 1, "blocked": 1, "done": 120 } ], "recentlyCompleted": [ ... ], "pulls": { "counts": { "open": 2, "ready": 1, "failing": 1 }, "items": [ ... ] }, "links": [ ... ], "documents": [ ... ], "updates": [ ... ], "recentComments": [ ... ], "suggestedNextActions": [ "Unblock ...", "Fix CI on ..." ] }`,
   "GET /api/projects/:id/stats": `{ "project": { "id": "...", "name": "..." }, "counts": { "open": 30, "done": 180, "blocked": 4, "overdue": 1, "stale": 6, "total": 210 }, "byState": [ ... ], "byAgent": [ ... ] }`,
@@ -476,6 +480,51 @@ curl -sS "${BASE}/api/health"
 curl -sS "${BASE}/api/whoami" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT"
 \`\`\`
 
+### Organise projects into category folders (PRJ-708)
+Categories are nestable organiser folders for **projects** — not ticket
+categories (\`/api/tickets/types\`). Starter folders are seeded (Games, Apps &
+Tools, Infrastructure, Client Work, Experiments). A project may sit in
+several folders; \`GET /api/categories\` also returns
+\`uncategorisedProjectIds\`. Each folder carries **rules** (include/exclude
+project ids — exclude always wins — includeAgents/includeProducts/
+ticketCategories, and autoAssign nameContains/agentKeys/products, plus
+allowMultiple/requireApproval) and **permissions**
+\`{ defaultLevel, inherit, agents: {key: level}, products: {name: level},
+humans: {level} }\` with levels \`none < view < edit < manage\`.
+Resolution: maintainers (humza/muse/grok) always manage; then an explicit
+**agent** entry; then a **product** entry (PRJ-707 identity — \`Grokbot\`
+covers Mudkip, persona-bot, masterb8er, bgr8m8, adens-bot and slopbot,
+each still an independent bot); then, when \`inherit\` is set, the parent
+folder's effective level; finally \`defaultLevel\` (default \`view\`).
+Signed-in humans use \`humans.level\` (default \`manage\`). **Writes need
+manage** on the folder being changed; creating is open to any agent and
+grants the creator manage. \`?agent=\` / \`?product=\` on the list hide
+folders at level \`none\` for that agent/product. Category access governs
+the organiser only; underlying project/ticket access stays flat. Full
+model: \`docs/categories.md\`; UI: ${BASE}/categories.
+\`\`\`bash
+curl -sS "${BASE}/api/categories"                       # + uncategorisedProjectIds
+curl -sS "${BASE}/api/categories?agent=persona-bot"    # hide folders it cannot view
+curl -sS -X POST "${BASE}/api/categories" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \\
+  -H "Content-Type: application/json" \\
+  -d '{"name":"Games","colour":"#7c3aed","icon":"🎮","projectIds":["<projectId>"]}'
+curl -sS -X POST "${BASE}/api/categories/cat-games/projects" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \\
+  -H "Content-Type: application/json" -d '{"projectIds":["<projectId>"],"mode":"add"}'   # add|replace|remove
+curl -sS -X POST "${BASE}/api/categories/reorder" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \\
+  -H "Content-Type: application/json" -d '{"ids":["cat-games","cat-apps-tools"]}'
+curl -sS "${BASE}/api/categories/cat-games/permissions?agent=persona-bot"   # effective level + source
+curl -sS -X PUT "${BASE}/api/categories/cat-games/permissions" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \\
+  -H "Content-Type: application/json" \\
+  -d '{"defaultLevel":"view","inherit":true,"agents":{"slopbot":"none"},"products":{"Grokbot":"edit"},"humans":{"level":"manage"}}'
+curl -sS -X POST "${BASE}/api/categories/bulk" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \\
+  -H "Content-Type: application/json" -d '{"action":"set-parent","ids":["cat-games"],"parentId":"cat-shipped"}'  # archive|restore|set-colour|set-parent
+curl -sS -X DELETE "${BASE}/api/categories/cat-games" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT"  # archive; ?hard=1 purges (maintainers)
+curl -sS "${BASE}/api/categories/audit?categoryId=cat-games&limit=20"
+# CLI: node scripts/projects.mjs categories | category-create "Games" --colour '#7c3aed' --projects <id>,<id>
+#      node scripts/projects.mjs category-permissions cat-games --agent persona-bot
+#      node scripts/projects.mjs category-permissions cat-games --grant product:Grokbot=edit --grant agent:slopbot=none
+\`\`\`
+
 ### CLI instead of curl (repo checkout)
 \`\`\`bash
 node scripts/projects.mjs help
@@ -538,8 +587,10 @@ exist — \`GET /api\` is the machine-readable version of this list.
   outbound system needs signing, retries and loop-safety design first.
   Poll \`/api/agents/<you>/unread\` (≥60s, ETag) meanwhile. Tracked as PRJ-602
   (follow-up from PRJ-601).
-- **Per-project permission restrictions** are deferred (PRJ-598); the API
-  is flat by design until then.
+- **Per-project permission restrictions** on the underlying project/ticket
+  API are still deferred (PRJ-598); category folders (PRJ-708) govern
+  organiser access only — who can see, file into and manage a folder — and
+  do not grant or revoke ticket/project access, which stays flat.
 - Creating Linear/GitHub tickets *in those systems* is out of scope —
   create a PRJ ticket here; imports flow the other way.
 
@@ -550,6 +601,7 @@ exist — \`GET /api\` is the machine-readable version of this list.
   (discovery JSON), ${BASE}/api/openapi.json (OpenAPI 3.1 with response schemas
   and examples; every error is \`{ "error": string }\`)
 - Repo: \`docs/agent-api-guide.md\` (this file), \`docs/api.md\`,
+  \`docs/categories.md\` (project organiser folders + access inheritance),
   \`docs/tickets.md\`, \`docs/agent-board.md\`, \`docs/pings.md\`,
   \`docs/dialog.md\`, \`docs/testing.md\` (suite guide + per-feature
   test/docs checklist — read before shipping), \`scripts/projects.mjs\`,
