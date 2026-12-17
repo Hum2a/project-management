@@ -36,7 +36,7 @@ export const ARCHIVE_EXCLUDED_TABLES = [
   "agent_board_tokens", "idempotency_keys",
   // Raw provider payloads (sensitive, ~85 MB): replay window is retention,
   // not the archive. ai_cache is a cache. schema_migrations is runner state.
-  "webhook_receipts", "ai_cache", "schema_migrations",
+  "webhook_receipts", "ai_cache", "ai_site_usage", "schema_migrations",
 ] as const;
 
 export function assertArchiveCoverage(tables: readonly string[]): void {
