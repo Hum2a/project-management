@@ -23,6 +23,7 @@ import {
   type TicketStatus,
 } from "@pm/core";
 import type { AgentAuth } from "./agent-auth.ts";
+import { attachmentsForIssue } from "./attachments.ts";
 import { createBoardPost } from "./board.ts";
 import { nullableNum, num, runStatements, text, type Sql } from "./db.ts";
 
@@ -93,6 +94,8 @@ export interface TicketJson {
   updatedAt: string | null;
   completedAt: string | null;
   comments?: TicketCommentJson[];
+  /** Uploaded files (PRJ-631); external links stay in `links`. Detail only. */
+  attachments?: import("@pm/core").TicketAttachmentJson[];
   boardPosted?: boolean;
 }
 
@@ -103,6 +106,8 @@ export interface TicketCommentJson {
   authorAgent: string | null;
   authorLogin: string | null;
   mentions: string[];
+  /** Files attached to this comment (PRJ-631), detail view only. */
+  attachments?: import("@pm/core").TicketAttachmentJson[];
   createdAt: string | null;
   updatedAt: string | null;
   edited: boolean;
@@ -434,6 +439,12 @@ export async function getTicket(
   const comments = await sql`SELECT id, body, user_name, author_agent, author_login, created_at, updated_at
     FROM comments WHERE issue_id = ${ticket.id} AND deleted_at IS NULL ORDER BY created_at ASC`;
   ticket.comments = comments.map((comment) => commentJson(ticket.key, comment));
+  // Uploaded files (PRJ-631): ticket-level list plus per-comment files.
+  const files = await attachmentsForIssue(sql, ticket.id).catch(() => []);
+  ticket.attachments = files;
+  for (const comment of ticket.comments) {
+    comment.attachments = files.filter((file) => file.commentId === comment.id);
+  }
   return ticket;
 }
 
@@ -1121,6 +1132,8 @@ export async function purgeTicket(sql: Sql, number: number, confirm: unknown, au
     { text: `DELETE FROM comments WHERE issue_id = $1`, params: [existing.id] },
     { text: `DELETE FROM issue_events WHERE issue_id = $1`, params: [existing.id] },
     { text: `DELETE FROM attachments WHERE issue_id = $1`, params: [existing.id] },
+    // PRJ-631: uploaded file bytes go with the purge, not just link rows.
+    { text: `DELETE FROM ticket_attachments WHERE issue_id = $1`, params: [existing.id] },
     {
       text: `DELETE FROM issue_relations WHERE issue_id = $1 OR related_issue_id = $1`,
       params: [existing.id],
@@ -1402,6 +1415,8 @@ export async function deleteTicketComment(
       text: `UPDATE comments SET deleted_at = $2::timestamptz, updated_at = $2::timestamptz WHERE id = $1`,
       params: [commentId, now],
     },
+    // PRJ-631: files on a deleted comment are removed with it.
+    { text: `DELETE FROM ticket_attachments WHERE comment_id = $1`, params: [commentId] },
     eventStatement(ticket.id, "comment_deleted", now, auth.agent, {
       commentId, authorAgent: commentAuthor(row),
       actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,
