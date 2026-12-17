@@ -55,7 +55,8 @@ function calls(code: string, file: string) {
       if (init) {
         if (!ts.isObjectLiteralExpression(init)) throw Error("Unresolved API options in " + file);
         const method = init.properties.find(prop => prop.name?.getText() === "method");
-        if (method && ts.isPropertyAssignment(method) && ts.isStringLiteral(method.initializer)) methods = [method.initializer.text];
+        if (!method) methods = ["GET"]; // hook options such as { keepPrevious: true }
+        else if (ts.isPropertyAssignment(method) && ts.isStringLiteral(method.initializer)) methods = [method.initializer.text];
         else if (method && ts.isShorthandPropertyAssignment(method) && file === "issue.tsx") methods = ["POST", "DELETE"];
         else throw Error("Unresolved API method in " + file);
       }

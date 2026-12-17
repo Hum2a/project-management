@@ -65,7 +65,17 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
  * nothing cached; a failed revalidation keeps the stale data and sets
  * `error` alongside it.
  */
-export function useApi<T>(path: string | null) {
+export interface UseApiOptions {
+  /**
+   * When the path changes, keep showing the previous response until the new
+   * one arrives instead of returning null (so pages don't swap to a skeleton
+   * and unmount toolbars, inputs and selections on every filter change).
+   */
+  keepPrevious?: boolean;
+}
+
+export function useApi<T>(path: string | null, options: UseApiOptions = {}) {
+  const keepPrevious = Boolean(options.keepPrevious);
   const { nonce, track } = useRefresh();
   const [data, setData] = useState<T | null>(() =>
     path ? (apiCache.peek<T>(path)?.data ?? null) : null,
@@ -81,6 +91,7 @@ export function useApi<T>(path: string | null) {
 
   useEffect(() => {
     if (!path) {
+      dataPathRef.current = null;
       setData(null);
       setError(null);
       setLoading(false);
@@ -99,6 +110,9 @@ export function useApi<T>(path: string | null) {
       // keep showing the previous body while revalidating instead of
       // blanking the page (which would unmount stateful children).
       setLoading(false);
+    } else if (keepPrevious && dataPathRef.current !== null) {
+      // A different path: keep the last body on screen while this one loads.
+      setLoading(true);
     } else {
       setData(null);
       setLoading(true);
@@ -156,7 +170,7 @@ export function useApi<T>(path: string | null) {
       for (const releaseOne of releases) releaseOne();
       done();
     };
-  }, [path, nonce, track]);
+  }, [path, nonce, track, keepPrevious]);
 
   return { data, error, loading };
 }
@@ -175,7 +189,7 @@ export function withSource(path: string, params: URLSearchParams): string {
 }
 
 /** Same as useApi, plus the shell's source and scope filters. */
-export function useSourcedApi<T>(path: string | null) {
+export function useSourcedApi<T>(path: string | null, options: UseApiOptions = {}) {
   const [params] = useSearchParams();
-  return useApi<T>(path ? withSource(path, params) : null);
+  return useApi<T>(path ? withSource(path, params) : null, options);
 }
