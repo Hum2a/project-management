@@ -31,11 +31,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - name: Use npm 11
         run: npm install -g npm@11.6.2
       - run: npm ci
+      - name: Audit production dependencies (PRJ-741)
+        run: npm audit --omit=dev --audit-level=high
       - run: npm run db:migrate
       - run: npm run db:seed
       - run: npm run typecheck

@@ -9,7 +9,8 @@ export default defineConfig({
     alias: { "@": path.resolve(import.meta.dirname, "src") },
   },
   server: {
-    host: "0.0.0.0",
+    // Localhost by default (PRJ-740); LAN exposure is opt-in: VITE_HOST=0.0.0.0 npm run dev
+    host: process.env.VITE_HOST ?? "127.0.0.1",
     port: 5173,
     proxy: {
       "/api": "http://127.0.0.1:8787",
