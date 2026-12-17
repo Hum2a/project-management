@@ -232,6 +232,22 @@ export interface MetaResponse {
   scopes?: { id: string; label: string; sourceKind: string }[];
 }
 
+export interface TicketFileAttachment {
+  id: string;
+  ticketKey: string;
+  commentId: string | null;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string | null;
+  url: string;
+  downloadUrl: string;
+  markdown: string;
+  uploaderAgent: string | null;
+  uploaderLogin: string | null;
+  createdAt: string | null;
+}
+
 export interface IssueDetail extends IssueItem {
   description: string | null;
   estimate: number | null;
@@ -248,7 +264,7 @@ export interface IssueDetail extends IssueItem {
     otherIdentifier: string | null;
     otherTitle: string | null;
   }[];
-  comments: { id: string; body: string | null; userName: string | null; authorAgent?: string | null; authorLogin?: string | null; createdAt: string | null; deletedAt: string | null }[];
+  comments: { id: string; body: string | null; userName: string | null; authorAgent?: string | null; authorLogin?: string | null; createdAt: string | null; deletedAt: string | null; attachments?: TicketFileAttachment[] }[];
   native?: {
     key: string;
     number: number;
@@ -275,6 +291,8 @@ export interface IssueDetail extends IssueItem {
     createdAt: string | null;
     deletedAt: string | null;
     pullRequest: boolean;
+    /** Set for uploaded files (PRJ-631); null/absent for link attachments. */
+    file?: TicketFileAttachment | null;
   }[];
   raw?: unknown;
   additions?: number | null;

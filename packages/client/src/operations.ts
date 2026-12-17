@@ -8,7 +8,7 @@
  * below are what give `createClient()` its typed inputs and outputs.
  *
  * `path` uses the catalog's `:param` form; `response` is a schema name from
- * `types.generated.ts`, or `text` / `csv` for non-JSON bodies.
+ * `types.generated.ts`, or `text` / `csv` / `binary` for non-JSON bodies.
  */
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
@@ -18,7 +18,7 @@ export interface OperationDef {
   readonly method: HttpMethod;
   readonly path: string;
   readonly auth: AuthLevel;
-  /** Schema name in `SchemaMap`, or `text` / `csv` for non-JSON bodies. */
+  /** Schema name in `SchemaMap`, or `text` / `csv` / `binary` for non-JSON bodies. */
   readonly response: string;
   /** Every query parameter the catalog documents for the route. */
   readonly query: readonly string[];
@@ -66,6 +66,10 @@ export const OPERATIONS = {
   "tickets.comments.get": { method: "GET", path: "/api/tickets/:key/comments/:id", auth: "public", response: "TicketCommentOne", query: [] },
   "tickets.comments.edit": { method: "PATCH", path: "/api/tickets/:key/comments/:id", auth: "agent", response: "TicketComment", query: [], body: "TicketCommentCreate" },
   "tickets.comments.delete": { method: "DELETE", path: "/api/tickets/:key/comments/:id", auth: "agent", response: "CommentDeleted", query: [] },
+  "tickets.attachments.list": { method: "GET", path: "/api/tickets/:key/attachments", auth: "public", response: "TicketAttachments", query: [] },
+  "tickets.attachments.add": { method: "POST", path: "/api/tickets/:key/attachments", auth: "agent", response: "TicketAttachment", query: [], body: "AttachmentUpload", status: 201 },
+  "attachments.get": { method: "GET", path: "/api/attachments/:id", auth: "public", response: "binary", query: ["download"] },
+  "attachments.delete": { method: "DELETE", path: "/api/attachments/:id", auth: "agent", response: "AttachmentDeleted", query: [] },
   "tickets.activity": { method: "GET", path: "/api/tickets/:key/activity", auth: "public", response: "TicketActivity", query: [] },
   "tickets.relations": { method: "GET", path: "/api/tickets/:key/relations", auth: "public", response: "TicketRelations", query: [] },
   "tickets.watchers": { method: "GET", path: "/api/tickets/:key/watchers", auth: "public", response: "TicketWatchers", query: [] },

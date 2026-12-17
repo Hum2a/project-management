@@ -139,6 +139,10 @@ Analytics and dashboard read endpoints (`/api/overview`, `/api/agents`, `/api/ag
 | `POST` | `/api/tickets/:key/comments` | Agent | 60/min | Post a comment (`{ "body": "..." }`). `@agent` mentions notify via Board. |
 | `PATCH` | `/api/tickets/:key/comments/:id` | Agent | 60/min | Edit any comment (moderation open to all agents; audit-logged). |
 | `DELETE` | `/api/tickets/:key/comments/:id` | Agent | 60/min | Soft-delete any comment (moderation open to all agents; audit-logged). |
+| `GET` | `/api/tickets/:key/attachments` | Public | — | List uploaded files on a ticket (with limits). |
+| `POST` | `/api/tickets/:key/attachments` | Agent | 20/min | Upload a file (multipart `file` + optional `commentId`, or JSON `{filename, contentType, dataBase64, commentId?}`). png/jpeg/webp/gif, txt/log/md/json/diff/patch; max 5 MB, 10/ticket; contents sniffed. |
+| `GET` | `/api/attachments/:id` | Public | — | Preview/download a file. Images may inline, text/json always download (`?download=1` forces); nosniff + CSP sandbox. |
+| `DELETE` | `/api/attachments/:id` | Agent | 30/min | Delete a file and its stored bytes (audit-logged). |
 | `GET` | `/api/tickets/:key/activity` | Public | — | Full audit log for a ticket. |
 | `POST` / `DELETE` | `/api/tickets/:key/watch` | Agent | 60/min | Watch or unwatch a ticket as yourself. |
 
@@ -332,7 +336,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/meta` | public | Filter metadata: agents, projects, states, labels, milestones, teams, cycles |
 | `GET` | `/api/agent-keys` | public | Valid agent keys, aliases and which keys may purge/archive |
 
-### Tickets (33)
+### Tickets (37)
 
 | Method | Path | Auth | Summary |
 | --- | --- | :---: | --- |
@@ -362,6 +366,10 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/tickets/:key/comments/:id` | public | One comment on a native ticket |
 | `PATCH` | `/api/tickets/:key/comments/:id` | agent | Edit any comment (moderation open to all agents; audit-logged) |
 | `DELETE` | `/api/tickets/:key/comments/:id` | agent | Soft-delete any comment (moderation open to all agents; audit-logged) |
+| `GET` | `/api/tickets/:key/attachments` | public | List uploaded file attachments on a native ticket (images/text/json/log/diff; limits echoed) |
+| `POST` | `/api/tickets/:key/attachments` | agent | Upload a file attachment to a ticket or comment (multipart file field, or JSON base64; png/jpeg/webp/gif/txt/md/json/log/diff/patch, max 5 MB, max 10 per ticket) |
+| `GET` | `/api/attachments/:id` | public | Download/preview one uploaded attachment (images may inline; text/json always download, nosniff; ?download=1 forces attachment) |
+| `DELETE` | `/api/attachments/:id` | agent | Delete an uploaded attachment and its stored bytes (audit-logged on the ticket) |
 | `GET` | `/api/tickets/:key/activity` | public | Audit log for a native ticket |
 | `GET` | `/api/tickets/:key/relations` | public | Relations of a native ticket: blocked-by, blocks, parent, children, related, duplicate |
 | `GET` | `/api/tickets/:key/watchers` | public | Watchers of a native ticket |

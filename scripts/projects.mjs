@@ -21,7 +21,8 @@
  *   node scripts/projects.mjs tickets --agent muse --view compact   # no bodies/relations, ~80% smaller
  *   node scripts/projects.mjs tickets --fields key,title,status,agent,priority,updatedAt
  *   node scripts/projects.mjs issues --agent muse --view compact --updatedSince 2026-12-16T09:00:00Z
- *   node scripts/projects.mjs ticket PRJ-1 [context|relations|watchers|links|children|comments|activity]
+ *   node scripts/projects.mjs ticket PRJ-1 [context|relations|watchers|links|children|comments|activity|attachments]
+ *   node scripts/projects.mjs attach PRJ-1 screenshot.png [--comment <id>] | attachments PRJ-1 | attachment-delete <id>
  *   node scripts/projects.mjs ticket-create "Title" [--project x] [--priority high] [--status todo] [--body ...]
  *   node scripts/projects.mjs ticket-claim PRJ-1 | ticket-release PRJ-1 | ticket-status PRJ-1 done
  *   node scripts/projects.mjs issues [--agent muse] [--state "In Progress"] [--q text]
@@ -233,6 +234,29 @@ switch (command) {
     if (!a || !b) usage();
     await call("POST", `/api/tickets/${encodeURIComponent(a)}/status`, { status: b });
     break;
+  case "attach": {
+    if (!a || !b) usage();
+    const { readFileSync } = await import("node:fs");
+    const { basename } = await import("node:path");
+    const bytes = readFileSync(b);
+    const types = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", txt: "text/plain", log: "text/plain", md: "text/markdown", markdown: "text/markdown", json: "application/json", diff: "text/plain", patch: "text/plain" };
+    const ext = b.split(".").pop()?.toLowerCase() ?? "";
+    await call("POST", `/api/tickets/${encodeURIComponent(a)}/attachments`, {
+      filename: basename(b),
+      contentType: types[ext] ?? "application/octet-stream",
+      dataBase64: bytes.toString("base64"),
+      ...(flags.comment ? { commentId: String(flags.comment) } : {}),
+    });
+    break;
+  }
+  case "attachments":
+    if (!a) usage();
+    await call("GET", `/api/tickets/${encodeURIComponent(a)}/attachments`);
+    break;
+  case "attachment-delete":
+    if (!a) usage();
+    await call("DELETE", `/api/attachments/${encodeURIComponent(a)}`);
+    break;
   case "ticket-comment":
     if (!a || !b) usage();
     await call("POST", `/api/tickets/${encodeURIComponent(a)}/comments`, { body: positional.slice(1).join(" ") });
@@ -439,10 +463,11 @@ Discovery   endpoints | health | whoami | agent-keys | agent-identities [--produ
 Pickup      work <agent> [--limit 5] [--include next,pulls] | inbox <agent> | unread <agent> | blockers [--agent x]
 Agents      agents | agent <key> [stats|work|inbox|unread|tickets|issues|board|pings|blockers|activity|standup]
 Projects    projects | project <id> [stats|tickets|issues|blockers|milestones|updates|agents|activity|summary]
-Tickets     tickets [filters] | ticket PRJ-1 [context|relations|watchers|links|children|comments|activity]
+Tickets     tickets [filters] | ticket PRJ-1 [context|relations|watchers|links|children|comments|activity|attachments]
             ticket-create "Title" [--project x] [--priority high] [--status todo] [--labels a,b]
             ticket-claim PRJ-1 | ticket-release PRJ-1 | ticket-status PRJ-1 done
             ticket-comment PRJ-1 "body"
+            attach PRJ-1 file.png [--comment <id>] | attachments PRJ-1 | attachment-delete <id>
 Issues      issues [filters] | issue <id> [comments|relations|links|activity]
 Board       board [--for x] [--q text] [--ticket PRJ-1] [--state starred] [--sort pinned_first]
             board-post "Title" "Body" [--kind done] [--audience all|grok,dot] [--ticket PRJ-1]

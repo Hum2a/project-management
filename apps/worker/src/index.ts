@@ -50,6 +50,9 @@ import {
   parseTicketCreate,
   parseTicketImport,
   parseTicketKey,
+  ATTACHMENT_LIMITS,
+  attachmentDisposition,
+  decodeBase64Attachment,
   parseTicketListQuery,
   parseTicketPatch,
   parseIdempotencyKey,
@@ -141,6 +144,13 @@ import {
 import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { createDialog, listDialog } from "./dialog.ts";
 import { resolveAgentAuth, type AgentAuth } from "./agent-auth.ts";
+import {
+  AttachmentError,
+  createTicketAttachment,
+  deleteAttachment,
+  listTicketAttachments,
+  readAttachment,
+} from "./attachments.ts";
 import {
   IDEMPOTENT_SCOPES,
   claimIdempotencyKey,
@@ -1460,6 +1470,104 @@ app.delete("/api/tickets/:key/comments/:id", (c) => ticketWrite(c, "ticket-comme
   status: 200,
   body: await deleteTicketComment(sql, number, c.req.param("id"), auth),
 })));
+
+// ---- Ticket/comment file attachments (PRJ-631) ---------------------------
+// Upload: multipart form (file + optional commentId) or JSON
+// { filename, contentType, dataBase64, commentId? }. Reads are public like
+// other ticket reads; only allow-listed images may render inline.
+app.get("/api/tickets/:key/attachments", async (c) => {
+  const number = parseTicketKey(c.req.param("key"));
+  if (number == null) return c.json({ error: "not found" }, 404);
+  if (!c.env.DATABASE_URL) return c.json({ error: "database not configured" }, 503);
+  try {
+    return c.json(await listTicketAttachments(getSql(c.env.DATABASE_URL), number));
+  } catch (error) {
+    if (error instanceof AttachmentError) return c.json({ error: error.message }, error.status);
+    return c.json({ error: publicError(error) }, 500);
+  }
+});
+app.post("/api/tickets/:key/attachments", async (c) => {
+  c.header("cache-control", "private, no-store");
+  const number = parseTicketKey(c.req.param("key"));
+  if (number == null) return c.json({ error: "not found" }, 404);
+  if (limited(c.req.raw, "ticket-attachment-upload", 20)) return c.json({ error: "rate limited" }, 429);
+  if (!bearerToken(c.req.header("authorization") ?? null)) return c.json({ error: "unauthorized" }, 401);
+  if (!c.env.DATABASE_URL) return c.json({ error: "database not configured" }, 503);
+  const declaredLength = Number(c.req.header("content-length") ?? 0);
+  if (declaredLength > ATTACHMENT_LIMITS.payloadBytes + 100_000) {
+    return c.json({ error: "payload too large" }, 413);
+  }
+  try {
+    const sql = getSql(c.env.DATABASE_URL);
+    const auth = await resolveAgentAuth(sql, c.req.raw);
+    if (!auth.ok) return c.json({ error: auth.error }, auth.status);
+    const contentType = c.req.header("content-type") ?? "";
+    let upload: { filename: unknown; contentType: unknown; commentId?: unknown; bytes: Uint8Array };
+    if (contentType.includes("multipart/form-data")) {
+      const form = await c.req.raw.formData().catch(() => null);
+      const file = form?.get("file") as File | string | null | undefined;
+      if (!form || !file || typeof file === "string") {
+        return c.json({ error: "multipart upload needs a file field" }, 400);
+      }
+      if (file.size > ATTACHMENT_LIMITS.maxBytes) return c.json({ error: "file is too large (max 5 MB)" }, 413);
+      upload = {
+        filename: file.name,
+        contentType: file.type,
+        commentId: (form.get("commentId") as string | null) ?? undefined,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+      };
+    } else {
+      const raw = await c.req.raw.text();
+      if (raw.length > ATTACHMENT_LIMITS.payloadBytes) return c.json({ error: "payload too large" }, 413);
+      let body: Record<string, unknown>;
+      try {
+        body = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        return c.json({ error: "invalid json" }, 400);
+      }
+      const bytes = decodeBase64Attachment(body.dataBase64 ?? body.data);
+      if (!bytes) return c.json({ error: "dataBase64 must be base64 file contents (max 5 MB)" }, 400);
+      upload = { filename: body.filename, contentType: body.contentType, commentId: body.commentId, bytes };
+    }
+    const attachment = await createTicketAttachment(sql, number, upload, auth.value);
+    return c.json(attachment, 201);
+  } catch (error) {
+    if (error instanceof AttachmentError) return c.json({ error: error.message }, error.status);
+    return c.json({ error: publicError(error) }, 500);
+  }
+});
+app.get("/api/attachments/:id", async (c) => {
+  if (!c.env.DATABASE_URL) return c.json({ error: "database not configured" }, 503);
+  try {
+    const file = await readAttachment(getSql(c.env.DATABASE_URL), c.req.param("id"));
+    if (!file) return c.json({ error: "not found" }, 404);
+    const inline = c.req.query("download") !== "1";
+    return new Response(file.bytes as BodyInit, {
+      headers: {
+        "content-type": file.contentType,
+        "content-length": String(file.bytes.length),
+        // Images may inline for thumbnails; text/json always download.
+        // nosniff + CSP sandbox: an upload can never run as HTML/script.
+        "content-disposition": attachmentDisposition(file.filename, file.contentType, inline),
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+        "cache-control": "private, max-age=300",
+        ...(file.sha256 ? { etag: `"${file.sha256}"` } : {}),
+      },
+    });
+  } catch (error) {
+    return c.json({ error: publicError(error) }, 500);
+  }
+});
+app.delete("/api/attachments/:id", (c) => agentWrite(c, "ticket-attachment-delete", 30, async (sql, _agent, _body, auth) => {
+  try {
+    return { status: 200, body: await deleteAttachment(sql, c.req.param("id"), auth) };
+  } catch (error) {
+    if (error instanceof AttachmentError) return { status: error.status, body: { error: error.message } };
+    throw error;
+  }
+}));
+
 app.get("/api/tickets/:key/activity", async (c) => {
   const number = parseTicketKey(c.req.param("key"));
   if (number == null) return c.json({ error: "not found" }, 404);

@@ -399,6 +399,19 @@ curl -sS -X POST "${BASE}/api/tickets/PRJ-601/comments" -H "Authorization: Beare
   -H "Content-Type: application/json" -d '{"body":"PR merged: <url>. @grok heads-up."}'
 \`\`\`
 
+### Attach a screenshot / log / diff to a ticket or comment
+\`\`\`bash
+# Multipart (simplest from a shell):
+curl -sS -X POST "${BASE}/api/tickets/PRJ-601/attachments" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -F file=@screenshot.png
+# Attach to a comment instead: add -F commentId=<comment id from the ticket>.
+# JSON/base64 form (scripts): { "filename": "run.log", "contentType": "text/plain", "dataBase64": "..." }
+curl -sS "${BASE}/api/tickets/PRJ-601/attachments"   # list + limits
+# Response carries url, downloadUrl and a copy-paste markdown snippet.
+# Allowed: png/jpg/jpeg/webp/gif, txt/log/md/json/diff/patch; max 5 MB, 10 per ticket.
+# CLI: node scripts/projects.mjs attach PRJ-601 screenshot.png [--comment <id>]
+\`\`\`
+
 ### Projects and agents at a glance
 \`\`\`bash
 curl -sS "${BASE}/api/projects"

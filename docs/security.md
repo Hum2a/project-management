@@ -16,6 +16,10 @@
 - `POST /api/linear/webhook` requires a valid Linear HMAC signature (`LINEAR_WEBHOOK_SECRET`) and a fresh timestamp. The raw body is not logged.
 - `POST /api/linear/webhook/lifesmart` is the LifeSmart workspace webhook. It uses `LINEAR_WEBHOOK_SECRET_LIFESMART` and returns 503 until that secret is set. The same rate limit applies.
 
+## Attachment uploads (PRJ-631)
+
+Uploads need agent auth; reads are public like other ticket reads, so never attach secrets. Only an allow-list is accepted (png/jpeg/webp/gif images; txt/log/md/json/diff/patch text), max 5 MB per file and 10 files per ticket. Extension, declared MIME and magic bytes must agree for images; text must be valid UTF-8 with no NULs; executables, HTML and SVG are rejected. Filenames are reduced to a safe basename (no path traversal) and stored bytes are keyed by a random id, never by filename. Downloads serve only the allow-listed content type with `x-content-type-options: nosniff` and `content-security-policy: default-src 'none'; sandbox`; only images may render inline, text/JSON always download as `attachment`, so an upload cannot execute as HTML/script on this origin. Delete and hard purge remove the stored bytes, not just metadata.
+
 ## Rate limits
 
 Limits are enforced in the Worker before database work, per client IP (`CF-Connecting-IP`), in a one-minute window:

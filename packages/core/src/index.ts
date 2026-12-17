@@ -607,5 +607,20 @@ export { ticketAgentPrompt } from "./ticket-prompt.ts";
 export type { TicketPromptInput } from "./ticket-prompt.ts";
 export { parseUnblockBody, planUnblock, sameTicketRef } from "./unblock.ts";
 export type { UnblockPlan } from "./unblock.ts";
+export {
+  ATTACHMENT_ACCEPT,
+  ATTACHMENT_LIMITS,
+  ATTACHMENT_TYPES,
+  attachmentDisposition,
+  attachmentExtension,
+  attachmentMarkdown,
+  decodeBase64Attachment,
+  encodeBase64,
+  isImageContentType,
+  safeAttachmentFilename,
+  sniffAttachmentType,
+  validateAttachment,
+} from "./attachments.ts";
+export type { AttachmentValidation, TicketAttachmentJson } from "./attachments.ts";
 export { DEFAULT_WORKSPACE_QUOTA, MAGIC_LINK_SECONDS, MAGIC_TOKEN, MAX_WORKSPACE_QUOTA, SITE_INVITE_DAYS, magicLinkUrl, parseMagicFragment, safeNext, signInMethods, workspaceName } from "./private-signin.ts";
 export type { SignInMethods } from "./private-signin.ts";
