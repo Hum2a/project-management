@@ -106,7 +106,8 @@ for (const viewport of MOBILE) {
     await expect(page.getByTestId("search-sheet")).toBeVisible();
     await page.getByRole("combobox", { name: "Search the archive" }).fill("API-306");
     await expect(page.getByText("Worker archive row")).toBeVisible();
-    await expectNoOverflow(page););
+    await expectNoOverflow(page);
+  });
 }
 
 test("mobile more opens saved views, the digest, and sync", async ({ page }) => {
