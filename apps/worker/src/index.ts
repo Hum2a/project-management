@@ -530,7 +530,7 @@ app.post("/api/desk/quick-submit", (c) => agentWrite(c, "desk-quick-submit", 30,
     throw error;
   }
 }));
-app.get("/api/desk/updates", (c) => {
+app.get("/api/desk/updates", async (c) => {
   const parsed = parseDeskUpdatesQuery(c.req.query());
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   return withDb(c, (sql) => deskUpdates(sql, parsed.value));
