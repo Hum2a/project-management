@@ -71,8 +71,8 @@ jobs:
         run: |
           bucket=project-management-archive
           config=apps/worker/wrangler.jsonc
-          if npx wrangler r2 bucket list 2>/dev/null | grep -q "$bucket" \
-             || npx wrangler r2 bucket create "$bucket" 2>/dev/null; then
+          if [ -f scripts/wrangler-with-r2.mjs ] && { npx wrangler r2 bucket list 2>/dev/null | grep -q "$bucket" \
+             || npx wrangler r2 bucket create "$bucket" 2>/dev/null; }; then
             node scripts/wrangler-with-r2.mjs "$bucket" apps/worker/wrangler.deploy.json
             config=apps/worker/wrangler.deploy.json
             echo "ARCHIVE R2 binding enabled ($bucket)"
@@ -100,9 +100,16 @@ jobs:
           printf '%s' "$html" | grep -qi '<html' || fail "GET / did not return HTML"
           asset=$(printf '%s' "$html" | grep -oE '/assets/[^"]+\.js' | head -n1)
           [ -n "$asset" ] || fail "no built JS asset referenced by /"
-          code=$(curl -s -o /dev/null -w '%{http_code}' "https://projects.humza.website$asset")
-          echo "GET $asset -> $code"
-          [ "$code" = "200" ] || fail "built asset $asset returned $code"
+          # Retry: HTML/assets can straddle two deploys for a few seconds.
+          for i in 1 2 3 4 5 6; do
+            html=$(curl -sS https://projects.humza.website/)
+            asset=$(printf '%s' "$html" | grep -oE '/assets/[^"]+\.js' | head -n1)
+            code=$(curl -s -o /dev/null -w '%{http_code}' "https://projects.humza.website$asset")
+            echo "attempt $i: GET $asset -> $code"
+            [ "$code" = "200" ] && break
+            [ "$i" = "6" ] && fail "built asset $asset returned $code"
+            sleep 10
+          done
           # Edge headers + HTTPS redirect (PRJ-718/719/720).
           code=$(curl -s -o /dev/null -w '%{http_code}' 'http://projects.humza.website/login')
           echo "GET http://projects.humza.website/login -> $code"
