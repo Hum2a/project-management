@@ -24,10 +24,12 @@
   // Used only by sign-in (docs/accounts.md). It does nothing until
   // ACCOUNTS_ENABLED is "true". Deploys pass --keep-vars, so vars set in the
   // dashboard are kept.
-  "vars": { "SITE_ORIGIN": "https://projects.humza.website" },
-  // Sign-in mail (magic links, invitation notices). The deploy workflow
-  // deploys projects-link-mail first, so this target always exists.
-  "services": [{ "binding": "LINK_MAIL", "service": "projects-link-mail" }],
+  // Sign-in mail goes through Resend with RESEND_API_KEY; humza.website is
+  // verified there.
+  "vars": {
+    "SITE_ORIGIN": "https://projects.humza.website",
+    "SIGNIN_MAIL_FROM": "signin@humza.website"
+  },
   // DIGEST_ENABLED, DIGEST_TO, DIGEST_FROM and RESEND_API_KEY are Worker secrets, not vars,
   // so a deploy never overwrites them and no address is committed to this public repo.
   // 03:00 UTC restarts a finished sync. The quarter-hour trigger continues an

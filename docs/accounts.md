@@ -86,17 +86,13 @@ touched by the workflow.
      `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 6. **Site origin:** `"SITE_ORIGIN": "https://projects.humza.website"` is in
    `vars` in `apps/worker/wrangler.jsonc` (done).
-7. **Sign-in mail (Resend).** The separate `projects-link-mail` Worker sends
-   only two fixed templates (a sign-in link to `/login`, an invitation
-   notice) from `signin@humza.website`, a domain verified in Resend. The
-   deploy workflow deploys it before the main Worker, which binds it as
-   `LINK_MAIL`. Give it its own Resend key: in Resend create a new API key
-   with **Sending access** only, limited to `humza.website`, then
-   `npx wrangler secret put SIGNIN_RESEND_API_KEY -c apps/worker/wrangler.link-mail.jsonc`
-   and paste it at the prompt. Do not reuse the digest's `RESEND_API_KEY`.
-   Without the key, magic links fail closed (no mail is sent). Google
+7. **Sign-in mail (Resend).** The Worker sends only two fixed templates (a
+   sign-in link to `/login`, an invitation notice) through Resend with its
+   existing `RESEND_API_KEY` secret, from `SIGNIN_MAIL_FROM`
+   (`signin@humza.website`, a var; the domain is verified in Resend). Without
+   the key or the var, magic links fail closed (no mail is sent). Google
    sign-in needs no mail at all.
-8. **Deploy:** any push to `main` deploys both Workers. Sign-in is still off.
+8. **Deploy:** any push to `main` deploys. Sign-in is still off.
 9. **Switch it on last:** add `"ACCOUNTS_ENABLED": "true"` to `vars` and push
    to `main`.
    Sign in at `/login` with `OWNER_EMAIL`. You land in the original account

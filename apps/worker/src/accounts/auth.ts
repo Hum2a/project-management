@@ -4,6 +4,7 @@ import { MAGIC_LINK_SECONDS, SESSION_COOKIE_PREFIX, SESSION_SECONDS, magicLinkUr
 import type pg from "pg";
 import { OWNER_ACCOUNT } from "../account-scope.ts";
 import type { Env } from "../env.ts";
+import { linkMail } from "./mail.ts";
 
 type Queryable = Pick<pg.Pool, "query"> | Pick<pg.ClientBase, "query">;
 
@@ -174,9 +175,10 @@ export function makeAuth(env: Env, pool: pg.Pool) {
         expiresIn: MAGIC_LINK_SECONDS,
         storeToken: "hashed",
         async sendMagicLink({ email, token, metadata }) {
-          if (!env.LINK_MAIL) throw new Error("mail unavailable");
+          const mail = linkMail(env);
+          if (!mail) throw new Error("mail unavailable");
           const next = metadata && typeof metadata.next === "string" ? safeNext(metadata.next) : undefined;
-          await env.LINK_MAIL.link(email, magicLinkUrl(origin, token, next));
+          await mail.link(email, magicLinkUrl(origin, token, next));
         },
       }),
     ],

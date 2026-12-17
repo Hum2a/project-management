@@ -59,7 +59,7 @@ export function parseMagicFragment(hash: string): { token: string; next: string 
 }
 
 export interface SignInMethods {
-  /** Passwordless email link (LINK_MAIL service binding). */
+  /** Passwordless email link (RESEND_API_KEY + SIGNIN_MAIL_FROM, or a LINK_MAIL test stub). */
   link: boolean;
   /** Continue with Google (GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET). */
   google: boolean;
@@ -67,11 +67,13 @@ export interface SignInMethods {
 
 export function signInMethods(env: {
   LINK_MAIL?: { link?: unknown } | undefined;
+  RESEND_API_KEY?: string | undefined;
+  SIGNIN_MAIL_FROM?: string | undefined;
   GOOGLE_CLIENT_ID?: string | undefined;
   GOOGLE_CLIENT_SECRET?: string | undefined;
 }): SignInMethods {
   return {
-    link: typeof env.LINK_MAIL?.link === "function",
+    link: typeof env.LINK_MAIL?.link === "function" || Boolean(env.RESEND_API_KEY?.trim() && env.SIGNIN_MAIL_FROM?.trim()),
     google: Boolean(env.GOOGLE_CLIENT_ID?.trim() && (env.GOOGLE_CLIENT_SECRET?.trim().length ?? 0) >= 16),
   };
 }
