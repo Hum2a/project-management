@@ -140,6 +140,7 @@ import {
   setNotificationRule,
   storeWeek,
 } from "./narratives.ts";
+import { OPEN_API_PATHS, SIGN_IN_API_PATH } from "@pm/core";
 import { filterInbox, filterProjects, parseInboxQuery, parseProjectListQuery, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
 import { ANALYTICS_METRICS, ANALYTICS_QUERY, analyticsMetric, computeAchievements, isMonday, mondayOf, parsePreferencesPatch, projectCharts, widenProjectIssues } from "@pm/core";
 import { readFilter } from "./filter.ts";
@@ -343,20 +344,9 @@ app.get("/api/logs", async (c) => {
   }
 });
 
-// Paths anyone may call, signed in or not, when accounts are on.
-const PUBLIC_PATHS = new Set([
-  "/api",
-  "/api/health",
-  "/api/version",
-  "/api/docs",
-  "/api/openapi.json",
-  "/api/agent-guide",
-  "/api/agent-keys",
-  "/api/whoami",
-  "/api/auth/methods",
-  "/api/auth/me",
-]);
-const SIGN_IN_PATHS = /^\/api\/auth\/(link|magic|google|callback\/google|logout|logout-all)$/;
+// Paths anyone may call, signed in or not, when accounts are on (shared with the API catalog).
+const PUBLIC_PATHS = OPEN_API_PATHS;
+const SIGN_IN_PATHS = SIGN_IN_API_PATH;
 // Provider webhooks verify their own signatures and always belong to the owner.
 const WEBHOOK_PATHS = /^\/api\/(linear\/webhook(\/[^/]+)?|github\/webhook)$/;
 
@@ -1554,7 +1544,7 @@ app.delete("/api/tickets/:key/comments/:id", (c) => ticketWrite(c, "ticket-comme
 
 // ---- Ticket/comment file attachments (PRJ-631) ---------------------------
 // Upload: multipart form (file + optional commentId) or JSON
-// { filename, contentType, dataBase64, commentId? }. Reads are public like
+// { filename, contentType, dataBase64, commentId? }. Reads need a token like
 // other ticket reads; only allow-listed images may render inline.
 app.get("/api/tickets/:key/attachments", async (c) => {
   const number = parseTicketKey(c.req.param("key"));

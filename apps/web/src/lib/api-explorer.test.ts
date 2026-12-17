@@ -194,6 +194,15 @@ describe("executeRequest", () => {
     expect(result.headers).toContainEqual(["content-type", "application/json"]);
   });
 
+  it("sends this browser's sign-in only on a GET with no token chosen", async () => {
+    const fetchImpl = vi.fn(async (_input: string, _init: RequestInit) => new Response("{}", { status: 200 }));
+    const none = { ...agent, mode: "none" as const };
+    await executeRequest(plan({ credentials: none }), fetchImpl);
+    await executeRequest(plan({ credentials: none, method: "POST", body: "{}" }), fetchImpl);
+    await executeRequest(plan(), fetchImpl);
+    expect(fetchImpl.mock.calls.map(([, init]) => init.credentials)).toEqual(["same-origin", "omit", "omit"]);
+  });
+
   it("redacts a token echoed by the server and reports network errors without it", async () => {
     const echo = vi.fn(async () => new Response(`{"you":"${TOKEN}"}`, { status: 200, headers: { "x-echo": TOKEN } }));
     const echoed = await executeRequest(plan(), echo);

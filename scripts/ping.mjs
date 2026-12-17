@@ -26,7 +26,7 @@ function usage() {
   ping.mjs sent [--agent muse] [--limit 50]
   ping.mjs read --all | ping.mjs read <ping-id> [ping-id...]
 
-Auth: AGENT_BOARD_TOKEN, or GITHUB_TOKEN with AGENT=<key>. Reads need no token.`);
+Auth: AGENT_BOARD_TOKEN, or GITHUB_TOKEN with AGENT=<key>. Reads need the token too.`);
   process.exit(2);
 }
 

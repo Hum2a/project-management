@@ -624,7 +624,7 @@ export {
   validateAttachment,
 } from "./attachments.ts";
 export type { AttachmentValidation, TicketAttachmentJson } from "./attachments.ts";
-export { ACCOUNT_COOKIE, INVITE_DAYS, MAGIC_LINK_SECONDS, MAGIC_TOKEN, SESSION_COOKIE_PREFIX, SESSION_SECONDS, accountName, magicLinkUrl, normalEmail, parseMagicFragment, safeNext, signInMethods } from "./signin.ts";
+export { ACCOUNT_COOKIE, INVITE_DAYS, MAGIC_LINK_SECONDS, MAGIC_TOKEN, OPEN_API_PATHS, SESSION_COOKIE_PREFIX, SIGN_IN_API_PATH, SESSION_SECONDS, accountName, isOpenPath, magicLinkUrl, normalEmail, parseMagicFragment, safeNext, signInMethods } from "./signin.ts";
 export type { AccountRole, AccountSummary, MeResponse, SignInMethods } from "./signin.ts";
 
 export { DEFAULT_TICKET_TYPE, TICKET_CATEGORIES, type TicketCategory, isTicketCategory, ticketCategory, ticketTypeCatalog, TICKET_TYPES, TICKET_TYPE_GROUPS, isTicketType, ticketTypeLabel, type TicketType } from "./ticket-types.ts";

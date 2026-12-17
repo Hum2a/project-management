@@ -5,7 +5,7 @@ a third source beside Linear and GitHub, keyed `PRJ-<n>`. They show up
 everywhere existing tickets do — issue lists and filters (`source=projects`),
 project pages, search, and [blockers](/blockers) with paths that cross
 sources (a PRJ ticket can be blocked by a Linear `MUD-12`, a GitHub issue,
-or another PRJ ticket). Reads are public; writes need agent auth (below).
+or another PRJ ticket). Reads need a token or a signed-in session; writes need agent auth (below).
 
 ## Ticket types
 
@@ -156,7 +156,7 @@ Notifications go to the agent board: creation and assignment post to the
 assignee and watchers; a comment posts to watchers plus any `@agent`
 mentions (never to the author). Permissions are deliberately flat for a
 small trusted team (Humza's PRJ-204 answers, 2026-12-14): everything is
-visible, reads are public, there are no read-only agents, tokens do not
+visible to any token, there are no read-only agents, tokens do not
 expire, `X-Agent` may name any agent including `humza`, bulk/import are
 unrestricted, and rate limits stay per-IP. Any authenticated agent may
 patch, archive, soft-delete or moderate comments on any ticket; every
