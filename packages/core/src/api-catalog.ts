@@ -29,7 +29,7 @@ import {
 } from "./api-schemas.ts";
 import { ANALYTICS_QUERY } from "./analytics-api.ts";
 
-export type ApiAuth = "source-grant" | "public" | "agent" | "admin" | "agent-or-admin" | "webhook";
+export type ApiAuth = "logs" | "source-grant" | "public" | "agent" | "admin" | "agent-or-admin" | "webhook";
 
 export interface ApiParam {
   name: string;
@@ -99,7 +99,7 @@ function e(
   body: string[] = [],
 ): ApiEndpoint {
   const authHeaders =
-    auth === "agent" || auth === "agent-or-admin"
+    auth === "logs" ? ' -H "Authorization: Bearer $LOG_READ_TOKEN"' : auth === "agent" || auth === "agent-or-admin"
       ? ` -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"`
       : auth === "admin"
         ? ` -H "Authorization: Bearer $ADMIN_TOKEN"`
@@ -368,6 +368,11 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   // ---- Blockers, PRs, CI, pending, repos ----------------------------------
   e("GET", "/api/blockers", "Operations", "Open blocker graph: root blockers, waiting tickets, blocked pings", "public", ["agent=Agent key", "project=Project id"]),
   e("GET", "/api/blockers/stats", "Operations", "Blocker counts by agent and project"),
+  e("GET", "/api/logs", "Operations", "Request log and traffic analytics. Dedicated LOG_READ_TOKEN required. Reuse from and to with nextCursor", "logs", [
+    "from=Inclusive Unix ms (default 24h before to)", "to=Exclusive Unix ms (max span 31 days)", "view=logs|stats|all (default all)",
+    "cursor=Previous nextCursor", "limit=1–200", "id=Request UUID", "minMs=Minimum duration", "route=Route template", "method=HTTP method",
+    "status=Exact code or class like 5xx", "source=Source category", "agent=Verified or reported agent", "country=Country code", "edge=Edge location", "client=Client family"
+  ]),
   e("GET", "/api/pulls", "Operations", "Pull request dashboard and merge metrics; each pull includes repo, author, agent, CI status, review state, created/updated times and linkedTicket {key,title} and reviewBucket for the review queue; bucketCounts covers every bucket", "public", [
     "repo=owner/repo", "agent=Agent key", "state=open|merged|closed", "source=Source filter",
     "bucket=Review queue: ready | ci-failing | draft | waiting | oldest (open PRs, oldest first)",
@@ -485,6 +490,7 @@ export function apiIndex(version: string) {
     llmsTxt: `${BASE}/llms.txt`,
     endpointCount: API_ENDPOINTS.length,
     auth: {
+      logs: "Authorization: Bearer <LOG_READ_TOKEN> for /api/logs only.",
       public: "Dashboard reads are public. Source-record reads follow source grants. ETag/If-None-Match supported on dashboard reads (304).",
       agent: "Authorization: Bearer <board token>, OR Bearer <GitHub token with write access to Hum2a/project-management> plus X-Agent: <key>.",
       admin: "Authorization: Bearer <ADMIN_TOKEN> or Cloudflare Access JWT. Admin-only rows are marked auth=admin; agent-or-admin rows accept either.",
@@ -532,6 +538,7 @@ const MEDIA: Record<ResponseKind, string> = {
 };
 
 const SECURITY: Record<ApiAuth, Record<string, string[]>[]> = {
+  logs: [{ LogReader: [] }],
   "source-grant": [{}, { BearerAuth: [] }],
   public: [],
   webhook: [],
@@ -712,6 +719,7 @@ export function openApiSpec(version: string) {
     servers: [{ url: BASE, description: "Production" }],
     components: {
       securitySchemes: {
+        LogReader: { type: "http", scheme: "bearer", description: "Dedicated LOG_READ_TOKEN" },
         BearerAuth: {
           type: "http",
           scheme: "bearer",

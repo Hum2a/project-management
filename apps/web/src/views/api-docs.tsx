@@ -65,7 +65,7 @@ interface EndpointItem {
   path: string;
   tag: string;
   summary: string;
-  auth: "public" | "agent" | "admin";
+  auth: "public" | "agent" | "admin" | "logs";
   params: OpenApiParam[];
   bodyFields: { name: string; type: string; description?: string }[];
 }
@@ -156,8 +156,9 @@ function methodClass(method: string): string {
   }
 }
 
-function authOf(op: OpenApiOperation): "public" | "agent" | "admin" {
+function authOf(op: OpenApiOperation): "public" | "agent" | "admin" | "logs" {
   const declared = op["x-pm-auth"];
+  if (declared === "logs") return "logs";
   if (declared === "admin") return "admin";
   if (declared === "agent" || declared === "agent-or-admin") return "agent";
   if (declared === "public" || declared === "webhook") return "public";
@@ -174,6 +175,7 @@ function explorerDomId(id: string): string {
 
 /** Curl for an endpoint with its sample inputs; auth headers are placeholders only. */
 function buildCurl(baseUrl: string, item: EndpointItem): string {
+  if (item.auth === "logs") return 'curl -sS "' + baseUrl + '/api/logs" -H "Authorization: Bearer $LOG_READ_TOKEN"';
   const body = supportsBody(item.method) ? checkBody(sampleBody(item.bodyFields)) : null;
   return buildCurlCommand(baseUrl, {
     method: item.method,
@@ -186,7 +188,7 @@ function buildCurl(baseUrl: string, item: EndpointItem): string {
 export function ApiDocsPage() {
   const spec = useApi<OpenApiDoc>("/api/openapi.json");
   const [search, setSearch] = useState("");
-  const [authFilter, setAuthFilter] = useState<"all" | "public" | "agent" | "admin">("all");
+  const [authFilter, setAuthFilter] = useState<"all" | "public" | "agent" | "admin" | "logs">("all");
   const [methodFilter, setMethodFilter] = useState<"all" | "GET" | "POST" | "PATCH" | "DELETE">("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -374,7 +376,7 @@ export function ApiDocsPage() {
                 />
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                {(["all", "public", "agent", "admin"] as const).map((level) => (
+                {(["all", "public", "agent", "admin", "logs"] as const).map((level) => (
                   <Button
                     key={level}
                     size="xs"
@@ -475,13 +477,13 @@ export function ApiDocsPage() {
                         ) : null}
                         {open ? (
                           <div id={explorerDomId(item.id)}>
-                            <EndpointExplorer
-                              item={item}
+                            {item.auth === "logs" ? <a className="underline" href="/traffic">Open API traffic with your log reader token</a> : <EndpointExplorer
+                              item={{ ...item, auth: item.auth }}
                               credentials={credentials}
                               baseUrl={baseUrl}
                               copied={copiedId === item.id}
                               onCopy={(text) => copyText(item.id, text, `curl for ${item.id}`)}
-                            />
+                            />}
                           </div>
                         ) : null}
                         {item.bodyFields.length > 0 ? (

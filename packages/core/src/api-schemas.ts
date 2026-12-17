@@ -110,6 +110,21 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     endpoints: int("Number of endpoints in the catalog"),
     databaseConfigured: bool(),
   }),
+  Traffic: obj({
+    from: int("Inclusive Unix milliseconds"), to: int("Exclusive Unix milliseconds"), step: int("Bucket width in ms"),
+    items: arr(obj({
+      id: str(), at_ms: int(), method: str(), route: str(), status: int(), duration: int("Milliseconds"),
+      source: str(), client: str(), agent: str(), country: str(), edge: str(), replay: bool(),
+    })),
+    nextCursor: nul(str()),
+    stats: arr(obj({
+      current_period: bool(), bucket: nul(int("Zero-based from start")), slot: nul(str("ISO weekday-hour UTC")),
+      method: nul(str()), route: nul(str()), status: nul(int()), source: nul(str()), client: nul(str()),
+      agent: nul(str()), country: nul(str()), edge: nul(str()),
+      calls: int(), errors: int(), failures: int(), throttled: int(), unchanged: int(), replays: int(),
+      mean: int(), peak: int(), p50: int(), p95: int(), p99: int(),
+    }), "One non-null grouping key per breakdown. All keys null indicates period totals."),
+  }, ["items", "nextCursor", "stats"]),
   Version: obj({ version: str(), time: str(), endpoints: int() }),
   AgentKeys: obj({
     agents: arr(str(AGENT)),
@@ -1623,6 +1638,7 @@ const TICKET_WRITE_ERRORS = { "404": "Ticket not found" };
 export const API_RESPONSES: Record<string, ResponseSpec> = {
   "GET /api": ok("JsonObject", "Discovery index: every endpoint grouped by resource"),
   "GET /api/health": ok("Health"),
+  "GET /api/logs": ok("Traffic"),
   "GET /api/version": ok("Version"),
   "GET /api/whoami": { ...ok("Whoami", "Anonymous, admin or a resolved agent"), errors: { "401": "Token did not resolve to an agent" } },
   "GET /api/agent-keys": ok("AgentKeys"),

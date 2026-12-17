@@ -1,4 +1,4 @@
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, ComposedChart, Line, Scatter, ScatterChart, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ComposedChart, Line, Scatter, ScatterChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { ChartDataTable } from "@/components/chart-data-table";
 import { useColorblindCharts } from "@/hooks/use-colorblind-charts";
@@ -148,5 +148,55 @@ export function CycleScatter({
         />
       </ScatterChart>
     </ChartContainer>
+  );
+}
+
+export function TrafficChart({ series, latency, onSelect }: {
+  series: { time: string; calls: number; errors: number; p50?: number; p95?: number; p99?: number }[];
+  latency: boolean;
+  onSelect: (index: number) => void;
+}) {
+  return (
+    <ResponsiveContainer width="100%" height={235}>
+      <ComposedChart
+        data={series}
+        onClick={(state) => {
+          const i = Number(state.activeTooltipIndex);
+          if (state.activeTooltipIndex == null || !Number.isInteger(i)) return;
+          onSelect(i);
+        }}
+      >
+        <CartesianGrid vertical={false} stroke="var(--border)" />
+        <XAxis dataKey="time" minTickGap={42} tick={{ fontSize: 11 }} />
+        <YAxis width={46} allowDecimals={false} tick={{ fontSize: 11 }} />
+        <Tooltip
+          contentStyle={{ background: "var(--card)", borderColor: "var(--border)", borderRadius: 8 }}
+        />
+        {latency ? (
+          ["p50", "p95", "p99"].map((k, i) => (
+            <Line
+              key={k}
+              type="linear"
+              dataKey={k}
+              stroke={["var(--chart-2)", "var(--chart-1)", "var(--chart-5)"][i]}
+              dot={false}
+              strokeWidth={2}
+              isAnimationActive={false}
+            />
+          ))
+        ) : (
+          <Bar dataKey="calls" fill="var(--chart-1)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
+        )}
+        {!latency && (
+          <Line
+            dataKey="errors"
+            stroke="var(--chart-5)"
+            strokeWidth={2}
+            dot={false}
+            isAnimationActive={false}
+          />
+        )}
+      </ComposedChart>
+    </ResponsiveContainer>
   );
 }

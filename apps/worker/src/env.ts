@@ -1,4 +1,6 @@
 export interface Env {
+  LOG_DATABASE_URL?: string;
+  LOG_READ_TOKEN?: string;
   PRIVATE_SPACES_ENABLED?: string;
   PRIVATE_DATABASE_URL?: string;
   PRIVATE_AUTH_SECRET?: string;

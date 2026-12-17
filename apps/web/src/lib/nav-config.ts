@@ -94,6 +94,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Insights",
     collapsible: true,
     items: [
+      { to: "/traffic", label: "API traffic", icon: Activity, end: true },
       { to: "/analytics", label: "Analytics", icon: ChartColumn, end: false, scoped: true },
       { to: "/flow", label: "Flow", icon: Workflow, end: false, scoped: true },
       { to: "/agents/compare", label: "Compare agents", icon: GitCompareArrows, end: false, scoped: false },

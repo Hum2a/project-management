@@ -1,3 +1,4 @@
+import { readTraffic, recordTraffic, trafficEvent } from "./traffic.ts";
 import { legacyBindings, overlapsArchive } from "./private/isolation.ts";
 import { privateApi } from "./private/index.ts";
 import { sourceRecord } from "./source-record.ts";
@@ -269,6 +270,25 @@ function limited(request: Request, scope: string, limit: number): boolean {
 }
 
 app.use("*", async (c, next) => {
+  const path = c.req.path;
+  if (path !== "/api" && !path.startsWith("/api/") && path !== "/llms.txt") return next();
+  const start = Date.now();
+  const id = crypto.randomUUID();
+  const url = c.env.LOG_DATABASE_URL;
+  await next();
+  c.header("x-request-id", id);
+  const event = trafficEvent(c.req.raw, path, id, start, c.res);
+  console.log(JSON.stringify(event));
+  if (url) {
+    const pending = recordTraffic(url, event);
+    let ctx;
+    try { ctx = c.executionCtx; } catch { /* standalone Hono */ }
+    if (ctx?.waitUntil) ctx.waitUntil(pending);
+    else await pending;
+  }
+});
+
+app.use("*", async (c, next) => {
   if (overlapsArchive(c.env) && c.req.path.startsWith("/api")) {
     return Response.json({error:"disabled"},{status:503,headers:{"cache-control":"no-store"}});
   }
@@ -277,13 +297,14 @@ app.use("*", async (c, next) => {
     return privateApi(c.req.raw, c.env);
   }
   c.env = legacyBindings(c.env);
+  if (c.req.path !== "/api/logs" && adminTokenMatches(bearerToken(c.req.header("authorization") ?? null), c.env.LOG_READ_TOKEN)) {
+    return c.json({ error: "unauthorized" }, 401);
+  }
   // A misplaced private key must never enter legacy GitHub token verification.
   if (bearerToken(c.req.header("authorization") ?? null)?.startsWith("pm2_")) {
     return c.json({ error: "unauthorized" },401);
   }
-  const requestId = crypto.randomUUID();
-  const started = Date.now();
-  c.header("x-request-id", requestId);
+
   if (c.req.path.startsWith("/api") || c.req.path === "/llms.txt") {
     // Bot-friendly CORS: reads are public and writes carry their own auth,
     // so any origin may call the API from a browser.
@@ -296,18 +317,20 @@ app.use("*", async (c, next) => {
   }
   await next();
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.header(name, value);
-  if (c.req.path.startsWith("/api")) {
-    const log: Record<string, string | number> = {
-      requestId,
-      method: c.req.method,
-      route: c.req.path,
-      status: c.res.status,
-      durationMs: Date.now() - started,
-    };
-    if (c.req.path === "/api/linear/webhook") {
-      log.deliveryId = c.req.header("linear-delivery") ?? "";
-    }
-    console.log(JSON.stringify(log));
+});
+
+app.get("/api/logs", async (c) => {
+  c.header("cache-control", "private, no-store");
+  if (limited(c.req.raw, "logs", 30)) return c.json({ error: "rate limited" }, 429);
+  if (!adminTokenMatches(bearerToken(c.req.header("authorization") ?? null), c.env.LOG_READ_TOKEN)) {
+    return c.json({ error: "Log reader token required" }, 401);
+  }
+  if (!c.env.LOG_DATABASE_URL) return c.json({ error: "Log storage is not configured" }, 503);
+  try {
+    const result = await readTraffic(getSql(c.env.LOG_DATABASE_URL), new URL(c.req.url).searchParams);
+    return c.json(result, "error" in result ? 400 : 200);
+  } catch {
+    return c.json({ error: "Log storage unavailable" }, 503);
   }
 });
 
