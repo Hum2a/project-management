@@ -222,7 +222,7 @@ export async function postResend(apiKey: string, message: { from: string; to: st
   { ok: true; id: string } | { ok: false; error: string }
 > {
   const response = await fetch(RESEND_URL, {
-    method: "POST",
+    method: "POST", signal: AbortSignal.timeout(10_000),
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
@@ -253,7 +253,7 @@ export async function postResend(apiKey: string, message: { from: string; to: st
 /** Reads Resend's delivery event before a send is reported as successful. */
 export async function confirmResend(apiKey: string, id: string): Promise<{ ok: boolean; status: string }> {
   const response = await fetch(`${RESEND_URL}/${encodeURIComponent(id)}`, {
-    headers: { Authorization: `Bearer ${apiKey}` },
+    headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) return { ok: false, status: `http_${response.status}` };
   let status = "unknown";

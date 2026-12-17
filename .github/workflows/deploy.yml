@@ -42,12 +42,45 @@ jobs:
         run: npm install -g npm@11.6.2
       - run: npm ci
       - run: npm run build
+      - name: Snapshot the database before migrating (PRJ-734)
+        # Creates a Neon branch when NEON_API_KEY + NEON_PROJECT_ID secrets
+        # exist. Without them this warns and continues: migrations are
+        # atomic (PRJ-749) and the nightly R2 archive is the fallback.
+        # Owner setup: docs/runbook.md "Backups and rollback".
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+        run: |
+          if [ -z "$NEON_API_KEY" ] || [ -z "$NEON_PROJECT_ID" ]; then
+            echo "::warning::NEON_API_KEY/NEON_PROJECT_ID not set; skipping pre-migration Neon branch (PRJ-734 owner setup in docs/runbook.md)"
+            exit 0
+          fi
+          name="pre-deploy-$(date -u +%Y%m%d-%H%M%S)"
+          code=$(curl -sS -o /tmp/neon-branch.json -w '%{http_code}' -X POST             "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches"             -H "Authorization: Bearer $NEON_API_KEY" -H 'Content-Type: application/json'             -d "{\"branch\":{\"name\":\"$name\"}}")
+          echo "Neon branch $name -> HTTP $code"
+          [ "$code" = "201" ] || { cat /tmp/neon-branch.json; exit 1; }
       - name: Apply database migrations
         run: npm run db:migrate
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: Deploy the Worker (production only)
-        run: npx wrangler deploy -c apps/worker/wrangler.jsonc --keep-vars
+        # Provision the R2 archive bucket if the token allows it (PRJ-745)
+        # and bind ARCHIVE only when the bucket verifiably exists, so a
+        # token without R2 permission (or R2 not enabled on the account)
+        # warns instead of breaking the deploy.
+        run: |
+          bucket=project-management-archive
+          config=apps/worker/wrangler.jsonc
+          if npx wrangler r2 bucket list 2>/dev/null | grep -q "$bucket" \
+             || npx wrangler r2 bucket create "$bucket" 2>/dev/null; then
+            node scripts/wrangler-with-r2.mjs "$bucket" apps/worker/wrangler.deploy.json
+            config=apps/worker/wrangler.deploy.json
+            echo "ARCHIVE R2 binding enabled ($bucket)"
+          else
+            echo "::warning::R2 bucket $bucket unavailable (token permission or R2 not enabled); deploying without ARCHIVE binding (PRJ-745)"
+          fi
+          npx wrangler deployments list -c "$config" | head -5 || true
+          npx wrangler deploy -c "$config" --keep-vars
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

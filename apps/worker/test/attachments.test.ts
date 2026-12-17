@@ -31,7 +31,7 @@ function fakeSql(options: { count?: number; comment?: boolean } = {}) {
         return [{
           id: params[0], issue_id: params[1], ticket_number: params[2], comment_id: params[3],
           filename: params[4], content_type: params[5], size_bytes: params[6], sha256: params[7],
-          uploader_agent: params[9], uploader_login: params[10], created_at: "2026-12-16T21:00:00Z",
+          object_key: params[9], uploader_agent: params[10], uploader_login: params[11], created_at: "2026-12-16T21:00:00Z",
         }];
       }
       if (text.includes("encode(data, 'hex')")) {

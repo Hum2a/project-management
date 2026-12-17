@@ -93,7 +93,7 @@ export const linearProvider: TicketProvider = {
     const after = str(state.after);
     const fetchImpl = input.fetchImpl ?? fetch;
     const response = await fetchImpl(LINEAR_GRAPHQL_URL, {
-      method: "POST",
+      method: "POST", signal: AbortSignal.timeout(15_000),
       headers: { authorization: linearApiKey(input.credentials.apiKey), "content-type": "application/json" },
       body: JSON.stringify({ query: ISSUES_SINCE_QUERY, variables: { after, since } }),
     });

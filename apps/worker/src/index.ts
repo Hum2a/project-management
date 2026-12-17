@@ -147,7 +147,7 @@ import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
 import { patchPreferences, readPreferences, setProjectFavourite } from "./preferences.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, seedStarterViews, updateSavedView } from "./saved-views.ts";
-import { exportArchive } from "./archive.ts";
+import { exportArchiveStream } from "./archive.ts";
 import { boardInbox, boardUnreadCount, createBoardPost, getBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
 import { listChanges } from "./changes.ts";
 import { desk } from "./desk.ts";
@@ -1762,7 +1762,7 @@ app.post("/api/tickets/:key/attachments", async (c) => {
       if (!bytes) return c.json({ error: "dataBase64 must be base64 file contents (max 5 MB)" }, 400);
       upload = { filename: body.filename, contentType: body.contentType, commentId: body.commentId, bytes };
     }
-    const attachment = await createTicketAttachment(sql, number, upload, auth.value);
+    const attachment = await createTicketAttachment(sql, number, upload, auth.value, c.env.ARCHIVE);
     return c.json(attachment, 201);
   } catch (error) {
     if (error instanceof AttachmentError) return c.json({ error: error.message }, error.status);
@@ -1772,7 +1772,7 @@ app.post("/api/tickets/:key/attachments", async (c) => {
 app.get("/api/attachments/:id", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database not configured" }, 503);
   try {
-    const file = await readAttachment(getSql(c.env.DATABASE_URL), c.req.param("id"));
+    const file = await readAttachment(getSql(c.env.DATABASE_URL), c.req.param("id"), c.env.ARCHIVE);
     if (!file) return c.json({ error: "not found" }, 404);
     const inline = c.req.query("download") !== "1";
     return new Response(file.bytes as BodyInit, {
@@ -1794,7 +1794,7 @@ app.get("/api/attachments/:id", async (c) => {
 });
 app.delete("/api/attachments/:id", (c) => agentWrite(c, "ticket-attachment-delete", 30, async (sql, _agent, _body, auth) => {
   try {
-    return { status: 200, body: await deleteAttachment(sql, c.req.param("id"), auth) };
+    return { status: 200, body: await deleteAttachment(sql, c.req.param("id"), auth, c.env.ARCHIVE) };
   } catch (error) {
     if (error instanceof AttachmentError) return { status: error.status, body: { error: error.message } };
     throw error;
@@ -1938,7 +1938,7 @@ app.get("/api/archive.jsonl", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   try {
-    const body = await exportArchive(getSql(c.env.DATABASE_URL));
+    const body = exportArchiveStream(getSql(c.env.DATABASE_URL));
     return new Response(body, {
       headers: {
         "content-type": "application/x-ndjson; charset=utf-8",

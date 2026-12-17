@@ -52,7 +52,7 @@ async function githubCheck(token: string, fetchImpl: typeof fetch): Promise<Cach
   let login: string | null = null;
   let permission: string | null = null;
   try {
-    const userResponse = await fetchImpl("https://api.github.com/user", { headers });
+    const userResponse = await fetchImpl("https://api.github.com/user", { headers, signal: AbortSignal.timeout(5_000) });
     if (userResponse.ok) {
       const user = (await userResponse.json().catch(() => null)) as { login?: unknown } | null;
       login = typeof user?.login === "string" && user.login ? user.login : null;
@@ -60,7 +60,7 @@ async function githubCheck(token: string, fetchImpl: typeof fetch): Promise<Cach
     if (login) {
       const permissionResponse = await fetchImpl(
         `https://api.github.com/repos/${GITHUB_AUTH_REPO}/collaborators/${encodeURIComponent(login)}/permission`,
-        { headers },
+        { headers, signal: AbortSignal.timeout(5_000) },
       );
       if (permissionResponse.ok) {
         const body = (await permissionResponse.json().catch(() => null)) as {

@@ -296,7 +296,7 @@ export function resendBody(mail: Outgoing) {
 export async function sendWithResend(key: string | undefined, mail: Outgoing, send: typeof fetch = fetch): Promise<void> {
   if (!key) throw new Error("mail unavailable");
   const response = await send("https://api.resend.com/emails", {
-    method: "POST",
+    method: "POST", signal: AbortSignal.timeout(10_000),
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
     body: JSON.stringify(resendBody(mail)),
   });

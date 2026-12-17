@@ -807,6 +807,7 @@ export async function runSyncSlice(options: {
 
     if (step.kind === "github") {
       const response = await fetchImpl(step.url ?? "", {
+        signal: AbortSignal.timeout(15_000),
         headers: {
           accept: "application/vnd.github+json",
           authorization: `Bearer ${options.githubToken}`,
@@ -841,7 +842,7 @@ export async function runSyncSlice(options: {
     }
 
     const response = await fetchImpl(LINEAR_GRAPHQL_URL, {
-      method: "POST",
+      method: "POST", signal: AbortSignal.timeout(15_000),
       headers: {
         authorization: linearApiKey(options.apiKey),
         "content-type": "application/json",
