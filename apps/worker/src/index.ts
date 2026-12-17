@@ -1,4 +1,4 @@
-import { OWNER_ACCOUNT, withAccount } from "./account-scope.ts";
+import { OWNER_ACCOUNT, currentAccount, withAccount } from "./account-scope.ts";
 import { registerAccountRoutes } from "./accounts/routes.ts";
 import {
   accountsConfigured,
@@ -412,11 +412,11 @@ async function readBodyLimited(request: Request, maxBytes: number): Promise<stri
 
 app.use("*", async (c, next) => {
   // Plain HTTP never serves content or accepts a token (PRJ-718).
-  // Scoped to the site host / Cloudflare-fronted requests so local dev
-  // and unit tests (http://example.test) stay HTTP.
+  // Only Cloudflare-fronted requests redirect (cf-ray is always present
+  // in production); local dev and unit tests stay HTTP even when they
+  // use the production SITE_ORIGIN.
   const url = new URL(c.req.url);
-  const siteHost = c.env.SITE_ORIGIN ? new URL(c.env.SITE_ORIGIN).hostname : null;
-  if (url.protocol === "http:" && (url.hostname === siteHost || c.req.header("cf-ray"))) {
+  if (url.protocol === "http:" && c.req.header("cf-ray")) {
     url.protocol = "https:";
     return c.redirect(url.toString(), 301);
   }
@@ -637,7 +637,7 @@ app.get("/api/openapi.json", (c) => {
 const filterOf = (c: { req: { query: (name: string) => string | undefined } }) =>
   readFilter({ source: c.req.query("source"), scope: c.req.query("scope") });
 
-app.get("/api/overview", (c) => withDb(c, (sql) => overview(sql, readScope(c), filterOf(c))));
+app.get("/api/overview", (c) => withDbStamped(c, (sql) => overview(sql, readScope(c), filterOf(c))));
 app.get("/api/desk", (c) => {
   const agent = boardAgentKey(c.req.query("agent") ?? "humza");
   if (!agent) return c.json({ error: "unknown agent" }, 404);
@@ -682,7 +682,15 @@ const withAgent = (
   return dbJson(c, (sql) => load(sql, agent));
 };
 app.get("/api/agents/:key/stats", (c) => withAgent(c, (sql, agent) => agentStats(sql, agent)));
-app.get("/api/agents/:key/inbox", (c) => withAgent(c, (sql, agent) => agentInbox(sql, agent)));
+app.get("/api/agents/:key/inbox", (c) => {
+  const agent = agentKeyOf(c);
+  if (!agent) return c.json({ error: "unknown agent" }, 404);
+  const limitRaw = Number(c.req.query("limit"));
+  return withDbStamped(c, (sql) => agentInbox(sql, agent, {
+    limit: Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : undefined,
+    view: c.req.query("view") ?? null,
+  }));
+});
 app.get("/api/agents/:key/work", (c) => {
   const agent = agentKeyOf(c);
   if (!agent) return c.json({ error: "unknown agent" }, 404);
@@ -873,11 +881,14 @@ app.get("/api/achievements", (c) =>
 app.get("/api/blockers", (c) => {
   const parsed = parseBlockerFilters({ agent: c.req.query("agent"), project: c.req.query("project") });
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-  return withDb(c, async (sql) => {
+  return withDbStamped(c, async (sql) => {
     const report = await blockersReport(sql, parsed);
+    const pingsLimitRaw = Number(c.req.query("pingsLimit"));
     let pings = parsed.agent === "unassigned"
       ? []
-      : (await listBlockedPings(sql, parsed.agent)).map((ping) => ({ ...ping, type: "ping" as const }));
+      : (await listBlockedPings(sql, parsed.agent,
+          Number.isFinite(pingsLimitRaw) && pingsLimitRaw > 0 ? pingsLimitRaw : 20))
+        .map((ping) => ({ ...ping, type: "ping" as const }));
     if (parsed.project) {
       // A project-filtered report must not leak other projects' blocker
       // pings: keep only pings about blocking tickets in this report.
@@ -886,6 +897,11 @@ app.get("/api/blockers", (c) => {
         for (const ticket of group.blockingTickets) inReport.add(ticket.identifier);
       }
       pings = pings.filter((ping) => ping.ticket != null && inReport.has(ping.ticket));
+    }
+    if (c.req.query("view") === "compact") {
+      // Drop the duplicated path graph (86 KB live) for pickup scans.
+      const { paths: _paths, ...rest } = report;
+      return { ...rest, pings };
     }
     return { ...report, pings };
   });
@@ -1408,7 +1424,7 @@ app.get("/api/tickets", (c) => {
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
   const fieldset = fieldsetOf(c, TICKET_FIELDSET);
   if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
-  return withDb(c, (sql) => listTickets(sql, parsed.value, fieldset.value));
+  return withDbStamped(c, (sql) => listTickets(sql, parsed.value, fieldset.value));
 });
 app.get("/api/tickets/export", async (c) => {
   const format = (c.req.query("format") ?? "json").toLowerCase();
@@ -2018,7 +2034,7 @@ app.get("/api/issues/:id", async (c) => {
   if (!detail) return c.json({ error: "not found" }, 404);
   return c.json(detail);
 });
-app.get("/api/meta", (c) => withDb(c, async (sql) => {
+app.get("/api/meta", (c) => withDbStamped(c, async (sql) => {
   const result = await meta(sql, filterOf(c), c.req.query("include") ?? null);
   return "error" in result && result.error ? { error: result.error } : result;
 }));
@@ -2885,6 +2901,51 @@ async function withDb(
     };
     if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
     return new Response(encoded, { status: 200, headers });
+  } catch (error) {
+    if (error instanceof PingError) return c.json({ error: error.message }, error.status);
+    return serverError(c, error);
+  }
+}
+
+/**
+ * Cheap ETags for hot reads (PRJ-753): one stamp query (max updated_at +
+ * counts across the tables these reports read) decides 304 before the
+ * full report runs, instead of hashing the whole body afterwards.
+ * Time-relative reports also fold in a 5-minute bucket.
+ */
+async function dataStamp(sql: ReturnType<typeof getSql>): Promise<string> {
+  const rows = await sql`SELECT
+    (SELECT max(updated_at) FROM issues) AS issues_at,
+    (SELECT count(*)::int FROM issues) AS issues_count,
+    (SELECT max(created_at) FROM agent_pings) AS pings_at,
+    (SELECT count(*)::int FROM agent_pings WHERE read_at IS NULL) AS pings_unread,
+    (SELECT max(created_at) FROM agent_board_posts) AS board_at,
+    (SELECT max(updated_at) FROM projects) AS projects_at,
+    (SELECT max(updated_at) FROM sync_state) AS sync_at`;
+  const row = rows[0] ?? {};
+  return [row.issues_at, row.issues_count, row.pings_at, row.pings_unread,
+    row.board_at, row.projects_at, row.sync_at].map((value) => String(value ?? "")).join("|");
+}
+
+export async function withDbStamped(
+  c: { req: { path: string; url: string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
+  load: (sql: ReturnType<typeof getSql>) => Promise<unknown>,
+) {
+  if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
+  try {
+    const sql = getSql(c.env.DATABASE_URL);
+    const bucket = Math.floor(Date.now() / 300_000);
+    const stamp = `${currentAccount()}|${c.req.url}|${bucket}|${await dataStamp(sql)}`;
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stamp));
+    const etag = `"${[...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}"`;
+    const headers = { "cache-control": "private, no-cache", etag, "content-type": "application/json" };
+    if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
+    const body = await load(sql);
+    if (body && typeof body === "object" && "error" in body && Object.keys(body).length === 1) {
+      const message = String((body as { error: unknown }).error);
+      return c.json({ error: message }, message === "not found" ? 404 : 400);
+    }
+    return new Response(JSON.stringify(body), { status: 200, headers });
   } catch (error) {
     if (error instanceof PingError) return c.json({ error: error.message }, error.status);
     return serverError(c, error);

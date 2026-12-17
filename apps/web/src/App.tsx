@@ -1,9 +1,13 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
-import { Shell } from "@/components/shell";
 import { RequireSession } from "@/components/require-session";
 import { PageSkeleton } from "@/components/states";
 import { SessionProvider } from "@/lib/session";
+import { ErrorBoundary } from "@/components/error-boundary";
+
+// Shell (sidebar, command menu, Radix) loads only for signed-in routes,
+// keeping it out of the entry chunk and off /login (PRJ-759).
+const Shell = lazy(() => import("@/components/shell").then((module) => ({ default: module.Shell })));
 
 const LoginPage = lazy(() => import("@/views/login").then((module) => ({ default: module.LoginPage })));
 const AccountSettingsPage = lazy(() =>
@@ -54,7 +58,11 @@ const ApiDocsPage = lazy(() => import("@/views/api-docs").then((module) => ({ de
 const NotFoundPage = lazy(() => import("@/views/not-found").then((module) => ({ default: module.NotFoundPage })));
 
 function PageRoute({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
+  return (
+    <ErrorBoundary>
+      <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+    </ErrorBoundary>
+  );
 }
 
 export function App() {
@@ -63,7 +71,7 @@ export function App() {
       <SessionProvider>
       <Routes>
         <Route path="login" element={<PageRoute><LoginPage /></PageRoute>} />
-        <Route element={<RequireSession><Shell /></RequireSession>}>
+        <Route element={<RequireSession><Suspense fallback={<PageSkeleton />}><Shell /></Suspense></RequireSession>}>
           <Route index element={<PageRoute><OverviewPage /></PageRoute>} />
           <Route path="desk" element={<PageRoute><DeskPage /></PageRoute>} />
           <Route path="inbox" element={<PageRoute><InboxPage /></PageRoute>} />

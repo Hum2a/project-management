@@ -17,7 +17,7 @@ const call = (request: Request, bindings = env()) =>
 
 describe("edge headers and HTTPS (PRJ-718/719/720)", () => {
   it("redirects plain HTTP to HTTPS with 301", async () => {
-    const response = await call(new Request("http://projects.humza.website/login?next=/desk"));
+    const response = await call(new Request("http://projects.humza.website/login?next=/desk", { headers: { "cf-ray": "test" } }));
     expect(response.status).toBe(301);
     expect(response.headers.get("location")).toBe("https://projects.humza.website/login?next=/desk");
   });
