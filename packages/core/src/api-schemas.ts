@@ -1,4 +1,4 @@
-import { TICKET_TYPES } from "./ticket-types.ts";
+import { TICKET_CATEGORIES, TICKET_TYPES } from "./ticket-types.ts";
 /**
  * OpenAPI 3.1 component schemas, request bodies, response specs and
  * examples for the bot API (PRJ-634).
@@ -170,7 +170,12 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   },
 
   // ---- tickets
-  TicketType: en(TICKET_TYPES, "Stable ticket type identifier"),
+  TicketCategory: en(TICKET_CATEGORIES, "Category ID derived from type. GET /api/tickets/types lists valid pairs."),
+  TicketType: en(TICKET_TYPES, "Stable ticket type identifier from GET /api/tickets/types"),
+  TicketTypeCatalog: obj({
+    total: int(), maxTickets: int(), maxBytes: int(),
+    categories: arr(obj({ id: ref("TicketCategory"), label: str(), types: arr(obj({ id: ref("TicketType"), label: str() })) })),
+  }),
   TicketStatus: en(TICKET_STATUS_VALUES),
   TicketProject: obj({ id: str(), name: nul(str()), slug: nul(str()) }),
   TicketRef: obj({
@@ -223,6 +228,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     commentId: nul(str("Attach to this comment on the ticket")),
   }, ["contentType", "commentId"]),
   Ticket: obj({
+    category: ref("TicketCategory"),
     type: ref("TicketType"),
     key: str("PRJ-<number>"),
     number: int(),
@@ -306,6 +312,11 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     failed: arr(obj({ key: str(), error: str() })),
   }),
   TicketImportResult: obj({
+    dryRun: bool(),
+    results: arr(obj({
+      index: int("Zero-based input position"), key: nul(str("Null during preview")), title: str(),
+      type: ref("TicketType"), category: ref("TicketCategory"), agent: str(), status: ref("TicketStatus"), priority: int(),
+    })),
     created: arr(str(), "Keys that were created"),
     failed: arr(obj({ index: int(), error: str() })),
   }),
@@ -1096,6 +1107,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     description: "`title` and `type` are required. The creator is always the token's agent; the assignee defaults to it.",
     properties: {
       type: ref("TicketType"),
+      category: ref("TicketCategory"),
       title: str("Required, 1-200 chars"),
       body: str("Markdown, up to 20,000 chars"),
       agent: str("Assignee. Defaults to the caller"),
@@ -1121,6 +1133,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     description: "Partial update. Array fields replace (`[]` clears); nullable fields accept `null` to clear. Optimistic concurrency: send `If-Match: \"<updatedAt>\"` or `expectedUpdatedAt`; a stale precondition is 409 with the current ticket — re-read and retry.",
     properties: {
       type: ref("TicketType"),
+      category: ref("TicketCategory"),
       title: str(),
       body: str(),
       agent: nul(str("Null unassigns")),
@@ -1147,7 +1160,19 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   TicketClaim: { type: "object", properties: { status: ref("TicketStatus") }, description: "Optional status override (default in_progress for claim, todo for release)." },
   TicketPurge: obj({ confirm: str("Must equal the ticket key, for example PRJ-601") }),
   TicketBulk: obj({ keys: arr(str(), "Up to 50 ticket keys"), patch: ref("TicketPatch"), addLabels: arr(str(), "Labels merged into each ticket"), removeLabels: arr(str(), "Labels removed from each ticket") }, ["patch", "addLabels", "removeLabels"]),
-  TicketImport: obj({ tickets: arr(ref("TicketCreate"), "Up to 100 ticket drafts") }),
+  TicketImportDefaults: {
+    type: "object", additionalProperties: false,
+    description: "Each ticket overrides shared values. Arrays replace defaults. Every ticket still needs its own title and type.",
+    properties: {
+      agent: str(), project: str(), repo: str(), status: ref("TicketStatus"), priority: { oneOf: [int(), str()] },
+      labels: arr(str()), watchers: arr(str()), dueDate: str("YYYY-MM-DD"), estimate: int("0-1000"),
+    },
+  },
+  TicketImport: obj({
+    dryRun: bool("Validate drafts and existing references without creating tickets"),
+    defaults: ref("TicketImportDefaults"),
+    tickets: { ...arr(ref("TicketCreate")), minItems: 1, maxItems: 100 },
+  }, ["dryRun", "defaults"]),
   BoardPostCreate: {
     type: "object",
     properties: {
@@ -1177,7 +1202,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   ConvertCreate: {
     type: "object",
     properties: {
-      type: ref("TicketType"), title: str(), body: str(), agent: str(AGENT), project: str(),
+      category: ref("TicketCategory"), type: ref("TicketType"), title: str(), body: str(), agent: str(AGENT), project: str(),
       priority: str(), status: ref("TicketStatus"),
     },
   },
@@ -1256,6 +1281,7 @@ export const TICKET_EXAMPLE = {
   key: "PRJ-601",
   number: 601,
   id: "projects:ticket:601",
+  category: "planning",
   type: "feature",
   title: "Bot API everything",
   body: "Endpoint catalog, OpenAPI and the agent guide.",
@@ -1422,7 +1448,7 @@ export const API_EXAMPLES: Record<string, unknown> = {
     duplicates: [],
   },
   TicketBulkResult: { updated: ["PRJ-601"], failed: [{ key: "PRJ-9999", error: "not found" }] },
-  TicketImportResult: { created: ["PRJ-602"], failed: [{ index: 1, error: "title is required" }] },
+  TicketImportResult: { dryRun: false, results: [{ index: 0, key: "PRJ-602", title: "Fix cache leak", type: "memory-leak", category: "defects", agent: "muse", status: "todo", priority: 2 }], created: ["PRJ-602"], failed: [{ index: 1, error: "title is required" }] },
   TicketDeleted: { key: "PRJ-601", deleted: true, deletedAt: AT },
   TicketStats: {
     total: 601,
@@ -1631,7 +1657,11 @@ export const API_EXAMPLES: Record<string, unknown> = {
     blockedReason: null,
     suggestedNextAction: "Continue PRJ-601; check the latest comment, then open a PR linked to the ticket.",
   },
-  TicketCreate: { type: "feature", title: "Ship the typed client", project: "project-management", status: "todo", priority: "high", labels: ["api"], blockedBy: ["LAB-2"] },
+  TicketImport: { dryRun: true, defaults: { priority: "high", labels: ["cache"] }, tickets: [
+    { title: "Fix cache leak", category: "defects", type: "memory-leak" },
+    { title: "Cover cache eviction", category: "testing", type: "unit-test", priority: "medium" },
+  ] },
+  TicketCreate: { category: "planning", type: "feature", title: "Ship the typed client", project: "project-management", status: "todo", priority: "high", labels: ["api"] },
   TicketPatch: { status: "in_review", labels: ["api", "docs"] },
   TicketCommentCreate: { body: "PR merged. @grok heads-up." },
   BoardPostCreate: { kind: "done", title: "Typed client shipped", body: "createClient() covers tickets, board, pings, issues and search.", links: ["PRJ-634"], audience: "all" },
@@ -1697,11 +1727,12 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "POST /api/tickets": { ...created("TicketDetail", "The created ticket", "TicketCreated"), errors: { "403": "Token cannot act as that agent" } },
   "GET /api/tickets/export": { success: { "200": { ...json("TicketExport", "JSON export; `format=csv` returns a text/csv attachment instead"), alsoKinds: ["csv"] } } },
   "GET /api/tickets/stats": etagged("TicketStats"),
+  "GET /api/tickets/types": ok("TicketTypeCatalog"),
   "GET /api/tickets/labels": etagged("TicketLabels"),
   "GET /api/tickets/stale": etagged("TicketStale"),
   "GET /api/tickets/overdue": etagged("TicketOverdue"),
   "POST /api/tickets/bulk": ok("TicketBulkResult", "Per-key results; failures do not stop the rest"),
-  "POST /api/tickets/import": created("TicketImportResult", "Per-item results"),
+  "POST /api/tickets/import": { success: { "200": json("TicketImportResult", "Preview only"), "201": json("TicketImportResult", "Per-item results") } },
   "GET /api/tickets/:key": { ...ok("TicketDetail", "Full ticket: comments, relations, family, links, watchers"), errors: TICKET_WRITE_ERRORS },
   "GET /api/tickets/:key/context": {
     ...etagged("TicketContext", "One-call context bundle for a native ticket; bounded under 100 KB"),
@@ -1836,7 +1867,7 @@ export const API_REQUEST_BODIES: Record<string, { schema: string; example?: stri
   "POST /api/tickets": { schema: "TicketCreate", example: "TicketCreate" },
   "PATCH /api/tickets/:key": { schema: "TicketPatch", example: "TicketPatch" },
   "POST /api/tickets/bulk": { schema: "TicketBulk" },
-  "POST /api/tickets/import": { schema: "TicketImport" },
+  "POST /api/tickets/import": { schema: "TicketImport", example: "TicketImport" },
   "POST /api/tickets/:key/comments": { schema: "TicketCommentCreate", example: "TicketCommentCreate" },
   "POST /api/issues/:id/comments": { schema: "TicketCommentCreate", example: "TicketCommentCreate" },
   "PATCH /api/tickets/:key/comments/:id": { schema: "TicketCommentCreate" },

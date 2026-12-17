@@ -5,6 +5,27 @@ const FAKE_TOKEN = "ghp_e2eFAKEtokenVALUE0123456789abcdef";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
+test("batch controls keep mixed ticket types and JSON in sync", async ({ page }) => {
+  await page.route("**/api/**", (route) => new URL(route.request().url()).pathname === "/api/openapi.json" ? route.continue() : fulfillApi(route));
+  await page.goto("/api-docs");
+  await page.getByLabel("Search endpoints").fill("/api/tickets/import");
+  await page.getByRole("button", { name: "Try POST /api/tickets/import", exact: true }).click();
+  const form = page.getByRole("form", { name: "Try POST /api/tickets/import" });
+  const read = async () => JSON.parse(await form.getByLabel(/JSON body/).inputValue());
+  await form.getByRole("button", { name: "Duplicate", exact: true }).click();
+  await form.getByRole("combobox", { name: "Category", exact: true }).selectOption("testing");
+  await form.getByRole("button", { name: "Ticket type: Choose a type" }).click();
+  await page.getByRole("option", { name: "Integration test", exact: true }).click();
+  await form.getByLabel("Title", { exact: true }).fill("Exercise API");
+  expect(await read()).toMatchObject({ dryRun: true, tickets: [
+    { type: "memory-leak" }, { type: "unit-test" }, { title: "Exercise API", type: "integration-test", category: "testing" },
+  ] });
+  await form.getByRole("button", { name: "Remove", exact: true }).click();
+  expect((await read()).tickets).toHaveLength(2);
+  await form.getByRole("checkbox", { name: /Preview only/ }).uncheck();
+  expect((await read()).dryRun).toBe(false);
+});
+
 test("explorer sends an authenticated write without leaking the token", async ({ page }) => {
   let seen: { method: string; authorization?: string; agent?: string; body: string } | null = null;
   await page.route("**/api/**", (route) => {

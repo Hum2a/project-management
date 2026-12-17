@@ -5,8 +5,8 @@
  * Auth: AGENT_BOARD_TOKEN (per-agent board token), or GITHUB_TOKEN plus
  * AGENT=<key> (sent as X-Agent). PM_BASE_URL overrides the site.
  *
- *   AGENT_BOARD_TOKEN=... node scripts/ticket.mjs add "Title" --agent muse --project playground --blocked-by MUD-12
- *   GITHUB_TOKEN=... AGENT=muse node scripts/ticket.mjs add "Title"
+ *   AGENT_BOARD_TOKEN=... node scripts/ticket.mjs add "Title" --type task --agent muse --project playground --blocked-by MUD-12
+ *   GITHUB_TOKEN=... AGENT=muse node scripts/ticket.mjs add "Title" --type task
  *   node scripts/ticket.mjs list --agent muse --blocked
  *   node scripts/ticket.mjs show PRJ-1
  *   AGENT_BOARD_TOKEN=... node scripts/ticket.mjs update PRJ-1 --status in_progress
@@ -21,8 +21,9 @@ const base = (process.env.PM_BASE_URL ?? "https://projects.humza.website").repla
 
 function usage() {
   console.error(`Usage:
+  ticket.mjs types [--category testing] [--type unit-test] [--q text]
   ticket.mjs add "Title" [--agent muse] [--project playground] [--repo Hum2a/playground]
-                         --type task [--status todo] [--priority high] [--body "..."]
+                         --type task [--category planning] [--status todo] [--priority high] [--body "..."]
                          [--blocked-by MUD-12,PRJ-1] [--blocks PRJ-2] [--related PRJ-3]
                          [--labels bug,ui] [--due 2026-12-20] [--estimate 3]
                          [--parent PRJ-1] [--duplicate-of PRJ-2]
@@ -45,7 +46,7 @@ function usage() {
   ticket.mjs activity PRJ-1
   ticket.mjs bulk --keys PRJ-1,PRJ-2 [--status done] [--agent dot] [--labels bug] [--archived]
   ticket.mjs export [--format json|csv] [list filters]
-  ticket.mjs import tickets.json        ({"tickets":[{...}, ...]})
+  ticket.mjs import tickets.json [--batch-size 50] [--dry-run] [--idempotency-key KEY]
   ticket.mjs import-pending [--limit 100]   (needs PM_ADMIN_TOKEN)
   ticket.mjs import-linear [--limit 100] [--include-closed]   (needs PM_ADMIN_TOKEN)
 
@@ -107,6 +108,7 @@ function ticketFields(flags) {
   if (flags.repo) fields.repo = flags.repo;
   if (flags.status) fields.status = flags.status;
   if (flags.type) fields.type = flags.type;
+  if (flags.category) fields.category = flags.category;
   if (flags.priority) fields.priority = flags.priority;
   if (flags.body) fields.body = flags.body;
   if (flags["blocked-by"] != null) fields.blockedBy = refs(flags["blocked-by"]);
@@ -128,7 +130,7 @@ function ticketFields(flags) {
 
 function listQuery(flags) {
   const query = new URLSearchParams();
-  for (const name of ["agent", "project", "status", "q", "label", "creator", "watcher", "type", "priority", "sort", "order", "limit", "offset"]) {
+  for (const name of ["agent", "project", "status", "q", "label", "creator", "watcher", "category", "type", "priority", "sort", "order", "limit", "offset"]) {
     if (flags[name]) query.set(name, flags[name]);
   }
   if (flags.blocked) query.set("blocked", "1");
@@ -162,7 +164,11 @@ function printTicket(ticket) {
 const [command, ...rest] = process.argv.slice(2);
 const { positional, flags } = parseArgs(rest);
 
-if (command === "add") {
+if (command === "types") {
+  const query = new URLSearchParams();
+  for (const field of ["category", "type", "q"]) if (flags[field]) query.set(field, flags[field]);
+  console.log(JSON.stringify(await request(`/api/tickets/types?${query}`), null, 2));
+} else if (command === "add") {
   const title = positional.join(" ").trim();
   if (!title) usage();
   const ticket = await request("/api/tickets", {
@@ -263,14 +269,8 @@ if (command === "add") {
   console.log(await response.text());
 } else if (command === "import") {
   if (!positional[0]) usage();
-  const { readFile } = await import("node:fs/promises");
-  const payload = JSON.parse(await readFile(positional[0], "utf8"));
-  const result = await request("/api/tickets/import", {
-    method: "POST",
-    body: JSON.stringify(Array.isArray(payload) ? { tickets: payload } : payload),
-  });
-  console.log(`created ${result.created.join(", ") || "none"}`);
-  for (const failure of result.failed) console.log(`failed #${failure.index}: ${failure.error}`);
+  const { importTicketFile } = await import("./ticket-batches.mjs");
+  await importTicketFile(positional[0], flags, request);
 } else if (command === "import-pending") {
   if (!process.env.PM_ADMIN_TOKEN) {
     console.error("PM_ADMIN_TOKEN is required for import-pending");

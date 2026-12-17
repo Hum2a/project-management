@@ -1,5 +1,7 @@
 import {
   TICKET_STATE,
+  ticketCategory,
+  TICKET_TYPE_GROUPS,
   applyFieldset,
   canonicalAgentKey,
   fieldsetEcho,
@@ -86,6 +88,7 @@ export interface TicketJson {
   project: { id: string; name: string | null; slug: string | null } | null;
   repo: string | null;
   status: TicketStatus;
+  category: ReturnType<typeof ticketCategory>;
   type: TicketDraft["type"];
   priority: number;
   priorityLabel: string;
@@ -186,6 +189,7 @@ function mapTicket(row: Record<string, unknown>): TicketJson {
       : null,
     repo: text(row.scope_key),
     status: (text(row.status) ?? "todo") as TicketStatus,
+    category: ticketCategory(row.ticket_type as TicketDraft["type"]),
     type: row.ticket_type as TicketDraft["type"],
     priority,
     priorityLabel: ticketPriorityLabel(priority),
@@ -380,6 +384,10 @@ export async function listTickets(sql: Sql, query: TicketListQuery, fieldset?: P
   }
   if (query.creator) where.push(`n.creator_agent = ${bind(query.creator)}`);
   if (query.watcher) where.push(`n.watchers @> ${bind(JSON.stringify([query.watcher]))}::jsonb`);
+  if (query.category) {
+    const group = TICKET_TYPE_GROUPS.find(({ id }) => id === query.category)!;
+    where.push(`i.ticket_type IN (${group.items.map(({ id }) => bind(id)).join(", ")})`);
+  }
   if (query.type != null) where.push(`i.ticket_type = ${bind(query.type)}`);
   if (query.priority != null) where.push(`coalesce(i.priority, 0) = ${bind(query.priority)}`);
   if (query.overdue != null) {
@@ -423,7 +431,7 @@ export async function listTickets(sql: Sql, query: TicketListQuery, fieldset?: P
     filters: {
       agent: query.agent, project: query.project, status: query.status, blocked: query.blocked,
       q: query.q, label: query.label, creator: query.creator, watcher: query.watcher,
-      type: query.type, priority: query.priority, overdue: query.overdue, archived: query.archived,
+      category: query.category ?? null, type: query.type, priority: query.priority, overdue: query.overdue, archived: query.archived,
       deleted: query.deleted, sort: query.sort, order: query.order,
       ...(query.updatedSince ? { updatedSince: query.updatedSince } : {}),
       ...(query.updatedBefore ? { updatedBefore: query.updatedBefore } : {}),
@@ -763,14 +771,18 @@ export async function recomputeNativeBlocked(sql: Sql, issueIds: readonly string
   );
 }
 
-export async function createTicket(sql: Sql, draft: TicketDraft, auth: AgentAuth): Promise<TicketJson> {
-  const [blockedBy, blocks, related, parentRefs, duplicateRefs] = await Promise.all([
+async function resolveDraftRefs(sql: Sql, draft: TicketDraft) {
+  return Promise.all([
     resolveRefs(sql, draft.blockedBy),
     resolveRefs(sql, draft.blocks),
     resolveRefs(sql, draft.related),
     resolveRefs(sql, draft.parent ? [draft.parent] : []),
     resolveRefs(sql, draft.duplicateOf ? [draft.duplicateOf] : []),
   ]);
+}
+
+export async function createTicket(sql: Sql, draft: TicketDraft, auth: AgentAuth): Promise<TicketJson> {
+  const [blockedBy, blocks, related, parentRefs, duplicateRefs] = await resolveDraftRefs(sql, draft);
   const parentId = parentRefs[0]?.id ?? null;
   const duplicateOfId = duplicateRefs[0]?.id ?? null;
   const projectId = await resolveProject(sql, draft.project, draft.repo);
@@ -1237,7 +1249,9 @@ export async function importTickets(
   sql: Sql,
   drafts: readonly (TicketDraft | { error: string })[],
   auth: AgentAuth,
+  dryRun = false,
 ) {
+  const results: { index: number; key: string | null; title: string; type: string; category: string; agent: string; status: string; priority: number }[] = [];
   const created: string[] = [];
   const failed: { index: number; error: string }[] = [];
   for (const [index, draft] of drafts.entries()) {
@@ -1246,13 +1260,17 @@ export async function importTickets(
       continue;
     }
     try {
-      const ticket = await createTicket(sql, draft, auth);
-      created.push(ticket.key);
+      // Validate references without allocating numbers, creating projects or posting board updates.
+      if (dryRun) await resolveDraftRefs(sql, draft);
+      const key = dryRun ? null : (await createTicket(sql, draft, auth)).key;
+      if (key) created.push(key);
+      const { title, type, agent, status, priority } = draft;
+      results.push({ index, key, title, type, category: ticketCategory(type), agent, status, priority });
     } catch (error) {
       failed.push({ index, error: error instanceof TicketError ? error.message : "create failed" });
     }
   }
-  return { created, failed };
+  return { dryRun, results, created, failed };
 }
 
 export function ticketsToCsv(tickets: readonly TicketJson[]): string {

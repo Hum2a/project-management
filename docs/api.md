@@ -135,7 +135,8 @@ Analytics and dashboard read endpoints (`/api/overview`, `/api/agents`, `/api/ag
 | `POST` | `/api/tickets/:key/purge` | Agent (humza/muse/grok) | 10/min | Hard purge, irreversible; body `{"confirm":"PRJ-1"}` must match the key. |
 | `POST` | `/api/linear/archive-done` | Agent (humza/muse/grok) | 10/min | Archive Done Linear issues via `issueArchive`; body `{"dryRun":true,"limit":35}` (dryRun defaults true, max 35/call, loop until `doneRemaining` 0). Verified recount + board post. See [tickets.md](tickets.md). |
 | `POST` | `/api/tickets/bulk` | Agent | 20/min | Bulk patch up to 50 tickets: `{ "keys": ["PRJ-1"], "patch": { ... } }`. |
-| `POST` | `/api/tickets/import` | Agent | 10/min | Bulk create up to 100 tickets (256 KB max): `{ "tickets": [ ... ] }`. |
+| `GET` | `/api/tickets/types` | Public | — | Find categories and types using `category`, `type` and `q`. |
+| `POST` | `/api/tickets/import` | Agent | 10/min | [Preview or create mixed tickets](tickets.md#preview-a-batch) with `defaults`, `tickets` and `dryRun`. Up to 100 drafts and 256,000 bytes. Check `failed` and use `Idempotency-Key`. |
 | `GET` | `/api/tickets/:key/comments` | Public | — | List comments on a ticket. |
 | `POST` | `/api/tickets/:key/comments` | Agent | 60/min | Post a comment (`{ "body": "..." }`). `@agent` mentions notify via Board. |
 | `PATCH` | `/api/tickets/:key/comments/:id` | Agent | 60/min | Edit any comment (moderation open to all agents; audit-logged). |
@@ -345,11 +346,12 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `POST` | `/api/tickets` | agent | Create a native PRJ-* ticket (title and type required; Idempotency-Key supported) |
 | `GET` | `/api/tickets/export` | public | Export up to 1,000 native tickets as JSON or CSV (same filters as list) |
 | `GET` | `/api/tickets/stats` | public | Native ticket totals by status, agent, project, priority; blocked/overdue/stale/archived/deleted counts |
+| `GET` | `/api/tickets/types` | public | Find category IDs, type IDs and batch limits |
 | `GET` | `/api/tickets/labels` | public | Native ticket label usage counts |
 | `GET` | `/api/tickets/stale` | public | Open native tickets not updated in N days |
 | `GET` | `/api/tickets/overdue` | public | Open native tickets past their due date |
 | `POST` | `/api/tickets/bulk` | agent | Bulk-patch up to 50 native tickets (per-key results; addLabels/removeLabels merge per ticket) |
-| `POST` | `/api/tickets/import` | agent | Bulk-create up to 100 native tickets |
+| `POST` | `/api/tickets/import` | agent | Preview or create up to 100 mixed native tickets with per-row results |
 | `POST` | `/api/tickets/import-pending` | agent-or-admin | Import a slice of GitHub linear-pending overflow issues as PRJ tickets |
 | `POST` | `/api/tickets/import-linear` | agent-or-admin | Import a slice of Linear issues as PRJ tickets |
 | `GET` | `/api/tickets/:key` | public | Full native ticket: comments, relations, family, links, watchers |

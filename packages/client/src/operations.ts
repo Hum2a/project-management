@@ -42,9 +42,10 @@ export const OPERATIONS = {
   agentGuide: { method: "GET", path: "/api/agent-guide", auth: "public", response: "text", query: [] },
   docs: { method: "GET", path: "/api/docs", auth: "public", response: "text", query: [] },
   llmsTxt: { method: "GET", path: "/llms.txt", auth: "public", response: "text", query: [] },
-  "tickets.list": { method: "GET", path: "/api/tickets", auth: "public", response: "TicketList", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "updatedSince", "updatedBefore", "view", "fields"] },
+  "tickets.list": { method: "GET", path: "/api/tickets", auth: "public", response: "TicketList", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "category", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "updatedSince", "updatedBefore", "view", "fields"] },
   "tickets.create": { method: "POST", path: "/api/tickets", auth: "agent", response: "TicketDetail", query: [], body: "TicketCreate", status: 201 },
   "tickets.stats": { method: "GET", path: "/api/tickets/stats", auth: "public", response: "TicketStats", query: [] },
+  "tickets.types": { method: "GET", path: "/api/tickets/types", auth: "public", response: "TicketTypeCatalog", query: ["category", "type", "q"] },
   "tickets.labels": { method: "GET", path: "/api/tickets/labels", auth: "public", response: "TicketLabels", query: [] },
   "tickets.stale": { method: "GET", path: "/api/tickets/stale", auth: "public", response: "TicketStale", query: ["days", "limit", "offset"] },
   "tickets.overdue": { method: "GET", path: "/api/tickets/overdue", auth: "public", response: "TicketOverdue", query: ["limit", "offset"] },
@@ -97,7 +98,7 @@ export const OPERATIONS = {
   "preferences.update": { method: "PATCH", path: "/api/preferences", auth: "agent-or-admin", response: "JsonObject", query: [] },
   desk: { method: "GET", path: "/api/desk", auth: "public", response: "Desk", query: ["agent", "channel", "project", "unread", "maxAgeDays"] },
   "agents.unread": { method: "GET", path: "/api/agents/:key/unread", auth: "public", response: "AgentUnread", query: [] },
-  "agents.tickets": { method: "GET", path: "/api/agents/:key/tickets", auth: "public", response: "TicketList", query: ["type", "status", "limit", "offset"] },
+  "agents.tickets": { method: "GET", path: "/api/agents/:key/tickets", auth: "public", response: "TicketList", query: ["category", "type", "status", "limit", "offset"] },
   "agents.issues": { method: "GET", path: "/api/agents/:key/issues", auth: "public", response: "IssueList", query: ["state", "source", "limit", "page"] },
   "agents.board": { method: "GET", path: "/api/agents/:key/board", auth: "public", response: "BoardList", query: ["kind", "for", "q", "ticket", "state", "sort", "limit"] },
   "agents.pings": { method: "GET", path: "/api/agents/:key/pings", auth: "public", response: "PingList", query: ["direction", "unread", "kind", "priority", "q", "ticket", "state", "sort", "limit"] },
@@ -156,8 +157,8 @@ export const OPERATIONS = {
   "search.query": { method: "GET", path: "/api/search", auth: "public", response: "SearchResult", query: ["q"] },
   "search.all": { method: "GET", path: "/api/search/all", auth: "public", response: "SearchAllResult", query: ["q", "limit"] },
   "search.ask": { method: "POST", path: "/api/ask", auth: "public", response: "AskResult", query: [], body: "AskRequest" },
-  "tickets.export": { method: "GET", path: "/api/tickets/export", auth: "public", response: "TicketExport", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "format"], fixedQuery: { format: "json" } },
-  "tickets.exportCsv": { method: "GET", path: "/api/tickets/export", auth: "public", response: "csv", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "format"], fixedQuery: { format: "csv" } },
+  "tickets.export": { method: "GET", path: "/api/tickets/export", auth: "public", response: "TicketExport", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "category", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "format"], fixedQuery: { format: "json" } },
+  "tickets.exportCsv": { method: "GET", path: "/api/tickets/export", auth: "public", response: "csv", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "category", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "format"], fixedQuery: { format: "csv" } },
 } as const satisfies Record<string, OperationDef>;
 
 export type OperationName = keyof typeof OPERATIONS;

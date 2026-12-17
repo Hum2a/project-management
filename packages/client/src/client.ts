@@ -188,12 +188,13 @@ export function createClient(options: ClientOptions = {}) {
       /** GET /api/tickets/export?format=csv. */
       exportCsv: (query?: QueryOf<"tickets.exportCsv">, opts?: RequestOptions) => call("tickets.exportCsv", { query, options: opts }),
       stats: (opts?: RequestOptions) => call("tickets.stats", o(opts)),
+      types: (query?: QueryOf<"tickets.types">, opts?: RequestOptions) => call("tickets.types", { query, options: opts }),
       labels: (opts?: RequestOptions) => call("tickets.labels", o(opts)),
       stale: (query?: QueryOf<"tickets.stale">, opts?: RequestOptions) => call("tickets.stale", { query, options: opts }),
       overdue: (query?: QueryOf<"tickets.overdue">, opts?: RequestOptions) => call("tickets.overdue", { query, options: opts }),
       /** POST /api/tickets/bulk: patch up to 50 tickets; failures are reported per key. */
       bulk: (body: TicketBulk, opts?: RequestOptions) => call("tickets.bulk", { body, options: opts }),
-      /** POST /api/tickets/import: create up to 100 tickets (201). */
+      /** POST /api/tickets/import: preview (200) or create (201) up to 100 mixed tickets. */
       import: (body: TicketImport, opts?: RequestOptions) => call("tickets.import", { body, options: opts }),
       /** GET /api/tickets/{key}: full ticket with comments, relations, family, links and watchers. */
       get: (key: string, opts?: RequestOptions) => call("tickets.get", { path: [key], options: opts }),

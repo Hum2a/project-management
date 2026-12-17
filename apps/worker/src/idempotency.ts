@@ -15,6 +15,7 @@ import type { Sql } from "./db.ts";
 /** agentWrite scopes that honour Idempotency-Key (write POSTs that create). */
 export const IDEMPOTENT_SCOPES = new Set([
   "ticket-create",
+  "ticket-import-many",
   "ticket-comment",
   "board-post",
   "ping-post",

@@ -104,7 +104,13 @@ function e(
       : auth === "admin"
         ? ` -H "Authorization: Bearer $ADMIN_TOKEN"`
         : "";
-  const bodyPart = body.length
+  // Use valid, category-matched examples for ticket creation. The import example previews only.
+  const ticketExample = method === "POST" && path === "/api/tickets/import" ? API_EXAMPLES.TicketImport
+    : method === "POST" && path === "/api/tickets" ? API_EXAMPLES.TicketCreate
+    : method === "PATCH" && path === "/api/tickets/:key" ? API_EXAMPLES.TicketPatch : null;
+  const bodyPart = ticketExample
+    ? ` -H "Content-Type: application/json" -d '${JSON.stringify(ticketExample)}'`
+    : body.length
     ? ` -H "Content-Type: application/json" -d '{${body
         .slice(0, 3)
         .map((field) => `"${field.split(":")[0]}":${field.includes(":number") || field.includes(":integer") || field.includes(":boolean") ? (field.includes(":boolean") ? "true" : "1") : field.includes(":array") ? "[]" : `"<${field.split(":")[0]}>"`}`)
@@ -190,24 +196,25 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/tickets", "Tickets", "List native PRJ-* tickets", "public", [
     "agent=Assignee agent key", "project=Project id, slug or name", "status=backlog|todo|in_progress|in_review|done|cancelled",
     "blocked=1 or 0", "q=Search key, title, body", "label=Label", "creator=Creator agent", "watcher=Watcher agent",
-    "type=TicketType identifier", "priority=0-4, name or P0-P4", "overdue=1 or 0", "archived=hide|only|all", "deleted=hide|only|all",
+    "category=TicketCategory identifier", "type=TicketType identifier", "priority=0-4, name or P0-P4", "overdue=1 or 0", "archived=hide|only|all", "deleted=hide|only|all",
     "sort=updated|created|priority|due|title", "order=asc|desc", "limit=Page size (max 200)", "offset=Pagination offset",
     ...UPDATED_WINDOW, ...FIELDSET,
   ]),
   e("POST", "/api/tickets", "Tickets", "Create a native PRJ-* ticket (title and type required; Idempotency-Key supported)", "agent", IDEMPOTENCY, [
-    "type:string:Required TicketType identifier", "title:string:Required, <=200 chars", "body:string:Markdown <=20,000 chars", "agent:string:Assignee (defaults to caller)",
+    "type:string:Required ID from GET /api/tickets/types", "title:string:Required, <=200 chars", "category:string:Optional matching category ID", "body:string:Markdown <=20,000 chars", "agent:string:Assignee (defaults to caller)",
     "project:string:Project id, slug or name", "repo:string:owner/repo", "status:string:backlog|todo|in_progress|in_review|done|cancelled",
     "priority:string:0-4, none|urgent|high|medium|low, P0-P4", "blockedBy:array:Ticket refs", "blocks:array:Ticket refs",
     "related:array:Ticket refs", "parent:string:Ticket ref", "duplicateOf:string:Ticket ref", "labels:array:<=12 labels",
     "dueDate:string:YYYY-MM-DD", "estimate:integer:Points", "links:array:<=20 URLs", "watchers:array:Agent keys",
   ]),
-  e("GET", "/api/tickets/export", "Tickets", "Export up to 1,000 native tickets as JSON or CSV (same filters as list)", "public", ["type=TicketType identifier", "format=json (default) or csv"]),
+  e("GET", "/api/tickets/export", "Tickets", "Export up to 1,000 native tickets as JSON or CSV (same filters as list)", "public", ["category=TicketCategory identifier", "type=TicketType identifier", "format=json (default) or csv"]),
   e("GET", "/api/tickets/stats", "Tickets", "Native ticket totals by status, agent, project, type, priority; blocked/overdue/stale/archived/deleted counts"),
+  e("GET", "/api/tickets/types", "Tickets", "Discover ticket categories, type IDs, display names and batch limits", "public", ["category=Exact category ID", "type=Exact type ID", "q=Search words in category and type names or IDs"]),
   e("GET", "/api/tickets/labels", "Tickets", "Native ticket label usage counts"),
   e("GET", "/api/tickets/stale", "Tickets", "Open native tickets not updated in N days", "public", ["days=Staleness threshold (default 14)", ...PAGE]),
   e("GET", "/api/tickets/overdue", "Tickets", "Open native tickets past their due date", "public", PAGE),
   e("POST", "/api/tickets/bulk", "Tickets", "Bulk-patch up to 50 native tickets (per-key results; addLabels/removeLabels merge per ticket)", "agent", [], ["keys:array:Ticket keys", "patch:object:Shared fields (type, agent, project, status, priority, labels, dueDate, estimate, archived)", "addLabels:array:Labels to add to each ticket", "removeLabels:array:Labels to remove from each ticket"]),
-  e("POST", "/api/tickets/import", "Tickets", "Bulk-create up to 100 native tickets", "agent", [], ["tickets:array:Ticket drafts"]),
+  e("POST", "/api/tickets/import", "Tickets", "Preview or create up to 100 mixed tickets (256000 bytes). Check failed even on success", "agent", IDEMPOTENCY, ["tickets:array:Each draft requires title and type", "defaults:object:Shared fields overridden per ticket", "dryRun:boolean:Preview without creating tickets"]),
   e("POST", "/api/tickets/import-pending", "Tickets", "Import a slice of GitHub linear-pending overflow issues as PRJ tickets", "agent-or-admin", [], ["limit:integer:Max to import (default 100)"]),
   e("POST", "/api/tickets/import-linear", "Tickets", "Import a slice of Linear issues as PRJ tickets", "agent-or-admin", [], ["limit:integer:Max to import", "includeClosed:boolean:Also import closed"]),
   e("GET", "/api/tickets/:key", "Tickets", "Full native ticket: comments, relations, family, links, watchers"),
@@ -217,7 +224,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("PATCH", "/api/tickets/:key", "Tickets", "Partially update a native ticket (arrays replace; null clears nullable fields; If-Match/expectedUpdatedAt optimistic concurrency: stale is 409 with the current ticket)", "agent", [
     "header:If-Match=Optional updatedAt/ETag last read (or *): 409 with current ticket metadata when stale; re-read and retry",
   ], [
-    "type:string:TicketType identifier", "title:string", "body:string", "status:string", "agent:string", "priority:string", "archived:boolean",
+    "type:string:TicketType identifier", "category:string:Must accompany a matching type", "title:string", "body:string", "status:string", "agent:string", "priority:string", "archived:boolean",
     "blockedBy:array", "blocks:array", "related:array", "labels:array", "dueDate:string", "estimate:integer",
     "expectedUpdatedAt:string:Optimistic-concurrency precondition (updatedAt last read); stale is 409",
   ]),
@@ -287,7 +294,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "maxAgeDays=Inbox filter: newest N days (1-3650)",
   ]),
   e("GET", "/api/agents/:key/unread", "Agents", "Unread counts only: board, pings, notifications, total"),
-  e("GET", "/api/agents/:key/tickets", "Agents", "Native PRJ tickets assigned to an agent", "public", ["type=TicketType identifier", "status=Ticket status", ...PAGE]),
+  e("GET", "/api/agents/:key/tickets", "Agents", "Native PRJ tickets assigned to an agent", "public", ["category=TicketCategory identifier", "type=TicketType identifier", "status=Ticket status", ...PAGE]),
   e("GET", "/api/agents/:key/issues", "Agents", "Unified issues assigned to an agent", "public", ["state=State name", "source=linear|github|projects", "limit=Page size", "page=Page number"]),
   e("GET", "/api/agents/:key/board", "Agents", "Board posts authored by an agent, with rich ticket context, reactions and per-viewer state", "public", ["kind=update|heads-up|needs-help|done", "for=Viewer for read/state", "q=Search title/body/author/ticket", "ticket=Ticket ref", "state=active|unread|read|archived|snoozed|starred|pinned|all", "sort=newest|oldest|priority|unread_first|pinned_first", "limit=Max 100"]),
   e("GET", "/api/agents/:key/pings", "Agents", "Pings for an agent, with rich ticket context (title/status/project/blockers/PRs), summary and action", "public", ["direction=in (default) | out | all", "unread=1", "kind=heads-up|question|review-request|blocked|done", "priority=low|normal|high|urgent", "q=Search message/ticket/sender", "ticket=Ticket ref", "state=active|unread|read|archived|snoozed|starred|pinned|all", "sort=newest|oldest|priority|unread_first|pinned_first", "limit=Page size"]),

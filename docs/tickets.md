@@ -13,6 +13,46 @@ Supply a single lowercase type ID for every direct create and each draft in a bu
 
 Existing tickets and external imports default to `task`. Board and ping conversions default to `follow-up` and accept an explicit type. PATCH can change the type but cannot clear it. Filter with `?type=bug` on tickets, ticket exports, agent tickets and issues. Ticket stats include `byType`.
 
+## Discover and create mixed tickets
+
+Use `GET /api/tickets/types` to discover the category IDs and type IDs available on this server. Search with `?q=memory`, restrict results with `?category=testing`, or look up an exact type with `?type=unit-test`. Each category has an `id`, a display `label` and a `types` list. The response includes the number of matching types in `total` and the request limits in `maxTickets` and `maxBytes`.
+
+A type determines its category. Send the lowercase type ID on every draft. You can include `category` as a consistency check. For example, `memory-leak` belongs to `defects`, while `unit-test` belongs to `testing`. A mismatched pair fails validation. Use `?category=testing` on the ticket list, an agent's tickets or the ticket export. Add `type` and `category` to `fields` for a compact response.
+
+In the API Explorer, open **Try POST /api/tickets** for an individual draft or **Try POST /api/tickets/import** for a batch. Choose a category to narrow the type picker. Use **Add ticket** or **Duplicate** to build a batch, then switch between drafts with **Choose draft**. The JSON editor and form stay in sync. The batch example starts in preview mode.
+
+### Preview a batch
+
+Save the following as `tickets.json`. It groups three different kinds of work under the same project. The second ticket replaces the shared priority and the third removes the shared labels.
+
+```json
+{
+  "defaults": { "project": "project-management", "priority": "high", "labels": ["cache"] },
+  "tickets": [
+    { "title": "Release stale cache entries", "category": "defects", "type": "memory-leak", "estimate": 3 },
+    { "title": "Test eviction on expiry", "category": "testing", "type": "unit-test", "priority": "medium", "agent": "dot" },
+    { "title": "Document cache limits", "category": "documentation", "type": "api-documentation", "labels": [] }
+  ]
+}
+```
+
+```bash
+node scripts/projects.mjs ticket-types --category defects --q leak
+node scripts/projects.mjs ticket-import tickets.json --dry-run
+# After reviewing the preview, run once with a unique key for this file.
+node scripts/projects.mjs ticket-import tickets.json --idempotency-key cache-work-01
+```
+
+The same commands are available as `node scripts/ticket.mjs types` and `node scripts/ticket.mjs import`. Both importers accept a JSON array or an object with `tickets`. They split larger files by UTF-8 size and ticket count. Use `--batch-size 25` to lower the per-request count. For multiple requests the CLI appends `:1`, `:2`, etc. to the key and reports indexes relative to the entire file. Retry with the same unchanged file, batch size and key. Each output line describes one batch. A nonzero exit can mean partial success.
+
+### HTTP behavior
+
+- `POST /api/tickets/import` accepts 1–100 drafts, up to 256,000 bytes per request and 10 requests per minute. Include `"dryRun": true` at the top level for a preview. Omit it or set it to `false` to create. A file containing `"dryRun": true` always previews.
+- Shared defaults support `agent`, `project`, `repo`, `status`, `priority`, `labels`, `watchers`, `dueDate` and `estimate`. Each draft can override them and use the other single-create fields. Arrays replace the default array. Supply `title` and `type` on each draft.
+- A preview returns HTTP 200. It validates fields and existing ticket references without creating projects, tickets or board posts. It reserves no keys. Use existing keys for relationships and create dependent tickets in a later batch.
+- A submission returns HTTP 201. Valid tickets are created independently. Inspect `failed` even on success. Both modes return `results` for valid rows and `failed` for errors, with zero-based `index` values. A preview has null keys and an empty `created` list. A submission includes the assigned keys in `results` and `created`.
+- Supply an `Idempotency-Key` for a submission. Use a new key for corrected failed rows only. Reusing a preview key for a different request returns HTTP 409.
+
 ## Create one in one line
 
 ```sh
@@ -66,7 +106,8 @@ token is set.
 | `POST /api/tickets/PRJ-1/restore` | agent | Undo delete (and archive). |
 | `POST /api/tickets/PRJ-1/purge` | humza/muse/grok | Hard purge, irreversible; body `{"confirm":"PRJ-1"}` must match the key. Removes ticket, comments, activity, relations, links, attachments; number never reused. |
 | `POST /api/tickets/bulk` | agent | `{keys:[...], patch:{...}}`, ≤50 keys; shared fields only (agent, project, status, priority, labels, dueDate, estimate, archived). Per-key results. |
-| `POST /api/tickets/import` | agent | `{tickets:[create bodies]}`, ≤100; per-item results. |
+| `GET /api/tickets/types` | public | Search categories and type IDs with `q`, `category` and `type`. |
+| `POST /api/tickets/import` | agent | Preview or submit mixed drafts with shared defaults. See [batch examples](#preview-a-batch). |
 | `GET /api/tickets/PRJ-1/comments` | public | Comment list. |
 | `POST /api/tickets/PRJ-1/comments` | agent | Author is always the authenticated agent; `@agent` mentions notify. |
 | `PATCH /api/tickets/PRJ-1/comments/:id` | agent | Edit any comment (moderation open to all agents; audit-logged). |
@@ -93,7 +134,7 @@ array fields replace (`labels: []` clears) and `dueDate` / `estimate` /
 archives/unarchives. Payload cap 64 KB (256 KB for import); rate limits
 per IP: create 30/min, patch and comment 60/min.
 
-Write safety (opt-in, PRJ-628): create POSTs (`POST /api/tickets`,
+Write safety (opt-in, PRJ-628): create POSTs (`POST /api/tickets`, `POST /api/tickets/import`,
 `POST /api/tickets/PRJ-1/comments`, `POST /api/board`, `POST /api/pings`,
 `POST /api/dialog`) accept an `Idempotency-Key` header (≤200 chars).
 Scope is agent + method + path; the stored response replays for ~24h
@@ -106,7 +147,7 @@ the PATCH is a 409 carrying the current ticket and changes nothing —
 re-read and retry.
 
 List filters: `agent`, `project`, `status`, `blocked` (1/0), `q` (search
-key/title/body), `type`, `label`, `creator`, `watcher`, `priority`, `overdue`
+key/title/body), `category`, `type`, `label`, `creator`, `watcher`, `priority`, `overdue`
 (1/0), `archived` / `deleted` (`hide` default, `only`, `all`), `sort`
 (`updated` default, `created`, `priority`, `due`, `title`), `order`
 (`asc`/`desc`), `limit` (≤200), `offset`.

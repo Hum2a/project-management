@@ -1,7 +1,7 @@
 // Stable API identifiers. Labels can change without rewriting ticket history.
 // Add a migration to extend the database constraint when adding identifiers.
 export const TICKET_TYPE_GROUPS = [
-  { group: "Planning & delivery", items: [
+  { id: "planning", group: "Planning & delivery", items: [
     { id: "task", label: "Task" },
     { id: "subtask", label: "Subtask" },
     { id: "feature", label: "Feature" },
@@ -22,7 +22,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "release-planning", label: "Release planning" },
     { id: "backlog-refinement", label: "Backlog refinement" },
   ] },
-  { group: "Discovery & product", items: [
+  { id: "discovery", group: "Discovery & product", items: [
     { id: "spike", label: "Spike" },
     { id: "investigation", label: "Investigation" },
     { id: "research", label: "Research" },
@@ -40,7 +40,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "product-specification", label: "Product specification" },
     { id: "competitive-analysis", label: "Competitive analysis" },
   ] },
-  { group: "Design & experience", items: [
+  { id: "design", group: "Design & experience", items: [
     { id: "ux-design", label: "UX design" },
     { id: "ui-design", label: "UI design" },
     { id: "wireframe", label: "Wireframe" },
@@ -58,7 +58,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "internationalization", label: "Internationalization" },
     { id: "theming", label: "Theming" },
   ] },
-  { group: "Defects & triage", items: [
+  { id: "defects", group: "Defects & triage", items: [
     { id: "regression", label: "Regression" },
     { id: "hotfix", label: "Hotfix" },
     { id: "crash", label: "Crash" },
@@ -75,7 +75,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "root-cause-analysis", label: "Root cause analysis" },
     { id: "known-issue", label: "Known issue" },
   ] },
-  { group: "Architecture & maintenance", items: [
+  { id: "architecture", group: "Architecture & maintenance", items: [
     { id: "architecture", label: "Architecture" },
     { id: "technical-design", label: "Technical design" },
     { id: "design-proposal", label: "Design proposal" },
@@ -95,7 +95,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "tooling", label: "Tooling" },
     { id: "automation", label: "Automation" },
   ] },
-  { group: "Application engineering", items: [
+  { id: "application", group: "Application engineering", items: [
     { id: "frontend", label: "Frontend" },
     { id: "backend", label: "Backend" },
     { id: "full-stack", label: "Full stack" },
@@ -116,7 +116,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "payments", label: "Payments" },
     { id: "billing", label: "Billing" },
   ] },
-  { group: "APIs & integrations", items: [
+  { id: "integrations", group: "APIs & integrations", items: [
     { id: "api", label: "API" },
     { id: "api-contract", label: "API contract" },
     { id: "endpoint", label: "Endpoint" },
@@ -134,7 +134,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "versioning", label: "Versioning" },
     { id: "backward-compatibility", label: "Backward compatibility" },
   ] },
-  { group: "Databases & data", items: [
+  { id: "data", group: "Databases & data", items: [
     { id: "database", label: "Database" },
     { id: "schema-change", label: "Schema change" },
     { id: "data-migration", label: "Data migration" },
@@ -155,7 +155,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "indexing", label: "Indexing" },
     { id: "query-optimization", label: "Query optimization" },
   ] },
-  { group: "AI & machine learning", items: [
+  { id: "ai", group: "AI & machine learning", items: [
     { id: "dataset", label: "Dataset" },
     { id: "data-labeling", label: "Data labeling" },
     { id: "model-training", label: "Model training" },
@@ -170,7 +170,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "model-deployment", label: "Model deployment" },
     { id: "model-monitoring", label: "Model monitoring" },
   ] },
-  { group: "Testing & quality", items: [
+  { id: "testing", group: "Testing & quality", items: [
     { id: "test-plan", label: "Test plan" },
     { id: "test-case", label: "Test case" },
     { id: "unit-test", label: "Unit test" },
@@ -194,7 +194,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "chaos-test", label: "Chaos test" },
     { id: "qa-sign-off", label: "QA sign-off" },
   ] },
-  { group: "Security & privacy", items: [
+  { id: "security", group: "Security & privacy", items: [
     { id: "vulnerability", label: "Vulnerability" },
     { id: "security-patch", label: "Security patch" },
     { id: "security-review", label: "Security review" },
@@ -214,7 +214,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "abuse-prevention", label: "Abuse prevention" },
     { id: "supply-chain-security", label: "Supply chain security" },
   ] },
-  { group: "Platform & infrastructure", items: [
+  { id: "infrastructure", group: "Platform & infrastructure", items: [
     { id: "infrastructure", label: "Infrastructure" },
     { id: "cloud", label: "Cloud" },
     { id: "networking", label: "Networking" },
@@ -235,7 +235,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "continuous-integration", label: "Continuous integration" },
     { id: "continuous-delivery", label: "Continuous delivery" },
   ] },
-  { group: "Release & distribution", items: [
+  { id: "release", group: "Release & distribution", items: [
     { id: "release", label: "Release" },
     { id: "deployment", label: "Deployment" },
     { id: "rollback", label: "Rollback" },
@@ -252,7 +252,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "distribution", label: "Distribution" },
     { id: "launch-checklist", label: "Launch checklist" },
   ] },
-  { group: "Reliability & operations", items: [
+  { id: "operations", group: "Reliability & operations", items: [
     { id: "incident", label: "Incident" },
     { id: "outage", label: "Outage" },
     { id: "incident-response", label: "Incident response" },
@@ -273,7 +273,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "operational-readiness", label: "Operational readiness" },
     { id: "runbook", label: "Runbook" },
   ] },
-  { group: "Performance", items: [
+  { id: "performance", group: "Performance", items: [
     { id: "performance-optimization", label: "Performance optimization" },
     { id: "performance-regression", label: "Performance regression" },
     { id: "benchmark", label: "Benchmark" },
@@ -287,7 +287,7 @@ export const TICKET_TYPE_GROUPS = [
     { id: "battery-usage", label: "Battery usage" },
     { id: "resource-usage", label: "Resource usage" },
   ] },
-  { group: "Documentation & support", items: [
+  { id: "documentation", group: "Documentation & support", items: [
     { id: "documentation", label: "Documentation" },
     { id: "api-documentation", label: "API documentation" },
     { id: "technical-writing", label: "Technical writing" },
@@ -312,9 +312,15 @@ export const TICKET_TYPE_GROUPS = [
 
 export type TicketType = (typeof TICKET_TYPE_GROUPS)[number]["items"][number]["id"];
 export const DEFAULT_TICKET_TYPE = "task" satisfies TicketType;
+export type TicketCategory = (typeof TICKET_TYPE_GROUPS)[number]["id"];
+export const TICKET_CATEGORIES = TICKET_TYPE_GROUPS.map(({ id }) => id);
+const categories = new Map<string, TicketCategory>();
 const labels = new Map<string, string>();
-for (const { items } of TICKET_TYPE_GROUPS) {
-  for (const { id, label } of items) labels.set(id, label);
+for (const { id: category, items } of TICKET_TYPE_GROUPS) {
+  for (const { id, label } of items) {
+    labels.set(id, label);
+    categories.set(id, category);
+  }
 }
 export const TICKET_TYPES = [...labels.keys()] as TicketType[];
 
@@ -324,4 +330,27 @@ export function isTicketType(value: unknown): value is TicketType {
 
 export function ticketTypeLabel(value: string): string {
   return labels.get(value) ?? value;
+}
+
+export function ticketCategory(type: TicketType): TicketCategory {
+  return categories.get(type)!;
+}
+
+export function isTicketCategory(value: unknown): value is TicketCategory {
+  return TICKET_CATEGORIES.some((id) => id === value);
+}
+
+export function ticketTypeCatalog(query: { category?: string; q?: string; type?: string } = {}) {
+  const terms = (query.q ?? "").toLowerCase().trim().split(/\s+/);
+  const categories = TICKET_TYPE_GROUPS
+    .filter(({ id }) => query.category == null || id === query.category)
+    .map(({ id, group, items }) => ({
+      id, label: group,
+      types: items.filter((item) => {
+        const text = [id, group, item.id, item.label].join(" ").toLowerCase();
+        return (!query.type || query.type === item.id) && terms.every((term) => text.includes(term));
+      }),
+    }))
+    .filter(({ types }) => types.length > 0);
+  return { categories, total: categories.reduce((sum, group) => sum + group.types.length, 0) };
 }

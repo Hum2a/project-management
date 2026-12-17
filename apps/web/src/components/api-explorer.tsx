@@ -1,3 +1,4 @@
+import { TicketRequestEditor, sampleTicketRequest } from "@/components/ticket-request-editor";
 import { Check, Copy, KeyRound, Send } from "@/components/animate-ui";
 import { type ComponentProps, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Loader2, ShieldAlert } from "lucide-react";
@@ -169,7 +170,9 @@ export function EndpointExplorer({
   const uid = useId();
   const [pathValues, setPathValues] = useState(() => defaultPathValues(item));
   const [queryValues, setQueryValues] = useState(() => defaultQueryValues(item));
-  const [bodyText, setBodyText] = useState(() => sampleBody(item.bodyFields));
+  const ticketForm = item.method === "POST" && (item.path === "/api/tickets" || item.path === "/api/tickets/import");
+  const batch = item.path === "/api/tickets/import";
+  const [bodyText, setBodyText] = useState(() => ticketForm ? sampleTicketRequest(batch) : sampleBody(item.bodyFields));
   const [result, setResult] = useState<ExplorerResult | null>(null);
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -286,6 +289,9 @@ export function EndpointExplorer({
           ))}
         </div>
       ) : null}
+      {ticketForm && bodyCheck.ok && bodyCheck.text && (
+        <TicketRequestEditor batch={batch} json={bodyCheck.text} onChange={setBodyText} />
+      )}
       {hasBody ? (
         <div className="flex flex-col gap-1">
           <Label htmlFor={`${uid}-body`} className="text-xs">JSON body {item.bodyFields.length === 0 ? "(optional)" : ""}</Label>

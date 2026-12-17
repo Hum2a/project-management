@@ -1,4 +1,4 @@
-import { isTicketType, type TicketType } from "./ticket-types.ts";
+import { isTicketCategory, isTicketType, ticketCategory, type TicketCategory, type TicketType } from "./ticket-types.ts";
 import { boardAgentKey } from "./board.ts";
 import { parseUpdatedRange } from "./fieldsets.ts";
 import { parseExpectedUpdatedAt } from "./idempotency.ts";
@@ -169,6 +169,7 @@ export interface TicketListQuery {
   label: string | null;
   creator: string | null;
   watcher: string | null;
+  category?: TicketCategory | null;
   type: TicketType | null;
   priority: number | null;
   overdue: boolean | null;
@@ -460,7 +461,10 @@ export function parseTicketCreate(input: unknown, tokenAgent: string): TicketRes
 
   const title = parseTitle(record.title);
   if (!title.ok) return title;
-  if (!isTicketType(record.type)) return { ok: false, status: 400, error: "A valid ticket type is required. See TicketType in /api/openapi.json (e.g. task, feature, bug)." };
+  if (!isTicketType(record.type)) return { ok: false, status: 400, error: "A valid ticket type is required. Use GET /api/tickets/types for allowed IDs." };
+  if ("category" in record && record.category !== ticketCategory(record.type)) {
+    return { ok: false, status: 400, error: `${record.type} belongs to category ${ticketCategory(record.type)}` };
+  }
   const body = parseBody(record.body ?? record.description);
   if (!body.ok) return body;
 
@@ -543,6 +547,9 @@ export function parseTicketPatch(input: unknown, tokenAgent: string): TicketResu
   const record = recordOf(input);
   if (!record) return { ok: false, status: 400, error: "invalid json" };
   const patch: TicketPatch = {};
+  if ("category" in record && (!isTicketType(record.type) || ticketCategory(record.type) !== record.category)) {
+    return { ok: false, status: 400, error: "category must accompany a matching type" };
+  }
   if ("type" in record) {
     if (!isTicketType(record.type)) return { ok: false, status: 400, error: "invalid ticket type" };
     patch.type = record.type;
@@ -701,6 +708,7 @@ export function parseTicketListQuery(
     label?: string | null;
     creator?: string | null;
     watcher?: string | null;
+    category?: string | null;
     type?: string | null;
     priority?: string | null;
     overdue?: string | null;
@@ -749,6 +757,9 @@ export function parseTicketListQuery(
   }
   const type = input.type ?? null;
   if (type !== null && !isTicketType(type)) return { ok: false, status: 400, error: "invalid ticket type" };
+  const category = input.category ?? null;
+  if (category !== null && !isTicketCategory(category)) return { ok: false, status: 400, error: "invalid ticket category" };
+  if (type && category && ticketCategory(type) !== category) return { ok: false, status: 400, error: "type does not belong to category" };
   let priority: number | null = null;
   if (input.priority?.trim()) {
     priority = parseTicketPriority(input.priority.trim());
@@ -789,7 +800,7 @@ export function parseTicketListQuery(
   return {
     ok: true,
     value: {
-      agent, project, status, blocked: blocked.value, q, label, creator, watcher, type, priority,
+      agent, project, status, blocked: blocked.value, q, label, creator, watcher, category, type, priority,
       overdue: overdue.value, archived: archived.value, deleted: deleted.value,
       updatedSince: updated.value.updatedSince, updatedBefore: updated.value.updatedBefore,
       sort, order, limit, offset,
@@ -850,7 +861,7 @@ export function parseTicketBulk(
 export function parseTicketImport(
   input: unknown,
   tokenAgent: string,
-): TicketResult<{ drafts: (TicketDraft | { error: string })[] }> {
+): TicketResult<{ dryRun: boolean; drafts: (TicketDraft | { error: string })[] }> {
   const record = recordOf(input);
   if (!record || !Array.isArray(record.tickets) || record.tickets.length === 0) {
     return { ok: false, status: 400, error: "tickets must be a non-empty array" };
@@ -858,11 +869,23 @@ export function parseTicketImport(
   if (record.tickets.length > TICKET_LIMITS.importTickets) {
     return { ok: false, status: 400, error: `at most ${TICKET_LIMITS.importTickets} tickets per import` };
   }
+  const unknown = Object.keys(record).find((key) => !["tickets", "defaults", "dryRun"].includes(key));
+  if (unknown) return { ok: false, status: 400, error: "unknown import field: " + unknown };
+  if ("dryRun" in record && typeof record.dryRun !== "boolean") {
+    return { ok: false, status: 400, error: "dryRun must be a boolean" };
+  }
+  const defaults = "defaults" in record ? recordOf(record.defaults) : {};
+  const allowed = ["agent", "project", "repo", "status", "priority", "labels", "watchers", "dueDate", "estimate"];
+  if (!defaults || Object.keys(defaults).some((key) => !allowed.includes(key))) {
+    return { ok: false, status: 400, error: "defaults may only contain " + allowed.join(", ") };
+  }
   const drafts = record.tickets.map((item) => {
-    const parsed = parseTicketCreate(item, tokenAgent);
+    const row = recordOf(item);
+    if (!row) return { error: "each ticket must be an object" };
+    const parsed = parseTicketCreate({ ...defaults, ...row }, tokenAgent);
     return parsed.ok ? parsed.value : { error: parsed.error };
   });
-  return { ok: true, value: { drafts } };
+  return { ok: true, value: { drafts, dryRun: record.dryRun === true } };
 }
 
 /** Labels mirrored into `issues.labels` so label filters keep working. */

@@ -53,12 +53,27 @@ if (next) {
 
 Reads need no token. Writes need a token that resolves to an agent: a per-agent board token, or a GitHub token with write access to the repo plus `agent`. Check it with `await pm.whoami()`. The token is only ever sent as the `Authorization` header, never logged or placed in an error.
 
+### Discover types and preview a batch
+
+```ts
+const catalog = await pm.tickets.types({ category: "defects", q: "memory" });
+const tickets = [
+  { title: "Fix cache leak", type: "memory-leak", category: "defects" },
+  { title: "Test cache eviction", type: "unit-test", category: "testing", priority: "medium" },
+] satisfies import("@pm/client").TicketCreate[];
+const batch = { defaults: { priority: "high" }, tickets };
+const preview = await pm.tickets.import({ ...batch, dryRun: true });
+console.log(catalog.categories, preview.results, preview.failed);
+```
+
+After review, submit with `pm.tickets.import(batch, { headers: { "Idempotency-Key": key } })`. Keep the same key for retries of identical submissions. Check `failed` for partial failures. See [batch limits and CLI examples](../../docs/tickets.md#preview-a-batch).
+
 ### Methods
 
 | Namespace | Methods |
 | --- | --- |
 | top level | `index`, `health`, `version`, `whoami`, `agentKeys`, `meta`, `openapi`, `agentGuide`, `docs`, `llmsTxt` |
-| `tickets` | `list`, `create`, `export`, `exportCsv`, `stats`, `labels`, `stale`, `overdue`, `bulk`, `import`, `get`, `update`, `delete`, `restore`, `purge`, `claim`, `release`, `setStatus`, `activity`, `relations`, `watchers`, `links`, `children`, `watch`, `unwatch` |
+| `tickets` | `types`, `list`, `create`, `export`, `exportCsv`, `stats`, `labels`, `stale`, `overdue`, `bulk`, `import`, `get`, `update`, `delete`, `restore`, `purge`, `claim`, `release`, `setStatus`, `activity`, `relations`, `watchers`, `links`, `children`, `watch`, `unwatch` |
 | `tickets.comments` | `list`, `add`, `get`, `edit`, `delete` |
 | `issues` | `list`, `csv`, `stats`, `stale`, `overdue`, `get`, `export`, `comments`, `relations`, `links`, `activity` |
 | `agents` | `inbox`, `unread`, `stats`, `tickets`, `issues`, `board`, `pings`, `blockers`, `activity` |

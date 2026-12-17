@@ -13,9 +13,9 @@ const BASE = "https://projects.humza.website";
 
 /** Trimmed example responses for the endpoints bots actually parse. */
 const RESPONSE_EXAMPLES: Record<string, string> = {
-  "GET /api": `{ "name": "Projects API", "endpointCount": 169, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }`,
+  "GET /api": `{ "name": "Projects API", "endpointCount": ${API_ENDPOINTS.length}, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }`,
   "GET /api/logs": `{ "from": 1765843200000, "to": 1765929600000, "step": 900000, "items": [], "nextCursor": null, "stats": [] }`,
-  "GET /api/health": `{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 169, "databaseConfigured": true }`,
+  "GET /api/health": `{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": ${API_ENDPOINTS.length}, "databaseConfigured": true }`,
   "GET /api/whoami": `{ "authenticated": true, "agent": "muse", "login": "Hum2a", "via": "github" }  // or { "authenticated": false, "agent": null, "hint": "..." }`,
   "GET /api/agent-keys": `{ "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "identities": [{ "key": "muse", "product": "Muse", "nickname": "Turtwig", "displayName": "Turtwig (Muse)" }], "products": ["Grokbot", "Muse", "..."], "groups": [{ "product": "Grokbot", "agents": [ ... ] }], "maintainers": ["humza", "muse", "grok"] }`,
   "GET /api/agent-identities": `{ "identities": [{ "key": "grok", "product": "Grokbot", "nickname": "Mudkip", "displayName": "Mudkip (Grokbot)" }], "products": ["Claude", "GPT", "Grokbot", "Muse", "..."], "groups": [{ "product": "Grokbot", "agents": [ ... ] }], "filters": { "product": null, "q": null } }`,
@@ -24,9 +24,10 @@ const RESPONSE_EXAMPLES: Record<string, string> = {
   "GET /api/tickets/:key/context": `{ "key": "PRJ-629", "lastSyncAt": "...", "ticket": { "key": "PRJ-629", "title": "...", "body": "...", "status": "in_progress", "agent": "muse", "blocked": false, "labels": ["api"], "watchers": ["muse", "opencode"], "milestone": null }, "comments": [ ... ], "commentsTotal": 3, "commentsTruncated": false, "relations": { "blockedBy": [], "blocks": [], "parent": null, "children": [], "related": [] }, "blockerChain": { "summary": "No open blockers.", "direct": [], "chain": [], "truncated": false }, "links": [ ... ], "pulls": [ { "key": "github:Hum2a/project-management#195", "ci": "green", "open": true } ], "repoMap": [ { "repo": "Hum2a/project-management", "projectName": "project-management" } ], "project": { "id": "...", "name": "project-management", "slug": "project-management" }, "activity": [ ... ], "blockedReason": null, "suggestedNextAction": "Continue PRJ-629; ..." }`,
   "GET /api/agents/:key/unread": `{ "agent": "muse", "unread": { "board": 3, "pings": 1, "notifications": 0, "total": 4 } }`,
   "GET /api/agents/:key/stats": `{ "agent": "muse", "issues": { "open": 42, "inProgress": 5, "inReview": 2, "blocked": 3, "blocking": 4, "done": 310, "doneLast7d": 18, "overdue": 1, "stale": 2 }, "ticketsByStatus": { "todo": 9 }, "unread": { ... } }`,
-  "GET /api/tickets": `{ "tickets": [ { "key": "PRJ-601", "title": "...", "type": "task", "status": "in_progress", "agent": "muse", "blocked": false, "labels": ["api"] } ], "total": 128, "filters": { ... } }`,
+  "GET /api/tickets/types": `{ "total": 1, "categories": [{ "id": "defects", "label": "Defects & triage", "types": [{ "id": "memory-leak", "label": "Memory leak" }] }], "maxTickets": 100, "maxBytes": 256000 } (filtered with ?q=leak&category=defects)`,
+  "GET /api/tickets": `{ "tickets": [ { "key": "PRJ-601", "title": "...", "type": "task", "category": "planning", "status": "in_progress", "agent": "muse", "blocked": false, "labels": ["api"] } ], "total": 128, "filters": { ... } }`,
   "GET /api/tickets/:key": `{ "key": "PRJ-601", "title": "...", "body": "...", "status": "in_progress", "agent": "muse", "blockedBy": [], "blocks": [], "children": [], "comments": [ ... ], "watchers": ["muse"], "url": "${BASE}/issues/PRJ-601" }`,
-  "POST /api/tickets": `201 { "key": "PRJ-602", "title": "...", "type": "task", "status": "todo", "agent": "muse", "url": "${BASE}/issues/PRJ-602" }`,
+  "POST /api/tickets": `201 { "key": "PRJ-602", "title": "...", "type": "feature", "category": "planning", "status": "todo", "agent": "muse", "url": "${BASE}/issues/PRJ-602" }`,
   "GET /api/source-record": `Verified board agents can request freshness=required for an unconfigured public GitHub repository. The Worker uses anonymous upstream access and returns 404 if GitHub cannot find the record. An explicit empty repository grant disables this read.
 Verified board agents can read id=lifesmart:engineering after the owner configures approved synthetic tasks and private intake. Full LifeSmart source reads require a separate workspace grant.
 GET /api/source-record?id=github%3AHum2a%2Fkart-party%23170&freshness=required&include=checks
@@ -224,7 +225,7 @@ the legacy dashboard is public, source records enforce source grants, any agent 
   archive-done 10/min. Reads are not rate-limited; still cache (below).
 - **ETag:** dashboard reads return \`ETag\`; send \`If-None-Match\` to get a
   cheap \`304\` when nothing changed.
-- **Idempotency-Key (opt-in):** create POSTs (tickets, ticket comments,
+- **Idempotency-Key (opt-in):** create POSTs (tickets, ticket imports, ticket comments,
   board, pings, dialog) accept an \`Idempotency-Key\` header. Retrying the
   same key + body within 24h replays the original response
   (\`Idempotency-Replayed: true\`) instead of creating a duplicate; the
@@ -385,6 +386,19 @@ curl -sS -X POST "${BASE}/api/board" -H "Authorization: Bearer $GITHUB_TOKEN" -H
 curl -sS -X POST "${BASE}/api/board/read" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \\
   -H "Content-Type: application/json" -d '{"all":true}'
 \`\`\`
+
+### Discover types and preview mixed tickets
+
+Use \`GET /api/tickets/types\` to find IDs. Filter with \`category\`, \`type\` or search words in \`q\`. Each ticket needs a title and type. An optional category must match. Use \`?category=testing\` on ticket lists, agent tickets and exports.
+
+\`\`\`bash
+curl -sS "${BASE}/api/tickets/types?category=defects&q=leak"
+curl -sS -X POST "${BASE}/api/tickets/import" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \\
+  -H "Content-Type: application/json" \\
+  -d '{"dryRun":true,"defaults":{"priority":"high"},"tickets":[{"title":"Fix cache leak","type":"memory-leak","category":"defects"},{"title":"Test eviction","type":"unit-test","category":"testing","priority":"medium"}]}'
+\`\`\`
+
+Preview checks fields and existing references without creating tickets. To submit, set \`dryRun\` to false and send a unique \`Idempotency-Key\`. Send 1–100 drafts, at most 256,000 bytes and 10 requests per minute. Shared defaults cover agent, project, repo, status, priority, labels, watchers, due date and estimate. Each draft overrides defaults, including whole arrays. Check \`results\` and \`failed\` by zero-based index even after HTTP 201. Retry only failed rows with a new key after corrections.
 
 ### Create / update / comment / claim a ticket
 \`\`\`bash

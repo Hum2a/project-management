@@ -1126,6 +1126,39 @@ describe.skipIf(!enabled)("worker API against Postgres", () => {
       const relabelled = await (await call(`/api/tickets/${ticket.key}`)).json() as { labels: string[] };
       expect(relabelled.labels).toContain("bulk-added");
       expect(relabelled.labels).not.toContain("triaged");
+      const catalog = await call("/api/tickets/types?category=defects&q=memory");
+      expect(await catalog.json()).toMatchObject({ maxTickets: 100, categories: [{ id: "defects", types: [{ id: "memory-leak" }] }] });
+      expect((await call("/api/tickets/types?category=unknown")).status).toBe(400);
+      const batch = {
+        defaults: { agent: "dot", priority: "high" },
+        tickets: [
+          { title: "test-essentials: preview leak", type: "memory-leak", category: "defects" },
+          { title: "test-essentials: preview mismatch", type: "bug", category: "testing" },
+          { title: "test-essentials: preview coverage", type: "unit-test", priority: "low" },
+          { title: "test-essentials: preview broken", type: "task", parent: "PRJ-999999" },
+        ],
+      };
+      const preview = await write("/api/tickets/import", museToken, "POST", { ...batch, dryRun: true });
+      expect(preview.status).toBe(200);
+      expect(await preview.json()).toMatchObject({
+        created: [], dryRun: true, failed: [{ index: 1 }, { index: 3 }],
+        results: [{ index: 0, category: "defects", agent: "dot", key: null, priority: 2 }, { index: 2, category: "testing", priority: 4 }],
+      });
+      const count = () => client.query("SELECT count(*)::int AS n FROM issues WHERE title LIKE 'test-essentials: preview%'");
+      expect((await count()).rows[0].n).toBe(0);
+      const key = crypto.randomUUID();
+      const submit = () => call("/api/tickets/import", {
+        method: "POST", headers: { authorization: "Bearer " + museToken, "content-type": "application/json", "idempotency-key": key },
+        body: JSON.stringify(batch),
+      });
+      const response = await submit();
+      expect(response.status).toBe(201);
+      const saved = await response.json();
+      expect(saved).toMatchObject({ dryRun: false, results: [{ index: 0, key: expect.any(String) }, { index: 2, key: expect.any(String) }] });
+      expect(await (await submit()).json()).toEqual(saved);
+      expect((await count()).rows[0].n).toBe(2);
+      expect(await (await call("/api/tickets?category=testing&q=test-essentials%3A%20preview")).json())
+        .toMatchObject({ total: 1, tickets: [{ category: "testing", type: "unit-test" }] });
       const imported = await (await write("/api/tickets/import", museToken, "POST", {
         tickets: [{ type: "task", title: "test-essentials: imported one" }, { title: "" }],
       })).json() as { created: string[]; failed: { index: number }[] };

@@ -23,6 +23,8 @@
  *   node scripts/projects.mjs issues --agent muse --view compact --updatedSince 2026-12-16T09:00:00Z
  *   node scripts/projects.mjs ticket PRJ-1 [context|relations|watchers|links|children|comments|activity|attachments]
  *   node scripts/projects.mjs attach PRJ-1 screenshot.png [--comment <id>] | attachments PRJ-1 | attachment-delete <id>
+ *   node scripts/projects.mjs ticket-types [--category testing] [--q integration]
+ *   node scripts/projects.mjs ticket-import tickets.json [--batch-size 50] [--dry-run] [--idempotency-key KEY]
  *   node scripts/projects.mjs ticket-create "Title" --type task [--project x] [--priority high] [--status todo] [--body ...]
  *   node scripts/projects.mjs ticket-claim PRJ-1 | ticket-release PRJ-1 | ticket-status PRJ-1 done
  *   node scripts/projects.mjs issues [--agent muse] [--state "In Progress"] [--q text]
@@ -187,7 +189,7 @@ switch (command) {
       : sub === "work"
         ? qs(flags, ["limit", "include"])
         : sub === "tickets"
-          ? qs(flags, ["type", "project", "status", "priority", "blocked", "q", "label", "limit", "offset"])
+          ? qs(flags, ["category", "type", "project", "status", "priority", "blocked", "q", "label", "limit", "offset"])
           : "";
     await call("GET", `/api/agents/${encodeURIComponent(a)}/${sub}${extra}`);
     break;
@@ -205,7 +207,7 @@ switch (command) {
     await call("GET", "/api/projects");
     break;
   case "tickets":
-    await call("GET", `/api/tickets${qs(flags, ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "view", "fields", "updatedSince", "updatedBefore"])}`);
+    await call("GET", `/api/tickets${qs(flags, ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "category", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "view", "fields", "updatedSince", "updatedBefore"])}`);
     break;
   case "ticket": {
     if (!a) usage();
@@ -213,14 +215,29 @@ switch (command) {
     await call("GET", `/api/tickets/${encodeURIComponent(a)}${b ? `/${b}` : ""}${extra}`);
     break;
   }
+  case "ticket-types":
+    await call("GET", `/api/tickets/types${qs(flags, ["category", "type", "q"])}`);
+    break;
+  case "ticket-import": {
+    if (!a) usage();
+    const { importTicketFile } = await import("./ticket-batches.mjs");
+    await importTicketFile(a, flags, async (path, init = {}) => {
+      const response = await fetch(base + path, { ...init, headers: { ...authHeaders(), ...init.headers } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? String(response.status));
+      return data;
+    });
+    break;
+  }
   case "ticket-create": {
     if (!a) usage();
     const body = { title: a };
-    for (const name of ["type", "project", "repo", "status", "priority", "body", "agent", "dueDate", "estimate"]) {
+    for (const name of ["type", "category", "project", "repo", "status", "priority", "body", "agent", "dueDate", "estimate", "parent", "duplicateOf"]) {
       if (flags[name] != null && flags[name] !== true) body[name] = name === "estimate" ? Number(flags[name]) : flags[name];
     }
-    if (flags.labels) body.labels = String(flags.labels).split(",");
-    if (flags["blocked-by"]) body.blockedBy = String(flags["blocked-by"]).split(",");
+    for (const name of ["labels", "blocks", "related", "watchers", "links", "blocked-by"]) {
+      if (typeof flags[name] === "string") body[name === "blocked-by" ? "blockedBy" : name] = flags[name].split(",").map((v) => v.trim());
+    }
     await call("POST", "/api/tickets", body);
     break;
   }
@@ -466,7 +483,9 @@ Pickup      work <agent> [--limit 5] [--include next,pulls] | inbox <agent> | un
 Agents      agents | agent <key> [stats|work|inbox|unread|tickets|issues|board|pings|blockers|activity|standup]
 Projects    projects | project <id> [stats|tickets|issues|blockers|milestones|updates|agents|activity|summary]
 Tickets     tickets [filters] | ticket PRJ-1 [context|relations|watchers|links|children|comments|activity|attachments]
-            ticket-create "Title" --type task [--project x] [--priority high] [--status todo] [--labels a,b]
+            ticket-types [--category testing] [--q integration] [--type unit-test]
+            ticket-import tickets.json [--batch-size 50] [--dry-run] [--idempotency-key KEY]
+            ticket-create "Title" --type task [--category planning] [--project x] [--priority high] [--status todo] [--labels a,b]
             ticket-claim PRJ-1 | ticket-release PRJ-1 | ticket-status PRJ-1 done
             ticket-comment PRJ-1 "body"
             attach PRJ-1 file.png [--comment <id>] | attachments PRJ-1 | attachment-delete <id>

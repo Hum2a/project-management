@@ -48,6 +48,9 @@ import {
   PENDING_FIELDSET,
   PULL_FIELDSET,
   TICKET_FIELDSET,
+  ticketTypeCatalog,
+  isTicketCategory,
+  isTicketType,
   parseWorkQuery,
   parsePingMarkRead,
   PING_LIMITS,
@@ -996,6 +999,7 @@ async function convertToTicket(
     ? record.title.trim().slice(0, 200)
     : source.title.slice(0, 200);
   const parsed = parseTicketCreate({
+    ...("category" in record ? { category: record.category } : {}),
     type: record.type === undefined ? "follow-up" : record.type,
     title,
     body: [
@@ -1226,6 +1230,7 @@ const ticketListQueryOf = (
       creator: c.req.query("creator"),
       watcher: c.req.query("watcher"),
       type: c.req.query("type"),
+      category: c.req.query("category"),
       priority: c.req.query("priority"),
       overdue: c.req.query("overdue"),
       archived: c.req.query("archived"),
@@ -1275,6 +1280,13 @@ app.get("/api/tickets/export", async (c) => {
   } catch (error) {
     return c.json({ error: publicError(error) }, 500);
   }
+});
+app.get("/api/tickets/types", (c) => {
+  const { category, type, q } = c.req.query();
+  if (category !== undefined && !isTicketCategory(category)) return c.json({ error: "unknown category" }, 400);
+  if (type !== undefined && !isTicketType(type)) return c.json({ error: "unknown ticket type" }, 400);
+  if (q && q.length > 120) return c.json({ error: "q must be at most 120 characters" }, 400);
+  return c.json({ ...ticketTypeCatalog({ category, type, q }), maxTickets: TICKET_LIMITS.importTickets, maxBytes: TICKET_LIMITS.importPayloadBytes });
 });
 app.get("/api/tickets/stats", (c) => withDb(c, (sql) => ticketStats(sql)));
 app.get("/api/tickets/labels", (c) => withDb(c, (sql) => ticketLabels(sql)));
@@ -1498,8 +1510,9 @@ app.post("/api/tickets/bulk", (c) => agentWrite(c, "ticket-bulk", 20, async (sql
 app.post("/api/tickets/import", (c) => agentWrite(c, "ticket-import-many", 10, async (sql, agent, body, auth) => {
   const parsed = parseTicketImport(body, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
-  const result = await importTickets(sql, parsed.value.drafts, auth);
-  await sweepBlockerPingsSafe(sql);
+  const result = await importTickets(sql, parsed.value.drafts, auth, parsed.value.dryRun);
+  if (parsed.value.dryRun) return { status: 200, body: result };
+  if (result.created.length) await sweepBlockerPingsSafe(sql);
   return { status: 201, body: result };
 }, TICKET_LIMITS.importPayloadBytes));
 app.delete("/api/tickets/:key", (c) => ticketWrite(c, "ticket-delete", 30, async (sql, number, _body, auth) => {

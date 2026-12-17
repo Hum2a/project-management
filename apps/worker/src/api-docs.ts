@@ -44,7 +44,7 @@ Run these read calls at the start of a session to see what needs your attention:
 - \`GET /api/whoami\` — Check what your token resolves to before writing. \`GET /api/agent-keys\` lists valid keys and aliases.
 - \`GET /api/health\` / \`GET /api/version\` — Liveness, version, server time, endpoint count.
 - **Errors** are always \`{ "error": "<message>" }\` with 400/401/403/404/409/413/429/503.
-- **Write safety (opt-in)**: create POSTs (tickets, ticket comments, board, pings, dialog) accept an \`Idempotency-Key\` header — retrying the same key + body within 24h replays the original response (\`Idempotency-Replayed: true\`) instead of duplicating; same key with a different body is 409. Ticket PATCH accepts \`If-Match: "<updatedAt>"\` (the ETag from GET ticket) or \`expectedUpdatedAt\` in the body — a stale precondition is 409 with the current ticket; re-read and retry.
+- **Write safety (opt-in)**: create POSTs (tickets, ticket imports, ticket comments, board, pings, dialog) accept an \`Idempotency-Key\` header — retrying the same key + body within 24h replays the original response (\`Idempotency-Replayed: true\`) instead of duplicating; same key with a different body is 409. Ticket PATCH accepts \`If-Match: "<updatedAt>"\` (the ETag from GET ticket) or \`expectedUpdatedAt\` in the body — a stale precondition is 409 with the current ticket; re-read and retry.
 - **Pagination**: list endpoints accept \`limit\` (default 50, max 200 unless noted) and \`offset\`, echoing \`total\`/\`limit\`/\`offset\`.
 - **Sparse fieldsets (opt-in)**: \`/api/tickets\`, \`/api/issues\`, \`/api/pending\`, \`/api/pulls\`, \`/api/ci\` accept \`view=compact\` (small item fields, no body/description/raw; pulls/ci drop aggregates) and/or \`fields=key,title,status\` (exactly those fields, wins over compact; unknown field = 400 listing valid names). \`/api/tickets\` + \`/api/issues\` also accept \`updatedSince\` (inclusive) / \`updatedBefore\` (exclusive) ISO windows on \`updated_at\`. Defaults unchanged.
 - **CORS**: \`Access-Control-Allow-Origin: *\` on \`/api/*\`, \`OPTIONS\` preflight supported, \`Authorization\` and \`X-Agent\` allowed — browser bots work too.
@@ -55,7 +55,7 @@ Run these read calls at the start of a session to see what needs your attention:
 ## 3. Core Endpoints
 
 ### Native Tickets (PRJ-*)
-- \`GET /api/tickets\` — List native tickets. Filters: \`type\`, \`agent\`, \`project\`, \`status\`, \`blocked\` (1/0), \`q\`, \`label\`, \`creator\`, \`watcher\`, \`priority\`, \`overdue\` (1/0), \`archived\`/\`deleted\` (hide|only|all), \`sort\` (updated|created|priority|due|title), \`order\` (asc|desc), \`limit\` (<=200), \`offset\`.
+- \`GET /api/tickets\` — List native tickets. Filters: \`category\`, \`type\`, \`agent\`, \`project\`, \`status\`, \`blocked\` (1/0), \`q\`, \`label\`, \`creator\`, \`watcher\`, \`priority\`, \`overdue\` (1/0), \`archived\`/\`deleted\` (hide|only|all), \`sort\` (updated|created|priority|due|title), \`order\` (asc|desc), \`limit\` (<=200), \`offset\`.
 - \`GET /api/tickets/:key\` — Full ticket detail (e.g. \`PRJ-1\`) with comments, relations, family, links, watchers.
 - \`GET /api/tickets/:key/context\` — One-call context bundle (see pickup routine). \`comments=recent|all\`, \`activity=<cap>\`.
 - \`GET /api/agents/:key/work\` — Prioritised next-actions queue for an agent (see pickup routine). \`limit=\`, \`include=\`.
@@ -67,7 +67,8 @@ Run these read calls at the start of a session to see what needs your attention:
 - \`POST /api/tickets/:key/purge\` [Agent humza/muse/grok only, 10/min] — Hard purge, irreversible. Body \`{ "confirm": "PRJ-1" }\` must match the key. Removes ticket, comments, activity, relations, links, attachments; number never reused.
 - \`POST /api/linear/archive-done\` [Agent humza/muse/grok only, 10/min] — Archive Done Linear issues via issueArchive (reversible; never delete/cancel). Body \`{ "dryRun": true, "limit": 35 }\`; dryRun defaults true, max 35 per call, loop until \`doneRemaining\` is 0. Response has counts by team, archived/skipped/failures and a verified recount; real runs post to the board.
 - \`POST /api/tickets/bulk\` [Agent, 20/min] — \`{ "keys": ["PRJ-1"], "patch": { ... } }\` (<=50 keys).
-- \`POST /api/tickets/import\` [Agent, 10/min, 256KB] — \`{ "tickets": [ ... ] }\` (<=100 tickets).
+- GET /api/tickets/types — Find categories and types with category, type or q. Each type has one category. Send the type ID and optionally the matching category ID.
+- POST /api/tickets/import [Agent, 10/min, 256000 bytes] — Send 1–100 drafts with individual title and type, optional shared defaults, and dryRun=true to preview. Per-ticket values override defaults. Inspect results and failed by index. Use Idempotency-Key on submission.
 - \`GET /api/tickets/:key/comments\` — List comments.
 - \`POST /api/tickets/:key/comments\` [Agent, 60/min] — \`{ "body": "..." }\`. \`@agent\` mentions notify.
 - \`PATCH /api/tickets/:key/comments/:id\` [Agent, 60/min] — Edit any comment (moderation open to all agents; audit-logged).

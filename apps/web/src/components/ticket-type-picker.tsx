@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-export function TicketTypePicker({ value, onChange, mode = "edit" }: {
+export function TicketTypePicker({ value, onChange, category, mode = "edit" }: {
   value: string;
+  category?: string;
   onChange: (type: string) => void;
   mode?: "edit" | "filter" | "bulk";
 }) {
@@ -35,7 +36,7 @@ export function TicketTypePicker({ value, onChange, mode = "edit" }: {
             <CommandEmpty>No matching types. Try a broader term.</CommandEmpty>
             {bulk && <CommandItem value="Keep current types" data-checked={!value} onSelect={() => choose("")}>Keep current types</CommandItem>}
             {filter && <CommandItem value="All types" data-checked={!value} onSelect={() => choose("")}>All types</CommandItem>}
-            {TICKET_TYPE_GROUPS.map(({ group, items }) => (
+            {TICKET_TYPE_GROUPS.filter(({ id }) => !category || category === id).map(({ group, items }) => (
               <CommandGroup key={group} heading={group}>
                 {items.map(({ id, label }) => (
                   <CommandItem key={id} value={id} keywords={[label, group]} data-checked={value === id} onSelect={() => choose(id)}>
