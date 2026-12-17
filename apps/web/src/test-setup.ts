@@ -17,3 +17,7 @@ if (typeof window !== "undefined") {
     disconnect() {}
   } as unknown as typeof ResizeObserver;
 }
+
+import { cleanup } from "@testing-library/react";
+import { afterEach } from "vitest";
+afterEach(() => cleanup());
