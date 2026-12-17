@@ -17,6 +17,7 @@ test("Mission control shows the supported ping feed beside board posts", async (
       return;
     }
     const fixtures: Record<string, unknown> = {
+      "/api/auth/me": { enabled: false },
       "/api/stats": {
         generatedAt: date, issues: { total: 0, open: 0, done: 0, blocked: 0 },
         tickets: { total: 0, blocked: 0, overdue: 0, stale: 0 },

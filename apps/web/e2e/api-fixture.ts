@@ -243,6 +243,9 @@ export const deskBody = {
 export async function fulfillApi(route: Route) {
   const url = new URL(route.request().url());
   const path = url.pathname;
+  // The e2e Worker runs with sign-in switched off (docs/accounts.md).
+  if (path === "/api/auth/me") return json(route, { enabled: false });
+  if (path === "/api/auth/methods") return json(route, { enabled: false, methods: { link: false, google: false } });
   if (path === "/api/linear/capacity") {
     return json(route, {
       active: 132, cap: 250, remaining: 118, overBy: 0, percentUsed: 52.8, level: "ok",

@@ -1,0 +1,299 @@
+import { parseMagicFragment } from "@pm/core";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { OWNER_ACCOUNT } from "../src/account-scope.ts";
+import { resetIsolationCheckForTests } from "../src/accounts/session.ts";
+import worker from "../src/index.ts";
+import { loopback } from "./seeded-database.ts";
+
+// Runs only from scripts/accounts-ci-db.mjs, which creates the restricted
+// `pm_app` role on a loopback database and passes both URLs.
+const appUrl = process.env.PM_ACCOUNTS_APP_URL ?? "";
+const adminUrl = process.env.PM_ACCOUNTS_ADMIN_URL ?? "";
+const enabled = loopback(appUrl.replace(/:[^:@/]+@/, "@")) && loopback(adminUrl.replace(/:[^:@/]+@/, "@"));
+
+const ORIGIN = "http://pm.test";
+const OWNER = "owner@example.test";
+const FRIEND = "friend@example.test";
+const COLLABORATOR = "collab@example.test";
+const STRANGER = "stranger@example.test";
+const DATA_TABLES = [
+  "agent_board_posts", "agent_board_reactions", "agent_board_reads", "agent_board_tokens",
+  "agent_ping_breakers", "agent_pings", "ai_cache", "ai_usage", "attachments", "blocker_ping_state",
+  "comments", "cycles", "digest_sends", "digest_summaries", "documents", "github_pending_issues",
+  "github_pull_requests", "idempotency_keys", "issue_events", "issue_relations", "issues", "labels",
+  "milestones", "native_tickets", "notification_preferences", "notification_rules", "notifications",
+  "preferences", "project_updates", "projects", "reconcile_state", "reconciliations", "repo_ci_checks",
+  "repo_commit_days", "repo_project_map", "saved_views", "sources", "sync_runs", "sync_state", "teams",
+  "ticket_links", "users", "webhook_receipts", "weekly_digest_sends", "weekly_digests",
+];
+
+const mail: { to: string; url: string }[] = [];
+let ip = 0;
+
+function env(overrides: Record<string, unknown> = {}) {
+  return {
+    DATABASE_URL: appUrl,
+    ADMIN_TOKEN: "test-admin",
+    ACCOUNTS_ENABLED: "true",
+    AUTH_SECRET: "test-secret-that-is-long-enough-0123456789",
+    SITE_ORIGIN: ORIGIN,
+    OWNER_EMAIL: OWNER,
+    LINK_MAIL: {
+      link: async (to: string, url: string) => void mail.push({ to, url }),
+      invite: async () => undefined,
+    },
+    ASSETS: { fetch: () => Promise.resolve(new Response("asset")) },
+    ...overrides,
+  };
+}
+
+/** A browser: keeps cookies, sends Origin on writes, and a fresh client IP per call. */
+class Browser {
+  cookies = new Map<string, string>();
+  constructor(private readonly overrides: Record<string, unknown> = {}) {}
+
+  async fetch(path: string, init: { method?: string; body?: unknown; bearer?: string } = {}) {
+    const headers = new Headers({ "cf-connecting-ip": `198.51.100.${(ip++ % 200) + 20}` });
+    if (init.body !== undefined) headers.set("content-type", "application/json");
+    if (init.method && init.method !== "GET") headers.set("origin", ORIGIN);
+    if (init.bearer) headers.set("authorization", `Bearer ${init.bearer}`);
+    else if (this.cookies.size) headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
+    const request = new Request(ORIGIN + path, {
+      method: init.method ?? "GET",
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+    const waits: Promise<unknown>[] = [];
+    const response = await worker.fetch(request, env(this.overrides) as never, {
+      waitUntil: (promise: Promise<unknown>) => void waits.push(promise),
+      passThroughOnException: () => undefined,
+    } as unknown as ExecutionContext);
+    await Promise.allSettled(waits);
+    for (const line of response.headers.getSetCookie()) {
+      const [pair, ...attributes] = line.split(";");
+      const index = pair!.indexOf("=");
+      const name = pair!.slice(0, index).trim();
+      const value = pair!.slice(index + 1).trim();
+      const expired = attributes.some((a) => /max-age=0\b/i.test(a.trim())) || value === "";
+      if (expired) this.cookies.delete(name);
+      else this.cookies.set(name, value);
+    }
+    return response;
+  }
+
+  async json<T = Record<string, unknown>>(path: string, init: { method?: string; body?: unknown; bearer?: string } = {}) {
+    const response = await this.fetch(path, init);
+    return { status: response.status, body: (await response.json().catch(() => ({}))) as T };
+  }
+
+  async signIn(email: string) {
+    const before = mail.length;
+    const sent = await this.json("/api/auth/link", { method: "POST", body: { email } });
+    expect(sent).toEqual({ status: 200, body: { ok: true } });
+    const message = mail.slice(before).find((m) => m.to === email);
+    expect(message, `no sign-in link mailed to ${email}`).toBeTruthy();
+    const url = new URL(message!.url);
+    expect(url.origin + url.pathname).toBe(ORIGIN + "/login");
+    const magic = parseMagicFragment(url.hash);
+    expect(magic).not.toBeNull();
+    const verified = await this.json("/api/auth/magic", { method: "POST", body: { token: magic!.token } });
+    expect(verified.status).toBe(200);
+    return magic!.token;
+  }
+}
+
+describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role", () => {
+  let admin: pg.Client;
+  let ownerProjects = 0;
+  const owner = new Browser();
+  const friend = new Browser();
+  const collaborator = new Browser();
+  let friendAccount = "";
+
+  // Leaves only the original account: later CI steps (e2e) run as a superuser
+  // with sign-in off, which refuses to serve while other accounts exist.
+  async function cleanUp() {
+    for (const table of [...DATA_TABLES, "account_counters"]) {
+      await admin.query(`DELETE FROM ${table} WHERE account_id <> $1`, [OWNER_ACCOUNT]);
+    }
+    await admin.query(`DELETE FROM account_members; DELETE FROM account_invitations; DELETE FROM account_suspensions;
+      DELETE FROM auth_session; DELETE FROM auth_identity; DELETE FROM auth_verification; DELETE FROM auth_user;
+      DELETE FROM auth_rate; UPDATE accounts SET owner_user = NULL`);
+    await admin.query("DELETE FROM accounts WHERE id <> $1", [OWNER_ACCOUNT]);
+  }
+
+  beforeAll(async () => {
+    admin = new pg.Client(adminUrl);
+    await admin.connect();
+    await cleanUp();
+    ownerProjects = Number((await admin.query("SELECT count(*) FROM projects")).rows[0].count);
+    resetIsolationCheckForTests();
+  });
+  afterAll(async () => {
+    if (admin) await cleanUp();
+    await admin?.end();
+    resetIsolationCheckForTests();
+  });
+
+  it("refuses to open while the database role can bypass isolation", async () => {
+    resetIsolationCheckForTests();
+    const superuser = new Browser({ DATABASE_URL: adminUrl });
+    const blocked = await superuser.json("/api/projects");
+    expect(blocked.status).toBe(503);
+    resetIsolationCheckForTests();
+  });
+
+  it("sends signed-out visitors away and keeps public routes open", async () => {
+    const visitor = new Browser();
+    expect((await visitor.json("/api/projects")).status).toBe(401);
+    expect((await visitor.json("/api/projects")).body).toEqual({ error: "sign in required" });
+    expect((await visitor.json("/api/tickets")).status).toBe(401);
+    expect((await visitor.json("/api/auth/me")).status).toBe(401);
+    expect((await visitor.json("/api/health")).status).toBe(200);
+    expect((await visitor.json("/api/auth/methods")).body).toMatchObject({ enabled: true, methods: { link: true } });
+    // An unknown bearer is not a way in either.
+    expect((await visitor.json("/api/projects", { bearer: "pmb_not-a-real-token" })).status).toBe(401);
+  });
+
+  it("never mails a link to an address that is not invited, and answers the same way", async () => {
+    const before = mail.length;
+    const stranger = new Browser();
+    expect(await stranger.json("/api/auth/link", { method: "POST", body: { email: STRANGER } })).toEqual({ status: 200, body: { ok: true } });
+    expect(mail.length).toBe(before);
+  });
+
+  it("signs the owner into the original account with every existing project", async () => {
+    const token = await owner.signIn(OWNER);
+    const me = await owner.json<{ account: { id: string; role: string }; siteAdmin: boolean }>("/api/auth/me");
+    expect(me.status).toBe(200);
+    expect(me.body.account).toMatchObject({ id: OWNER_ACCOUNT, role: "owner" });
+    expect(me.body.siteAdmin).toBe(true);
+    const projects = await owner.json<{ projects: unknown[] }>("/api/projects");
+    expect(projects.status).toBe(200);
+    expect(projects.body.projects.length).toBe(ownerProjects);
+    // A sign-in link works once.
+    const replay = new Browser();
+    expect((await replay.json("/api/auth/magic", { method: "POST", body: { token } })).status).toBe(401);
+    expect(replay.cookies.size).toBe(0);
+  });
+
+  it("gives an invited friend a new, empty account that cannot see the owner's data", async () => {
+    const invited = await owner.json("/api/site/invitations", { method: "POST", body: { email: FRIEND } });
+    expect(invited.status).toBe(201);
+    await friend.signIn(FRIEND);
+    const me = await friend.json<{ account: { id: string; role: string; name: string }; accounts: unknown[]; siteAdmin: boolean }>("/api/auth/me");
+    expect(me.body.account.role).toBe("owner");
+    expect(me.body.account.id).not.toBe(OWNER_ACCOUNT);
+    expect(me.body.accounts).toHaveLength(1);
+    expect(me.body.siteAdmin).toBe(false);
+    friendAccount = me.body.account.id;
+
+    expect((await friend.json<{ projects: unknown[] }>("/api/projects")).body.projects).toEqual([]);
+    expect((await friend.json<{ tickets: unknown[] }>("/api/tickets")).body.tickets).toEqual([]);
+    // Switching into the owner's account is refused; the cookie cannot be forged into it either.
+    expect((await friend.json("/api/auth/switch", { method: "POST", body: { account: OWNER_ACCOUNT } })).status).toBe(404);
+    friend.cookies.set("pm_account", OWNER_ACCOUNT);
+    expect((await friend.json<{ account: { id: string } }>("/api/auth/me")).body.account.id).toBe(friendAccount);
+    expect((await friend.json<{ projects: unknown[] }>("/api/projects")).body.projects).toEqual([]);
+    friend.cookies.delete("pm_account");
+    // Site administration belongs to the owner alone.
+    expect((await friend.json("/api/site/invitations")).status).toBe(403);
+  });
+
+  it("keeps each account's tickets, numbering and agent tokens to itself", async () => {
+    const created = await friend.json<{ key: string; id: string }>("/api/tickets", { method: "POST", body: { title: "friend-only ticket" } });
+    expect(created.status).toBe(201);
+    expect(created.body.key).toBe("PRJ-1");
+    expect(created.body.id).toContain(friendAccount);
+
+    const ownerTickets = await owner.json<{ tickets: { title: string }[] }>("/api/tickets?limit=200");
+    expect(ownerTickets.body.tickets.some((t) => t.title === "friend-only ticket")).toBe(false);
+
+    const issued = await friend.json<{ token: string }>("/api/account/tokens", { method: "POST", body: { agent: "claude" } });
+    expect(issued.status).toBe(201);
+    const bot = new Browser();
+    const botTickets = await bot.json<{ tickets: { title: string }[] }>("/api/tickets", { bearer: issued.body.token });
+    expect(botTickets.body.tickets.map((t) => t.title)).toEqual(["friend-only ticket"]);
+    expect((await bot.json<{ projects: unknown[] }>("/api/projects", { bearer: issued.body.token })).body.projects).toEqual([]);
+    // A friend's token can never reach the owner's account, even with the account cookie set.
+    bot.cookies.set("pm_account", OWNER_ACCOUNT);
+    expect((await bot.json<{ projects: unknown[] }>("/api/projects", { bearer: issued.body.token })).body.projects).toEqual([]);
+
+    // The owner's tools still see everything.
+    expect((await new Browser().json<{ projects: unknown[] }>("/api/projects", { bearer: "test-admin" })).body.projects.length).toBe(ownerProjects);
+  });
+
+  it("lets an account owner invite a collaborator into that account only", async () => {
+    const invited = await friend.json("/api/account/invitations", { method: "POST", body: { email: COLLABORATOR, role: "member" } });
+    expect(invited.status).toBe(201);
+    await collaborator.signIn(COLLABORATOR);
+    const me = await collaborator.json<{ account: { id: string; role: string } }>("/api/auth/me");
+    expect(me.body.account).toMatchObject({ id: friendAccount, role: "member" });
+    const tickets = await collaborator.json<{ tickets: { title: string }[] }>("/api/tickets");
+    expect(tickets.body.tickets.map((t) => t.title)).toEqual(["friend-only ticket"]);
+    // Members cannot invite or issue tokens.
+    expect((await collaborator.json("/api/account/invitations", { method: "POST", body: { email: STRANGER } })).status).toBe(403);
+    expect((await collaborator.json("/api/account/tokens", { method: "POST", body: { agent: "claude" } })).status).toBe(403);
+  });
+
+  it("isolates every data table at the database, not just in the API", async () => {
+    const app = new pg.Client(appUrl);
+    await app.connect();
+    try {
+      for (const table of DATA_TABLES) {
+        await app.query("BEGIN");
+        await app.query("SELECT set_config('app.account', $1, true)", [friendAccount]);
+        const { rows } = await app.query(`SELECT count(*)::int AS n FROM ${table} WHERE account_id <> $1`, [friendAccount]);
+        await app.query("ROLLBACK");
+        expect(rows[0].n, table).toBe(0);
+      }
+      // No account set: nothing at all is visible.
+      expect((await app.query("SELECT count(*)::int AS n FROM projects")).rows[0].n).toBe(0);
+      // Writing into another account is refused.
+      await app.query("BEGIN");
+      await app.query("SELECT set_config('app.account', $1, true)", [friendAccount]);
+      await expect(app.query(`INSERT INTO preferences (key, value, account_id) VALUES ('x', '{}'::jsonb, $1)`, [OWNER_ACCOUNT])).rejects.toThrow(/row-level security/);
+      await app.query("ROLLBACK");
+      await app.query("BEGIN");
+      await app.query("SELECT set_config('app.account', $1, true)", [friendAccount]);
+      const updated = await app.query("UPDATE projects SET name = name || ' (changed)'");
+      await app.query("ROLLBACK");
+      expect(updated.rowCount).toBe(0);
+    } finally {
+      await app.end();
+    }
+  });
+
+  it("ends sessions on suspension and on sign out everywhere", async () => {
+    const second = new Browser();
+    await second.signIn(COLLABORATOR);
+    expect((await collaborator.json("/api/auth/logout-all", { method: "POST" })).status).toBe(200);
+    expect((await second.json("/api/auth/me")).status).toBe(401);
+    expect((await collaborator.json("/api/auth/me")).status).toBe(401);
+
+    expect((await owner.json("/api/site/suspend", { method: "POST", body: { email: FRIEND } })).status).toBe(200);
+    expect((await friend.json("/api/auth/me")).status).toBe(401);
+    const before = mail.length;
+    await new Browser().json("/api/auth/link", { method: "POST", body: { email: FRIEND } });
+    expect(mail.length).toBe(before);
+    // The owner cannot suspend themself.
+    expect((await owner.json("/api/site/suspend", { method: "POST", body: { email: OWNER } })).status).toBe(400);
+  });
+
+  it("runs as the owner when sign-in is switched off, and never mixes accounts", async () => {
+    resetIsolationCheckForTests();
+    const off = new Browser({ ACCOUNTS_ENABLED: undefined });
+    expect((await off.json("/api/auth/me")).body).toEqual({ enabled: false });
+    expect((await off.json<{ projects: unknown[] }>("/api/projects")).body.projects.length).toBe(ownerProjects);
+    const tickets = await off.json<{ tickets: { title: string }[] }>("/api/tickets?limit=200");
+    expect(tickets.body.tickets.some((t) => t.title === "friend-only ticket")).toBe(false);
+
+    // A role that bypasses isolation would show the friend's rows: refuse instead.
+    resetIsolationCheckForTests();
+    const bypass = new Browser({ ACCOUNTS_ENABLED: undefined, DATABASE_URL: adminUrl });
+    expect((await bypass.json("/api/tickets")).status).toBe(503);
+    expect((await bypass.json("/api/health")).status).toBe(200);
+    resetIsolationCheckForTests();
+  });
+});

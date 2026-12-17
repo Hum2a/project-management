@@ -42,7 +42,6 @@ const routes = routeCases(readFileSync(new URL("../src/App.tsx", import.meta.url
 const exceptions: Record<string, string> = {
   "/digest": "POST /api/digest/preview 401", // Anonymous admin preview
   "/documents/qa-missing-document": "GET /api/documents/qa-missing-document 404", // No seeded documents
-  "/spaces": "GET /api/v2/me 503", // Private bindings deliberately absent
 };
 
 function observe(page: Page, route: string) {
@@ -65,7 +64,7 @@ function observe(page: Page, route: string) {
 }
 
 test("route inventory includes the shell, details and fallback and refuses unknown parameters", () => {
-  expect(routes).toEqual(expect.arrayContaining(["/", "/ops", "/help", "/api-docs", "/spaces",
+  expect(routes).toEqual(expect.arrayContaining(["/", "/ops", "/help", "/api-docs", "/login", "/settings/account",
     ...Object.keys(seededReads), ...Object.values(examples).map(path => "/" + path)]));
   expect(new Set(routes).size).toBe(routes.length);
   expect(() => routeCases('<Route path="new/:id" />')).toThrow("Missing seeded example");
@@ -88,7 +87,6 @@ for (const route of routes) {
       expect([...reads]).toContain(path.replace(":id", route.split("/").at(-1)!));
     }
     if (exceptions[route]) expect(responses).toContain(exceptions[route]);
-    if (route === "/spaces") await expect(page.getByRole("alert")).toContainText("Private spaces are disabled");
     if (route === "/digest") await expect(page.getByRole("heading", {name:"Admin access required"})).toBeVisible();
     if (route === "/ops") expect(responses).toContain("GET /api/dialog?channel=ping&limit=8 200");
     expect(errors, route).toEqual([]);

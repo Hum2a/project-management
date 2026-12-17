@@ -41,6 +41,8 @@ test("linear capacity pill is in the shell header on desktop and mobile", async 
 
 test("command palette jumps to an issue", async ({ page }) => {
   await page.goto("/");
+  // The shell mounts once the session check answers.
+  await expect(page.locator("h1").first()).toBeVisible();
   await page.keyboard.press("Control+k");
   await page.getByPlaceholder("Commands, issues, agents, comments…").fill("LAB-1");
   await page.getByRole("option", { name: /Sketch the archive schema/ }).first().click();

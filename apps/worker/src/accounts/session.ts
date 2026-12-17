@@ -172,7 +172,35 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
   return isolationChecked;
 }
 
+/**
+ * With sign-in off, every request acts for the original account. That is only
+ * safe if the database role enforces isolation, or if no other account has
+ * data yet. A role that bypasses row-level security (the table owner or a
+ * superuser) would otherwise mix other accounts' rows into the owner's views,
+ * for example after a rollback that points the Worker back at the owner role.
+ * Fails closed; a missing accounts table (before migrating) is not an error.
+ */
+let ownerModeChecked: Promise<boolean> | null = null;
+
+export function ownerModeIsSafe(env: Env): Promise<boolean> {
+  ownerModeChecked ??= (async () => {
+    if (!env.DATABASE_URL) return true;
+    if (await databaseEnforcesIsolation(env)) return true;
+    try {
+      const sql = getSystemSql(env.DATABASE_URL);
+      const rows = await sql`SELECT EXISTS (SELECT 1 FROM accounts WHERE id <> ${OWNER_ACCOUNT}::uuid) AS others`;
+      return rows[0]?.others !== true;
+    } catch (error) {
+      ownerModeChecked = null;
+      // Before the accounts migration there are no other accounts to expose.
+      return /relation "accounts" does not exist/.test(String(error));
+    }
+  })();
+  return ownerModeChecked;
+}
+
 /** Test harness only. */
 export function resetIsolationCheckForTests(): void {
   isolationChecked = null;
+  ownerModeChecked = null;
 }

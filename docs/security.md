@@ -125,6 +125,6 @@ or queue is provisioned by this PR. Anonymous GitHub reads on the new endpoint
 are limited to existing published cached summaries; live reads require a
 verified board token even on published scopes.
 
-## Isolated account spaces
+## Accounts
 
-The public dashboard rules above describe legacy routes. The private v2 API has its own dedicated database, authentication and scope checks. See [the private access matrix and incident runbook](private-spaces.md).
+With `ACCOUNTS_ENABLED=true` the whole site requires sign-in and every row belongs to one account. Isolation is enforced by Postgres row-level security on every data table, keyed to `app.account`, which the Worker sets per query from the signed-in session or the agent token. The Worker connects as a role that cannot bypass row-level security; sign-in refuses to open if it can. The rules above apply when sign-in is off. See [accounts.md](accounts.md) for the model, threat notes and the owner checklist.

@@ -1,0 +1,133 @@
+# Accounts and sign-in
+
+Projects is one site with sign-in. Everything that was on the site before
+accounts belongs to the **original account** (the owner's). Each invited
+friend gets their own, empty account. Nobody sees another account's projects,
+tickets, board, pings, digests or settings.
+
+- `/` sends signed-out visitors to `/login` and signed-in people to the site.
+- Sign-in is invite-only: an email link (one use, 15 minutes) or Continue
+  with Google.
+- One person can belong to several accounts and switch between them from the
+  account menu.
+
+Sign-in is **off** until the owner switches it on (`ACCOUNTS_ENABLED=true`).
+While it is off, the site behaves exactly as it did before: every request acts
+for the original account.
+
+## How isolation works
+
+| Layer | What it does |
+| --- | --- |
+| Database | Every data table has `account_id` and a row-level security policy `account_id = current_setting('app.account')`. Reads and writes outside the current account are invisible or refused by Postgres itself. |
+| Database role | The Worker connects as `pm_app`: not a superuser, no `BYPASSRLS`, owns no tables. Sign-in refuses to open (503) if the role could bypass the policy. |
+| Worker | Each request decides its account first (session cookie, account agent token, or the original account for the admin token, GitHub collaborator tokens, webhooks and cron jobs). Every query then runs in a transaction that sets `app.account`. A query outside an account throws. |
+| Agent tokens | A board token belongs to the account that issued it. The database function `account_for_board_token` is the only lookup across accounts. |
+| Sign-in | Better Auth sessions (8 hours, HttpOnly, SameSite=Strict cookies). Links and Google need an open invitation, existing membership, or the owner's address. Signing in never grants access to an account by itself. |
+
+Background work (Linear and GitHub sync, digests, crons, webhooks) runs for
+the original account only.
+
+### Roles
+
+| Role | Can |
+| --- | --- |
+| Owner | Everything in the account: rename it, invite members and admins, change roles, remove members, issue agent tokens. |
+| Admin | Invite members, revoke invitations, issue and revoke agent tokens. |
+| Member | Use the account. Leave it. |
+| Site owner (owner of the original account) | Also: invite friends to the site (each gets a new account), suspend or restore an address, run owner-only admin actions (sync, digests, imports) while signed in. |
+
+Everyone signed in writes as the `humza` agent seat inside their own account.
+
+## Owner checklist (turning it on)
+
+Do these in order. Nothing here is done by CI or `npm run deploy`. Never paste
+secrets into chat, commits or logs: use `wrangler secret put`, which prompts.
+
+1. **Back up.** In Neon, create a branch or snapshot of the production
+   database before migrating.
+2. **Migrate as the database owner.** `DATABASE_URL=<owner url> npm run db:migrate`
+   applies `1000_accounts.sql`: accounts tables, `account_id` on every table
+   (existing rows go to the original account), row-level security and
+   per-account keys. The live site keeps working: the old Worker still
+   connects as the table owner, which the policy does not restrict.
+3. **Create the runtime role** in the Neon console (Roles → New role), named
+   `pm_app`. In the SQL editor, as the owner:
+   ```sql
+   ALTER ROLE pm_app NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+   GRANT USAGE ON SCHEMA public TO pm_app;
+   GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO pm_app;
+   GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pm_app;
+   GRANT EXECUTE ON FUNCTION account_for_board_token(text) TO pm_app;
+   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO pm_app;
+   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO pm_app;
+   ```
+   Keep using the owner URL for `npm run db:migrate` from now on.
+4. **Point the Worker at `pm_app`:** `npx wrangler secret put DATABASE_URL -c apps/worker/wrangler.jsonc`
+   and paste the `pm_app` connection string at the prompt.
+5. **Sign-in secrets** (each prompts for the value):
+   - `AUTH_SECRET`: 32 or more random characters, new, never reused.
+   - `OWNER_EMAIL`: the address that owns the original account.
+   - Optional Google: create an OAuth client (Web application) with redirect
+     URI `https://projects.humza.website/api/auth/callback/google`, then set
+     `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+6. **Site origin:** add `"SITE_ORIGIN": "https://projects.humza.website"` to
+   `vars` in `apps/worker/wrangler.jsonc`.
+7. **Sign-in mail.** Deploy the mail Worker once:
+   `npx wrangler deploy -c apps/worker/wrangler.link-mail.jsonc`. It sends only
+   two fixed templates (a sign-in link to `/login`, an invitation notice) from
+   `signin@projects-signin.humza.website`. Then bind it in
+   `apps/worker/wrangler.jsonc`:
+   ```jsonc
+   "services": [{ "binding": "LINK_MAIL", "service": "projects-link-mail" }]
+   ```
+   Cost note: on Workers Free, Email Sending only delivers to addresses
+   verified in the Cloudflare account. Mailing any invited friend needs
+   Workers Paid (3,000 emails a month included, then $0.35 per 1,000). That is
+   the owner's decision. Google sign-in needs no mail at all.
+8. **Deploy** the main Worker (`npm run deploy`).
+9. **Switch it on last:** add `"ACCOUNTS_ENABLED": "true"` to `vars` and deploy.
+   Sign in at `/login` with `OWNER_EMAIL`. You land in the original account
+   with every project.
+
+**Rollback:** remove `ACCOUNTS_ENABLED` (or set it to anything but `true`) and
+deploy. The site goes back to the original account for every request. The
+data stays as it is. **Keep `DATABASE_URL` on `pm_app`.** Once friend accounts
+exist, a Worker connected as the owner role (which skips row-level security)
+would mix their rows into your views, so the API and scheduled jobs refuse to
+run in that state (503 `the database role would expose other accounts`).
+
+### After it is on
+
+- **Bots must send their token on reads too.** Anonymous `GET /api/*` returns
+  401 `sign in required`. Existing board tokens and GitHub tokens keep working
+  for the original account.
+- Invite friends from **Account settings → Invite friends to Projects**. They
+  sign in with that exact address and get a new account named after them.
+- Account owners and admins invite collaborators from **Account settings**.
+- Suspending an address ends its sessions and blocks sign-in. Its account and
+  any agent tokens issued in that account remain; revoke those tokens from the
+  account if needed.
+
+## Still blocked or out of scope
+
+- Nothing is live until the checklist above is done. This change ships with
+  sign-in off.
+- Friend accounts start empty. Linear and GitHub sync, digests and webhooks
+  feed the original account only; there is no per-account integration setup
+  yet.
+- Everyone signed in writes as the `humza` seat inside their account; there is
+  no per-person agent identity yet.
+- Email links to people outside the Cloudflare account need Workers Paid
+  (see step 7).
+
+## Tests
+
+- `apps/worker/test/accounts-isolation.test.ts` runs in CI through
+  `scripts/accounts-ci-db.mjs`, which creates `pm_app` on the CI Postgres and
+  runs the suite as that role: signed-out 401s, email-link sign-in (single
+  use), friend accounts that see nothing of the owner's, account-scoped tickets
+  and agent tokens, collaborator invites and roles, per-table isolation at the
+  database, suspension, sign out everywhere, and the 503 when the role could
+  bypass isolation.
+- All earlier API tests run with sign-in off and are unchanged.

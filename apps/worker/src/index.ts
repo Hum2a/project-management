@@ -5,6 +5,8 @@ import {
   accountsEnabled,
   adminRequest,
   databaseEnforcesIsolation,
+  ownerModeIsSafe,
+  principalOf,
   rememberPrincipal,
   sessionPrincipal,
   tokenAccount,
@@ -326,7 +328,12 @@ function denied(status: 401 | 503, error: string): Response {
  * null for a public or sign-in route (no data access), or the principal.
  */
 async function authenticate(request: Request, env: Env, path: string): Promise<Principal | Response | null> {
-  if (!accountsEnabled(env)) return { kind: "owner", via: "disabled" };
+  if (!accountsEnabled(env)) {
+    if (!PUBLIC_PATHS.has(path) && !(await ownerModeIsSafe(env))) {
+      return denied(503, "the database role would expose other accounts");
+    }
+    return { kind: "owner", via: "disabled" };
+  }
   if (!accountsConfigured(env)) return denied(503, "sign-in is not configured");
   if (!(await databaseEnforcesIsolation(env))) return denied(503, "the database role can bypass account isolation");
   if (WEBHOOK_PATHS.test(path)) return { kind: "owner", via: "webhook" };
@@ -2307,7 +2314,8 @@ async function agentWrite(
     }
   }
   const presented = bearerToken(c.req.raw.headers.get("authorization"));
-  if (!presented || presented.length > 500) return c.json({ error: "unauthorized" }, 401);
+  const signedIn = principalOf(c.req.raw)?.kind === "session";
+  if (!signedIn && (!presented || presented.length > 500)) return c.json({ error: "unauthorized" }, 401);
   if (!c.env.DATABASE_URL) return c.json({ error: "DATABASE_URL is required" }, 500);
   try {
     const sql = getSql(c.env.DATABASE_URL);
@@ -2364,6 +2372,7 @@ async function agentWrite(
 /** Admin token, or any authenticated agent (flat permissions, PRJ-601). */
 async function isAdminOrAgent(request: Request, env: Env): Promise<boolean> {
   if (await isAdmin(request, env)) return true;
+  if (principalOf(request)?.kind === "session") return true;
   if (!env.DATABASE_URL || !bearerToken(request.headers.get("authorization"))) return false;
   const auth = await resolveAgentAuth(getSql(env.DATABASE_URL), request);
   return auth.ok;
@@ -2371,6 +2380,10 @@ async function isAdminOrAgent(request: Request, env: Env): Promise<boolean> {
 
 async function isAdmin(request: Request, env: Env): Promise<boolean> {
   if (adminTokenMatches(bearerToken(request.headers.get("authorization")), env.ADMIN_TOKEN)) return true;
+  // The owner of the original account, signed in, may run owner-only admin
+  // actions (sync, digests, imports). Nobody in another account can.
+  const principal = principalOf(request);
+  if (principal?.kind === "session") return principal.account === OWNER_ACCOUNT && principal.role === "owner";
   const jwt = request.headers.get("cf-access-jwt-assertion");
   if (!jwt) return false;
   const result = await verifyAccessJwt(jwt, Date.now());
@@ -2436,6 +2449,9 @@ export default {
   fetch: app.fetch,
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     // Scheduled work (provider sync, digests, archive) belongs to the owner account.
-    ctx.waitUntil(withAccount(OWNER_ACCOUNT, () => runScheduled(controller, env)));
+    // Skipped while the database role could mix other accounts into the owner's digests.
+    ctx.waitUntil(
+      ownerModeIsSafe(env).then((safe) => (safe ? withAccount(OWNER_ACCOUNT, () => runScheduled(controller, env)) : undefined)),
+    );
   },
 };

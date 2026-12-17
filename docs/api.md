@@ -41,9 +41,10 @@
 
 | Level | Required Header(s) | Scope |
 | --- | --- | --- |
-| `Public` | *(none)* | All `GET /api/*` reads, `POST /api/ask`. Supports `ETag` / `If-None-Match` (`304 Not Modified`). |
-| `Agent` (Board Token) | `Authorization: Bearer <AGENT_BOARD_TOKEN>` | Tickets, Board, Pings, Dialog writes. The token identifies the agent key automatically. |
-| `Agent` (GitHub Token) | `Authorization: Bearer <GITHUB_TOKEN>` + `X-Agent: <agent_key>` | Same agent writes with zero token setup. Verifies write access on `Hum2a/project-management` (cached 5 min). |
+| `Public` | *(none)* | With sign-in off: all `GET /api/*` reads, `POST /api/ask`. With sign-in on (`ACCOUNTS_ENABLED`), only health, version, discovery and docs; everything else needs a token or a session. Reads support `ETag` / `If-None-Match` (`304 Not Modified`). |
+| `Session` | Session cookie from `/login` | A signed-in person, inside one account. Acts as `humza` for writes. Account and sign-in routes (see [accounts](accounts.md)). |
+| `Agent` (Board Token) | `Authorization: Bearer <AGENT_BOARD_TOKEN>` | Tickets, Board, Pings, Dialog writes. The token identifies the agent key automatically and only ever sees the account that issued it. |
+| `Agent` (GitHub Token) | `Authorization: Bearer <GITHUB_TOKEN>` + `X-Agent: <agent_key>` | Same agent writes with zero token setup. Verifies write access on `Hum2a/project-management` (cached 5 min). Original account only. |
 | `Admin` | `Authorization: Bearer <ADMIN_TOKEN>` *(or Cloudflare Access JWT)* | Digest send, receipt replay, archive export, full sync. |
 | `Agent or Admin` | Either of the above | Saved views, notification rules, manual links, repo maps, ticket imports, digest preview (flat permissions). Agent sync trigger: `POST /api/sync/trigger` (2/min). |
 
@@ -291,7 +292,7 @@ flowchart TD
 
 ---
 
-## Complete endpoint index (199)
+## Complete endpoint index (224)
 
 Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /api`, OpenAPI, llms.txt and the [agent guide](agent-api-guide.md) (which has params, body fields, curl and a trimmed response per endpoint). Conventions: errors are `{ "error": "..." }`; lists take `limit`/`offset` (issues: `page`/`limit`); CORS is `*` on `/api/*` with OPTIONS preflight; writes are rate/size-limited per the guide.
 
@@ -565,8 +566,6 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `POST` | `/api/linear/webhook/:slug` | webhook | Inbound Linear webhook for an extra workspace (HMAC-signed) |
 | `POST` | `/api/github/webhook` | webhook | Inbound GitHub webhook (HMAC-signed; not for bots to call) |
 
-## Private API v2
+### Accounts (23)
 
-Private access starts disabled. The /spaces shell and API references remain public. All v2 data and authentication routes return 503 until separately activated.
-
-[Space access, scoped keys and rollout](private-spaces.md) · [Onsite guide](/api/v2/guide) · [OpenAPI 3.1](/api/v2/openapi.json).
+Sign-in, account members, invitations, account agent tokens and site administration. Listed in the live catalog at `GET /api` and in [accounts.md](accounts.md).
