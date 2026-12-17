@@ -1,7 +1,29 @@
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { PROJECTS_MCP_TOOLS } from "./mcp-tool-definitions.ts";
+
+/**
+ * The MCP SDK is loaded lazily, on the first MCP request, never at
+ * Worker startup: its zod schemas evaluate at module scope, and in the
+ * bundled Worker that ran before zod's classic constructors initialised
+ * ("Class2 is not a constructor", Cloudflare validation error 10021),
+ * which blocked every production deploy. ErrorCode values are inlined
+ * for the pre-load parse/batch responses.
+ */
+const ErrorCode = { ParseError: -32700, InvalidRequest: -32600, InvalidParams: -32602 } as const;
+
+async function loadMcpSdk() {
+  const [{ Server }, { WebStandardStreamableHTTPServerTransport }, types] = await Promise.all([
+    import("@modelcontextprotocol/sdk/server/index.js"),
+    import("@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"),
+    import("@modelcontextprotocol/sdk/types.js"),
+  ]);
+  return {
+    Server,
+    WebStandardStreamableHTTPServerTransport,
+    CallToolRequestSchema: types.CallToolRequestSchema,
+    ListToolsRequestSchema: types.ListToolsRequestSchema,
+    McpError: types.McpError,
+  };
+}
 
 type McpTools = { call(name: string, args: Record<string, unknown>): Promise<unknown> };
 type McpHttpOptions = {
@@ -74,6 +96,8 @@ export async function handleProjectsMcp(request: Request, options: McpHttpOption
       { status: 400, headers: PRIVATE });
   }
 
+  const { Server, WebStandardStreamableHTTPServerTransport, CallToolRequestSchema, ListToolsRequestSchema, McpError } =
+    await loadMcpSdk();
   const server = new Server({ name: "projects-mcp", version: "0.1.0" }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: PROJECTS_MCP_TOOLS }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
