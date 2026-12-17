@@ -26,7 +26,11 @@ interface Token {
   id: string;
   agent: string;
   createdAt: string;
+  expiresAt?: string | null;
+  lastUsedAt?: string | null;
+  createdBy?: string | null;
 }
+interface AuditEntry { id: string; actor: string | null; action: string; target: string | null; createdAt: string }
 
 async function call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -60,6 +64,7 @@ export function AccountSettingsPage() {
   const [tokens, setTokens] = useState<Token[]>([]);
   const [agents, setAgents] = useState<string[]>([]);
   const [siteInvites, setSiteInvites] = useState<Invitation[]>([]);
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [newToken, setNewToken] = useState<{ agent: string; token: string } | null>(null);
 
   const signedIn = session.status === "signed-in" ? session : null;
@@ -75,6 +80,7 @@ export function AccountSettingsPage() {
       const issued = await call<{ tokens: Token[]; agents: string[] }>("/api/account/tokens");
       setTokens(issued.tokens);
       setAgents(issued.agents);
+      setAudit((await call<{ entries: AuditEntry[] }>("/api/account/audit")).entries);
     }
     if (signedIn.siteAdmin) setSiteInvites((await call<{ invitations: Invitation[] }>("/api/site/invitations")).invitations);
   }, [signedIn, admin]);
@@ -208,13 +214,20 @@ export function AccountSettingsPage() {
               onSubmit={(event) => {
                 event.preventDefault();
                 const agent = formValue(event, "agent");
-                void act(async () => setNewToken(await call<{ agent: string; token: string }>("/api/account/tokens", "POST", { agent })));
+                const days = formValue(event, "expiresInDays");
+                  void act(async () => setNewToken(await call<{ agent: string; token: string }>("/api/account/tokens", "POST", days ? { agent, expiresInDays: Number(days) } : { agent })));
               }}
             >
               <select name="agent" aria-label="Agent" className="h-9 flex-1 rounded-md border border-input bg-background px-2 text-sm">
                 {agents.map((agent) => (
                   <option key={agent} value={agent}>{agent}</option>
                 ))}
+              </select>
+              <select name="expiresInDays" aria-label="Token expiry" className="h-9 rounded-md border border-input bg-background px-2 text-sm" defaultValue="">
+                <option value="">No expiry</option>
+                <option value="30">Expires in 30 days</option>
+                <option value="90">Expires in 90 days</option>
+                <option value="365">Expires in 1 year</option>
               </select>
               <Button type="submit">Create token</Button>
             </form>
@@ -231,7 +244,7 @@ export function AccountSettingsPage() {
                 {tokens.map((token) => (
                   <li key={token.id} className="flex items-center gap-2 py-2">
                     <span className="flex-1">{token.agent}</span>
-                    <span className="text-muted-foreground">created {day(token.createdAt)}</span>
+                    <span className="text-muted-foreground">created {day(token.createdAt)}{token.createdBy ? ` by ${token.createdBy}` : ""}{token.lastUsedAt ? ` · last used ${day(token.lastUsedAt)}` : " · never used"}{token.expiresAt ? ` · expires ${day(token.expiresAt)}` : ""}</span>
                     <Button size="sm" variant="ghost" onClick={() => void act(() => call(`/api/account/tokens/${token.id}`, "DELETE"), "Revoked")}>
                       Revoke
                     </Button>
@@ -241,6 +254,44 @@ export function AccountSettingsPage() {
             )}
           </Section>
         )}
+
+        {admin && audit.length > 0 && (
+          <Section title="Account audit log" description="Invites, roles, tokens and other account administration. No secrets are recorded.">
+            <ul className="divide-y divide-border text-sm">
+              {audit.slice(0, 30).map((entry) => (
+                <li key={entry.id} className="flex flex-wrap gap-2 py-2">
+                  <span className="font-medium">{entry.action}</span>
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground">{entry.target ?? ""}</span>
+                  <span className="text-muted-foreground">{entry.actor ?? ""} · {day(entry.createdAt)}</span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+
+        <Section title="Your data" description="Export this account's data as JSON, or delete your person and any account only you own.">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void act(async () => {
+              const data = await call<unknown>("/api/account/export");
+              const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+              const link = document.createElement("a");
+              link.href = url; link.download = "projects-account-export.json"; link.click();
+              URL.revokeObjectURL(url);
+            }, "Export downloaded")}>Export my data</Button>
+          </div>
+          <form className="flex flex-wrap gap-2" onSubmit={(event) => {
+            event.preventDefault();
+            const confirmEmail = formValue(event, "confirmEmail");
+            void act(async () => {
+              await call("/api/account", "DELETE", { confirmEmail });
+              window.location.href = "/login";
+            });
+          }}>
+            <Label htmlFor="delete-email" className="sr-only">Type your email to delete your account</Label>
+            <Input id="delete-email" name="confirmEmail" type="email" placeholder="Type your email to delete" className="min-w-56 flex-1" required />
+            <Button type="submit" variant="destructive">Delete my account</Button>
+          </form>
+        </Section>
 
         {signedIn.siteAdmin && (
           <Section title="Invite friends to Projects" description="A friend gets their own new, empty account. They never see yours.">

@@ -15,6 +15,7 @@ import {
 import { OWNER_ACCOUNT, withAccount } from "../account-scope.ts";
 import { getSql, getSystemSql, type Sql } from "../db.ts";
 import { publicError, type Env } from "../env.ts";
+import { ARCHIVE_TABLES } from "../archive.ts";
 import { eligible, makeAuth, type Auth } from "./auth.ts";
 import { linkMail } from "./mail.ts";
 import { accountsConfigured, accountsEnabled, principalOf, type Principal } from "./session.ts";
@@ -136,6 +137,21 @@ async function isSiteAdmin(sql: Sql, userId: string): Promise<boolean> {
   const rows = await sql`SELECT 1 FROM account_members WHERE account_id = ${OWNER_ACCOUNT}::uuid
     AND user_id = ${userId} AND role = 'owner' LIMIT 1`;
   return rows.length > 0;
+}
+
+/** PRJ-724: account-admin audit. Never pass secrets/tokens in detail. */
+async function audit(
+  c: AppContext,
+  actor: { userId: string; email: string },
+  account: string | null,
+  action: string,
+  target: string | null,
+  detail: Record<string, unknown> = {},
+): Promise<void> {
+  await getSystemSql(c.env.DATABASE_URL!)`INSERT INTO account_audit
+    (account_id, actor_user, actor_email, action, target, detail)
+    VALUES (${account}::uuid, ${actor.userId}, ${actor.email}, ${action}, ${target}, ${JSON.stringify(detail)}::jsonb)`
+    .catch(() => undefined);
 }
 
 function ready(c: AppContext): void {
@@ -466,6 +482,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const name = accountName((await readBody(c)).name);
       if (!name) throw new HttpError(400, "account name must be 1-100 characters");
       await getSystemSql(c.env.DATABASE_URL!)`UPDATE accounts SET name = ${name} WHERE id = ${principal.account}::uuid`;
+      await audit(c, principal, principal.account, "account.rename", principal.account, { name });
       return respond(c, { ok: true, name });
     } catch (error) {
       return fail(c, error);
@@ -494,6 +511,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
         RETURNING id, expires_at`;
       const account = principal.accounts.find((item) => item.id === principal.account)!;
       const emailed = await sendInvite(c.env, email, account.name);
+      await audit(c, principal, principal.account, "invitation.create", email, { role });
       return respond(c, { ok: true, id: rows[0]!.id, expiresAt: rows[0]!.expires_at, emailed }, 201);
     } catch (error) {
       return fail(c, error);
@@ -508,6 +526,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
         WHERE id::text = ${c.req.param("id")} AND account_id = ${principal.account}::uuid AND accepted_at IS NULL AND revoked_at IS NULL
         RETURNING id`;
       if (!rows.length) throw new HttpError(404, "not found");
+      await audit(c, principal, principal.account, "invitation.revoke", c.req.param("id"));
       return respond(c, { ok: true });
     } catch (error) {
       return fail(c, error);
@@ -525,6 +544,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const rows = await getSystemSql(c.env.DATABASE_URL!)`UPDATE account_members SET role = ${role}
         WHERE account_id = ${principal.account}::uuid AND user_id = ${target} AND role <> 'owner' RETURNING user_id`;
       if (!rows.length) throw new HttpError(404, "not found");
+      await audit(c, principal, principal.account, "member.role", target, { role });
       return respond(c, { ok: true });
     } catch (error) {
       return fail(c, error);
@@ -541,7 +561,11 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const rows = await getSystemSql(c.env.DATABASE_URL!)`DELETE FROM account_members
         WHERE account_id = ${principal.account}::uuid AND user_id = ${target} AND role <> 'owner' RETURNING user_id`;
       if (!rows.length) throw new HttpError(404, "not found");
-      return respond(c, { ok: true });
+      const revoked = await withAccount(principal.account, () =>
+        getSql(c.env.DATABASE_URL!)`UPDATE agent_board_tokens SET revoked_at = now()
+          WHERE created_by = ${target} AND revoked_at IS NULL RETURNING id`);
+      await audit(c, principal, principal.account, leaving ? "member.leave" : "member.remove", target, { tokensRevoked: revoked.length });
+      return respond(c, { ok: true, tokensRevoked: revoked.length });
     } catch (error) {
       return fail(c, error);
     }
@@ -553,9 +577,9 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const principal = session(c);
       requireRole(principal, ["owner", "admin"]);
       const rows = await withAccount(principal.account, () =>
-        getSql(c.env.DATABASE_URL!)`SELECT id, agent, created_at FROM agent_board_tokens WHERE revoked_at IS NULL ORDER BY created_at DESC`,
+        getSql(c.env.DATABASE_URL!)`SELECT t.id, t.agent, t.created_at, t.expires_at, t.last_used_at, u.email AS created_by_email FROM agent_board_tokens t LEFT JOIN auth_user u ON u.id = t.created_by WHERE t.revoked_at IS NULL ORDER BY t.created_at DESC`,
       );
-      return respond(c, { agents: [...BOARD_AGENTS], tokens: rows.map((row) => ({ id: row.id, agent: row.agent, createdAt: row.created_at })) });
+      return respond(c, { agents: [...BOARD_AGENTS], tokens: rows.map((row) => ({ id: row.id, agent: row.agent, createdAt: row.created_at, expiresAt: row.expires_at, lastUsedAt: row.last_used_at, createdBy: row.created_by_email })) });
     } catch (error) {
       return fail(c, error);
     }
@@ -565,14 +589,22 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
     try {
       const principal = session(c);
       requireRole(principal, ["owner", "admin"]);
-      const agent = boardAgentKey(String((await readBody(c)).agent ?? ""));
+      const body = await readBody(c);
+      const agent = boardAgentKey(String(body.agent ?? ""));
       if (!agent) throw new HttpError(400, "unknown agent");
+      const days = body.expiresInDays == null ? null : Number(body.expiresInDays);
+      if (days !== null && (!Number.isInteger(days) || days < 1 || days > 3650)) {
+        throw new HttpError(400, "expiresInDays must be 1-3650 or omitted");
+      }
       const token = newBoardToken();
       const id = crypto.randomUUID();
+      const expiresAt = days === null ? null : new Date(Date.now() + days * 86_400_000).toISOString();
       await withAccount(principal.account, async () =>
-        getSql(c.env.DATABASE_URL!)`INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES (${id}, ${agent}, ${await hashBoardToken(token)})`,
+        getSql(c.env.DATABASE_URL!)`INSERT INTO agent_board_tokens (id, agent, token_hash, created_by, expires_at)
+          VALUES (${id}, ${agent}, ${await hashBoardToken(token)}, ${principal.userId}, ${expiresAt}::timestamptz)`,
       );
-      return respond(c, { id, agent, token }, 201);
+      await audit(c, principal, principal.account, "token.create", agent, { tokenId: id, expiresAt });
+      return respond(c, { id, agent, token, expiresAt }, 201);
     } catch (error) {
       return fail(c, error);
     }
@@ -586,7 +618,91 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
         getSql(c.env.DATABASE_URL!)`UPDATE agent_board_tokens SET revoked_at = now() WHERE id = ${c.req.param("id")} AND revoked_at IS NULL RETURNING id`,
       );
       if (!rows.length) throw new HttpError(404, "not found");
+      await audit(c, principal, principal.account, "token.revoke", c.req.param("id"));
       return respond(c, { ok: true });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  // ------------------------------------------------- audit, export, delete (PRJ-724/772)
+  app.get("/api/account/audit", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner", "admin"]);
+      const rows = await getSystemSql(c.env.DATABASE_URL!)`SELECT id, actor_email, action, target, detail, created_at
+        FROM account_audit WHERE account_id = ${principal.account}::uuid
+        ORDER BY created_at DESC LIMIT 200`;
+      return respond(c, { entries: rows.map((row) => ({
+        id: row.id, actor: row.actor_email, action: row.action, target: row.target,
+        detail: row.detail, createdAt: row.created_at,
+      })) });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.get("/api/account/export", async (c) => {
+    try {
+      const principal = session(c);
+      const sql = getSql(c.env.DATABASE_URL!);
+      const tables: Record<string, { rows: unknown[]; truncated: boolean }> = {};
+      for (const table of ARCHIVE_TABLES) {
+        const rows = await withAccount(principal.account, () =>
+          sql.query(`SELECT * FROM ${table} LIMIT 1001`)).catch(() => []);
+        tables[table] = { rows: rows.slice(0, 1000), truncated: rows.length > 1000 };
+      }
+      await audit(c, principal, principal.account, "account.export", principal.account);
+      return respond(c, {
+        exportedAt: new Date().toISOString(),
+        user: { id: principal.userId, email: principal.email, name: principal.name },
+        account: principal.accounts.find((a) => a.id === principal.account),
+        accounts: principal.accounts,
+        note: "Rows are scoped to the current account by row-level security; each table is capped at 1000 rows (truncated flag). Tokens, sessions and other accounts are never included.",
+        tables,
+      });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.delete("/api/account", async (c) => {
+    try {
+      const principal = anySession(c);
+      const body = await readBody(c);
+      if (normalEmail(body.confirmEmail) !== principal.email) {
+        throw new HttpError(400, "type your email address to confirm account deletion");
+      }
+      const sql = getSystemSql(c.env.DATABASE_URL!);
+      if (await isSiteAdmin(sql, principal.userId)) {
+        throw new HttpError(403, "the site owner account cannot be self-deleted");
+      }
+      const memberships = await sql`SELECT m.account_id, m.role,
+          (SELECT count(*) FROM account_members x WHERE x.account_id = m.account_id) AS members
+        FROM account_members m WHERE m.user_id = ${principal.userId}`;
+      for (const m of memberships) {
+        if (m.role === "owner" && Number(m.members) > 1) {
+          throw new HttpError(409, "you own an account with other members; remove them or transfer ownership first");
+        }
+      }
+      // Sole-owner accounts: delete their data (RLS-scoped), then the account.
+      for (const m of memberships) {
+        if (m.role !== "owner") continue;
+        const account = String(m.account_id);
+        for (const table of [...ARCHIVE_TABLES, "agent_board_tokens", "account_counters", "category_projects", "category_audit"]) {
+          await withAccount(account, () =>
+            getSql(c.env.DATABASE_URL!).query(`DELETE FROM ${table}`)).catch(() => undefined);
+        }
+        await sql`DELETE FROM accounts WHERE id = ${account}::uuid`;
+      }
+      await sql.transaction([
+        sql`DELETE FROM account_members WHERE user_id = ${principal.userId}`,
+        sql`DELETE FROM account_invitations WHERE email = ${principal.email}`,
+        sql`DELETE FROM auth_session WHERE "userId" = ${principal.userId}`,
+        sql`DELETE FROM auth_identity WHERE "userId" = ${principal.userId}`,
+        sql`DELETE FROM auth_user WHERE id = ${principal.userId}`,
+      ]);
+      return respond(c, { ok: true, deleted: true }, 200, [clearAccountCookie(c)]);
     } catch (error) {
       return fail(c, error);
     }
@@ -629,6 +745,8 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
         DO UPDATE SET expires_at = now() + interval '7 days'
         RETURNING id, expires_at`;
       const emailed = await sendInvite(c.env, email, "Projects");
+      const me = await sql`SELECT email FROM auth_user WHERE id = ${userId}`;
+      await audit(c, { userId, email: String(me[0]?.email ?? "") }, null, "site.invitation.create", email);
       return respond(c, { ok: true, id: rows[0]!.id, expiresAt: rows[0]!.expires_at, emailed }, 201);
     } catch (error) {
       return fail(c, error);
@@ -637,10 +755,11 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
 
   app.delete("/api/site/invitations/:id", async (c) => {
     try {
-      await siteAdmin(c);
+      const userId = await siteAdmin(c);
       const rows = await getSystemSql(c.env.DATABASE_URL!)`UPDATE account_invitations SET revoked_at = now()
         WHERE id::text = ${c.req.param("id")} AND account_id IS NULL AND accepted_at IS NULL AND revoked_at IS NULL RETURNING id`;
       if (!rows.length) throw new HttpError(404, "not found");
+      await audit(c, { userId, email: principalOf(c.req.raw)?.kind === "session" ? (principalOf(c.req.raw) as SessionPrincipal).email : "" }, null, "site.invitation.revoke", c.req.param("id"));
       return respond(c, { ok: true });
     } catch (error) {
       return fail(c, error);
@@ -655,11 +774,18 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const sql = getSystemSql(c.env.DATABASE_URL!);
       const me = await sql`SELECT email FROM auth_user WHERE id = ${userId}`;
       if (me[0]?.email === email) throw new HttpError(400, "you cannot suspend yourself");
+      const targets = await sql`SELECT id FROM auth_user WHERE email = ${email}`;
       await sql.transaction([
         sql`INSERT INTO account_suspensions (email, suspended_by) VALUES (${email}, ${userId}) ON CONFLICT DO NOTHING`,
         sql`DELETE FROM auth_session WHERE "userId" IN (SELECT id FROM auth_user WHERE email = ${email})`,
       ]);
-      return respond(c, { ok: true });
+      let tokensRevoked = 0;
+      for (const target of targets) {
+        const rows = await sql`SELECT revoke_tokens_by_creator(${String(target.id)}) AS n`;
+        tokensRevoked += Number(rows[0]?.n ?? 0);
+      }
+      await audit(c, { userId, email: String(me[0]?.email ?? "") }, null, "site.suspend", email, { tokensRevoked });
+      return respond(c, { ok: true, tokensRevoked });
     } catch (error) {
       return fail(c, error);
     }
@@ -667,10 +793,11 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
 
   app.post("/api/site/restore", async (c) => {
     try {
-      await siteAdmin(c);
+      const userId = await siteAdmin(c);
       const email = normalEmail((await readBody(c)).email);
       if (!email) throw new HttpError(400, "enter a valid email address");
       await getSystemSql(c.env.DATABASE_URL!)`DELETE FROM account_suspensions WHERE email = ${email}`;
+      await audit(c, { userId, email: "" }, null, "site.restore", email);
       return respond(c, { ok: true });
     } catch (error) {
       return fail(c, error);

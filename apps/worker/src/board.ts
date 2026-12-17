@@ -245,8 +245,16 @@ export async function markBoardRead(sql: Sql, request: MarkReadRequest, auth?: A
 export async function findBoardTokenAgent(sql: Sql, tokenHash: string): Promise<string | null> {
   const rows = await sql`SELECT agent FROM agent_board_tokens
     WHERE token_hash = ${tokenHash} AND revoked_at IS NULL
+      AND (expires_at IS NULL OR expires_at > now())
     LIMIT 1`;
-  return text(rows[0]?.agent);
+  const agent = text(rows[0]?.agent);
+  if (agent) {
+    // PRJ-723: throttled last-used stamp (at most one write per token per hour).
+    await sql`UPDATE agent_board_tokens SET last_used_at = now()
+      WHERE token_hash = ${tokenHash}
+        AND (last_used_at IS NULL OR last_used_at < now() - interval '1 hour')`.catch(() => undefined);
+  }
+  return agent;
 }
 
 function mapPost(row: PostRow, viewer: string | null): BoardPostJson {

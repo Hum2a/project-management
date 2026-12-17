@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 247 endpoints · generated from the
+Version v1.0.0 · 250 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -441,7 +441,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (247 endpoints)
+## Full endpoint reference (250 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -462,7 +462,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 247, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 250, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -479,7 +479,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 247, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 250, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -946,7 +946,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (28)
+### Accounts (31)
 
 #### `GET /api/auth/methods`
 
@@ -1298,13 +1298,13 @@ Response (trimmed):
 
 #### `POST /api/account/tokens`
 
-Issue an agent board token for this account; shown once (owner/admin).
+Issue an agent board token for this account; shown once, optional expiry (owner/admin).
 
 - **Auth:** Signed-in browser session (the site, not bots)
-- **Body (JSON):** `agent` (string — Agent key)
+- **Body (JSON):** `agent` (string — Agent key); `expiresInDays` (integer — Optional 1-3650)
 
 ```bash
-curl -sS -X POST "https://projects.humza.website/api/account/tokens" -H "Content-Type: application/json" -d '{"agent":"<agent>"}'
+curl -sS -X POST "https://projects.humza.website/api/account/tokens" -H "Content-Type: application/json" -d '{"agent":"<agent>","expiresInDays":1}'
 ```
 
 Response (trimmed):
@@ -1322,6 +1322,55 @@ Revoke an agent board token (owner/admin).
 
 ```bash
 curl -sS -X DELETE "https://projects.humza.website/api/account/tokens/1"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/account/audit`
+
+Account administration audit log: invites, roles, suspensions, tokens (owner/admin).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+
+```bash
+curl -sS "https://projects.humza.website/api/account/audit"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/account/export`
+
+Export your profile and current-account data as JSON (RLS-scoped, capped per table).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+
+```bash
+curl -sS "https://projects.humza.website/api/account/export"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `DELETE /api/account`
+
+Delete your person, sessions and sole-owner accounts; confirm with your email.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Body (JSON):** `confirmEmail` (string — Your email address)
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/account" -H "Content-Type: application/json" -d '{"confirmEmail":"<confirmEmail>"}'
 ```
 
 Response (trimmed):

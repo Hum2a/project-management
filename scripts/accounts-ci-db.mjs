@@ -26,7 +26,9 @@ try {
     GRANT USAGE ON SCHEMA public TO pm_app;
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO pm_app;
     GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pm_app;
-    GRANT EXECUTE ON FUNCTION account_for_board_token(text) TO pm_app;`);
+    GRANT EXECUTE ON FUNCTION account_for_board_token(text) TO pm_app;
+    GRANT EXECUTE ON FUNCTION revoke_tokens_by_creator(text) TO pm_app;
+    GRANT EXECUTE ON FUNCTION touch_board_token(text) TO pm_app;`);
 } finally {
   await db.end();
 }
