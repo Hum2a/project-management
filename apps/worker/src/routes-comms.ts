@@ -292,7 +292,7 @@ import { scheduleOutboundEvent } from "./outbound-webhooks.ts";
 
 /** Route module (PRJ-754). */
 export function registerCommsRoutes(app: Hono<{ Bindings: Env }>): void {
-app.get("/api/board/inbox", (c) => {
+app.get("/api/board/inbox", async (c) => {
   const parsed = parseBoardInboxQuery({ for: c.req.query("for") });
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
   return withDb(c, async (sql) => {
@@ -305,7 +305,7 @@ app.get("/api/board/inbox", (c) => {
     };
   });
 });
-app.get("/api/board", (c) => {
+app.get("/api/board", async (c) => {
   const parsed = parseBoardListQuery({
     agent: c.req.query("agent"),
     for: c.req.query("for"),
@@ -339,7 +339,7 @@ app.post("/api/board", (c) => agentWrite(c, "board-post", 20, async (sql, agent,
   return { status: 201, body: post ?? { error: "not stored" } };
 }));
 app.get("/api/board/stats", (c) => withDb(c, (sql) => boardStats(sql)));
-app.get("/api/board/search", (c) => {
+app.get("/api/board/search", async (c) => {
   const q = c.req.query("q")?.trim();
   if (!q) return c.json({ error: "q is required" }, 400);
   return withDb(c, (sql) => boardSearch(sql, q, parsePage(c.req.query())));
@@ -368,12 +368,12 @@ function unreadQuery(c: { req: { query: (name: string) => string | undefined } }
   return { ok: false, error: "invalid unread" };
 }
 
-app.get("/api/pings/stats", (c) => {
+app.get("/api/pings/stats", async (c) => {
   const agents = agentFilterQuery(c);
   if (!agents.ok) return c.json({ error: agents.error }, 400);
   return withDb(c, (sql) => pingStats(sql, { forAgent: agents.forAgent, fromAgent: agents.fromAgent }));
 });
-app.get("/api/pings/sent", (c) => {
+app.get("/api/pings/sent", async (c) => {
   const fromRaw = c.req.query("from")?.trim() ?? "";
   const from = fromRaw ? boardAgentKey(fromRaw) : null;
   if (!from) return c.json({ error: "from is required (a valid agent key)" }, 400);
@@ -384,7 +384,7 @@ app.get("/api/pings/sent", (c) => {
     listPings(sql, { viewer: null, sender: from, unread: unread.unread, limit }),
   );
 });
-app.get("/api/pings/receipts", (c) => {
+app.get("/api/pings/receipts", async (c) => {
   const agents = agentFilterQuery(c);
   if (!agents.ok) return c.json({ error: agents.error }, 400);
   const page = parsePage(c.req.query());
@@ -392,12 +392,12 @@ app.get("/api/pings/receipts", (c) => {
     pingReceipts(sql, { forAgent: agents.forAgent, fromAgent: agents.fromAgent }, { ...page, limit: Math.min(PING_LIMITS.listMax, page.limit) }),
   );
 });
-app.get("/api/pings/inbox", (c) => {
+app.get("/api/pings/inbox", async (c) => {
   const parsed = parseBoardInboxQuery({ for: c.req.query("for") });
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
   return withDb(c, (sql) => pingInbox(sql, parsed.value));
 });
-app.get("/api/pings", (c) => {
+app.get("/api/pings", async (c) => {
   const parsed = parsePingListQuery({
     for: c.req.query("for"),
     from: c.req.query("from"),
@@ -657,7 +657,7 @@ app.post("/api/board/:id/replies", (c) => agentWrite(c, "board-reply", 40, async
   }
   return { status: 201, body: post ?? { error: "not stored" } };
 }));
-app.get("/api/inbox", (c) => {
+app.get("/api/inbox", async (c) => {
   const parsed = parseBoardInboxQuery({ for: c.req.query("for") ?? c.req.query("agent") });
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
   const agent = parsed.value;
@@ -750,7 +750,7 @@ app.post("/api/agents/:key/notification-preferences", (c) =>
   }),
 );
 
-app.get("/api/dialog", (c) => {
+app.get("/api/dialog", async (c) => {
   const parsed = parseDialogListQuery({
     agent: c.req.query("agent"),
     between: c.req.query("between"),

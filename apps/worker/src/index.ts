@@ -474,7 +474,7 @@ const filterOf = (c: { req: { query: (name: string) => string | undefined } }) =
   readFilter({ source: c.req.query("source"), scope: c.req.query("scope") });
 
 app.get("/api/overview", (c) => withDbStamped(c, (sql) => overview(sql, readScope(c), filterOf(c))));
-app.get("/api/desk", (c) => {
+app.get("/api/desk", async (c) => {
   const agent = boardAgentKey(c.req.query("agent") ?? "humza");
   if (!agent) return c.json({ error: "unknown agent" }, 404);
   // Same inbox filters as the Needs-<agent> page: channel, project, unread, maxAgeDays.
@@ -498,7 +498,7 @@ app.get("/api/history", async (c) => {
     return serverError(c, error);
   }
 });
-app.get("/api/agents", (c) => {
+app.get("/api/agents", async (c) => {
   const productRaw = c.req.query("product");
   const product = productRaw ? normalizeAgentProduct(productRaw) : null;
   if (productRaw && !product) {
@@ -509,7 +509,7 @@ app.get("/api/agents", (c) => {
 });
 app.get("/api/agents/:key", (c) => withDb(c, (sql) => agentProfile(sql, c.req.param("key"), readScope(c), filterOf(c))));
 app.get("/api/agents/:key/stats", (c) => withAgent(c, (sql, agent) => agentStats(sql, agent)));
-app.get("/api/agents/:key/inbox", (c) => {
+app.get("/api/agents/:key/inbox", async (c) => {
   const agent = agentKeyOf(c);
   if (!agent) return c.json({ error: "unknown agent" }, 404);
   const limitRaw = Number(c.req.query("limit"));
@@ -518,7 +518,7 @@ app.get("/api/agents/:key/inbox", (c) => {
     view: c.req.query("view") ?? null,
   }));
 });
-app.get("/api/agents/:key/work", (c) => {
+app.get("/api/agents/:key/work", async (c) => {
   const agent = agentKeyOf(c);
   if (!agent) return c.json({ error: "unknown agent" }, 404);
   const parsed = parseWorkQuery({ limit: c.req.query("limit"), include: c.req.query("include") });
@@ -526,7 +526,7 @@ app.get("/api/agents/:key/work", (c) => {
   return withDb(c, (sql) => agentWork(sql, agent, parsed.value));
 });
 app.get("/api/agents/:key/unread", (c) => withAgent(c, (sql, agent) => agentUnread(sql, agent)));
-app.get("/api/agents/:key/tickets", (c) => {
+app.get("/api/agents/:key/tickets", async (c) => {
   const agent = agentKeyOf(c);
   if (!agent) return c.json({ error: "unknown agent" }, 404);
   const parsed = parseTicketListQuery({ ...c.req.query(), agent });
@@ -589,7 +589,7 @@ app.get("/api/agents/:key/blockers", (c) =>
 app.get("/api/agents/:key/activity", (c) =>
   withAgent(c, (sql, agent) => agentActivity(sql, agent, parsePage(c.req.query()))),
 );
-app.get("/api/agents/:key/changes", (c) => {
+app.get("/api/agents/:key/changes", async (c) => {
   const agent = agentKeyOf(c);
   if (!agent) return c.json({ error: "unknown agent" }, 404);
   const parsed = parseChangesQuery({
@@ -705,7 +705,7 @@ app.get("/api/achievements", (c) =>
     return { achievements, unlocked: achievements.filter((item) => item.unlockedAt).length };
   }),
 );
-app.get("/api/blockers", (c) => {
+app.get("/api/blockers", async (c) => {
   const parsed = parseBlockerFilters({ agent: c.req.query("agent"), project: c.req.query("project") });
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   return withDbStamped(c, async (sql) => {
@@ -739,7 +739,7 @@ const fieldsetOf = (
   spec: Parameters<typeof parseFieldset>[1],
 ) => parseFieldset({ fields: c.req.query("fields"), view: c.req.query("view") }, spec);
 
-app.get("/api/tickets", (c) => {
+app.get("/api/tickets", async (c) => {
   const parsed = ticketListQueryOf(c);
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
   const fieldset = fieldsetOf(c, TICKET_FIELDSET);
@@ -798,7 +798,7 @@ app.get("/api/tickets/:key", async (c) => {
   }
 });
 // The "Copy agent prompt" text from the ticket page, built server-side.
-app.get("/api/tickets/:key/prompt", (c) => {
+app.get("/api/tickets/:key/prompt", async (c) => {
   const number = parseTicketKey(c.req.param("key"));
   if (number == null) return c.json({ error: "not found" }, 404);
   const key = `PRJ-${number}`;
@@ -819,7 +819,7 @@ app.get("/api/tickets/:key/prompt", (c) => {
     return { key, prompt };
   });
 });
-app.get("/api/tickets/:key/context", (c) => {
+app.get("/api/tickets/:key/context", async (c) => {
   const number = parseTicketKey(c.req.param("key"));
   if (number == null) return c.json({ error: "not found" }, 404);
   const parsed = parseContextQuery({ comments: c.req.query("comments"), activity: c.req.query("activity") });
@@ -1248,7 +1248,7 @@ app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, readScope(c), filterOf(
 app.get("/api/activity", (c) =>
   withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40), readScope(c), filterOf(c))),
 );
-app.get("/api/changes", (c) => {
+app.get("/api/changes", async (c) => {
   const parsed = parseChangesQuery({
     since: c.req.query("since"), types: c.req.query("types"), agent: c.req.query("agent"),
     project: c.req.query("project"), limit: c.req.query("limit"),
@@ -1274,7 +1274,7 @@ app.get("/api/source-record", async (c) => {
   response.headers.set("cache-control", "private, no-store");
   return response;
 });
-app.get("/api/issues", (c) => {
+app.get("/api/issues", async (c) => {
   const fieldset = fieldsetOf(c, ISSUE_FIELDSET);
   if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
   const updated = parseUpdatedRange({
@@ -1320,17 +1320,17 @@ app.get("/api/issues.csv", async (c) => {
     return serverError(c, error);
   }
 });
-app.get("/api/pulls", (c) => {
+app.get("/api/pulls", async (c) => {
   const fieldset = fieldsetOf(c, PULL_FIELDSET);
   if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
   return withDb(c, (sql) => pullDashboard(sql, c.req.query(), fieldset.value));
 });
-app.get("/api/ci", (c) => {
+app.get("/api/ci", async (c) => {
   const fieldset = fieldsetOf(c, CI_FIELDSET);
   if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
   return withDb(c, (sql) => ciReport(sql, c.req.query(), fieldset.value));
 });
-app.get("/api/pending", (c) => {
+app.get("/api/pending", async (c) => {
   const fieldset = fieldsetOf(c, PENDING_FIELDSET);
   if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
   return withDb(c, (sql) => pendingIssues(sql, c.req.query(), fieldset.value));
@@ -1476,7 +1476,7 @@ async function applySignedLinearWebhook(c: Context<{ Bindings: Env }>, spec: Lin
 
 app.post("/api/linear/webhook", (c) => applySignedLinearWebhook(c, PRIMARY_LINEAR_WORKSPACE));
 
-app.post("/api/linear/webhook/:slug", (c) => {
+app.post("/api/linear/webhook/:slug", async (c) => {
   const spec = linearWorkspaceBySlug(c.req.param("slug"), c.env.LINEAR_WORKSPACES);
   if (!spec?.slug) return c.json({ error: "not found" }, 404);
   return applySignedLinearWebhook(c, spec);
@@ -1612,7 +1612,7 @@ app.get("/api/stats/sources", (c) => withDb(c, (sql) => statsSources(sql)));
 app.get("/api/stats/throughput", (c) =>
   withDb(c, (sql) => throughput(sql, parseDays(c.req.query("days"), 84), boardAgentKey(c.req.query("agent")))),
 );
-app.get("/api/search/all", (c) => {
+app.get("/api/search/all", async (c) => {
   const q = c.req.query("q")?.trim();
   if (!q) return c.json({ error: "q is required" }, 400);
   return withDb(c, (sql) => searchAll(sql, q, Math.min(50, parsePage(c.req.query()).limit)));
