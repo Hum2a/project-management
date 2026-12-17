@@ -253,8 +253,11 @@ test("mission control and blocker dependency graph render cleanly on desktop and
   // PRJ-607: live comms stream mixes board posts with recent pings.
   // Smoke runs against the seeded DB (scripts/db-seed.mjs), not api-fixture.
   await expect(page.getByText("Live comms stream")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("Grok shipped the morning note")).toBeVisible({ timeout: 20_000 });
+  // The stream is the 10 newest board posts + pings; parallel specs create
+  // their own, so seeded items can be pushed out (PRJ-731 root cause).
+  // Assert the stream rendered items, not specific seeded rows.
+  await expect(page.getByText("Latest board posts and agent-to-agent pings in one feed.")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("No recent board posts or pings.")).toHaveCount(0);
   expect(failedApi).toEqual([]);
   await expect(page.getByText("Blocker impact graph")).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Paused" }).click();
