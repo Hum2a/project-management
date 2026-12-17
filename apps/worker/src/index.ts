@@ -224,7 +224,7 @@ import {
   reorderCategories,
   setCategoryProjects,
 } from "./categories.ts";
-import { executeSync, resetSource, runScheduled } from "./sync.ts";
+import { executeSync, resetSource, runConnectionSyncs, runScheduled } from "./sync.ts";
 import { linearCapacityResponse } from "./linear-capacity.ts";
 import {
   archiveDoneLinear,
@@ -1700,7 +1700,7 @@ export default {
     // Scheduled work (provider sync, digests, archive) belongs to the owner account.
     // Skipped while the database role could mix other accounts into the owner's digests.
     ctx.waitUntil(
-      ownerModeIsSafe(env).then((safe) => (safe ? withAccount(OWNER_ACCOUNT, () => runScheduled(controller, env)) : undefined)),
+      ownerModeIsSafe(env).then(async (safe) => { if (!safe) return; await withAccount(OWNER_ACCOUNT, () => runScheduled(controller, env)); await runConnectionSyncs(env); }),
     );
   },
 };

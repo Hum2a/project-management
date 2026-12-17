@@ -27,7 +27,7 @@ export function TrendChart({
         columns={["Period", ...keys.map((key) => String(config[key]?.label ?? key))]}
         rows={data.map((row) => [String(row.label ?? ""), ...keys.map((key) => Number(row[key] ?? 0))])}
       />
-      <AreaChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} aria-hidden>
+      <AreaChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} accessibilityLayer={false} aria-hidden>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={24} />
         <YAxis width={28} tickLine={false} axisLine={false} allowDecimals={false} />
@@ -72,7 +72,7 @@ export function BucketChart({
         columns={["Label", "Count"]}
         rows={data.map((row) => [row.label, row.count])}
       />
-      <BarChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} aria-hidden>
+      <BarChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} accessibilityLayer={false} aria-hidden>
         <CartesianGrid vertical={false} />
         <XAxis
           dataKey="label"

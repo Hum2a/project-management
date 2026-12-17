@@ -192,3 +192,15 @@ domain reputation and authentication. Keep the mail path healthy:
   database, suspension, sign out everywhere, and the 503 when the role could
   bypass isolation.
 - All earlier API tests run with sign-in off and are unchanged.
+
+## Per-account Linear/GitHub connections (PRJ-770)
+
+Owner/admin can save their account's own Linear API key and/or GitHub token
+in Account settings (or `POST /api/account/connections`). Credentials are
+AES-GCM encrypted at rest under a key derived from `AUTH_SECRET`, are
+write-only (no endpoint returns them, export/archive exclude the table), and
+are decrypted only inside scheduled sync, which iterates accounts with
+connections and syncs each under its own RLS scope with its own credential.
+The owner account keeps using the deployment's env secrets. GitHub
+connections may carry a `sources` list (owners/repos); without one, the
+pending-issues source is used. Last sync time/error show in settings.

@@ -332,6 +332,18 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     expect(JSON.stringify(exported.body)).not.toContain("test-admin");
     expect((await friend.json("/api/account", { method: "DELETE", body: { confirmEmail: STRANGER } })).status).toBe(400);
 
+    // Per-account connections (PRJ-770): write-only, encrypted, invisible to others.
+    const saved = await friend.json("/api/account/connections", {
+      method: "POST", body: { provider: "linear", secret: "lin_api_friend_secret_123" },
+    });
+    expect(saved.status).toBe(200);
+    const connections = await friend.json<{ connections: { provider: string }[] }>("/api/account/connections");
+    expect(connections.body.connections.map((c) => c.provider)).toContain("linear");
+    expect(JSON.stringify(connections.body)).not.toContain("lin_api_friend_secret_123");
+    expect((await collaborator.json("/api/account/connections")).status).toBe(403);
+    const exportedAgain = await friend.json("/api/account/export");
+    expect(JSON.stringify(exportedAgain.body)).not.toContain("lin_api_friend_secret_123");
+
     // A removed member's tokens die with the removal.
     expect((await friend.json("/api/account/invitations", { method: "POST", body: { email: STRANGER, role: "admin" } })).status).toBe(201);
     const stranger = new Browser();
