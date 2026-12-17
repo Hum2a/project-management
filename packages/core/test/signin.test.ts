@@ -37,5 +37,7 @@ describe("sign-in helpers", () => {
     expect(signInMethods({ GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "short" }).google).toBe(false);
     expect(signInMethods({ GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "a-long-enough-secret" }).google).toBe(true);
     expect(signInMethods({ LINK_MAIL: { link: async () => undefined } }).link).toBe(true);
+    expect(signInMethods({ RESEND_API_KEY: "re_x", SIGNIN_MAIL_FROM: "signin@example.com" }).link).toBe(true);
+    expect(signInMethods({ RESEND_API_KEY: "re_x" }).link).toBe(false);
   });
 });

@@ -3,8 +3,8 @@ name: deploy
 # Production deploy for projects.humza.website. Runs on every push to main.
 # Worker secrets (DATABASE_URL, LINEAR_API_KEY, LINEAR_WEBHOOK_SECRET,
 # LINEAR_API_KEY_LIFESMART, LINEAR_WEBHOOK_SECRET_LIFESMART, ADMIN_TOKEN,
-# GITHUB_TOKEN, RESEND_API_KEY, DIGEST_*) live on the Worker and are kept by a
-# plain `wrangler deploy`. The LifeSmart secrets are optional. They are not
+# GITHUB_TOKEN, RESEND_API_KEY, DIGEST_*, AUTH_SECRET, OWNER_EMAIL) live on the
+# Worker and are kept by a plain `wrangler deploy`. The LifeSmart secrets are optional. They are not
 # GitHub Actions secrets; this workflow does not read them.
 # Do not pass --secrets-file here, and do not commit secrets or addresses.
 
@@ -48,8 +48,8 @@ jobs:
       - name: Smoke test the live site
         run: |
           for i in 1 2 3 4 5 6; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' https://projects.humza.website/api/sync || true)
-            echo "attempt $i: GET /api/sync -> $code"
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://projects.humza.website/api/health || true)
+            echo "attempt $i: GET /api/health -> $code"
             [ "$code" = "200" ] && exit 0
             sleep 10
           done

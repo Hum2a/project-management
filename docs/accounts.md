@@ -84,22 +84,15 @@ touched by the workflow.
    - Optional Google: create an OAuth client (Web application) with redirect
      URI `https://projects.humza.website/api/auth/callback/google`, then set
      `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-6. **Site origin:** add `"SITE_ORIGIN": "https://projects.humza.website"` to
-   `vars` in `apps/worker/wrangler.jsonc`.
-7. **Sign-in mail.** Deploy the mail Worker once:
-   `npx wrangler deploy -c apps/worker/wrangler.link-mail.jsonc`. It sends only
-   two fixed templates (a sign-in link to `/login`, an invitation notice) from
-   `signin@projects-signin.humza.website`. Then bind it in
-   `apps/worker/wrangler.jsonc`:
-   ```jsonc
-   "services": [{ "binding": "LINK_MAIL", "service": "projects-link-mail" }]
-   ```
-   Cost note: on Workers Free, Email Sending only delivers to addresses
-   verified in the Cloudflare account. Mailing any invited friend needs
-   Workers Paid (3,000 emails a month included, then $0.35 per 1,000). That is
-   the owner's decision. Google sign-in needs no mail at all.
-8. **Deploy** the main Worker: commit steps 6 and 7 and push to `main` (the
-   workflow deploys), or run `npm run deploy` by hand. Sign-in is still off.
+6. **Site origin:** `"SITE_ORIGIN": "https://projects.humza.website"` is in
+   `vars` in `apps/worker/wrangler.jsonc` (done).
+7. **Sign-in mail (Resend).** The Worker sends only two fixed templates (a
+   sign-in link to `/login`, an invitation notice) through Resend with its
+   existing `RESEND_API_KEY` secret, from `SIGNIN_MAIL_FROM`
+   (`signin@humza.website`, a var; the domain is verified in Resend). Without
+   the key or the var, magic links fail closed (no mail is sent). Google
+   sign-in needs no mail at all.
+8. **Deploy:** any push to `main` deploys. Sign-in is still off.
 9. **Switch it on last:** add `"ACCOUNTS_ENABLED": "true"` to `vars` and push
    to `main`.
    Sign in at `/login` with `OWNER_EMAIL`. You land in the original account
@@ -152,31 +145,32 @@ Once signed in, the account menu links to the traditional account pages under
 ## Sign-in mail design and deliverability
 
 The sign-in link and invitation templates in
-`apps/worker/src/link-mail/message.ts` are transactional, self-contained HTML
+`apps/worker/src/accounts/mail.ts` are transactional, self-contained HTML
 with a full plain-text part. They use the website's violet/neutral visual
 language in a compact card with one action, inline styles for older clients,
 table layout for Outlook, a preheader, and responsive + dark-mode media
 queries. There are no remote images, web fonts, tracking pixels, extra links,
 URL shorteners or attachments, which keeps the message light and reduces
 content-based spam signals. Both templates send `Content-Language: en` and
-`X-Auto-Response-Suppress: All`; they are not marked as bulk mail.
+`X-Auto-Response-Suppress: All`, and the Resend request forwards those headers;
+they are not marked as bulk mail.
 
 No template can guarantee the main inbox, because placement also depends on
 domain reputation and authentication. Keep the mail path healthy:
 
-1. Use the dedicated sending subdomain already configured for Cloudflare
-   Email Sending (`projects-signin.humza.website`), and keep its SPF, DKIM and
-   DMARC records intact. A DMARC record (`p=none` while monitoring, moving to
-   `p=quarantine` once clean) helps receiving providers trust the From domain.
-2. Keep `FROM` on that onboarded domain and keep the display name consistent
-   (`Projects`). Never switch sign-in mail to a personal or shared marketing
-   sender.
+1. Keep `SIGNIN_MAIL_FROM` on the domain verified in Resend
+   (`humza.website`), and keep its SPF, DKIM and DMARC records intact. A DMARC
+   record (`p=none` while monitoring, moving to `p=quarantine` once clean) helps
+   receiving providers trust the From domain.
+2. Keep the From address on that verified domain and keep the display name
+   consistent (`Projects`). Never switch sign-in mail to a personal or shared
+   marketing sender.
 3. Only mail invited or existing addresses. The invite-only gate, per-address
    rate limits and one-time links in `/api/auth/link` already prevent the most
    common complaint sources; keep it that way.
 4. Test with a fresh sign-in email at a Gmail/Outlook address before a launch
-   or after changing the template, and watch bounces/complaints in Cloudflare.
-   A short, plain-text fallback and consistent From identity age well as the
+   or after changing the template, and watch bounces/complaints in Resend. A
+   short, plain-text fallback and consistent From identity age well as the
    domain builds reputation.
 
 ## Still blocked or out of scope

@@ -299,6 +299,21 @@ export function createClient(options: ClientOptions = {}) {
       updateNotificationPreferences: (key: string, body: SchemaMap["NotificationPreferencesUpdate"], opts?: RequestOptions) => call("agents.updateNotificationPreferences", { path: [key], body, options: opts }),
     },
 
+    categories: {
+      list: (query?: QueryOf<"categories.list">, opts?: RequestOptions) => call("categories.list", { query, options: opts }),
+      create: (body: SchemaMap["CategoryCreate"], opts?: RequestOptions) => call("categories.create", { body, options: opts }),
+      get: (id: string, opts?: RequestOptions) => call("categories.get", { path: [id], options: opts }),
+      update: (id: string, body: SchemaMap["CategoryPatch"], opts?: RequestOptions) => call("categories.update", { path: [id], body, options: opts }),
+      delete: (id: string, query?: QueryOf<"categories.delete">, opts?: RequestOptions) => call("categories.delete", { path: [id], query, options: opts }),
+      reorder: (body: SchemaMap["CategoryReorder"], opts?: RequestOptions) => call("categories.reorder", { body, options: opts }),
+      projects: (id: string, body: SchemaMap["CategoryProjectsUpdate"], opts?: RequestOptions) => call("categories.projects", { path: [id], body, options: opts }),
+      bulk: (body: SchemaMap["CategoryBulk"], opts?: RequestOptions) => call("categories.bulk", { body, options: opts }),
+      permissions: {
+        get: (id: string, query?: QueryOf<"categories.permissions.get">, opts?: RequestOptions) => call("categories.permissions.get", { path: [id], query, options: opts }),
+        set: (id: string, body: SchemaMap["CategoryPermissionsUpdate"], query?: QueryOf<"categories.permissions.set">, opts?: RequestOptions) => call("categories.permissions.set", { path: [id], body, query, options: opts }),
+      },
+      audit: (query?: QueryOf<"categories.audit">, opts?: RequestOptions) => call("categories.audit", { query, options: opts }),
+    },
     projects: {
       list: (query?: QueryOf<"projects.list">, opts?: RequestOptions) => call("projects.list", { query, options: opts }),
       get: (id: string, opts?: RequestOptions) => call("projects.get", { path: [id], options: opts }),

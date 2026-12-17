@@ -59,7 +59,7 @@ export function parseMagicFragment(hash: string): { token: string; next: string 
 }
 
 export interface SignInMethods {
-  /** Passwordless email link (LINK_MAIL service binding). */
+  /** Passwordless email link (RESEND_API_KEY + SIGNIN_MAIL_FROM, or a LINK_MAIL test stub). */
   link: boolean;
   /** Continue with Google (GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET). */
   google: boolean;
@@ -67,11 +67,13 @@ export interface SignInMethods {
 
 export function signInMethods(env: {
   LINK_MAIL?: { link?: unknown } | undefined;
+  RESEND_API_KEY?: string | undefined;
+  SIGNIN_MAIL_FROM?: string | undefined;
   GOOGLE_CLIENT_ID?: string | undefined;
   GOOGLE_CLIENT_SECRET?: string | undefined;
 }): SignInMethods {
   return {
-    link: typeof env.LINK_MAIL?.link === "function",
+    link: typeof env.LINK_MAIL?.link === "function" || Boolean(env.RESEND_API_KEY?.trim() && env.SIGNIN_MAIL_FROM?.trim()),
     google: Boolean(env.GOOGLE_CLIENT_ID?.trim() && (env.GOOGLE_CLIENT_SECRET?.trim().length ?? 0) >= 16),
   };
 }
@@ -107,4 +109,26 @@ export interface MeResponse {
   accounts: AccountSummary[];
   /** True when this person may invite friends to the site (owner of the original account). */
   siteAdmin: boolean;
+}
+
+/** API paths anyone may call, signed in or not, while sign-in is on. Every other `/api` path needs a token or a session. */
+export const OPEN_API_PATHS: ReadonlySet<string> = new Set([
+  "/api",
+  "/api/health",
+  "/api/version",
+  "/api/docs",
+  "/api/openapi.json",
+  "/api/agent-guide",
+  "/api/agent-keys",
+  "/api/whoami",
+  "/api/auth/methods",
+  "/api/auth/me",
+]);
+
+/** The sign-in flow itself, which has to work before anyone is signed in. */
+export const SIGN_IN_API_PATH = /^\/api\/auth\/(link|magic|google|callback\/google|logout|logout-all)$/;
+
+/** True when a request to this path needs no token or session (pages and docs outside `/api`, the open list, sign-in). */
+export function isOpenPath(path: string): boolean {
+  return !path.startsWith("/api") || OPEN_API_PATHS.has(path) || SIGN_IN_API_PATH.test(path);
 }

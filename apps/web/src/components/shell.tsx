@@ -1,6 +1,6 @@
 import { AgentSelectItems } from "@/components/agent-options";
 import { ShinyText } from "@/components/react-bits";
-import { Search, Sun, ChevronRight, CircleQuestionMark as CircleHelp, Clock, KeyRound, RefreshCw, RotateCcw, Kanban } from "@/components/animate-ui";
+import { Search, Sun, ChevronRight, CircleQuestionMark as CircleHelp, Clock, KeyRound, Layers, RefreshCw, RotateCcw, Kanban } from "@/components/animate-ui";
 import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
 import { APP_VERSION } from "@pm/core";
@@ -177,7 +177,14 @@ function DesktopShell() {
                 </SidebarGroupLabel>
                 <SidebarGroupContent>
                   <SidebarMenu>
-                    {group.items.map((item) => (
+                    {/* PRJ-708: Categories sits under Projects. Injected here
+                        rather than nav-config so the organiser ships as one
+                        self-contained change; fold into NAV_GROUPS later. */}
+                    {group.items.flatMap((item) =>
+                      item.to === "/projects"
+                        ? [item, { to: "/categories", label: "Categories", icon: Layers, end: false, scoped: false }]
+                        : [item],
+                    ).map((item) => (
                       <SidebarMenuItem key={item.to}>
                         <SidebarMenuButton asChild tooltip={item.label}>
                           <NavLink to={item.scoped ? withScope(item.to, params) : item.to} end={item.end}>

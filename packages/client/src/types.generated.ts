@@ -2133,6 +2133,203 @@ export type AskRequest = {
   question: string;
 };
 
+/** Permission level. Writes need manage; view/edit are organiser visibility/advisory levels the UI honours. */
+export type CategoryLevel = "none" | "view" | "edit" | "manage";
+
+export type CategoryRules = {
+  /** Projects that always belong (rule match) */
+  includeProjectIds: string[];
+  /** Projects that never belong; exclude always wins */
+  excludeProjectIds: string[];
+  /** Match when one of these agents works on the project */
+  includeAgents: string[];
+  /** Match when an agent of one of these products works on the project */
+  includeProducts: string[];
+  /** Match on the project's ticket categories */
+  ticketCategories: string[];
+  autoAssign: {
+    /** Match when the project name contains any of these (case-insensitive) */
+    nameContains: string[];
+    agentKeys: string[];
+    products: string[];
+  };
+  /** A project may sit in several categories at once */
+  allowMultiple: boolean;
+  /** Rule matches need approval before they are applied */
+  requireApproval: boolean;
+};
+
+export type CategoryPermissions = {
+  defaultLevel: CategoryLevel;
+  /** Fall back to the parent folder when no agent/product entry matches */
+  inherit: boolean;
+  /** Per-agent-key overrides; missing key = inherit/default. */
+  agents: Record<string, CategoryLevel>;
+  /** Per-product overrides (PRJ-707 identity): Grokbot covers Mudkip, persona-bot, masterb8er, bgr8m8, adens-bot, slopbot. */
+  products: Record<string, CategoryLevel>;
+  /** Level for a signed-in human with no agent key */
+  humans: {
+    level: CategoryLevel;
+  };
+};
+
+export type Category = {
+  /** cat-<slug> for created folders */
+  id: string;
+  name: string;
+  /** Unique, lowercase-hyphen */
+  slug: string;
+  description: string | null;
+  /** Hex colour like #7c3aed */
+  colour: string | null;
+  icon: string | null;
+  /** Null = top-level folder */
+  parentId: string | null;
+  /** Display order */
+  sortOrder: number;
+  rules: CategoryRules;
+  permissions: CategoryPermissions;
+  archived: boolean;
+  /** Projects filed directly in this folder */
+  projectIds: string[];
+  projectCount: number;
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  createdBy: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+export type CategoryList = {
+  categories: Category[];
+  /** Unarchived projects in no unarchived category */
+  uncategorisedProjectIds: string[];
+  total: number;
+};
+
+export type CategoryAuditEntry = {
+  id: string;
+  categoryId: string | null;
+  /** create | update | archive | restore | purge | reorder | projects | permissions | set-colour | set-parent */
+  action: string;
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  actor: string | null;
+  /** Action-specific detail, e.g. { fields: [...] } or { mode, projectIds }. */
+  detail: Record<string, unknown>;
+  createdAt: string | null;
+};
+
+export type CategoryDetail = {
+  category: Category;
+  /** The category's projectIds */
+  projects: string[];
+  /** Latest 20 entries for this category */
+  audit: CategoryAuditEntry[];
+};
+
+/** Create/patch response wrapper */
+export type CategoryOne = {
+  category: Category;
+};
+
+export type CategoryDeleted = {
+  ok: boolean;
+  id: string;
+  /** Soft delete: folder archived, restorable */
+  archived?: boolean;
+  /** Hard purge (?hard=1, maintainers only) */
+  purged?: boolean;
+  category?: Category;
+};
+
+export type CategoryBulkResult = {
+  /** The folders after the action */
+  categories: Category[];
+  total: number;
+};
+
+export type CategoryProjectsResult = {
+  category: Category;
+  /** Project ids filed after the change */
+  projects: string[];
+};
+
+export type CategoryPermissionsResult = {
+  categoryId: string;
+  /** Canonical agent key such as `muse`, `grok`, `dot` (see GET /api/agent-keys). */
+  agent: string | null;
+  /** The agent's product, when it has one */
+  product: string | null;
+  level: CategoryLevel;
+  /** Where the effective level came from */
+  source: "admin" | "agent" | "product" | "human" | "inherited" | "default";
+  permissions: CategoryPermissions;
+};
+
+export type CategoryAudit = {
+  /** Newest first */
+  audit: CategoryAuditEntry[];
+  /** Entries returned (limit-capped) */
+  total: number;
+};
+
+export type CategoryCreate = {
+  /** Required, 1-80 chars */
+  name: string;
+  /** Unique lowercase-hyphen; derived from name when omitted */
+  slug?: string;
+  description?: string | null;
+  /** Hex like #7c3aed */
+  colour?: string | null;
+  icon?: string | null;
+  parentId?: string | null;
+  sortOrder?: number;
+  archived?: boolean;
+  rules?: CategoryRules;
+  permissions?: CategoryPermissions;
+  /** Project ids to file (unknown id is 400) */
+  projectIds?: string[];
+};
+
+export type CategoryPatch = {
+  name?: string;
+  slug?: string;
+  description?: string | null;
+  colour?: string | null;
+  icon?: string | null;
+  /** Null unparents; a cycle is 400 */
+  parentId?: string | null;
+  sortOrder?: number;
+  archived?: boolean;
+  rules?: CategoryRules;
+  permissions?: CategoryPermissions;
+  /** Replaces the filed set */
+  projectIds?: string[];
+};
+
+export type CategoryReorder = {
+  /** Category ids in display order, max 500, unique */
+  ids: string[];
+};
+
+export type CategoryProjectsUpdate = {
+  /** Project ids, max 500 */
+  projectIds: string[];
+  /** Default add */
+  mode?: "add" | "replace" | "remove";
+};
+
+export type CategoryBulk = {
+  action: "archive" | "restore" | "set-colour" | "set-parent";
+  /** Category ids, max 200 */
+  ids: string[];
+  /** For set-colour */
+  colour?: string | null;
+  /** For set-parent; null unparents */
+  parentId?: string | null;
+};
+
+export type CategoryPermissionsUpdate = CategoryPermissions;
+
 /** Schema name (as used in the OpenAPI document and the operation table) to its type. */
 export interface SchemaMap {
   SourceRead: SourceRead;
@@ -2278,4 +2475,23 @@ export interface SchemaMap {
   PingMarkRead: PingMarkRead;
   DialogCreate: DialogCreate;
   AskRequest: AskRequest;
+  CategoryLevel: CategoryLevel;
+  CategoryRules: CategoryRules;
+  CategoryPermissions: CategoryPermissions;
+  Category: Category;
+  CategoryList: CategoryList;
+  CategoryAuditEntry: CategoryAuditEntry;
+  CategoryDetail: CategoryDetail;
+  CategoryOne: CategoryOne;
+  CategoryDeleted: CategoryDeleted;
+  CategoryBulkResult: CategoryBulkResult;
+  CategoryProjectsResult: CategoryProjectsResult;
+  CategoryPermissionsResult: CategoryPermissionsResult;
+  CategoryAudit: CategoryAudit;
+  CategoryCreate: CategoryCreate;
+  CategoryPatch: CategoryPatch;
+  CategoryReorder: CategoryReorder;
+  CategoryProjectsUpdate: CategoryProjectsUpdate;
+  CategoryBulk: CategoryBulk;
+  CategoryPermissionsUpdate: CategoryPermissionsUpdate;
 }

@@ -30,7 +30,7 @@ import {
 } from "@/lib/api-explorer";
 
 const AUTH_OPTIONS: { value: AuthMode; label: string; hint: string }[] = [
-  { value: "none", label: "No credentials", hint: "Public reads only." },
+  { value: "none", label: "Your sign-in", hint: "Reads use this browser's sign-in. Writes need a token." },
   { value: "agent", label: "Agent (board or GitHub token)", hint: "Authorization: Bearer plus optional X-Agent." },
   { value: "admin", label: "Admin token", hint: "Authorization: Bearer for admin routes." },
 ];
@@ -151,7 +151,7 @@ export function ExplorerCredentialsPanel({
 
 interface ExplorerItem extends ExplorerEndpoint {
   id: string;
-  auth: "public" | "agent" | "admin";
+  auth: "public" | "read" | "agent" | "admin";
 }
 
 export function EndpointExplorer({
@@ -196,7 +196,8 @@ export function EndpointExplorer({
   );
   const curl = useMemo(() => buildCurlCommand(baseUrl, plan), [baseUrl, plan]);
   const sent = describeSentHeaders(plan);
-  const needsAuth = item.auth !== "public";
+  // Reads work with this browser's sign-in; everything else needs a pasted token.
+  const needsAuth = item.auth !== "public" && !(item.auth === "read" && credentials.mode === "none" && item.method === "GET");
   const hasCredential =
     credentials.mode === "agent" ? credentials.agentToken.trim() !== "" : credentials.mode === "admin" ? credentials.adminToken.trim() !== "" : false;
   const queryParams = item.params.filter((param) => param.in === "query");
@@ -325,7 +326,9 @@ export function EndpointExplorer({
         {needsAuth && !hasCredential ? (
           <p className="flex items-center gap-1 text-[var(--status-warning)]">
             <ShieldAlert className="size-3.5 shrink-0" aria-hidden="true" />
-            This endpoint needs {item.auth === "admin" ? "an admin" : "agent"} credentials; set them in the credentials panel or expect 401/403.
+            {item.auth === "read"
+              ? "This call needs a token unless it is a GET using your sign-in; set one in the credentials panel or expect 401."
+              : `This endpoint needs ${item.auth === "admin" ? "an admin" : "agent"} credentials; set them in the credentials panel or expect 401/403.`}
           </p>
         ) : null}
         {missing.length > 0 ? <p className="text-destructive">Fill in: {missing.join(", ")}</p> : null}

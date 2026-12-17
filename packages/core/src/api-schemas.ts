@@ -1261,6 +1261,111 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     required: ["to", "message"],
   },
   AskRequest: obj({ question: str() }),
+
+  // ---- categories (project organiser folders, PRJ-708; docs/categories.md)
+  CategoryLevel: en(["none", "view", "edit", "manage"], "Permission level. Writes need manage; view/edit are organiser visibility/advisory levels the UI honours."),
+  CategoryRules: obj({
+    includeProjectIds: arr(str(), "Projects that always belong (rule match)"),
+    excludeProjectIds: arr(str(), "Projects that never belong; exclude always wins"),
+    includeAgents: arr(str(AGENT), "Match when one of these agents works on the project"),
+    includeProducts: arr(str(), "Match when an agent of one of these products works on the project"),
+    ticketCategories: arr(str(), "Match on the project's ticket categories"),
+    autoAssign: obj({
+      nameContains: arr(str(), "Match when the project name contains any of these (case-insensitive)"),
+      agentKeys: arr(str(AGENT)),
+      products: arr(str()),
+    }),
+    allowMultiple: bool("A project may sit in several categories at once"),
+    requireApproval: bool("Rule matches need approval before they are applied"),
+  }),
+  CategoryPermissions: obj({
+    defaultLevel: ref("CategoryLevel"),
+    inherit: bool("Fall back to the parent folder when no agent/product entry matches"),
+    agents: { type: "object", additionalProperties: ref("CategoryLevel"), description: "Per-agent-key overrides; missing key = inherit/default." },
+    products: { type: "object", additionalProperties: ref("CategoryLevel"), description: "Per-product overrides (PRJ-707 identity): Grokbot covers Mudkip, persona-bot, masterb8er, bgr8m8, adens-bot, slopbot." },
+    humans: obj({ level: ref("CategoryLevel") }, [], "Level for a signed-in human with no agent key"),
+  }),
+  Category: obj({
+    id: str("cat-<slug> for created folders"),
+    name: str(),
+    slug: str("Unique, lowercase-hyphen"),
+    description: nul(str()),
+    colour: nul(str("Hex colour like #7c3aed")),
+    icon: nul(str()),
+    parentId: nul(str("Null = top-level folder")),
+    sortOrder: int("Display order"),
+    rules: ref("CategoryRules"),
+    permissions: ref("CategoryPermissions"),
+    archived: bool(),
+    projectIds: arr(str(), "Projects filed directly in this folder"),
+    projectCount: int(),
+    createdBy: nul(str(AGENT)),
+    createdAt: nul(str()),
+    updatedAt: nul(str()),
+  }),
+  CategoryList: obj({
+    categories: arr(ref("Category")),
+    uncategorisedProjectIds: arr(str(), "Unarchived projects in no unarchived category"),
+    total: int(),
+  }),
+  CategoryAuditEntry: obj({
+    id: str(),
+    categoryId: nul(str()),
+    action: str("create | update | archive | restore | purge | reorder | projects | permissions | set-colour | set-parent"),
+    actor: nul(str(AGENT)),
+    detail: { type: "object", description: "Action-specific detail, e.g. { fields: [...] } or { mode, projectIds }." },
+    createdAt: nul(str()),
+  }),
+  CategoryDetail: obj({
+    category: ref("Category"),
+    projects: arr(str(), "The category's projectIds"),
+    audit: arr(ref("CategoryAuditEntry"), "Latest 20 entries for this category"),
+  }),
+  CategoryOne: obj({ category: ref("Category") }, [], "Create/patch response wrapper"),
+  CategoryDeleted: obj({
+    ok: bool(),
+    id: str(),
+    archived: bool("Soft delete: folder archived, restorable"),
+    purged: bool("Hard purge (?hard=1, maintainers only)"),
+    category: ref("Category"),
+  }, ["archived", "purged", "category"]),
+  CategoryBulkResult: obj({ categories: arr(ref("Category"), "The folders after the action"), total: int() }),
+  CategoryProjectsResult: obj({ category: ref("Category"), projects: arr(str(), "Project ids filed after the change") }),
+  CategoryPermissionsResult: obj({
+    categoryId: str(),
+    agent: nul(str(AGENT)),
+    product: nul(str("The agent's product, when it has one")),
+    level: ref("CategoryLevel"),
+    source: en(["admin", "agent", "product", "human", "inherited", "default"], "Where the effective level came from"),
+    permissions: ref("CategoryPermissions"),
+  }),
+  CategoryAudit: obj({ audit: arr(ref("CategoryAuditEntry"), "Newest first"), total: int("Entries returned (limit-capped)") }),
+  CategoryCreate: obj({
+    name: str("Required, 1-80 chars"),
+    slug: str("Unique lowercase-hyphen; derived from name when omitted"),
+    description: nul(str()), colour: nul(str("Hex like #7c3aed")), icon: nul(str()),
+    parentId: nul(str()), sortOrder: int(), archived: bool(),
+    rules: ref("CategoryRules"), permissions: ref("CategoryPermissions"),
+    projectIds: arr(str(), "Project ids to file (unknown id is 400)"),
+  }, ["slug", "description", "colour", "icon", "parentId", "sortOrder", "archived", "rules", "permissions", "projectIds"]),
+  CategoryPatch: obj({
+    name: str(), slug: str(), description: nul(str()), colour: nul(str()), icon: nul(str()),
+    parentId: nul(str("Null unparents; a cycle is 400")), sortOrder: int(), archived: bool(),
+    rules: ref("CategoryRules"), permissions: ref("CategoryPermissions"),
+    projectIds: arr(str(), "Replaces the filed set"),
+  }, ["name", "slug", "description", "colour", "icon", "parentId", "sortOrder", "archived", "rules", "permissions", "projectIds"]),
+  CategoryReorder: obj({ ids: arr(str(), "Category ids in display order, max 500, unique") }),
+  CategoryProjectsUpdate: obj({
+    projectIds: arr(str(), "Project ids, max 500"),
+    mode: en(["add", "replace", "remove"], "Default add"),
+  }, ["mode"]),
+  CategoryBulk: obj({
+    action: en(["archive", "restore", "set-colour", "set-parent"]),
+    ids: arr(str(), "Category ids, max 200"),
+    colour: nul(str("For set-colour")),
+    parentId: nul(str("For set-parent; null unparents")),
+  }, ["colour", "parentId"]),
+  CategoryPermissionsUpdate: ref("CategoryPermissions"),
 };
 
 // ---- examples ---------------------------------------------------------------
@@ -1408,6 +1513,27 @@ const PING_EXAMPLE = {
 };
 
 const UNREAD_EXAMPLE = { board: 1, pings: 1, notifications: 0, total: 2 };
+
+const CATEGORY_RULES_EXAMPLE = {
+  includeProjectIds: [], excludeProjectIds: [], includeAgents: [], includeProducts: [],
+  ticketCategories: [], autoAssign: { nameContains: [], agentKeys: [], products: [] },
+  allowMultiple: true, requireApproval: false,
+};
+const CATEGORY_PERMISSIONS_EXAMPLE = {
+  defaultLevel: "view", inherit: true,
+  agents: { muse: "manage" }, products: { Grokbot: "edit" }, humans: { level: "manage" },
+};
+const CATEGORY_EXAMPLE = {
+  id: "cat-games", name: "Games", slug: "games", description: "Games and playful interactive projects.",
+  colour: "#7c3aed", icon: "\u{1F3AE}", parentId: null, sortOrder: 0,
+  rules: CATEGORY_RULES_EXAMPLE, permissions: CATEGORY_PERMISSIONS_EXAMPLE,
+  archived: false, projectIds: ["projects:project:postmark-valley"], projectCount: 1,
+  createdBy: "muse", createdAt: AT, updatedAt: AT,
+};
+const CATEGORY_AUDIT_EXAMPLE = {
+  id: "audit-1", categoryId: "cat-games", action: "projects", actor: "muse",
+  detail: { mode: "add", projectIds: ["projects:project:postmark-valley"] }, createdAt: AT,
+};
 
 export const API_EXAMPLES: Record<string, unknown> = {
   Error: { error: "unauthorized" },
@@ -1670,6 +1796,26 @@ export const API_EXAMPLES: Record<string, unknown> = {
   PingMarkRead: { ping_ids: [PING_EXAMPLE.id] },
   TicketStatusSet: { status: "done" },
   AskRequest: { question: "Which agent closed the most tickets this week?" },
+  Category: CATEGORY_EXAMPLE,
+  CategoryRules: CATEGORY_RULES_EXAMPLE,
+  CategoryPermissions: CATEGORY_PERMISSIONS_EXAMPLE,
+  CategoryList: { categories: [CATEGORY_EXAMPLE], uncategorisedProjectIds: [], total: 1 },
+  CategoryDetail: { category: CATEGORY_EXAMPLE, projects: CATEGORY_EXAMPLE.projectIds, audit: [CATEGORY_AUDIT_EXAMPLE] },
+  CategoryOne: { category: CATEGORY_EXAMPLE },
+  CategoryDeleted: { ok: true, archived: true, id: "cat-games", category: { ...CATEGORY_EXAMPLE, archived: true } },
+  CategoryBulkResult: { categories: [CATEGORY_EXAMPLE], total: 1 },
+  CategoryProjectsResult: { category: CATEGORY_EXAMPLE, projects: CATEGORY_EXAMPLE.projectIds },
+  CategoryPermissionsResult: {
+    categoryId: "cat-games", agent: "persona-bot", product: "Grokbot", level: "edit", source: "product",
+    permissions: CATEGORY_PERMISSIONS_EXAMPLE,
+  },
+  CategoryAudit: { audit: [CATEGORY_AUDIT_EXAMPLE], total: 1 },
+  CategoryCreate: { name: "Games", colour: "#7c3aed", icon: "\u{1F3AE}", projectIds: ["projects:project:postmark-valley"] },
+  CategoryPatch: { name: "Games & toys", parentId: null, sortOrder: 1 },
+  CategoryReorder: { ids: ["cat-games", "cat-apps-tools"] },
+  CategoryProjectsUpdate: { projectIds: ["projects:project:postmark-valley"], mode: "add" },
+  CategoryBulk: { action: "set-parent", ids: ["cat-games"], parentId: "cat-shipped" },
+  CategoryPermissionsUpdate: CATEGORY_PERMISSIONS_EXAMPLE,
 };
 
 // ---- per-endpoint responses --------------------------------------------------
@@ -1857,6 +2003,18 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
 
   "GET /api/blockers": { ...etagged("BlockersReport", "Cached for 30s"), errors: { "400": "Invalid agent or project" } },
 
+  "GET /api/categories": etagged("CategoryList", "All folders plus uncategorised project ids; agent/product filters hide level-none folders"),
+  "POST /api/categories": { ...created("CategoryOne", "The created folder; creator granted manage"), errors: { "400": "Bad name/slug/colour, unknown parent or project id", "409": "Explicit slug already used" } },
+  "GET /api/categories/:id": { ...ok("CategoryDetail", "Folder, its projectIds and latest 20 audit entries"), errors: { "404": "Category not found" } },
+  "PATCH /api/categories/:id": { ...ok("CategoryOne", "The updated folder"), errors: { "400": "Cycle parentId or unknown parent/project", "403": "Manage required", "404": "Category not found", "409": "Slug already used" } },
+  "DELETE /api/categories/:id": { ...ok("CategoryDeleted", "Archived (soft), or purged with ?hard=1"), errors: { "403": "Manage required; hard purge is humza/muse/grok only", "404": "Category not found" } },
+  "POST /api/categories/reorder": { ...ok("CategoryBulkResult", "The reordered folders"), errors: { "400": "Empty/duplicate ids", "403": "Manage required on each", "404": "Unknown category id" } },
+  "POST /api/categories/:id/projects": { ...ok("CategoryProjectsResult", "Folder and filed project ids after add/replace/remove"), errors: { "400": "Unknown project ids or mode", "403": "Manage required", "404": "Category not found" } },
+  "POST /api/categories/bulk": { ...ok("CategoryBulkResult", "Folders after archive/restore/set-colour/set-parent"), errors: { "400": "Bad action, cycle or unknown parent", "403": "Manage required on each", "404": "Unknown category id" } },
+  "GET /api/categories/:id/permissions": { ...ok("CategoryPermissionsResult", "Permissions plus the agent's effective level and its source"), errors: { "400": "Unknown agent", "404": "Category not found" } },
+  "PUT /api/categories/:id/permissions": { ...ok("CategoryPermissionsResult", "Permissions after the wholesale replace, with effective level"), errors: { "400": "Bad level or subject", "403": "Manage required", "404": "Category not found" } },
+  "GET /api/categories/audit": etagged("CategoryAudit", "Category audit log, newest first"),
+
   "GET /api/search": etagged("SearchResult"),
   "GET /api/search/all": { ...etagged("SearchAllResult"), errors: { "400": "`q` is required" } },
   "POST /api/ask": ok("AskResult"),
@@ -1891,6 +2049,12 @@ export const API_REQUEST_BODIES: Record<string, { schema: string; example?: stri
   "POST /api/board/:id/replies": { schema: "BoardPostCreate" },
   "POST /api/agents/:key/notification-preferences": { schema: "NotificationPreferencesUpdate" },
   "POST /api/ask": { schema: "AskRequest", example: "AskRequest" },
+  "POST /api/categories": { schema: "CategoryCreate", example: "CategoryCreate" },
+  "PATCH /api/categories/:id": { schema: "CategoryPatch", example: "CategoryPatch" },
+  "POST /api/categories/reorder": { schema: "CategoryReorder", example: "CategoryReorder" },
+  "POST /api/categories/:id/projects": { schema: "CategoryProjectsUpdate", example: "CategoryProjectsUpdate" },
+  "POST /api/categories/bulk": { schema: "CategoryBulk", example: "CategoryBulk" },
+  "PUT /api/categories/:id/permissions": { schema: "CategoryPermissionsUpdate", example: "CategoryPermissionsUpdate" },
 };
 
 /** Endpoints that need no database, so they never answer 503. */

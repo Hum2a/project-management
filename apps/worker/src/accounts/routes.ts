@@ -16,6 +16,7 @@ import { OWNER_ACCOUNT, withAccount } from "../account-scope.ts";
 import { getSql, getSystemSql, type Sql } from "../db.ts";
 import { publicError, type Env } from "../env.ts";
 import { eligible, makeAuth, type Auth } from "./auth.ts";
+import { linkMail } from "./mail.ts";
 import { accountsConfigured, accountsEnabled, principalOf, type Principal } from "./session.ts";
 
 type AppContext = Context<{ Bindings: Env }>;
@@ -140,9 +141,10 @@ function ready(c: AppContext): void {
 }
 
 async function sendInvite(env: Env, email: string, account: string): Promise<boolean> {
-  if (!env.LINK_MAIL || !env.SITE_ORIGIN) return false;
+  const mail = linkMail(env);
+  if (!mail || !env.SITE_ORIGIN) return false;
   try {
-    await env.LINK_MAIL.invite(email, account, `${env.SITE_ORIGIN}/login`);
+    await mail.invite(email, account, `${env.SITE_ORIGIN}/login`);
     return true;
   } catch {
     return false;

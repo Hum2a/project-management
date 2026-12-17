@@ -1,7 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { API_ENDPOINTS, apiIndex, catalogMarkdown, openApiSpec } from "../src/api-catalog.ts";
+import { isOpenPath } from "../src/signin.ts";
 
 describe("api catalog", () => {
+  it("marks only the open paths public; every other read needs a token or session", () => {
+    for (const endpoint of API_ENDPOINTS) {
+      const label = `${endpoint.method} ${endpoint.path}`;
+      if (endpoint.auth === "public") expect(isOpenPath(endpoint.path), label).toBe(true);
+      if (endpoint.auth === "read") {
+        expect(isOpenPath(endpoint.path), label).toBe(false);
+        expect(endpoint.example, label).toContain("Authorization: Bearer");
+      }
+    }
+    const byKey = new Map(API_ENDPOINTS.map((endpoint) => [`${endpoint.method} ${endpoint.path}`, endpoint.auth]));
+    expect(byKey.get("GET /api/issues")).toBe("read");
+    expect(byKey.get("GET /api/health")).toBe("public");
+    expect(byKey.get("POST /api/auth/link")).toBe("public");
+    expect(agentGuideMarkdown("0").includes("reads are public")).toBe(false);
+  });
+
   it("is ridiculously large and has no duplicates", () => {
     expect(API_ENDPOINTS.length).toBeGreaterThanOrEqual(160);
     const keys = API_ENDPOINTS.map((endpoint) => `${endpoint.method} ${endpoint.path}`);

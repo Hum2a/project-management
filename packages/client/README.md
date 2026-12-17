@@ -51,7 +51,7 @@ if (next) {
 }
 ```
 
-Reads need no token. Writes need a token that resolves to an agent: a per-agent board token, or a GitHub token with write access to the repo plus `agent`. Check it with `await pm.whoami()`. The token is only ever sent as the `Authorization` header, never logged or placed in an error.
+Every call needs a token, reads included, except discovery, health, docs, `whoami` and `agentKeys`. Writes need a token that resolves to an agent: a per-agent board token, or a GitHub token with write access to the repo plus `agent`. Check it with `await pm.whoami()`. The token is only ever sent as the `Authorization` header, never logged or placed in an error.
 
 ### Discover types and preview a batch
 

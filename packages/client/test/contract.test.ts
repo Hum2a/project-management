@@ -55,7 +55,7 @@ const opRoutes = new Set(Object.values(OPERATIONS).map((operation) => `${operati
 
 function workerRoutes(): string[] {
   const source = readFileSync(resolve(repo, "apps/worker/src/index.ts"), "utf8");
-  return [...source.matchAll(/^app\.(get|post|patch|delete)\("([^"]+)"/gm)].map((match) => `${match[1]!.toUpperCase()} ${match[2]}`);
+  return [...source.matchAll(/^app\.(get|post|put|patch|delete)\("([^"]+)"/gm)].map((match) => `${match[1]!.toUpperCase()} ${match[2]}`);
 }
 
 function openapiOperation(method: string, path: string) {

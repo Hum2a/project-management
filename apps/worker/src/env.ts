@@ -13,9 +13,11 @@ export interface Env {
   SITE_ORIGIN?: string;
   /** Secret. The owner's sign-in address; joins the original account on first sign-in. */
   OWNER_EMAIL?: string;
+  /** Var. From address for sign-in mail, on a domain verified in Resend. */
+  SIGNIN_MAIL_FROM?: string;
   /**
-   * Service binding to the projects-link-mail Worker. Sends only a sign-in
-   * link or an invitation notice whose URL is on SITE_ORIGIN.
+   * Test override for sign-in mail. In production it is unset and
+   * accounts/mail.ts sends through Resend with RESEND_API_KEY.
    */
   LINK_MAIL?: {
     link(email: string, url: string): Promise<void>;

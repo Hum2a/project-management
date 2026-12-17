@@ -445,6 +445,12 @@ export async function fulfillApi(route: Route) {
       ],
     });
   }
+  if (path === "/api/categories") {
+    return json(route, { categories: [], uncategorisedProjectIds: [], total: 0 });
+  }
+  if (path === "/api/categories/audit") {
+    return json(route, { audit: [], total: 0 });
+  }
   if (path === "/api/saved-views") {
     return json(route, {
       views: [

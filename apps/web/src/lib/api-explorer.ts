@@ -289,9 +289,16 @@ function utf8Size(text: string): number {
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
+/** A GET with no token chosen reads as the signed-in person. */
+export function readsAsSignedIn(plan: RequestPlan): boolean {
+  return plan.credentials.mode === "none" && plan.method === "GET";
+}
+
 /**
  * Send the planned request same-origin and measure it. Tokens go into the
  * request headers only; the returned result is redacted so it is safe to render.
+ * With no token chosen, a GET carries this browser's sign-in so reads work for
+ * the signed-in person; anything else never sends cookies.
  */
 export async function executeRequest(
   plan: RequestPlan,
@@ -306,7 +313,7 @@ export async function executeRequest(
       method: plan.method,
       headers: buildFetchHeaders(plan),
       body: plan.body && supportsBody(plan.method) ? plan.body : undefined,
-      credentials: "omit",
+      credentials: readsAsSignedIn(plan) ? "same-origin" : "omit",
       cache: "no-store",
       signal: options.signal,
     });

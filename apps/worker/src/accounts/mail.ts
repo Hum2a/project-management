@@ -1,9 +1,11 @@
+import type { Env } from "../env.ts";
+
 /**
- * Message builder for the separate `projects-link-mail` Worker (entry.ts).
- * It sends exactly two kinds of mail and nothing else: a sign-in link and an
- * account invitation notice. Every URL must be this installation's /login
- * page. No codes, cookies, tokens or other free text can be injected: the
- * subject and body are fixed templates.
+ * Sign-in mail, sent through Resend with the site's RESEND_API_KEY from
+ * SIGNIN_MAIL_FROM. It sends exactly two kinds of mail and nothing else: a
+ * sign-in link and an account invitation notice. Every URL must be this
+ * installation's /login page. No codes, cookies, tokens or other free text
+ * can be injected: the subject and body are fixed templates.
  *
  * The HTML is deliberately self-contained, table-based and built from the
  * website's tokens (violet primary, calm neutrals, Inter fallback). There are
@@ -11,10 +13,28 @@
  * message fast, private and friendly to mailbox providers. A full plain-text
  * part is always included alongside the HTML.
  */
+export interface LinkMail {
+  link(email: string, url: string): Promise<void>;
+  invite(email: string, account: string, url: string): Promise<void>;
+}
+
+/** The sender for this Worker, or null when mail is not configured (fails closed). */
+export function linkMail(env: Env): LinkMail | null {
+  if (env.LINK_MAIL) return env.LINK_MAIL;
+  const key = env.RESEND_API_KEY?.trim();
+  const from = env.SIGNIN_MAIL_FROM?.trim();
+  if (!key || !from || !env.SITE_ORIGIN) return null;
+  const templates = { ORIGIN: env.SITE_ORIGIN, FROM: from };
+  return {
+    link: (email, url) => sendWithResend(key, signInMessage(templates, email, url)),
+    invite: (email, account, url) => sendWithResend(key, inviteMessage(templates, email, account, url)),
+  };
+}
+
 export interface LinkMailEnv {
   /** https origin of the site, e.g. https://projects.humza.website */
   ORIGIN: string;
-  /** From address on the onboarded Email Sending domain. */
+  /** From address on a domain verified in Resend. */
   FROM: string;
 }
 export interface Outgoing {
@@ -254,4 +274,31 @@ export function inviteMessage(env: LinkMailEnv, email: string, account: string, 
     }),
     headers: TRANSACTIONAL_HEADERS,
   };
+}
+
+/** The Resend request body for one fixed message. */
+export function resendBody(mail: Outgoing) {
+  return {
+    from: `${mail.from.name} <${mail.from.email}>`,
+    to: [mail.to],
+    subject: mail.subject,
+    text: mail.text,
+    html: mail.html,
+    ...(mail.replyTo ? { reply_to: `${mail.replyTo.name} <${mail.replyTo.email}>` } : {}),
+    ...(mail.headers ? { headers: mail.headers } : {}),
+  };
+}
+
+/**
+ * Send one message through Resend with the mail Worker's own key. Never logs
+ * or returns the recipient, the link or Resend's response body.
+ */
+export async function sendWithResend(key: string | undefined, mail: Outgoing, send: typeof fetch = fetch): Promise<void> {
+  if (!key) throw new Error("mail unavailable");
+  const response = await send("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify(resendBody(mail)),
+  });
+  if (!response.ok) throw new Error(`mail provider refused (${response.status})`);
 }
