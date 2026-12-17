@@ -3,8 +3,99 @@
  * favourites + filters (PRJ-618) and bulk triage (PRJ-619). Pure functions
  * so the selection/filter/request logic is unit-tested without a DOM.
  */
-import { nativeTicketKey } from "@pm/core";
+import {
+  nativeTicketKey,
+  type DecisionCard,
+  type DeskAction,
+  type DeskActionTarget,
+  type DeskCardAction,
+  type DeskCardTicket,
+  type DeskUndo,
+  type DeskUpdate,
+  type DeskUpdateGroup,
+  type DeskUpdatesGroupBy,
+} from "@pm/core";
 import type { IssueItem, ProjectRow } from "@/lib/types";
+
+export type {
+  DecisionCard,
+  DeskAction,
+  DeskActionTarget,
+  DeskCardAction,
+  DeskCardTicket,
+  DeskUndo,
+  DeskUpdate,
+  DeskUpdateGroup,
+  DeskUpdatesGroupBy,
+};
+
+export interface DeskUpdatesResponse {
+  agent: string;
+  scope: "workspace" | "mine";
+  days: number;
+  groupBy: DeskUpdatesGroupBy;
+  tz: string;
+  generatedAt: string;
+  total: number;
+  collapsed: number;
+  groups: DeskUpdateGroup[];
+}
+
+export interface DeskActionApiResponse {
+  ok: true;
+  action: string;
+  message: string;
+  route: string;
+  recordedOnly: boolean;
+  ticket: unknown;
+  undo: DeskUndo | null;
+}
+
+export interface DeskUndoApiResponse {
+  ok: true;
+  undone: string;
+  message: string;
+  redo: DeskUndo | null;
+}
+
+export interface DeskQuickSubmitResponse {
+  ok: true;
+  message: string;
+  ticket: {
+    key: string;
+    title?: string | null;
+    agent?: string | null;
+  };
+  undo: DeskUndo | null;
+}
+
+export const DESK_CARD_KIND_META: Record<
+  DecisionCard["kind"],
+  { label: string; variant: "default" | "secondary" | "destructive" | "outline" }
+> = {
+  decision: { label: "Decision", variant: "default" },
+  blocked: { label: "Blocked", variant: "destructive" },
+  review: { label: "Review", variant: "default" },
+  mention: { label: "Mention", variant: "secondary" },
+  message: { label: "Message", variant: "outline" },
+};
+
+export function deskPriorityLabel(priority: string | number | null | undefined): string | null {
+  if (priority == null || priority === "" || priority === 0 || priority === "0") return null;
+  if (typeof priority === "number") {
+    return { 1: "Urgent", 2: "High", 3: "Medium", 4: "Low" }[priority] ?? null;
+  }
+  const normalized = priority.trim().toLowerCase();
+  if (!normalized || normalized === "none" || normalized === "normal") return null;
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+}
+
+export function makeDeskIdempotencyKey(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export interface DeskIssue {
   id: string;
@@ -66,6 +157,7 @@ export interface DeskResponse {
   lastSyncAt: string | null;
   counts: {
     needsDecision: number;
+    decisionCards?: number;
     reviewOpen: number;
     reviewReady: number;
     reviewFailing: number;
@@ -82,6 +174,8 @@ export interface DeskResponse {
     recentlyCompleted: number;
   };
   needsDecision: DeskIssue[];
+  decisionCards?: DecisionCard[];
+  updates?: DeskUpdatesResponse | null;
   review: { ready: DeskPull[]; failing: DeskPull[]; draft: DeskPull[]; pending: DeskPull[] };
   ci: { failing: { repo: string; conclusion: string; recordedAt: string | null; href: string }[]; totalRepos: number };
   blocked: { waitingOnYou: DeskIssue[]; yours: DeskIssue[] };

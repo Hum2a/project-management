@@ -198,16 +198,111 @@ const deskIssue = {
   href: "/issues/PRJ-615",
 };
 
+export const deskUpdatesBody = {
+  agent: "humza",
+  scope: "workspace",
+  days: 7,
+  groupBy: "day",
+  tz: "Europe/London",
+  generatedAt: "2026-12-16T01:00:00.000Z",
+  total: 1,
+  collapsed: 0,
+  groups: [
+    {
+      key: "2026-12-16",
+      label: "Today",
+      count: 1,
+      updates: [
+        {
+          id: "upd-1",
+          text: "Muse moved PRJ-615 “Decide the desk layout” to In Review",
+          type: "tickets",
+          action: "updated",
+          key: "PRJ-615",
+          title: "Decide the desk layout",
+          status: "in_review",
+          agent: "muse",
+          agentLabel: "Muse",
+          projectId: "project-ledger",
+          projectName: "Ledger",
+          changedAt: "2026-12-16T00:30:00.000Z",
+          href: "/issues/PRJ-615",
+          collapsed: 0,
+        },
+      ],
+    },
+  ],
+};
+
 export const deskBody = {
   agent: "humza",
   generatedAt: "2026-12-16T01:00:00.000Z",
   lastSyncAt: "2026-12-16T00:59:00.000Z",
   counts: {
-    needsDecision: 1, reviewOpen: 1, reviewReady: 1, reviewFailing: 0, reviewDraft: 0,
+    needsDecision: 1, decisionCards: 1, reviewOpen: 1, reviewReady: 1, reviewFailing: 0, reviewDraft: 0,
     blocked: 1, blockedWaitingOnYou: 1, unreadPings: 1, unreadBoard: 0, mentions: 0,
     inbox: 1, ciRepos: 3, ciFailingRepos: 1, watchingStale: 0, recentlyCompleted: 0,
   },
   needsDecision: [deskIssue],
+  decisionCards: [
+    {
+      id: "ticket:PRJ-615",
+      kind: "decision",
+      title: "PRJ-615: Decide the desk layout",
+      summary: "Which layout do you want?",
+      why: "Assigned to you",
+      from: "muse",
+      fromLabel: "Muse",
+      projectName: "Ledger",
+      priority: 2,
+      createdAt: "2026-12-14T12:00:00.000Z",
+      updatedAt: "2026-12-15T13:00:00.000Z",
+      dueDate: null,
+      href: "/issues/PRJ-615",
+      ticket: {
+        ref: "PRJ-615",
+        title: "Decide the desk layout",
+        status: "Todo",
+        agent: "humza",
+        projectName: "Ledger",
+        blocked: false,
+        blockedBy: [],
+        blocks: [],
+        pullRequests: [
+          {
+            key: "Hum2a/project-management#1",
+            title: "Desk PR",
+            url: "https://github.com/Hum2a/project-management/pull/1",
+            ciStatus: "success",
+          },
+        ],
+        href: "/issues/PRJ-615",
+      },
+      recommendedAction: "approve",
+      actions: [
+        {
+          action: "approve",
+          label: "Approve",
+          primary: true,
+          target: { channel: "ping", ticketRef: "PRJ-615", pingId: "ping-1", boardId: null },
+        },
+        {
+          action: "reject",
+          label: "Reject",
+          primary: false,
+          target: { channel: "ping", ticketRef: "PRJ-615", pingId: "ping-1", boardId: null },
+        },
+        {
+          action: "done",
+          label: "Done",
+          primary: false,
+          target: { channel: "ping", ticketRef: "PRJ-615", pingId: "ping-1", boardId: null },
+        },
+      ],
+      sources: ["ticket:projects:PRJ-615", "ping:ping-1"],
+    },
+  ],
+  updates: deskUpdatesBody,
   review: {
     ready: [{
       id: "github:Hum2a/project-management#1", identifier: "Hum2a/project-management#1",
@@ -255,6 +350,7 @@ export async function fulfillApi(route: Route) {
   }
   if (path === "/api/overview") return json(route, apiBodies.overview);
   if (path === "/api/desk") return json(route, deskBody);
+  if (path === "/api/desk/updates") return json(route, deskUpdatesBody);
   if (path === "/api/quality") {
     return json(route, { completedUnattributed: 0, completedNoPickup: 1, unknownAgent: 0, noProject: 0 });
   }
