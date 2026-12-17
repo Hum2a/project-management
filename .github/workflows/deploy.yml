@@ -71,8 +71,8 @@ jobs:
         run: |
           bucket=project-management-archive
           config=apps/worker/wrangler.jsonc
-          if npx wrangler r2 bucket list 2>/dev/null | grep -q "$bucket" \
-             || npx wrangler r2 bucket create "$bucket" 2>/dev/null; then
+          if [ -f scripts/wrangler-with-r2.mjs ] && { npx wrangler r2 bucket list 2>/dev/null | grep -q "$bucket" \
+             || npx wrangler r2 bucket create "$bucket" 2>/dev/null; }; then
             node scripts/wrangler-with-r2.mjs "$bucket" apps/worker/wrangler.deploy.json
             config=apps/worker/wrangler.deploy.json
             echo "ARCHIVE R2 binding enabled ($bucket)"
