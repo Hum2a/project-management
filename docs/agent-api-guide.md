@@ -467,9 +467,10 @@ Response (trimmed):
 
 #### `GET /api/health`
 
-Liveness probe: ok, version, server time, endpoint count.
+Liveness probe: ok, version, server time, endpoint count; deep=1 also proves a database round trip (database: ok|error|unconfigured, 503 when not ok).
 
 - **Auth:** Public (no token)
+- **Query:** `deep` (1 runs SELECT 1 and reports database status + databaseMs)
 
 ```bash
 curl -sS "https://projects.humza.website/api/health"

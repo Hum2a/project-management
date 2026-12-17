@@ -62,7 +62,9 @@ test("issue filters stay in the URL", async ({ page }) => {
   const viewName = `Grok blocked ${Date.now()}`;
   await page.getByPlaceholder("View name").fill(viewName);
   await page.getByRole("button", { name: "Save view" }).click();
-  await expect(page.getByText("Saved view")).toBeVisible();
+  // Assert the durable saved-view link, not the "Saved view" toast:
+  // the toast auto-dismisses and raced this assertion on slow CI
+  // runners (PRJ-731).
   await expect(page.getByRole("link", { name: viewName })).toBeVisible();
   await page.getByRole("link", { name: viewName }).click();
   await expect(page).toHaveURL(/agent=grok/);

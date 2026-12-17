@@ -159,7 +159,7 @@ const SCOPE = [
 export const API_ENDPOINTS: ApiEndpoint[] = [
   // ---- Discovery & system -------------------------------------------------
   e("GET", "/api", "Discovery", "Discovery index: every endpoint grouped by resource, with auth, params and a curl example"),
-  e("GET", "/api/health", "Discovery", "Liveness probe: ok, version, server time, endpoint count"),
+  e("GET", "/api/health", "Discovery", "Liveness probe: ok, version, server time, endpoint count; deep=1 also proves a database round trip (database: ok|error|unconfigured, 503 when not ok)", "public", ["deep=1 runs SELECT 1 and reports database status + databaseMs"]),
   e("GET", "/api/version", "Discovery", "App version, server time and API endpoint count"),
   e("GET", "/api/whoami", "Discovery", "Who your token says you are (anonymous when no token); also lists valid agent keys"),
   e("GET", "/api/agent-guide", "Discovery", "Expansive hand-to-each-agent guide: recipes, etiquette, freshness, every endpoint with examples"),
