@@ -408,6 +408,21 @@ export function createClient(options: ClientOptions = {}) {
       ask: (question: string, opts?: RequestOptions) => call("search.ask", { body: { question }, options: opts }),
     },
 
+    webhooks: {
+      /** GET /api/webhooks/outbound: list outbound webhook subscriptions for the current account. */
+      list: (opts?: RequestOptions) => call("webhooks.list", o(opts)),
+      /** POST /api/webhooks/outbound: create an outbound webhook (returns signing secret once). */
+      create: (body: SchemaMap["OutboundWebhookCreate"], opts?: RequestOptions) => call("webhooks.create", { body, options: opts }),
+      /** PATCH /api/webhooks/outbound/:id: update url, events, enabled, rateLimitPerMin, or rotateSecret. */
+      update: (id: string, body: SchemaMap["OutboundWebhookPatch"], opts?: RequestOptions) => call("webhooks.update", { path: [id], body, options: opts }),
+      /** DELETE /api/webhooks/outbound/:id: delete an outbound webhook and its delivery logs. */
+      delete: (id: string, opts?: RequestOptions) => call("webhooks.delete", { path: [id], options: opts }),
+      /** GET /api/webhooks/outbound/:id/deliveries: list delivery attempts (newest first). */
+      deliveries: (id: string, query?: QueryOf<"webhooks.deliveries">, opts?: RequestOptions) => call("webhooks.deliveries", { path: [id], query, options: opts }),
+      /** POST /api/webhooks/outbound/:id/test: send a signed webhook.test delivery immediately. */
+      test: (id: string, opts?: RequestOptions) => call("webhooks.test", { path: [id], options: opts }),
+    },
+
     /**
      * Escape hatch for an endpoint the client has no method for yet. Returns parsed JSON (or text for
      * non-JSON bodies) and throws the same typed errors. Prefer a typed method when one exists.

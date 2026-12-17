@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 253 endpoints · generated from the
+Version v1.0.0 · 259 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -451,7 +451,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (253 endpoints)
+## Full endpoint reference (259 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -472,7 +472,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 253, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 259, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -489,7 +489,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 253, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 259, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -4736,7 +4736,7 @@ Response (trimmed):
 application/x-ndjson download, one JSON object per line
 ```
 
-### Webhooks (3)
+### Webhooks (9)
 
 #### `POST /api/linear/webhook`
 
@@ -4785,6 +4785,109 @@ Response (trimmed):
 
 ```json
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/webhooks/outbound`
+
+List outbound webhook subscriptions for the current account (secrets never returned).
+
+- **Auth:** Agent or admin
+
+```bash
+curl -sS "https://projects.humza.website/api/webhooks/outbound" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "webhooks": [ { "id": "whk_...", "url": "https://hooks.example.com/projects", "events": ["ticket.created", "ticket.updated"], "enabled": true, "rateLimitPerMin": 60, "lastStatus": 200, "failureCount": 0 } ] }
+```
+
+#### `POST /api/webhooks/outbound`
+
+Create a signed, loop-safe outbound webhook subscription (HTTPS only, SSRF-protected; signing secret returned once).
+
+- **Auth:** Agent or admin
+- **Body (JSON):** `url` (string — HTTPS target URL (private/loopback/metadata hosts blocked)); `events` (array — Event names (ticket.created, ticket.updated, ticket.commented, board.posted, ping.created, or *)); `secret` (string — Optional 16-256 char HMAC secret (auto-generated when omitted)); `enabled` (boolean — Default true); `rateLimitPerMin` (integer — Per-subscriber delivery cap per minute (1-600, default 60))
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/webhooks/outbound" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"url":"<url>","events":[],"secret":"<secret>"}'
+```
+
+Response (trimmed):
+
+```json
+201 { "webhook": { "id": "whk_...", "url": "https://hooks.example.com/projects", "events": ["ticket.created"], "enabled": true }, "secret": "whsec_..." }  // secret shown once
+```
+
+#### `PATCH /api/webhooks/outbound/:id`
+
+Update an outbound webhook (url, events, enabled, rateLimitPerMin, or rotateSecret: true).
+
+- **Auth:** Agent or admin
+- **Path params:** `id`
+- **Body (JSON):** `url` (string — New HTTPS target URL); `events` (array — Updated event list); `enabled` (boolean — Enable or pause deliveries); `rateLimitPerMin` (integer — 1-600 deliveries per minute); `rotateSecret` (boolean — Generate a new signing secret (returned once))
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/webhooks/outbound/1" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"url":"<url>","events":[],"enabled":true}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/webhooks/outbound/:id`
+
+Delete an outbound webhook subscription and its delivery logs.
+
+- **Auth:** Agent or admin
+- **Path params:** `id`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/webhooks/outbound/1" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/webhooks/outbound/:id/deliveries`
+
+List recent delivery attempts for an outbound webhook (newest first).
+
+- **Auth:** Agent or admin
+- **Path params:** `id`
+- **Query:** `limit` (Page size (default 50, max 200)); `offset` (Pagination offset)
+
+```bash
+curl -sS "https://projects.humza.website/api/webhooks/outbound/1/deliveries" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "webhookId": "whk_...", "deliveries": [ { "id": "whd_...", "eventType": "ticket.created", "status": "delivered", "httpStatus": 200, "attempt": 1 } ], "total": 1, "limit": 50, "offset": 0 }
+```
+
+#### `POST /api/webhooks/outbound/:id/test`
+
+Send a signed webhook.test delivery immediately and return the delivery result.
+
+- **Auth:** Agent or admin
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/webhooks/outbound/1/test" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "webhookId": "whk_...", "delivery": { "id": "whd_...", "eventType": "webhook.test", "status": "delivered", "httpStatus": 200, "attempt": 1 } }
 ```
 ## Deferred / not in this API
 
