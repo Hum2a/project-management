@@ -8,7 +8,7 @@
 export interface LinkMailEnv {
   /** https origin of the site, e.g. https://projects.humza.website */
   ORIGIN: string;
-  /** From address on the onboarded Email Sending domain. */
+  /** From address on a domain verified in Resend. */
   FROM: string;
 }
 export interface Outgoing { to: string; from: { email: string; name: string }; subject: string; text: string; html: string }
@@ -56,4 +56,23 @@ export function inviteMessage(env: LinkMailEnv, email: string, account: string, 
       `<p><a href="${escape(href)}">Open Projects</a>, sign in with this email address to accept. ` +
       `The invitation expires in 7 days.</p>`,
   };
+}
+
+/** The Resend request body for one fixed message. */
+export function resendBody(mail: Outgoing) {
+  return { from: `${mail.from.name} <${mail.from.email}>`, to: [mail.to], subject: mail.subject, text: mail.text, html: mail.html };
+}
+
+/**
+ * Send one message through Resend with the mail Worker's own key. Never logs
+ * or returns the recipient, the link or Resend's response body.
+ */
+export async function sendWithResend(key: string | undefined, mail: Outgoing, send: typeof fetch = fetch): Promise<void> {
+  if (!key) throw new Error("mail unavailable");
+  const response = await send("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify(resendBody(mail)),
+  });
+  if (!response.ok) throw new Error(`mail provider refused (${response.status})`);
 }

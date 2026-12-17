@@ -1,10 +1,12 @@
 // Sign-in mail for Projects (bound to the main Worker as LINK_MAIL).
-// NOT deployed by CI or by `npm run deploy`. The owner deploys it once:
-//   npx wrangler deploy -c apps/worker/wrangler.link-mail.jsonc
-// See docs/accounts.md "Owner steps". It has no public URL.
+// Deployed by .github/workflows/deploy.yml before the main Worker. It has no
+// public URL. It sends through Resend with its own key, set once with
+//   npx wrangler secret put SIGNIN_RESEND_API_KEY -c apps/worker/wrangler.link-mail.jsonc
+// Use a new Resend key with sending access only, not the digest's RESEND_API_KEY.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "projects-link-mail",
+  "account_id": "e6d408ebc85e159e6e22ee963641d342",
   "main": "src/link-mail/entry.ts",
   "compatibility_date": "2026-12-10",
   "workers_dev": false,
@@ -12,12 +14,7 @@
   "observability": { "enabled": false },
   "vars": {
     "ORIGIN": "https://projects.humza.website",
-    "FROM": "signin@projects-signin.humza.website"
-  },
-  // Only this sender. On Workers Free, recipients must also be verified
-  // destination addresses in the Cloudflare account (no spend); any recipient
-  // needs Workers Paid (3,000/month included). The owner chooses.
-  "send_email": [
-    { "name": "EMAIL", "allowed_sender_addresses": ["signin@projects-signin.humza.website"] }
-  ]
+    // humza.website is verified in Resend.
+    "FROM": "signin@humza.website"
+  }
 }
