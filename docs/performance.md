@@ -86,3 +86,26 @@ check never replays writes. To run the negative controls independently, use
 `npm run test:e2e -w @pm/web -- route-contract fixture-contract -g "observer catches|new paths"`.
 They verify detection of untracked calls, an invalid unread ping filter (400),
 a simulated 500, an aborted request and an uncaught browser exception.
+
+## Perf batch PRJ-609/610/612/613/614 (2026-12-17)
+
+Live before (warm, second call, 2026-12-17 ~01:15 GMT): `/api/meta`
+52,419 B / 0.86 s, `/api/pending?limit=20` 692,708 B / 1.68 s (limit was
+ignored, bodies included), `/api/search?q=projects` 19,047 B / 1.27 s,
+`/api/search/all?q=projects&limit=8` 24,657 B / 1.23 s,
+`/api/agents/opencode/standup` ~3.0 s with `narrative: null` (Workers AI
+called on every page GET, grounding rejected the text so nothing cached),
+`/api/insights` 1.91 MB / 4.15 s (9 sequential queries).
+
+Changes: standup/project-summary narratives are cache-only on normal GETs
+(`narrativePending`, `narrativeGeneratedAt`, `cached`; only `?refresh=1`
+generates, UI "Refresh summary" button); `/api/pending` paginates
+(default 50, max 200), drops bodies unless `include=body`, returns
+filtered `total`/`overall`/`facets`, Pending page pages with Previous /
+Show more; independent SQL in `insights()`, `search()`, `searchAll()` and
+`pendingIssues()` runs via `Promise.all`; the `search_vector` readiness
+check is cached per Worker isolate for 10 minutes; `/api/meta?include=`
+selects sections/presets (`shell` for shell+source filter, lazy
+`projects` for QuickAdd, `filters` for Issues) with ETag/304 unchanged
+and no-include backwards compatible. After numbers are measured live
+post-deploy and recorded on the tickets/PR.

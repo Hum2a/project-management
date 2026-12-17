@@ -1,4 +1,5 @@
 import { Activity, CircleCheckBig as CheckCircle2, Clock, Kanban } from "@/components/animate-ui";
+import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { GitCompareArrows, GitMerge } from "lucide-react";
 import { NarrativeCard } from "@/components/narrative-card";
@@ -23,9 +24,11 @@ export function AgentPage() {
   const mode = useLayoutMode();
   const { key = "" } = useParams();
   const { data, error, loading } = useSourcedApi<AgentProfile>(key ? `/api/agents/${encodeURIComponent(key)}` : null);
-  const standup = useApi<{ aiConfigured: boolean; structured: string; narrative: string | null }>(
-    key ? `/api/agents/${encodeURIComponent(key)}/standup` : null,
-  );
+  const [refreshStandup, setRefreshStandup] = useState(false);
+  const standup = useApi<{
+    aiConfigured: boolean; structured: string; narrative: string | null;
+    cached?: boolean; narrativePending?: boolean; narrativeGeneratedAt?: string | null;
+  }>(key ? `/api/agents/${encodeURIComponent(key)}/standup${refreshStandup ? "?refresh=1" : ""}` : null);
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Agent"><ErrorState message={error ?? "No data"} /></Page>;
   const week = standup.data?.structured ? (
@@ -34,6 +37,11 @@ export function AgentPage() {
       structured={standup.data.structured}
       narrative={standup.data.aiConfigured ? standup.data.narrative : null}
       aiConfigured
+      cached={standup.data.cached}
+      narrativePending={standup.data.narrativePending}
+      narrativeGeneratedAt={standup.data.narrativeGeneratedAt}
+      onRefresh={() => setRefreshStandup(true)}
+      refreshing={refreshStandup && standup.loading}
     />
   ) : null;
   if (mode === "mobile") return <MobileAgent data={data} summary={week} />;

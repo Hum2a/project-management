@@ -17,9 +17,14 @@ export interface NarrativeResult {
   model: string | null;
   cached: boolean;
   limited: boolean;
+  /** True when cache-only mode found nothing; refresh=1 would generate. */
+  pending: boolean;
+  generatedAt: string | null;
 }
 
-const empty: NarrativeResult = { configured: false, text: null, model: null, cached: false, limited: false };
+const empty: NarrativeResult = {
+  configured: false, text: null, model: null, cached: false, limited: false, pending: false, generatedAt: null,
+};
 
 async function remember(
   sql: Sql,
@@ -59,12 +64,12 @@ async function runModel(env: Env, system: string, user: string): Promise<string 
 export async function narrate(
   env: Env,
   sql: Sql,
-  input: { kind: string; subjectId: string; facts: unknown; refresh?: boolean },
+  input: { kind: string; subjectId: string; facts: unknown; refresh?: boolean; cacheOnly?: boolean },
 ): Promise<NarrativeResult> {
   if (!env.AI) return empty;
   const cacheKey = `${input.kind}:${input.subjectId}:${(await sha256Hex(stableJson(input.facts))).slice(0, 24)}`;
   if (!input.refresh) {
-    const cached = await sql`SELECT body, model FROM ai_cache WHERE cache_key = ${cacheKey} AND expires_at > now()`;
+    const cached = await sql`SELECT body, model, created_at FROM ai_cache WHERE cache_key = ${cacheKey} AND expires_at > now()`;
     const row = cached[0];
     if (row && typeof row.body === "string") {
       return {
@@ -73,19 +78,29 @@ export async function narrate(
         model: typeof row.model === "string" ? row.model : WORKERS_AI_MODEL,
         cached: true,
         limited: false,
+        pending: false,
+        generatedAt: row.created_at instanceof Date ? row.created_at.toISOString()
+          : typeof row.created_at === "string" ? row.created_at : null,
       };
+    }
+    // PRJ-609: normal page GETs never wait on Workers AI.
+    if (input.cacheOnly) {
+      return { configured: true, text: null, model: null, cached: false, limited: false, pending: true, generatedAt: null };
     }
   }
   if ((await reserveCall(sql)) === "limited") {
-    return { configured: true, text: null, model: WORKERS_AI_MODEL, cached: false, limited: true };
+    return { configured: true, text: null, model: WORKERS_AI_MODEL, cached: false, limited: true, pending: false, generatedAt: null };
   }
   const prompt = summaryPrompt(input.facts);
   const text = await runModel(env, prompt.system, prompt.user);
   if (!text || !narrativeIsGrounded(text, input.facts)) {
-    return { configured: true, text: null, model: WORKERS_AI_MODEL, cached: false, limited: false };
+    return { configured: true, text: null, model: WORKERS_AI_MODEL, cached: false, limited: false, pending: false, generatedAt: null };
   }
   await remember(sql, { cacheKey, kind: input.kind, subjectId: input.subjectId, body: text });
-  return { configured: true, text, model: WORKERS_AI_MODEL, cached: false, limited: false };
+  return {
+    configured: true, text, model: WORKERS_AI_MODEL, cached: false, limited: false,
+    pending: false, generatedAt: new Date().toISOString(),
+  };
 }
 
 /** Classifies a question into the query catalog. The model never supplies SQL. */

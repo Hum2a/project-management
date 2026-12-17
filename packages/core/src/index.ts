@@ -165,6 +165,8 @@ export {
 } from "./linear-capacity.ts";
 export type { LinearCapacity, LinearCapacityLevel, LinearCapacityPage } from "./linear-capacity.ts";
 export { classifySearch, headlineOptions, likePattern, splitMarks } from "./search-text.ts";
+export { META_PRESETS, META_SECTIONS, narrativeMode, parseMetaInclude, parsePendingPage } from "./read-params.ts";
+export type { MetaIncludeResult, MetaSection, NarrativeMode, PendingPage } from "./read-params.ts";
 export { buildBlockerPaths, buildBlockersReport, isOpenDashboardTicket, parseBlockerFilters } from "./blockers.ts";
 export {
   BOARD_AGENTS,

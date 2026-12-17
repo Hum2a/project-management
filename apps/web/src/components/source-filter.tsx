@@ -5,7 +5,7 @@ import type { MetaResponse } from "@/lib/types";
 
 export function SourceFilter() {
   const [params, setParams] = useSearchParams();
-  const meta = useApi<MetaResponse>("/api/meta");
+  const meta = useApi<MetaResponse>("/api/meta?include=shell");
   const source = params.get("source") ?? "all";
   const scope = params.get("scope") ?? "all";
   const kinds = ["all", "linear", "github"];
