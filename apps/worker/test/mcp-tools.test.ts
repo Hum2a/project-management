@@ -97,4 +97,3 @@ describe("scoped Projects MCP tools", () => {
     await expect(registry.call("projects_get_work", { spaceId: "p-two", cursor: data.nextCursor })).rejects.toThrow("Invalid arguments");
   });
 });
-

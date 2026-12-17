@@ -81,7 +81,7 @@ export function LinearCapacityIndicator({ compact = false }: { compact?: boolean
           to="/sync"
           data-testid="linear-capacity"
           title={detail}
-          aria-label={`Linear capacity: ${label}. ${detail}`}
+          aria-label={`${label} Linear capacity. ${detail}`}
           className={cn(
             "flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border/80 bg-muted/35 px-2 text-xs whitespace-nowrap tabular-nums transition-colors hover:bg-muted/60",
             data && (data.level === "critical" || data.level === "over")

@@ -7,6 +7,13 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    setupFiles: ["src/test-setup.ts"],
+    coverage: {
+      provider: "v8",
+      reporter: ["text-summary", "json-summary"],
+      include: ["src/lib/**", "src/components/narrative-card.tsx"],
+      thresholds: { lines: 60, functions: 60, branches: 55, statements: 60 },
+    },
   },
 });

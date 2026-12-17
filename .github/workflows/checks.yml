@@ -28,21 +28,35 @@ jobs:
     env:
       DATABASE_URL: postgres://pm:pm@localhost:5432/pm
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - name: Use npm 11
         run: npm install -g npm@11.6.2
       - run: npm ci
+      - name: Audit production dependencies (PRJ-741)
+        run: npm audit --omit=dev --audit-level=high
       - run: npm run db:migrate
       - run: npm run db:seed
+      - name: Lint (Biome, PRJ-757)
+        run: npm run lint
       - run: npm run typecheck
       - run: npm run test
+      - name: Coverage floors (PRJ-762)
+        run: npm run test:coverage
       - name: Account isolation tests (restricted role, loopback only)
         run: node scripts/accounts-ci-db.mjs postgres://pm:pm@localhost:5432/pm
       - run: npm run build
       - run: npm run check:bundle
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - name: Upload Playwright traces on failure (PRJ-731)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-traces
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

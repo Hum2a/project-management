@@ -163,7 +163,7 @@ export async function boardUnreadCount(sql: Sql, agent: string): Promise<number>
   return numberOf(counts[0]?.count);
 }
 
-export async function boardInbox(sql: Sql, agent: string): Promise<{ agent: string; count: number; posts: BoardPostJson[] }> {
+export async function boardInbox(sql: Sql, agent: string, limit: number = BOARD_LIMITS.listMax): Promise<{ agent: string; count: number; posts: BoardPostJson[] }> {
   const audience = JSON.stringify([agent]);
   const count = await boardUnreadCount(sql, agent);
   const rows = await sql`SELECT ${sql.unsafe(POST_COLS)}
@@ -174,7 +174,7 @@ export async function boardInbox(sql: Sql, agent: string): Promise<{ agent: stri
       AND r.read_at IS NULL AND r.archived_at IS NULL
       AND (r.snoozed_until IS NULL OR r.snoozed_until <= now())
     ORDER BY (r.pinned_at IS NULL) ASC, (r.starred_at IS NULL) ASC, p.created_at DESC, p.id DESC
-    LIMIT ${BOARD_LIMITS.listMax}`;
+    LIMIT ${Math.min(BOARD_LIMITS.listMax, Math.max(1, limit))}`;
   return {
     agent,
     count,
@@ -245,8 +245,16 @@ export async function markBoardRead(sql: Sql, request: MarkReadRequest, auth?: A
 export async function findBoardTokenAgent(sql: Sql, tokenHash: string): Promise<string | null> {
   const rows = await sql`SELECT agent FROM agent_board_tokens
     WHERE token_hash = ${tokenHash} AND revoked_at IS NULL
+      AND (expires_at IS NULL OR expires_at > now())
     LIMIT 1`;
-  return text(rows[0]?.agent);
+  const agent = text(rows[0]?.agent);
+  if (agent) {
+    // PRJ-723: throttled last-used stamp (at most one write per token per hour).
+    await sql`UPDATE agent_board_tokens SET last_used_at = now()
+      WHERE token_hash = ${tokenHash}
+        AND (last_used_at IS NULL OR last_used_at < now() - interval '1 hour')`.catch(() => undefined);
+  }
+  return agent;
 }
 
 function mapPost(row: PostRow, viewer: string | null): BoardPostJson {

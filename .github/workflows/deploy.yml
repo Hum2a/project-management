@@ -1,6 +1,8 @@
 name: deploy
 
-# Production deploy for projects.humza.website. Runs on every push to main.
+# Production deploy for projects.humza.website. Runs only after the checks
+# workflow passes on main (PRJ-730): a red e2e/isolation/bundle job blocks
+# production. workflow_dispatch is the deliberate manual override.
 # Worker secrets (DATABASE_URL, LINEAR_API_KEY, LINEAR_WEBHOOK_SECRET,
 # LINEAR_API_KEY_LIFESMART, LINEAR_WEBHOOK_SECRET_LIFESMART, ADMIN_TOKEN,
 # GITHUB_TOKEN, RESEND_API_KEY, DIGEST_*, AUTH_SECRET, OWNER_EMAIL) live on the
@@ -9,7 +11,9 @@ name: deploy
 # Do not pass --secrets-file here, and do not commit secrets or addresses.
 
 on:
-  push:
+  workflow_run:
+    workflows: [checks]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -22,35 +26,96 @@ permissions:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    # workflow_run fires for failures too; only deploy a green checks run.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: 22
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
           cache: npm
       - name: Use npm 11
         run: npm install -g npm@11.6.2
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run test
       - run: npm run build
+      - name: Snapshot the database before migrating (PRJ-734)
+        # Creates a Neon branch when NEON_API_KEY + NEON_PROJECT_ID secrets
+        # exist. Without them this warns and continues: migrations are
+        # atomic (PRJ-749) and the nightly R2 archive is the fallback.
+        # Owner setup: docs/runbook.md "Backups and rollback".
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+        run: |
+          if [ -z "$NEON_API_KEY" ] || [ -z "$NEON_PROJECT_ID" ]; then
+            echo "::warning::NEON_API_KEY/NEON_PROJECT_ID not set; skipping pre-migration Neon branch (PRJ-734 owner setup in docs/runbook.md)"
+            exit 0
+          fi
+          name="pre-deploy-$(date -u +%Y%m%d-%H%M%S)"
+          code=$(curl -sS -o /tmp/neon-branch.json -w '%{http_code}' -X POST             "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches"             -H "Authorization: Bearer $NEON_API_KEY" -H 'Content-Type: application/json'             -d "{\"branch\":{\"name\":\"$name\"}}")
+          echo "Neon branch $name -> HTTP $code"
+          [ "$code" = "201" ] || { cat /tmp/neon-branch.json; exit 1; }
       - name: Apply database migrations
         run: npm run db:migrate
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: Deploy the Worker (production only)
-        run: npx wrangler deploy -c apps/worker/wrangler.jsonc --keep-vars
+        # Provision the R2 archive bucket if the token allows it (PRJ-745)
+        # and bind ARCHIVE only when the bucket verifiably exists, so a
+        # token without R2 permission (or R2 not enabled on the account)
+        # warns instead of breaking the deploy.
+        run: |
+          bucket=project-management-archive
+          config=apps/worker/wrangler.jsonc
+          if [ -f scripts/wrangler-with-r2.mjs ] && { npx wrangler r2 bucket list 2>/dev/null | grep -q "$bucket" \
+             || npx wrangler r2 bucket create "$bucket" 2>/dev/null; }; then
+            node scripts/wrangler-with-r2.mjs "$bucket" apps/worker/wrangler.deploy.json
+            config=apps/worker/wrangler.deploy.json
+            echo "ARCHIVE R2 binding enabled ($bucket)"
+          else
+            echo "::warning::R2 bucket $bucket unavailable (token permission or R2 not enabled); deploying without ARCHIVE binding (PRJ-745)"
+          fi
+          npx wrangler deployments list -c "$config" | head -5 || true
+          npx wrangler deploy -c "$config" --keep-vars
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Smoke test the live site
+      - name: Smoke test the live site (app + database, PRJ-733)
         run: |
+          fail() { echo "::error::smoke: $1"; exit 1; }
           for i in 1 2 3 4 5 6; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' https://projects.humza.website/api/health || true)
-            echo "attempt $i: GET /api/health -> $code"
-            [ "$code" = "200" ] && exit 0
+            body=$(curl -sS -w '\n%{http_code}' 'https://projects.humza.website/api/health?deep=1' || true)
+            code=$(printf '%s' "$body" | tail -n1)
+            echo "attempt $i: GET /api/health?deep=1 -> $code $(printf '%s' "$body" | head -n1)"
+            [ "$code" = "200" ] && break
+            [ "$i" = "6" ] && fail "deep health never returned 200 (database round trip failing?)"
             sleep 10
           done
-          exit 1
+          printf '%s' "$body" | grep -q '"database":"ok"' || fail "deep health did not prove the database round trip"
+          html=$(curl -sS https://projects.humza.website/) || fail "GET / failed"
+          printf '%s' "$html" | grep -qi '<html' || fail "GET / did not return HTML"
+          asset=$(printf '%s' "$html" | grep -oE '/assets/[^"]+\.js' | head -n1)
+          [ -n "$asset" ] || fail "no built JS asset referenced by /"
+          # Retry: HTML/assets can straddle two deploys for a few seconds.
+          for i in 1 2 3 4 5 6; do
+            html=$(curl -sS https://projects.humza.website/)
+            asset=$(printf '%s' "$html" | grep -oE '/assets/[^"]+\.js' | head -n1)
+            code=$(curl -s -o /dev/null -w '%{http_code}' "https://projects.humza.website$asset")
+            echo "attempt $i: GET $asset -> $code"
+            [ "$code" = "200" ] && break
+            [ "$i" = "6" ] && fail "built asset $asset returned $code"
+            sleep 10
+          done
+          # Edge headers + HTTPS redirect (PRJ-718/719/720).
+          code=$(curl -s -o /dev/null -w '%{http_code}' 'http://projects.humza.website/login')
+          echo "GET http://projects.humza.website/login -> $code"
+          [ "$code" = "301" ] || fail "plain HTTP did not 301 to HTTPS"
+          headers=$(curl -sI https://projects.humza.website/login)
+          printf '%s' "$headers" | grep -qi '^strict-transport-security: max-age=31536000' || fail "no HSTS on /login"
+          printf '%s' "$headers" | grep -qi "^content-security-policy:.*script-src 'self';" || fail "no strict script-src CSP on /login"
+          printf '%s' "$headers" | grep -qi '^x-frame-options: DENY' || fail "no X-Frame-Options on /login"
+          echo "smoke ok: deep health (DB), HTML shell, $asset, HTTPS redirect and security headers all live"

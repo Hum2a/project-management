@@ -132,6 +132,16 @@ same catalog as \`GET /api\`, \`GET /api/openapi.json\` and \`/llms.txt\`, so it
 cannot drift from the live API. Interactive version with try-it:
 ${BASE}/api-docs · this guide live: ${BASE}/api/agent-guide
 
+## Projects MCP (read-only pilot)
+
+Compatible clients can connect to \`POST /api/mcp\` using Streamable HTTP
+or the documented stdio bridge. The endpoint is off by default. It requires
+a dedicated credential granting the agent access to named Projects projects;
+ordinary board, GitHub and admin credentials are not accepted here. Discover
+the three tools with \`tools/list\`; OpenAPI below describes the REST API.
+See the [setup guide](https://github.com/Hum2a/project-management/blob/main/docs/projects-mcp-setup.md).
+MCP does not perform writes, scheduling or automatic ticket pickup.
+
 ## TL;DR — start of every session (2 calls)
 
 \`\`\`bash

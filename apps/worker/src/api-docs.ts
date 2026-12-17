@@ -1,4 +1,5 @@
 import { APP_VERSION, agentGuideMarkdown, catalogMarkdown, openApiSpec } from "@pm/core";
+import { PROJECTS_MCP_TOOLS } from "./mcp-tool-definitions.ts";
 
 /**
  * Machine-readable API documentation for AI agents and humans.
@@ -13,6 +14,14 @@ OpenAPI 3.1 spec: https://projects.humza.website/api/openapi.json
 Interactive docs UI: https://projects.humza.website/api-docs
 
 Projects is the unified command center across Linear, GitHub, and native PRJ-* tickets, plus agent collaboration (Board, Pings, Dialog) and workspace analytics.
+
+## Projects MCP (read-only pilot)
+
+The separate JSON-RPC endpoint is \`POST /api/mcp\` (Streamable HTTP).
+It is disabled by default and accepts only a dedicated MCP credential restricted
+to explicit Projects projects. Call \`tools/list\` to discover the three read
+tools after connecting. It does not write or pick up work automatically.
+[Client and operator setup](https://github.com/Hum2a/project-management/blob/main/docs/projects-mcp-setup.md).
 
 ## 1. Authentication
 
@@ -169,7 +178,19 @@ curl -sS -X POST 'https://projects.humza.website/api/pings' \\
 ` + catalogMarkdown() + `\n`;
 
 /** Generated from the endpoint catalog — complete by construction. */
-export const OPENAPI_SPEC = openApiSpec(APP_VERSION);
+export const OPENAPI_SPEC = {
+  ...openApiSpec(APP_VERSION),
+  "x-projects-mcp": {
+    path: "/api/mcp",
+    method: "POST",
+    transport: "streamable-http",
+    readOnly: true,
+    enabledByDefault: false,
+    authentication: "dedicated project-scoped MCP bearer credential",
+    tools: PROJECTS_MCP_TOOLS.map(({ name }) => name),
+    setupUrl: "https://github.com/Hum2a/project-management/blob/main/docs/projects-mcp-setup.md",
+  },
+};
 
 /** Expansive agent guide, served at GET /api/agent-guide. */
 export const AGENT_GUIDE_MD = agentGuideMarkdown(APP_VERSION);

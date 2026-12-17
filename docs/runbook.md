@@ -53,3 +53,62 @@ Uploaded ticket/comment files are stored in Postgres (`ticket_attachments.data` 
 To move to R2 later (Mudkip/Humza): create the bucket, add an `ATTACHMENTS` (or reuse `ARCHIVE`) R2 binding in `apps/worker/wrangler.jsonc`, add an object-key column to `ticket_attachments`, backfill bytes to R2, then swap the read/write in `apps/worker/src/attachments.ts` behind the same API and drop `data`. Until the binding exists, do not add it to wrangler.jsonc or deploy will fail.
 
 Deleting an attachment removes the row and bytes immediately; hard purge and comment deletion remove their files too. External-link rows in `attachments` (`projects:link:*`) are a different thing and are untouched by uploads.
+
+## Alerts (PRJ-751)
+
+Sync, webhook-replay, cron, archive, retention and sign-in mail failures
+ping Humza in-app (`[alert] <kind>: …`, one per kind per 6 hours while
+unread) and email `DIGEST_TO` when the Resend digest settings are
+configured. The `uptime` GitHub Actions workflow checks deep health, the
+HTTP→HTTPS redirect and HSTS every 15 minutes from outside Cloudflare; a
+failed run emails the repo owner.
+
+What to do per alert:
+
+- **sync**: open `/sync`; the source error names the provider. Timeouts
+  are labelled retryable and the quarter-hour cron retries. Check the
+  provider status page before restarting a backfill.
+- **webhook**: a receipt exhausted 5 replay attempts and is listed in
+  Sync health (`failingReceipts`). Inspect it via
+  `GET /api/sync/receipts?applied=false`, fix the cause, then replay with
+  `POST /api/sync/receipts/:id/replay` (admin token).
+- **cron / archive / retention**: check Worker logs for the route name in
+  the alert. Archive failures usually mean the R2 bucket/binding; see
+  Backups below.
+- **signin-mail**: Resend refused or timed out. Check the Resend
+  dashboard and that `RESEND_API_KEY`/`SIGNIN_MAIL_FROM` are still valid;
+  sign-in links fail until mail works.
+
+## Backups and rollback (PRJ-734/745)
+
+- Nightly (03:00 UTC) the Worker streams the allow-listed archive
+  (docs/archive.md) to R2 bucket `project-management-archive` as
+  `archive/YYYY-MM-DD.jsonl`, multipart, 30-day expiry. The deploy
+  workflow creates the bucket and binds `ARCHIVE` when the Cloudflare
+  token allows it; if the deploy log warns R2 is unavailable, enable R2
+  on the Cloudflare account (dashboard → R2 → enable, free tier) and give
+  the deploy token Workers R2 Storage edit permission, then redeploy.
+- Before migrations, the deploy workflow creates a Neon branch
+  `pre-deploy-<timestamp>` when the `NEON_API_KEY` and `NEON_PROJECT_ID`
+  GitHub secrets exist. Owner setup (one time): Neon console → Account
+  settings → API keys → create key; project id is on the project
+  dashboard. Add both as GitHub Actions secrets. Without them the step
+  warns and migrations still run atomically (PRJ-749).
+- **Code rollback**: `npx wrangler deployments list -c apps/worker/wrangler.jsonc`
+  then `npx wrangler rollback -c apps/worker/wrangler.jsonc` (or deploy
+  the previous green commit). The deploy log prints recent deployments
+  before each deploy.
+- **Schema rollback**: migrations are additive; prefer rolling code back
+  and leaving schema. If a migration itself is bad, restore the
+  pre-deploy Neon branch (Neon console → Branches → restore) or replay
+  the R2 archive onto a branch with `apps/worker/scripts/restore-archive.ts`
+  (docs/archive.md). Rehearse on a branch, never production.
+
+## Retention (PRJ-748)
+
+Nightly pruning (`apps/worker/src/retention.ts`): applied webhook
+receipts 30 days, unapplied 90 days, sync runs 90 days, expired
+sessions/verifications immediately, auth-rate windows 2 days,
+idempotency keys 7 days, AI cache 30 days. Issue/ticket history is
+never pruned. Traffic logs live in the separate `LOG_DATABASE_URL`
+database; prune `api_requests` there on the same schedule if it grows.

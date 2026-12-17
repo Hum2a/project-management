@@ -120,7 +120,7 @@ export function ProfilePage() {
       <div className="grid max-w-4xl gap-4">
         <SettingsSection title="Your profile" description="This is how you appear in account menus and invitations.">
           {loading ? (
-            <div className="space-y-4" aria-busy="true" aria-label="Loading profile">
+            <div className="space-y-4" role="status" aria-busy="true" aria-label="Loading profile">
               <div className="flex items-center gap-4">
                 <Skeleton className="size-16 rounded-2xl" />
                 <div className="space-y-2">

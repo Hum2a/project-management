@@ -1,8 +1,10 @@
 # Archive backup
 
-The admin endpoint `GET /api/archive.jsonl` returns every public table as JSON Lines. Each line is `{"table":"issues","row":{...}}`. Send the admin bearer token or a Cloudflare Access JWT.
+The admin endpoint `GET /api/archive.jsonl` streams the archive as JSON Lines. Each line is `{"table":"issues","row":{...}}`. Admin authentication required.
 
-The nightly cron writes the same file to R2 only when the Worker has an `ARCHIVE` binding. That binding is not in `wrangler.jsonc` until the bucket exists, so a deploy cannot fail on a missing bucket. Objects under `archive/` older than 30 days are deleted on the next nightly run.
+Only allow-listed account-scoped data tables are exported (`ARCHIVE_TABLES` in `apps/worker/src/archive.ts`). Auth, account, token and idempotency tables are never exported, and a table in neither list fails the export so new migrations choose deliberately (PRJ-721). Export pages through rows and streams; attachment metadata and bytes travel as separate lines (`ticket_attachments`, then one `ticket_attachment_data` line per file still in Postgres) so memory stays bounded (PRJ-746).
+
+The nightly cron writes the same stream to R2 bucket `project-management-archive` (multipart) when the `ARCHIVE` binding is present. The deploy workflow provisions the bucket and injects the binding when the Cloudflare token allows it, and warns instead of failing when it cannot (PRJ-745, docs/runbook.md). Objects under `archive/` older than 30 days are deleted on the next nightly run. Attachment uploads also use this bucket under `attachments/` when bound (PRJ-747).
 
 ## Restore onto a Neon branch
 

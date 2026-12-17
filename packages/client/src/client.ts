@@ -156,8 +156,12 @@ export function createClient(options: ClientOptions = {}) {
     // ---- discovery
     /** GET /api: every endpoint grouped by resource. */
     index: (opts?: RequestOptions) => call("index", o(opts)),
-    /** GET /api/health */
-    health: (opts?: RequestOptions) => call("health", o(opts)),
+    /** GET /api/health (`{ deep: "1" }` proves a database round trip) */
+    health: (query?: QueryOf<"health"> | RequestOptions, opts?: RequestOptions) =>
+      // Back-compat: health({ signal }) treated the argument as options.
+      call("health", query && ("signal" in query || "headers" in query)
+        ? { options: query as RequestOptions }
+        : { query: query as QueryOf<"health"> | undefined, options: opts }),
     /** GET /api/version */
     version: (opts?: RequestOptions) => call("version", o(opts)),
     /** GET /api/whoami: which agent does this token resolve to? Throws `UnauthorizedError` for a bad token. */

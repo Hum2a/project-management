@@ -8,11 +8,13 @@ import type { AgentAuth } from "./agent-auth.ts";
 import { nullableNum, text, type Sql } from "./db.ts";
 
 /**
- * Ticket/comment file attachments (PRJ-631).
+ * Ticket/comment file attachments (PRJ-631, PRJ-747).
  *
- * Bytes are stored in Postgres (`ticket_attachments.data` bytea) — see
- * migration 0907 and docs/runbook.md for why (no R2 bucket yet; infra is
- * Mudkip's lane) and how to move to R2 later behind the same API.
+ * When the ARCHIVE R2 bucket is bound, new uploads go to R2 under
+ * `attachments/<id>` and the row keeps only metadata + object_key;
+ * without a bucket they fall back to Postgres bytea so uploads keep
+ * working. Reads serve either store behind the same API, and delete /
+ * purge remove the object as well as the row.
  * External-link rows in `attachments` (projects:link:*) are untouched.
  */
 
@@ -113,6 +115,7 @@ export async function createTicketAttachment(
   number: number,
   upload: AttachmentUpload,
   auth: AgentAuth,
+  bucket?: R2Bucket,
 ): Promise<TicketAttachmentJson> {
   const validated = validateAttachment(upload.filename, upload.contentType, upload.bytes);
   if (!validated.ok) throw new AttachmentError(validated.status as AttachmentError["status"], validated.error);
@@ -145,17 +148,31 @@ export async function createTicketAttachment(
 
   const id = `projects:attachment:${crypto.randomUUID()}`;
   const sha256 = await sha256Hex(upload.bytes);
-  const rows = await sql.query(
-    `INSERT INTO ticket_attachments
-       (id, issue_id, ticket_number, comment_id, filename, content_type,
-        size_bytes, sha256, data, uploader_agent, uploader_login)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, decode($9, 'hex'), $10, $11)
-     RETURNING ${COLUMNS}`,
-    [
-      id, issueId, number, commentId, validated.filename, validated.contentType,
-      validated.sizeBytes, sha256, toHex(upload.bytes), auth.agent, auth.login,
-    ],
-  );
+  const objectKey = bucket ? `attachments/${id}` : null;
+  if (bucket && objectKey) {
+    await bucket.put(objectKey, upload.bytes, {
+      httpMetadata: { contentType: validated.contentType },
+    });
+  }
+  let rows;
+  try {
+    rows = await sql.query(
+      `INSERT INTO ticket_attachments
+         (id, issue_id, ticket_number, comment_id, filename, content_type,
+          size_bytes, sha256, data, object_key, uploader_agent, uploader_login)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $9 IS NULL THEN NULL ELSE decode($9, 'hex') END, $10, $11, $12)
+       RETURNING ${COLUMNS}`,
+      [
+        id, issueId, number, commentId, validated.filename, validated.contentType,
+        validated.sizeBytes, sha256,
+        objectKey ? null : toHex(upload.bytes),
+        objectKey, auth.agent, auth.login,
+      ],
+    );
+  } catch (error) {
+    if (bucket && objectKey) await bucket.delete(objectKey).catch(() => undefined);
+    throw error;
+  }
   if (!rows[0]) throw new AttachmentError(500, "attachment was not stored");
   return attachmentJson(rows[0]);
 }
@@ -168,22 +185,62 @@ export interface AttachmentDownload {
   bytes: Uint8Array;
 }
 
-export async function readAttachment(sql: Sql, id: string): Promise<AttachmentDownload | null> {
+export async function readAttachment(
+  sql: Sql,
+  id: string,
+  bucket?: R2Bucket,
+): Promise<AttachmentDownload | null> {
   if (!id.startsWith("projects:attachment:") || id.length > 200) return null;
   const rows = await sql.query(
-    `SELECT filename, content_type, size_bytes, sha256, encode(data, 'hex') AS data_hex
+    `SELECT filename, content_type, size_bytes, sha256, object_key, encode(data, 'hex') AS data_hex
      FROM ticket_attachments WHERE id = $1 AND deleted_at IS NULL`,
     [id],
   );
   const row = rows[0];
   if (!row) return null;
+  const objectKey = text(row.object_key);
+  let bytes: Uint8Array;
+  if (objectKey && bucket) {
+    const object = await bucket.get(objectKey);
+    if (!object) return null;
+    bytes = new Uint8Array(await object.arrayBuffer());
+  } else {
+    bytes = fromHex(String(row.data_hex ?? ""));
+  }
   return {
     filename: text(row.filename) ?? "attachment",
     contentType: text(row.content_type) ?? "application/octet-stream",
     sizeBytes: nullableNum(row.size_bytes) ?? 0,
     sha256: text(row.sha256),
-    bytes: fromHex(String(row.data_hex ?? "")),
+    bytes,
   };
+}
+
+/** Backfill one bytea row into R2 and verify by size + sha256 (PRJ-747). */
+export async function migrateAttachmentToR2(
+  sql: Sql,
+  bucket: R2Bucket,
+  id: string,
+): Promise<boolean> {
+  const rows = await sql.query(
+    `SELECT size_bytes, sha256, encode(data, 'hex') AS data_hex
+     FROM ticket_attachments WHERE id = $1 AND data IS NOT NULL AND object_key IS NULL`,
+    [id],
+  );
+  const row = rows[0];
+  if (!row) return false;
+  const bytes = fromHex(String(row.data_hex ?? ""));
+  if (bytes.byteLength !== (nullableNum(row.size_bytes) ?? -1)) return false;
+  if (text(row.sha256) && (await sha256Hex(bytes)) !== text(row.sha256)) return false;
+  const objectKey = `attachments/${id}`;
+  await bucket.put(objectKey, bytes);
+  const stored = await bucket.head(objectKey);
+  if (!stored || stored.size !== bytes.byteLength) return false;
+  await sql.query(
+    `UPDATE ticket_attachments SET object_key = $2, data = NULL WHERE id = $1`,
+    [id, objectKey],
+  );
+  return true;
 }
 
 /**
@@ -196,17 +253,20 @@ export async function deleteAttachment(
   sql: Sql,
   id: string,
   auth: AgentAuth,
+  bucket?: R2Bucket,
 ): Promise<{ id: string; ticketKey: string; deleted: true }> {
   if (!id.startsWith("projects:attachment:") || id.length > 200) {
     throw new AttachmentError(404, "not found");
   }
   const rows = await sql.query(
     `DELETE FROM ticket_attachments WHERE id = $1 AND deleted_at IS NULL
-     RETURNING issue_id, ticket_number, filename`,
+     RETURNING issue_id, ticket_number, filename, object_key`,
     [id],
   );
   const row = rows[0];
   if (!row) throw new AttachmentError(404, "not found");
+  const objectKey = text(row.object_key);
+  if (objectKey && bucket) await bucket.delete(objectKey).catch(() => undefined);
   const at = new Date().toISOString();
   const payload = JSON.stringify({
     actorAgent: auth.agent, actorLogin: auth.login, authVia: auth.via,

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=24.0.0"
   },
   "workspaces": [
     "apps/*",
@@ -24,9 +24,16 @@
     "version:patch": "node scripts/release.mjs patch",
     "version:minor": "node scripts/release.mjs minor",
     "version:major": "node scripts/release.mjs major",
-    "version:set": "node scripts/release.mjs"
+    "version:set": "node scripts/release.mjs",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "test:coverage": "npm run test:coverage --workspaces --if-present",
+    "db:local": "node scripts/local-db.mjs"
   },
   "devDependencies": {
-    "@neondatabase/serverless": "1.2.2"
+    "@biomejs/biome": "^2.6.11",
+    "@neondatabase/serverless": "1.2.2",
+    "@vitest/coverage-v8": "^4.1.12"
   }
 }

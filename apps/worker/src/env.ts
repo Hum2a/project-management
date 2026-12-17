@@ -73,6 +73,12 @@ export interface Env {
    * Leave it unbound until the bucket exists; the cron skips the upload.
    */
   ARCHIVE?: R2Bucket;
+  /** Cloudflare rate limiting bindings, one per limit tier (PRJ-727). */
+  RATE_LIMIT_10?: RateLimit;
+  RATE_LIMIT_30?: RateLimit;
+  RATE_LIMIT_60?: RateLimit;
+  RATE_LIMIT_120?: RateLimit;
+  RATE_LIMIT_300?: RateLimit;
 }
 
 export function publicError(error: unknown): string {

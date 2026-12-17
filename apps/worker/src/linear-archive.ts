@@ -157,7 +157,7 @@ function makeClient(apiKey: string, fetchImpl: typeof fetch): LinearClient {
       let response: Response;
       try {
         response = await fetchImpl(LINEAR_GRAPHQL_URL, {
-          method: "POST",
+          method: "POST", signal: AbortSignal.timeout(15_000),
           headers: { authorization: linearApiKey(apiKey), "content-type": "application/json" },
           body: JSON.stringify({ query, variables }),
         });

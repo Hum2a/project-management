@@ -90,7 +90,7 @@ export async function verifyAccessJwt(
   let response: Response;
   try {
     response = await fetchImpl(`${issuer}/cdn-cgi/access/certs`, {
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000),
     });
   } catch {
     return { ok: false, email: null, reason: "certs-unreachable" };

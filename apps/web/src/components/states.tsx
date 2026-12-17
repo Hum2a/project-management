@@ -9,7 +9,7 @@ export function PageSkeleton() {
     <div
       className="mx-auto flex w-full max-w-[var(--page-max-width)] flex-col p-4 md:p-[var(--page-padding)]"
       style={{ gap: "var(--layout-gap)" }}
-      aria-busy="true"
+      role="status" aria-busy="true"
       aria-label="Loading"
     >
       <div className="flex flex-col gap-2">

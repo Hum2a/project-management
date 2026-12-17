@@ -65,7 +65,7 @@ export async function countLinearActiveIssues(apiKey: string, fetchFn: FetchFn =
   let total = 0;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const response = await fetchFn(LINEAR_GRAPHQL_URL, {
-      method: "POST",
+      method: "POST", signal: AbortSignal.timeout(15_000),
       headers: { authorization: linearApiKey(apiKey), "content-type": "application/json" },
       body: JSON.stringify({ query: LINEAR_CAPACITY_QUERY, variables: { after } }),
     });

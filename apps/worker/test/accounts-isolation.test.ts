@@ -308,6 +308,43 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     expect((await collaborator.json("/api/account/tokens", { method: "POST", body: { agent: "claude" } })).status).toBe(403);
   });
 
+  it("token lifecycle, audit log, export and removal revocation (PRJ-722/723/724/772)", async () => {
+    const issued = await friend.json<{ token: string; expiresAt: string }>("/api/account/tokens", {
+      method: "POST", body: { agent: "dot", expiresInDays: 30 },
+    });
+    expect(issued.status).toBe(201);
+    expect(issued.body.expiresAt).toBeTruthy();
+    expect((await new Browser().json("/api/tickets", { bearer: issued.body.token })).status).toBe(200);
+    const listed = await friend.json<{ tokens: { agent: string; createdBy: string; lastUsedAt: string | null; expiresAt: string | null }[] }>("/api/account/tokens");
+    const mine = listed.body.tokens.find((token) => token.agent === "dot");
+    expect(mine?.createdBy).toBe(FRIEND);
+    expect(mine?.lastUsedAt).toBeTruthy();
+    expect(mine?.expiresAt).toBeTruthy();
+
+    const audit = await friend.json<{ entries: { action: string }[] }>("/api/account/audit");
+    expect(audit.body.entries.map((e) => e.action)).toContain("token.create");
+    expect(audit.body.entries.map((e) => e.action)).toContain("invitation.create");
+    expect((await collaborator.json("/api/account/audit")).status).toBe(403);
+
+    const exported = await friend.json<{ user: { email: string }; tables: Record<string, { rows: unknown[] }> }>("/api/account/export");
+    expect(exported.body.user.email).toBe(FRIEND);
+    expect(JSON.stringify(exported.body)).toContain("friend-only ticket");
+    expect(JSON.stringify(exported.body)).not.toContain("test-admin");
+    expect((await friend.json("/api/account", { method: "DELETE", body: { confirmEmail: STRANGER } })).status).toBe(400);
+
+    // A removed member's tokens die with the removal.
+    expect((await friend.json("/api/account/invitations", { method: "POST", body: { email: STRANGER, role: "admin" } })).status).toBe(201);
+    const stranger = new Browser();
+    await stranger.signIn(STRANGER);
+    const strangerToken = await stranger.json<{ token: string }>("/api/account/tokens", { method: "POST", body: { agent: "claude" } });
+    expect(strangerToken.status).toBe(201);
+    const members = await friend.json<{ members: { id: string; email: string }[] }>("/api/account");
+    const strangerId = members.body.members.find((m) => m.email === STRANGER)!.id;
+    const removed = await friend.json<{ tokensRevoked: number }>(`/api/account/members/${strangerId}`, { method: "DELETE" });
+    expect(removed.body.tokensRevoked).toBeGreaterThanOrEqual(1);
+    expect((await new Browser().json("/api/tickets", { bearer: strangerToken.body.token })).status).toBe(401);
+  });
+
   it("updates profiles and lets people manage their own sessions without touching another person's", async () => {
     const profile = await friend.json<{
       user: { email: string; name: string };
@@ -355,8 +392,9 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     // A new data table must be added to migrations/1000_accounts.sql (or a later
     // migration) with account_id and the account_isolation policy.
     const system = new Set([
-      "schema_migrations", "accounts", "account_members", "account_invitations", "account_suspensions",
+      "schema_migrations", "accounts", "account_members", "account_invitations", "account_suspensions", "account_audit",
       "auth_user", "auth_session", "auth_identity", "auth_verification", "auth_rate",
+      "ai_site_usage", // PRJ-774 global counter: no account data, deliberately unscoped
     ]);
     const { rows } = await admin.query(`SELECT c.relname AS name, c.relrowsecurity AS rls,
         EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname

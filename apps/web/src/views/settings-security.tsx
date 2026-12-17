@@ -134,7 +134,7 @@ export function SecurityPage() {
       <div className="grid max-w-4xl gap-4">
         <SettingsSection
           title="Current session"
-          description="Sessions last up to 8 hours and use a secure, HttpOnly cookie. Signing out ends this browser's session."
+          description="Sessions last 7 days and refresh with activity and use a secure, HttpOnly cookie. Signing out ends this browser's session."
           action={
             <Button
               size="sm"
@@ -196,7 +196,7 @@ export function SecurityPage() {
           }
         >
           {loading ? (
-            <div className="space-y-2" aria-busy="true" aria-label="Loading sessions">
+            <div className="space-y-2" role="status" aria-busy="true" aria-label="Loading sessions">
               <Skeleton className="h-14 w-full rounded-xl" />
               <Skeleton className="h-14 w-full rounded-xl" />
             </div>

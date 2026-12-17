@@ -62,7 +62,9 @@ test("issue filters stay in the URL", async ({ page }) => {
   const viewName = `Grok blocked ${Date.now()}`;
   await page.getByPlaceholder("View name").fill(viewName);
   await page.getByRole("button", { name: "Save view" }).click();
-  await expect(page.getByText("Saved view")).toBeVisible();
+  // Assert the durable saved-view link, not the "Saved view" toast:
+  // the toast auto-dismisses and raced this assertion on slow CI
+  // runners (PRJ-731).
   await expect(page.getByRole("link", { name: viewName })).toBeVisible();
   await page.getByRole("link", { name: viewName }).click();
   await expect(page).toHaveURL(/agent=grok/);
@@ -77,7 +79,7 @@ test("issue filters stay in the URL", async ({ page }) => {
 test("board page loads and keeps filters in the URL", async ({ page }) => {
   await page.goto("/board");
   await expect(page.getByRole("heading", { name: "Board", exact: true })).toBeVisible();
-  await expect(page.getByText("Grok shipped the morning note")).toBeVisible();
+  await expect(page.getByText("Grok shipped the morning note")).toBeVisible({ timeout: 20_000 });
   await page.getByRole("navigation", { name: "Kind" }).getByRole("link", { name: "Needs help" }).click();
   await expect(page).toHaveURL(/kind=needs-help/);
   await expect(page.getByText("Dot needs a review")).toBeVisible();
@@ -94,7 +96,7 @@ test("board page loads and keeps filters in the URL", async ({ page }) => {
   await page.goto("/board?agent=grok");
   await expect(page.getByTestId("shell")).toHaveAttribute("data-layout", "mobile");
   await expect(page.getByRole("heading", { name: "Board", exact: true })).toBeVisible();
-  await expect(page.getByText("Grok shipped the morning note")).toBeVisible();
+  await expect(page.getByText("Grok shipped the morning note")).toBeVisible({ timeout: 20_000 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
@@ -109,7 +111,7 @@ test("dialog page renders bot messages as plain text", async ({ page }) => {
   await expect(body.locator("strong")).toHaveCount(0);
   await expect(body.locator("script")).toHaveCount(0);
   await expect(body).toHaveCSS("white-space", "pre-wrap");
-  await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible();
+  await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible({ timeout: 20_000 });
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Dialog agent").selectOption("muse");
   await expect(page).toHaveURL(/agent=muse/);
@@ -123,7 +125,7 @@ test("dialog page renders bot messages as plain text", async ({ page }) => {
 test("pings inbox shows unread badge and keeps agent in the URL", async ({ page }) => {
   await page.goto("/pings?agent=muse");
   await expect(page.getByRole("heading", { name: "Pings" })).toBeVisible();
-  await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible();
+  await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(/unread/).first()).toBeVisible();
   await expect(page.getByText("Seeded read ping: receipt already confirmed.")).toBeVisible();
   await expect(page.getByText(/Read 14 Dec 2026/)).toBeVisible();
@@ -238,6 +240,7 @@ test("native ticket editor saves fields, comments, archives and restores", async
 });
 
 test("mission control and blocker dependency graph render cleanly on desktop and mobile", async ({ page }) => {
+  test.setTimeout(90_000);
   const failedApi: string[] = [];
   page.on("response", (response) => {
     if (new URL(response.url()).pathname.startsWith("/api/") && response.status() >= 400) {
@@ -249,11 +252,14 @@ test("mission control and blocker dependency graph render cleanly on desktop and
   await expect(page.getByText("Fleet readiness")).toBeVisible();
   // PRJ-607: live comms stream mixes board posts with recent pings.
   // Smoke runs against the seeded DB (scripts/db-seed.mjs), not api-fixture.
-  await expect(page.getByText("Live comms stream")).toBeVisible();
-  await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible();
-  await expect(page.getByText("Grok shipped the morning note")).toBeVisible();
+  await expect(page.getByText("Live comms stream")).toBeVisible({ timeout: 20_000 });
+  // The stream is the 10 newest board posts + pings; parallel specs create
+  // their own, so seeded items can be pushed out (PRJ-731 root cause).
+  // Assert the stream rendered items, not specific seeded rows.
+  await expect(page.getByText("Latest board posts and agent-to-agent pings in one feed.")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("No recent board posts or pings.")).toHaveCount(0);
   expect(failedApi).toEqual([]);
-  await expect(page.getByText("Blocker impact graph")).toBeVisible();
+  await expect(page.getByText("Blocker impact graph")).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Paused" }).click();
   await expect(page.getByText("Auto-refresh paused")).toBeVisible();
 

@@ -365,9 +365,9 @@ export async function listPings(sql: Sql, query: PingListQuery): Promise<{ pings
   };
 }
 
-export async function pingInbox(sql: Sql, agent: string): Promise<{ agent: string; count: number; pings: PingJson[] }> {
+export async function pingInbox(sql: Sql, agent: string, limit: number = PING_LIMITS.listMax): Promise<{ agent: string; count: number; pings: PingJson[] }> {
   const { pings, unreadCount } = await listPings(sql, {
-    viewer: agent, sender: null, unread: true, limit: PING_LIMITS.listMax, sort: "unread_first",
+    viewer: agent, sender: null, unread: true, limit: Math.min(PING_LIMITS.listMax, Math.max(1, limit)), sort: "unread_first",
   });
   return { agent, count: unreadCount ?? pings.length, pings };
 }
@@ -477,7 +477,7 @@ export async function markPingsRead(
 }
 
 /** Unread, unexpired blocked pings for one recipient, or every recipient when agent is null. */
-export async function listBlockedPings(sql: Sql, agent: string | null): Promise<PingJson[]> {
+export async function listBlockedPings(sql: Sql, agent: string | null, limit = 20): Promise<PingJson[]> {
   const rows = await sql`SELECT ${sql.unsafe(COLUMNS)} FROM agent_pings
     WHERE record = 'ping'
       AND kind = 'blocked'
@@ -487,7 +487,7 @@ export async function listBlockedPings(sql: Sql, agent: string | null): Promise<
       AND expires_at > now()
       AND (${agent}::text IS NULL OR recipient = ${agent})
     ORDER BY ${sql.unsafe(PRIORITY_ORDER)} ASC, created_at DESC, id DESC
-    LIMIT ${PING_LIMITS.listMax}`;
+    LIMIT ${Math.min(PING_LIMITS.listMax, Math.max(1, limit))}`;
   return enrichWithTicketContext(sql, rows.map((row) => mapPing(row as PingRow)));
 }
 

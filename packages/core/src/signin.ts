@@ -6,8 +6,9 @@
 export const MAGIC_LINK_SECONDS = 900;
 /** An unaccepted invitation lasts 7 days (database default). */
 export const INVITE_DAYS = 7;
-/** Sessions last 8 hours and are not silently extended. */
-export const SESSION_SECONDS = 8 * 60 * 60;
+/** Sessions roll: 7 days from last refresh, refreshed after a day of activity (PRJ-773). */
+export const SESSION_SECONDS = 7 * 24 * 60 * 60;
+export const SESSION_UPDATE_SECONDS = 24 * 60 * 60;
 
 /** The session cookie and the selected-account cookie. */
 export const SESSION_COOKIE_PREFIX = "pm";

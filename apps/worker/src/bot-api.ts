@@ -127,24 +127,42 @@ export async function agentStats(sql: Sql, agent: string) {
   };
 }
 
-/** The one-call pickup: board + pings + assigned open tickets + counts. */
-export async function agentInbox(sql: Sql, agent: string) {
+/**
+ * The one-call pickup: board + pings + assigned open tickets + counts.
+ * Default limits are small (batch 6: the old 100-post board made this
+ * 260 KB); counts stay true totals and `limit` raises each section to
+ * at most 100. `view=compact` drops bodies/messages for a pickup scan.
+ */
+export async function agentInbox(
+  sql: Sql,
+  agent: string,
+  options: { limit?: number; view?: string | null } = {},
+) {
+  const limit = Math.min(100, Math.max(1, Math.floor(options.limit ?? 20) || 20));
+  const compact = options.view === "compact";
   const [board, pings, tickets, unread] = await Promise.all([
-    boardInbox(sql, agent),
-    pingInbox(sql, agent),
+    boardInbox(sql, agent, limit),
+    pingInbox(sql, agent, limit),
     listTickets(sql, {
       agent, project: null, status: null, blocked: null, q: null, label: null, creator: null,
       watcher: null, type: null, priority: null, overdue: null, archived: "hide", deleted: "hide",
-      sort: "updated", order: "desc", limit: 50, offset: 0,
-    }),
+      sort: "updated", order: "desc", limit, offset: 0,
+    }, compact
+      ? { fields: ["key", "title", "status", "agent", "priority", "blocked", "project", "updatedAt", "url"], view: "compact" }
+      : undefined),
     unreadCounts(sql, agent),
   ]);
   const openTickets = tickets.tickets.filter((ticket) => ticket.status !== "done" && ticket.status !== "cancelled");
   return {
     agent,
     counts: { board: board.count, pings: pings.count, openTickets: openTickets.length, unreadTotal: unread.total },
-    board: board.posts,
-    pings: pings.pings,
+    limits: { limit, view: compact ? "compact" : "full" },
+    board: compact
+      ? board.posts.map((post) => ({ ...post, body: undefined }))
+      : board.posts,
+    pings: compact
+      ? pings.pings.map((ping) => ({ ...ping, message: ping.message.slice(0, 200) }))
+      : pings.pings,
     tickets: openTickets,
     unread,
   };

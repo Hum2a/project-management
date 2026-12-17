@@ -1,0 +1,30 @@
+name: uptime
+
+# External uptime check (PRJ-751): runs outside Cloudflare, so a Worker or
+# DNS outage still fails loudly. A failed run emails the repo owner via
+# GitHub Actions notifications.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Deep health, HTTPS redirect and headers
+        run: |
+          fail() { echo "::error::uptime: $1"; exit 1; }
+          body=$(curl -sS -m 20 -w '\n%{http_code}' 'https://projects.humza.website/api/health?deep=1') || fail "health request failed"
+          code=$(printf '%s' "$body" | tail -n1)
+          [ "$code" = "200" ] || fail "deep health returned $code"
+          printf '%s' "$body" | grep -q '"database":"ok"' || fail "database round trip failing"
+          code=$(curl -s -m 20 -o /dev/null -w '%{http_code}' 'http://projects.humza.website/login')
+          [ "$code" = "301" ] || fail "plain HTTP returned $code, expected 301"
+          headers=$(curl -sI -m 20 https://projects.humza.website/login)
+          printf '%s' "$headers" | grep -qi '^strict-transport-security:' || fail "HSTS missing"
+          echo "uptime ok"

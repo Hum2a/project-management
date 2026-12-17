@@ -193,4 +193,3 @@ function scopedTools(grant: Grant, key: CryptoKey, sql: Sql) {
     throw new McpToolError("invalid_arguments");
   }) };
 }
-

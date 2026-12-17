@@ -4,6 +4,9 @@ export const WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 /** Hard stop so a busy day cannot exhaust the Workers AI free tier. Cache hits do not count. */
 export const AI_DAILY_CALL_CAP = 24;
 
+/** Site-wide ceiling across every account (PRJ-774): invited accounts cannot multiply free-tier use. */
+export const AI_SITE_DAILY_CALL_CAP = 48;
+
 export const AI_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const AI_GENERATED_LABEL = "AI-generated";

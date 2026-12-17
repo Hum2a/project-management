@@ -2,8 +2,72 @@ import { archiveLine, archiveObjectKey, expiredArchiveKeys } from "@pm/core";
 import { getSql, type Sql } from "./db.ts";
 import type { Env } from "./env.ts";
 
+/**
+ * Archive export (PRJ-721/745/746).
+ *
+ * Explicit allow-list of account-scoped data tables. Auth, account,
+ * token and idempotency tables are never exported: the old
+ * information_schema sweep dumped session tokens, verification values,
+ * OAuth identities and every account's members into the backup. A table
+ * that is in neither list fails the export (and the coverage test), so a
+ * new migration must make a deliberate choice.
+ */
+export const ARCHIVE_TABLES = [
+  "agent_board_posts", "agent_board_reactions", "agent_board_reads",
+  "agent_ping_breakers", "agent_pings", "ai_usage", "attachments",
+  "blocker_ping_state", "category_audit", "category_projects", "comments",
+  "cycles", "digest_sends", "digest_summaries", "documents",
+  "github_pending_issues", "github_pull_requests", "issue_events",
+  "issue_relations", "issues", "labels", "milestones", "native_tickets",
+  "notification_preferences", "notification_rules", "notifications",
+  "preferences", "project_categories", "project_updates", "projects",
+  "reconcile_state", "reconciliations", "repo_ci_checks", "repo_commit_days",
+  "repo_project_map", "saved_views", "sources", "sync_runs", "sync_state",
+  "teams", "ticket_attachments", "ticket_links", "users",
+  "weekly_digest_sends", "weekly_digests",
+] as const;
+
+export const ARCHIVE_EXCLUDED_TABLES = [
+  // Sign-in and account identity: secrets and other accounts' members.
+  "accounts", "account_audit", "account_counters", "account_invitations", "account_members",
+  "account_suspensions", "auth_identity", "auth_rate", "auth_session",
+  "auth_user", "auth_verification",
+  // Credentials and replay state, never part of a data backup.
+  "agent_board_tokens", "idempotency_keys",
+  // Raw provider payloads (sensitive, ~85 MB): replay window is retention,
+  // not the archive. ai_cache is a cache. schema_migrations is runner state.
+  "webhook_receipts", "ai_cache", "ai_site_usage", "schema_migrations",
+] as const;
+
+export function assertArchiveCoverage(tables: readonly string[]): void {
+  const known = new Set<string>([...ARCHIVE_TABLES, ...ARCHIVE_EXCLUDED_TABLES]);
+  const unknown = tables.filter((table) => !known.has(table));
+  if (unknown.length > 0) {
+    throw new Error(
+      `archive export: table(s) neither allowed nor excluded: ${unknown.join(", ")} — add them to ARCHIVE_TABLES or ARCHIVE_EXCLUDED_TABLES in apps/worker/src/archive.ts`,
+    );
+  }
+}
+
+function base64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function hexBytes(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i += 1) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return bytes;
+}
+
 function cell(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
+  // bytea arrives as Buffer/Uint8Array; encode explicitly so restore can
+  // tell bytes from a JSON object. Attachment bytes page separately below.
+  if (value instanceof Uint8Array) return { $bytes: base64(value) };
   return value;
 }
 
@@ -13,31 +77,110 @@ function normalize(row: Record<string, unknown>): Record<string, unknown> {
   return next;
 }
 
-/** Every public table, one JSON object per row. */
-export async function exportArchive(sql: Sql): Promise<string> {
-  const tables = await sql`SELECT table_name FROM information_schema.tables
-    WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-    ORDER BY table_name`;
-  const lines: string[] = [];
-  for (const table of tables) {
-    const name = String(table.table_name);
-    if (!/^[a-z_][a-z0-9_]*$/.test(name)) continue;
-    const rows = await sql`SELECT * FROM ${sql.unsafe(name)}`;
-    for (const row of rows) lines.push(archiveLine(name, normalize(row)));
+const PAGE = 500;
+
+/**
+ * Stream the archive as JSONL, paging through each table so memory stays
+ * bounded by one page (PRJ-746). Attachment metadata pages normally;
+ * attachment bytes are fetched one row at a time as
+ * `ticket_attachment_data` lines so a 5 MB file never joins a page.
+ */
+export async function* exportArchiveLines(
+  sql: Sql,
+  pageSize = PAGE,
+): AsyncGenerator<string> {
+  const present = await sql`SELECT table_name FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`;
+  assertArchiveCoverage(present.map((row) => String(row.table_name)));
+  const presentSet = new Set(present.map((row) => String(row.table_name)));
+
+  for (const table of ARCHIVE_TABLES) {
+    if (!presentSet.has(table)) continue;
+    const columns = table === "ticket_attachments"
+      ? "id, issue_id, ticket_number, comment_id, filename, content_type, size_bytes, sha256, object_key, uploader_agent, uploader_login, created_at, deleted_at, account_id"
+      : "*";
+    for (let offset = 0; ; offset += pageSize) {
+      const rows = await sql.query(
+        `SELECT ${columns} FROM ${table} ORDER BY ctid LIMIT $1 OFFSET $2`,
+        [pageSize, offset],
+      );
+      for (const row of rows) yield `${archiveLine(table, normalize(row))}\n`;
+      if (rows.length < pageSize) break;
+    }
+    if (table === "ticket_attachments") {
+      const ids = await sql`SELECT id FROM ticket_attachments WHERE data IS NOT NULL ORDER BY id`;
+      for (const { id } of ids) {
+        const rows = await sql.query(
+          `SELECT encode(data, 'hex') AS data_hex FROM ticket_attachments WHERE id = $1`,
+          [String(id)],
+        );
+        const hex = String(rows[0]?.data_hex ?? "");
+        yield `${archiveLine("ticket_attachment_data", {
+          id: String(id),
+          dataBase64: base64(hexBytes(hex)),
+        })}\n`;
+      }
+    }
   }
-  return lines.length ? `${lines.join("\n")}\n` : "";
 }
 
-/** Nightly copy. No-op until an R2 bucket is bound as ARCHIVE. */
-export async function writeNightlyArchive(env: Env, now = new Date()): Promise<void> {
-  if (!env.ARCHIVE || !env.DATABASE_URL) return;
-  const body = await exportArchive(getSql(env.DATABASE_URL));
+export function exportArchiveStream(sql: Sql): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  const lines = exportArchiveLines(sql);
+  return new ReadableStream({
+    async pull(controller) {
+      const next = await lines.next();
+      if (next.done) controller.close();
+      else controller.enqueue(encoder.encode(next.value));
+    },
+    async cancel() {
+      await lines.return(undefined);
+    },
+  });
+}
+
+/** Whole-archive string; kept for tests and small callers. Prefer the stream. */
+export async function exportArchive(sql: Sql): Promise<string> {
+  let body = "";
+  for await (const line of exportArchiveLines(sql)) body += line;
+  return body;
+}
+
+/**
+ * Nightly copy to R2 (PRJ-745). Multipart upload in ~8 MB parts keeps
+ * memory bounded however large the archive grows. No-op until the
+ * ARCHIVE bucket is bound; the caller alerts on failure.
+ */
+export async function writeNightlyArchive(env: Env, now = new Date()): Promise<boolean> {
+  if (!env.ARCHIVE || !env.DATABASE_URL) return false;
   const key = archiveObjectKey(now.toISOString().slice(0, 10));
-  await env.ARCHIVE.put(key, body);
+  const upload = await env.ARCHIVE.createMultipartUpload(key, {
+    httpMetadata: { contentType: "application/x-ndjson" },
+  });
+  const parts: R2UploadedPart[] = [];
+  try {
+    let buffer = "";
+    let partNumber = 1;
+    for await (const line of exportArchiveLines(getSql(env.DATABASE_URL))) {
+      buffer += line;
+      if (buffer.length >= 8_000_000) {
+        parts.push(await upload.uploadPart(partNumber++, buffer));
+        buffer = "";
+      }
+    }
+    if (buffer.length > 0 || parts.length === 0) {
+      parts.push(await upload.uploadPart(partNumber, buffer));
+    }
+    await upload.complete(parts);
+  } catch (error) {
+    await upload.abort().catch(() => undefined);
+    throw error;
+  }
   const listed = await env.ARCHIVE.list({ prefix: "archive/" });
   const stale = expiredArchiveKeys(
     listed.objects.map((object) => ({ key: object.key, uploadedAt: object.uploaded.toISOString() })),
     now,
   );
   if (stale.length > 0) await env.ARCHIVE.delete(stale);
+  return true;
 }

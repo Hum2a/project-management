@@ -1,9 +1,31 @@
-import { Suspense, useMemo } from "react";
-import { Canvas } from "@react-three/fiber";
-import { OrbitControls, Sphere } from "@react-three/drei";
+import { Suspense, useEffect, useMemo } from "react";
+import { Canvas, useThree } from "@react-three/fiber";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { useNavigate } from "react-router";
 import type { AgentRow, ProjectRow } from "@/lib/types";
 import { agentColor, agentLabel } from "@/lib/agents";
+
+/**
+ * Orbit controls straight from three/examples (PRJ-759): importing drei
+ * for OrbitControls + Sphere pulled most of drei/three-stdlib into the
+ * galaxy chunk. Plain mesh + sphereGeometry replaces drei's Sphere.
+ */
+function Controls() {
+  const camera = useThree((state) => state.camera);
+  const gl = useThree((state) => state.gl);
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    const controls = new OrbitControls(camera, gl.domElement);
+    controls.enablePan = false;
+    const onChange = () => invalidate();
+    controls.addEventListener("change", onChange);
+    return () => {
+      controls.removeEventListener("change", onChange);
+      controls.dispose();
+    };
+  }, [camera, gl, invalidate]);
+  return null;
+}
 
 export function GalaxyScene({ agents, projects }: { agents: AgentRow[]; projects: ProjectRow[] }) {
   const navigate = useNavigate();
@@ -38,9 +60,8 @@ export function GalaxyScene({ agents, projects }: { agents: AgentRow[]; projects
         <pointLight position={[6, 6, 6]} intensity={1.2} />
         <Suspense fallback={null}>
           {nodes.map((node) => (
-            <Sphere
+            <mesh
               key={`${node.kind}-${node.id}`}
-              args={[node.size, 24, 24]}
               position={node.position}
               onClick={() => navigate(node.path)}
               onPointerOver={(event) => {
@@ -51,11 +72,12 @@ export function GalaxyScene({ agents, projects }: { agents: AgentRow[]; projects
                 document.body.style.cursor = "default";
               }}
             >
+              <sphereGeometry args={[node.size, 24, 24]} />
               <meshStandardMaterial color={node.color} />
-            </Sphere>
+            </mesh>
           ))}
         </Suspense>
-        <OrbitControls enablePan={false} />
+        <Controls />
       </Canvas>
       <p className="sr-only">3D graph of agents and projects. Click a sphere to open it.</p>
     </div>

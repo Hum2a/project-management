@@ -10,6 +10,7 @@ const PACKAGE_FILES = [
   "apps/web/package.json",
   "apps/worker/package.json",
   "packages/core/package.json",
+  "packages/client/package.json",
 ];
 
 const VERSION_MODULE = "packages/core/src/version.ts";
@@ -86,8 +87,10 @@ for (const rel of PACKAGE_FILES) {
   const raw = await readFile(full, "utf8");
   const pkg = JSON.parse(raw);
   pkg.version = nextVersion;
-  if (pkg.dependencies?.["@pm/core"]) {
-    pkg.dependencies["@pm/core"] = nextVersion;
+  for (const section of ["dependencies", "devDependencies"]) {
+    for (const internal of ["@pm/core", "@pm/client"]) {
+      if (pkg[section]?.[internal]) pkg[section][internal] = nextVersion;
+    }
   }
   const eol = raw.includes("\r\n") ? "\r\n" : "\n";
   await writeFile(full, `${JSON.stringify(pkg, null, 2).replace(/\n/g, eol)}${eol}`, "utf8");
