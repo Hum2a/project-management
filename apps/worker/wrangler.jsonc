@@ -28,7 +28,9 @@
   // verified there.
   "vars": {
     "SITE_ORIGIN": "https://projects.humza.website",
-    "SIGNIN_MAIL_FROM": "signin@humza.website"
+    "SIGNIN_MAIL_FROM": "signin@humza.website",
+    // Sign-in is on. Remove this line (and push) to roll back to owner mode.
+    "ACCOUNTS_ENABLED": "true"
   },
   // DIGEST_ENABLED, DIGEST_TO, DIGEST_FROM and RESEND_API_KEY are Worker secrets, not vars,
   // so a deploy never overwrites them and no address is committed to this public repo.
