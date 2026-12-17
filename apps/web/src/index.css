@@ -283,6 +283,363 @@ html[data-reduced-motion="true"] .page-header-effect {
   background: radial-gradient(circle at 40% 0%, color-mix(in oklch, var(--primary) 22%, transparent), transparent 52%);
 }
 
+/* Sign-in page: an editorial split layout adapted from finance.humza.website/login.
+   Left: large serif-accented story panel with orbit rings. Right: a quiet
+   centered form. Everything uses the app's accent/theme tokens and motion is
+   gated behind the Page effects preference + reduced motion. */
+.login-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 100svh;
+  background: var(--card);
+  color: var(--foreground);
+}
+.login-story {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 100svh;
+  padding: clamp(2rem, 4vw, 3.25rem) clamp(2rem, 4.5vw, 3.75rem);
+  background:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in oklch, var(--primary) 17%, transparent), transparent 58%),
+    color-mix(in oklch, var(--primary) 11%, var(--background));
+  color: color-mix(in oklch, var(--foreground) 72%, var(--primary) 28%);
+}
+.dark .login-story {
+  background:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in oklch, var(--primary) 13%, transparent), transparent 58%),
+    color-mix(in oklch, var(--primary) 8%, var(--background));
+  color: color-mix(in oklch, var(--foreground) 86%, var(--primary) 14%);
+}
+.login-story-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: inherit;
+}
+.login-brand-icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  box-shadow: 0 8px 24px color-mix(in oklch, var(--primary) 24%, transparent);
+}
+.login-brand-name {
+  color: inherit;
+  font-size: 1.4rem;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+.login-brand-caption {
+  margin-top: 2px;
+  font-size: 0.625rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  opacity: 0.68;
+}
+.login-theme-toggle {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  opacity: 0.75;
+}
+.login-theme-toggle:hover {
+  opacity: 1;
+  background: color-mix(in oklch, var(--card) 42%, transparent);
+}
+.login-story-copy {
+  position: relative;
+  z-index: 2;
+  max-width: 40rem;
+  padding: 2rem 0;
+}
+.login-eyebrow {
+  margin: 0 0 0.85rem;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  opacity: 0.72;
+}
+.login-story h1 {
+  margin: 0;
+  color: inherit;
+  font-size: clamp(3rem, 5.8vw, 5.5rem);
+  font-weight: 500;
+  line-height: 1.04;
+  letter-spacing: -0.065em;
+  text-wrap: balance;
+}
+.login-story h1 em {
+  color: color-mix(in oklch, var(--primary) 82%, var(--foreground));
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.055em;
+}
+.login-story-description {
+  margin: 1.6rem 0 0;
+  max-width: 33rem;
+  font-size: 0.86rem;
+  line-height: 1.9;
+  opacity: 0.84;
+}
+.login-story-footer {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.64rem;
+  letter-spacing: 0.01em;
+  opacity: 0.72;
+}
+.login-story-footer::before {
+  content: "";
+  width: 1.7rem;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.5;
+}
+.login-orbit {
+  pointer-events: none;
+  position: absolute;
+  z-index: 0;
+  width: 44rem;
+  height: 44rem;
+  border: 1px solid color-mix(in oklch, var(--primary) 34%, transparent);
+  border-radius: 50%;
+}
+.login-orbit-one {
+  right: -25rem;
+  bottom: -21.25rem;
+}
+.login-orbit-two {
+  right: -21.25rem;
+  bottom: -25rem;
+  border-color: color-mix(in oklch, var(--primary) 20%, transparent);
+}
+.login-panel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100svh;
+  padding: 2.5rem 1.5rem;
+  background: var(--card);
+}
+.login-form-wrap {
+  width: min(24.5rem, 100%);
+  margin: 0 auto;
+}
+.login-lock {
+  width: 3.375rem;
+  height: 3.375rem;
+  border-radius: 1rem;
+  display: grid;
+  place-items: center;
+  margin-bottom: 1.75rem;
+  background: color-mix(in oklch, var(--primary) 14%, var(--card));
+  color: var(--primary);
+}
+.login-kicker {
+  margin: 0 0 0.55rem;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.login-form-wrap h1 {
+  margin: 0;
+  font-size: 2rem;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  color: var(--foreground);
+}
+.login-subtitle {
+  margin: 0.9rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.8;
+  color: var(--muted-foreground);
+}
+.login-form {
+  display: grid;
+  gap: 0.8rem;
+  margin-top: 0.25rem;
+}
+.login-form label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+.login-input {
+  height: 2.75rem;
+  border-radius: 0.5rem;
+  padding-inline: 0.85rem;
+  font-size: 0.875rem;
+  background: var(--background);
+  border-color: var(--border);
+  box-shadow: none;
+}
+.login-input:focus-visible {
+  border-color: var(--ring);
+}
+.dark .login-input {
+  background: color-mix(in oklch, var(--background) 78%, var(--card));
+}
+.login-primary-button {
+  height: 2.75rem;
+  border-radius: 0.5rem;
+  justify-content: space-between;
+  padding-inline: 1rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  background-image: linear-gradient(
+    135deg,
+    var(--primary),
+    color-mix(in oklch, var(--primary) 72%, var(--chart-4))
+  );
+  box-shadow: 0 8px 22px color-mix(in oklch, var(--primary) 22%, transparent);
+}
+.login-primary-button:hover {
+  filter: brightness(1.06);
+}
+.login-secondary-button {
+  height: 2.75rem;
+  border-radius: 0.5rem;
+}
+.login-provider-button {
+  height: 2.75rem;
+  border-radius: 0.5rem;
+  background: var(--background);
+  border-color: var(--border);
+  box-shadow: none;
+}
+.login-provider-button:hover {
+  background: var(--muted);
+}
+.login-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  border: 1px solid color-mix(in oklch, var(--destructive) 24%, var(--border));
+  background: color-mix(in oklch, var(--destructive) 8%, var(--card));
+  border-radius: 0.6rem;
+  padding: 0.72rem 0.85rem;
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--destructive);
+}
+.login-status {
+  border: 1px solid color-mix(in oklch, var(--primary) 18%, var(--border));
+  background: color-mix(in oklch, var(--primary) 6%, var(--card));
+  border-radius: 0.75rem;
+  padding: 1rem;
+  font-size: 0.78rem;
+  line-height: 1.65;
+}
+.login-security {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 1.75rem 0 0;
+  font-size: 0.64rem;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+@keyframes login-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-page-effects="on"] .login-story-copy {
+    animation: login-reveal 0.6s cubic-bezier(0.22, 0.8, 0.3, 1) backwards;
+  }
+  html[data-page-effects="on"] .login-form-wrap {
+    animation: login-reveal 0.55s cubic-bezier(0.22, 0.8, 0.3, 1) 0.08s backwards;
+  }
+  html[data-page-effects="on"] .login-story-footer {
+    animation: login-reveal 0.6s cubic-bezier(0.22, 0.8, 0.3, 1) 0.16s backwards;
+  }
+}
+@media (max-width: 900px) {
+  .login-page {
+    grid-template-columns: 1fr;
+  }
+  .login-story {
+    min-height: 0;
+    padding: 1.6rem 1.4rem 1.8rem;
+    gap: 2.1rem;
+  }
+  .login-story-copy {
+    padding: 0;
+    max-width: none;
+  }
+  .login-story h1 {
+    font-size: clamp(2.85rem, 12vw, 4rem);
+    letter-spacing: -0.06em;
+  }
+  .login-story h1 br {
+    display: none;
+  }
+  .login-story-description {
+    margin-top: 1rem;
+    font-size: 0.8rem;
+    line-height: 1.72;
+  }
+  .login-story-footer {
+    display: none;
+  }
+  .login-orbit {
+    width: 34rem;
+    height: 34rem;
+  }
+  .login-orbit-one {
+    right: -22rem;
+    bottom: -18rem;
+  }
+  .login-orbit-two {
+    right: -18rem;
+    bottom: -22rem;
+  }
+  .login-panel {
+    min-height: 0;
+    align-items: flex-start;
+    padding: 2.2rem 1.25rem 2.7rem;
+  }
+  .login-lock {
+    width: 3rem;
+    height: 3rem;
+    border-radius: 0.9rem;
+    margin-bottom: 1.3rem;
+  }
+  .login-form-wrap h1 {
+    font-size: 1.75rem;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

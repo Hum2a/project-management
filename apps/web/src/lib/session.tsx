@@ -85,7 +85,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async (everywhere = false) => {
-    await post(everywhere ? "/api/auth/logout-all" : "/api/auth/logout").catch(() => undefined);
+    const response = await post(everywhere ? "/api/auth/logout-all" : "/api/auth/logout");
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new Error(body.error ?? "Could not sign out. Try again.");
+    }
     apiCache.reset();
     setSession({ status: "signed-out" });
   }, []);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Page } from "@/components/page";
+import { SettingsNav } from "@/components/settings-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -103,6 +104,7 @@ export function AccountSettingsPage() {
 
   return (
     <Page title="Account settings" description={`${signedIn.account.name} · signed in as ${signedIn.user.email}`}>
+      <SettingsNav />
       <div className="grid max-w-3xl gap-4">
         {role === "owner" && (
           <Section title="Account name">

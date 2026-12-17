@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 242 endpoints · generated from the
+Version v1.0.0 · 247 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -441,7 +441,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (242 endpoints)
+## Full endpoint reference (247 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -462,7 +462,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 242, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 247, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -478,7 +478,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 242, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 247, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -945,7 +945,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (23)
+### Accounts (28)
 
 #### `GET /api/auth/methods`
 
@@ -1087,6 +1087,88 @@ Switch to another account you belong to.
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/auth/switch" -H "Content-Type: application/json" -d '{"account":"<account>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/account/profile`
+
+Signed-in person's profile, current role, memberships and sign-in methods.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+
+```bash
+curl -sS "https://projects.humza.website/api/account/profile"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PATCH /api/account/profile`
+
+Update the signed-in person's display name.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Body (JSON):** `name` (string — 1-100 characters)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/account/profile" -H "Content-Type: application/json" -d '{"name":"<name>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/account/sessions`
+
+Active sessions for the signed-in person, with the current session flagged.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+
+```bash
+curl -sS "https://projects.humza.website/api/account/sessions"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/account/sessions/revoke-others`
+
+End every other active session for the signed-in person.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/account/sessions/revoke-others"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/account/sessions/:id`
+
+End one other active session for the signed-in person.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `id`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/account/sessions/1"
 ```
 
 Response (trimmed):

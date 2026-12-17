@@ -237,6 +237,49 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     expect((await collaborator.json("/api/account/tokens", { method: "POST", body: { agent: "claude" } })).status).toBe(403);
   });
 
+  it("updates profiles and lets people manage their own sessions without touching another person's", async () => {
+    const profile = await friend.json<{
+      user: { email: string; name: string };
+      account: { id: string; role: string };
+      accounts: { id: string }[];
+    }>("/api/account/profile");
+    expect(profile.status).toBe(200);
+    expect(profile.body.user.email).toBe(FRIEND);
+    expect(profile.body.account).toMatchObject({ id: friendAccount, role: "owner" });
+    expect(profile.body.accounts.map((account) => account.id)).toEqual([friendAccount]);
+
+    const renamed = await friend.json<{ ok: boolean; user: { name: string } }>("/api/account/profile", {
+      method: "PATCH",
+      body: { name: "Friend Person" },
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.user.name).toBe("Friend Person");
+    expect((await friend.json<{ user: { name: string } }>("/api/auth/me")).body.user.name).toBe("Friend Person");
+    expect((await friend.json("/api/account/profile", { method: "PATCH", body: { name: "" } })).status).toBe(400);
+    expect((await friend.json("/api/account/profile", { method: "PATCH", body: { email: STRANGER } })).status).toBe(400);
+
+    const other = new Browser();
+    await other.signIn(FRIEND);
+    const listed = await friend.json<{ sessions: { id: string; current: boolean }[] }>("/api/account/sessions");
+    expect(listed.status).toBe(200);
+    expect(listed.body.sessions.filter((session) => session.current)).toHaveLength(1);
+    const otherSession = listed.body.sessions.find((session) => !session.current);
+    expect(otherSession).toBeTruthy();
+
+    // Another person cannot revoke a session they do not own: only the signed-in person sees their own ids.
+    expect((await owner.json(`/api/account/sessions/${otherSession!.id}`, { method: "DELETE" })).status).toBe(404);
+    expect((await friend.json(`/api/account/sessions/${otherSession!.id}`, { method: "DELETE" })).status).toBe(200);
+    expect((await other.json("/api/auth/me")).status).toBe(401);
+
+    const third = new Browser();
+    await third.signIn(FRIEND);
+    const revoked = await friend.json<{ ok: boolean; revoked: number }>("/api/account/sessions/revoke-others", { method: "POST" });
+    expect(revoked.status).toBe(200);
+    expect(revoked.body.revoked).toBeGreaterThanOrEqual(1);
+    expect((await third.json("/api/auth/me")).status).toBe(401);
+    expect((await friend.json("/api/auth/me")).status).toBe(200);
+  });
+
   it("leaves no table without account isolation except sign-in and system tables", async () => {
     // A new data table must be added to migrations/1000_accounts.sql (or a later
     // migration) with account_id and the account_isolation policy.

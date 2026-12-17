@@ -1,4 +1,5 @@
 import { Clock, Download, Palette, RefreshCw, Sun } from "@/components/animate-ui";
+import { Settings, ShieldCheck, UserRound } from "lucide-react";
 import { createElement, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useTheme } from "next-themes";
@@ -184,6 +185,10 @@ export function CommandMenu({
               Toggle Overseer navigation
             </CommandItem>
             <CommandItem onSelect={() => { onOpenAppearance(); onOpenChange(false); }}><Palette /> Appearance settings</CommandItem>
+            <CommandItem onSelect={() => go("/settings/profile", "Profile", "Settings")}><UserRound /> Profile</CommandItem>
+            <CommandItem onSelect={() => go("/settings/account", "Account settings", "Settings")}><Settings /> Account settings</CommandItem>
+            <CommandItem onSelect={() => go("/settings/appearance", "Appearance", "Settings")}><Palette /> Appearance page</CommandItem>
+            <CommandItem onSelect={() => go("/settings/security", "Sessions & security", "Settings")}><ShieldCheck /> Sessions & security</CommandItem>
             <CommandItem onSelect={() => { onOpenShortcuts(); onOpenChange(false); }}>Keyboard shortcuts</CommandItem>
             <CommandItem onSelect={() => void exportCurrentView()}><Download /> Export current Issues view (CSV)</CommandItem>
             <CommandItem onSelect={() => go(`/issues?from=${daysAgoIso(7)}`, "Last 7 days", "Date range")}>

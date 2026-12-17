@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { BrowserRouter, Route, Routes } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { Shell } from "@/components/shell";
 import { RequireSession } from "@/components/require-session";
 import { PageSkeleton } from "@/components/states";
@@ -9,6 +9,9 @@ const LoginPage = lazy(() => import("@/views/login").then((module) => ({ default
 const AccountSettingsPage = lazy(() =>
   import("@/views/account-settings").then((module) => ({ default: module.AccountSettingsPage })),
 );
+const ProfilePage = lazy(() => import("@/views/settings-profile").then((module) => ({ default: module.ProfilePage })));
+const AppearancePage = lazy(() => import("@/views/settings-appearance").then((module) => ({ default: module.AppearancePage })));
+const SecurityPage = lazy(() => import("@/views/settings-security").then((module) => ({ default: module.SecurityPage })));
 const OverviewPage = lazy(() => import("@/views/overview").then((module) => ({ default: module.OverviewPage })));
 const DeskPage = lazy(() => import("@/views/desk").then((module) => ({ default: module.DeskPage })));
 const InboxPage = lazy(() => import("@/views/inbox").then((module) => ({ default: module.InboxPage })));
@@ -99,7 +102,11 @@ export function App() {
           <Route path="pending" element={<PageRoute><PendingPage /></PageRoute>} />
           <Route path="api-docs" element={<PageRoute><ApiDocsPage /></PageRoute>} />
           <Route path="help" element={<PageRoute><HelpPage /></PageRoute>} />
+          <Route path="settings" element={<Navigate to="/settings/profile" replace />} />
+          <Route path="settings/profile" element={<PageRoute><ProfilePage /></PageRoute>} />
           <Route path="settings/account" element={<PageRoute><AccountSettingsPage /></PageRoute>} />
+          <Route path="settings/appearance" element={<PageRoute><AppearancePage /></PageRoute>} />
+          <Route path="settings/security" element={<PageRoute><SecurityPage /></PageRoute>} />
           <Route path="*" element={<PageRoute><NotFoundPage /></PageRoute>} />
         </Route>
       </Routes>
