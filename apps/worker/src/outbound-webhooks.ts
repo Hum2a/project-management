@@ -590,7 +590,7 @@ export async function dispatchOutboundEvent(
  * via `executionCtx.waitUntil` inside the caller's account scope.
  */
 export function scheduleOutboundEvent(
-  c: { req: { raw: Request }; env: Env; executionCtx?: ExecutionContext },
+  c: { req: { raw: Request }; env: Env; executionCtx?: { waitUntil(promise: Promise<unknown>): void } },
   event: { eventType: OutboundWebhookEvent; eventId: string; data: unknown },
 ): void {
   if (isWebhookOriginated(c.req.raw.headers)) return;
@@ -610,7 +610,7 @@ export function scheduleOutboundEvent(
   ).catch((error) => {
     console.error("outbound webhook dispatch failed", publicError(error));
   });
-  let ctx: ExecutionContext | undefined;
+  let ctx: { waitUntil(promise: Promise<unknown>): void } | undefined;
   try {
     ctx = c.executionCtx;
   } catch {
