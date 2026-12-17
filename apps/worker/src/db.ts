@@ -60,6 +60,17 @@ function scopeNeon(base: Sql): Sql {
   return scoped;
 }
 
+/**
+ * Independent reads sent as one transaction: one round trip on Neon instead of
+ * one per query. Returns one row list per query, in order.
+ */
+export async function readAll<const Queries extends readonly unknown[]>(
+  sql: Sql,
+  queries: Queries,
+): Promise<{ -readonly [Index in keyof Queries]: Record<string, unknown>[] }> {
+  return (await sql.transaction(queries as never)) as never;
+}
+
 export async function runStatements(sql: Sql, statements: readonly Statement[]): Promise<void> {
   if (statements.length === 0) return;
   await sql.transaction(statements.map((statement) => sql.query(statement.text, statement.params)));

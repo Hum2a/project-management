@@ -31,7 +31,8 @@ export function GalaxyScene({ agents, projects }: { agents: AgentRow[]; projects
 
   return (
     <div className="h-[min(70vh,520px)] w-full overflow-hidden rounded-xl border">
-      <Canvas camera={{ position: [0, 0, 8], fov: 50 }}>
+      {/* Draw only on change (orbiting, data, resize), not 60 times a second while idle. */}
+      <Canvas frameloop="demand" camera={{ position: [0, 0, 8], fov: 50 }}>
         <color attach="background" args={["#0c0c0f"]} />
         <ambientLight intensity={0.65} />
         <pointLight position={[6, 6, 6]} intensity={1.2} />

@@ -7,6 +7,7 @@ import {
   parseLinearCapacityPage,
   type LinearCapacity,
 } from "@pm/core";
+import { currentAccount } from "./account-scope.ts";
 import { num, text, type Sql } from "./db.ts";
 import type { Env } from "./env.ts";
 import { publicError } from "./env.ts";
@@ -40,13 +41,21 @@ const FALLBACK_CACHE_MS = 60_000;
 /** 40 pages × 50 = 2,000 issues; far above the 250 cap, stops runaway paging. */
 const MAX_PAGES = 40;
 
-let cache: { expires: number; body: LinearCapacityResponse } | null = null;
-let inflight: Promise<LinearCapacityResponse> | null = null;
+// Keyed by account: the archive fallback counts that account's own rows.
+const MAX_ACCOUNTS = 64;
+const cache = new Map<string, { expires: number; body: LinearCapacityResponse }>();
+const inflight = new Map<string, Promise<LinearCapacityResponse>>();
+
+function remember(account: string, body: LinearCapacityResponse, expires: number) {
+  cache.delete(account);
+  cache.set(account, { expires, body });
+  if (cache.size > MAX_ACCOUNTS) cache.delete(cache.keys().next().value!);
+}
 
 /** Test hook: drop the in-memory cache between cases. */
 export function resetLinearCapacityCache(): void {
-  cache = null;
-  inflight = null;
+  cache.clear();
+  inflight.clear();
 }
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
@@ -89,10 +98,13 @@ export async function linearCapacityResponse(
   options: { fetchFn?: FetchFn; now?: number } = {},
 ): Promise<LinearCapacityResponse> {
   const now = options.now ?? Date.now();
-  if (cache && cache.expires > now) return cache.body;
-  if (inflight) return inflight;
+  const account = currentAccount();
+  const hit = cache.get(account);
+  if (hit && hit.expires > now) return hit.body;
+  const running = inflight.get(account);
+  if (running) return running;
 
-  inflight = (async (): Promise<LinearCapacityResponse> => {
+  const pending = (async (): Promise<LinearCapacityResponse> => {
     const checkedAt = new Date(now).toISOString();
     let liveError: string | null = null;
     if (env.LINEAR_API_KEY) {
@@ -107,7 +119,7 @@ export async function linearCapacityResponse(
           lastSyncAt: null,
           error: null,
         };
-        cache = { expires: now + CACHE_MS, body };
+        remember(account, body, now + CACHE_MS);
         return body;
       } catch (error) {
         liveError = publicError(error);
@@ -128,7 +140,7 @@ export async function linearCapacityResponse(
           lastSyncAt: fallback.lastSyncAt,
           error: liveError,
         };
-        cache = { expires: now + FALLBACK_CACHE_MS, body };
+        remember(account, body, now + FALLBACK_CACHE_MS);
         return body;
       } catch (error) {
         liveError = liveError ?? publicError(error);
@@ -149,13 +161,14 @@ export async function linearCapacityResponse(
       lastSyncAt: null,
       error: liveError ?? "Linear capacity unavailable",
     };
-    cache = { expires: now + FALLBACK_CACHE_MS, body: unavailable };
+    remember(account, unavailable, now + FALLBACK_CACHE_MS);
     return unavailable;
   })();
 
   try {
-    return await inflight;
+    inflight.set(account, pending);
+    return await pending;
   } finally {
-    inflight = null;
+    inflight.delete(account);
   }
 }

@@ -37,10 +37,15 @@ export async function insights(sql: Sql, filter: ReadFilter) {
       FROM documents WHERE deleted_at IS NULL ORDER BY updated_at DESC NULLS LAST LIMIT 500`,
     sql`SELECT id, issue_id, related_issue_id, type, direction
       FROM issue_relations LIMIT 5000`,
+    // The limit takes the newest events; they are still returned oldest first.
     sql`SELECT issue_id, event_type, occurred_at, payload
-      FROM issue_events
-      WHERE event_type IN ('state_changed', 'labels_changed', 'agent_changed', 'archived', 'deleted', 'created')
-      ORDER BY occurred_at ASC LIMIT 30000`,
+      FROM (
+        SELECT issue_id, event_type, occurred_at, payload
+        FROM issue_events
+        WHERE event_type IN ('state_changed', 'labels_changed', 'agent_changed', 'archived', 'deleted', 'created')
+        ORDER BY occurred_at DESC LIMIT 30000
+      ) newest
+      ORDER BY occurred_at ASC`,
     sql`SELECT last_error, updated_at FROM sync_state WHERE id = 1`,
   ]);
 
