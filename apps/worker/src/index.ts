@@ -197,6 +197,28 @@ import {
   setTicketWatch,
   ticketsToCsv,
 } from "./tickets.ts";
+import {
+  parseCategoryBulkBody,
+  parseCategoryDraft,
+  parseCategoryListQuery,
+  parseCategoryPermissions,
+  parseCategoryProjectsBody,
+  parseCategoryReorderBody,
+} from "@pm/core";
+import {
+  CategoryError,
+  bulkCategories,
+  createCategory,
+  deleteCategory,
+  getCategoryDetail,
+  getCategoryPermissions,
+  listCategories,
+  listCategoryAudit,
+  patchCategory,
+  putCategoryPermissions,
+  reorderCategories,
+  setCategoryProjects,
+} from "./categories.ts";
 import { executeSync, resetSource, runScheduled } from "./sync.ts";
 import { linearCapacityResponse } from "./linear-capacity.ts";
 import {
@@ -319,7 +341,7 @@ app.use("*", async (c, next) => {
     // are never allowed cross-origin: no allow-credentials header, and the
     // cookie is SameSite=Strict.
     c.header("access-control-allow-origin", "*");
-    c.header("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
+    c.header("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     c.header("access-control-allow-headers", "Authorization, Content-Type, X-Agent, If-None-Match, If-Match, Idempotency-Key");
     c.header("access-control-expose-headers", "ETag, X-Request-Id, Idempotency-Replayed");
     c.header("access-control-max-age", "86400");
@@ -1912,6 +1934,85 @@ app.delete("/api/saved-views/:id", (c) => savedViewWrite(c, async (sql) => {
   if (!removed) return { status: 404, body: { error: "not found" } };
   return { status: 200, body: { ok: true } };
 }));
+// ---- Project categories organiser (PRJ-708) --------------------------------
+// Reads are open; writes are agentWrite plus a manage-permission check on
+// the category inside categories.ts (humza/muse/grok always manage).
+function categoryWrite(
+  c: Parameters<typeof agentWrite>[0],
+  scope: string,
+  run: (sql: ReturnType<typeof getSql>, agent: string, body: unknown) => Promise<{ status: number; body: unknown }>,
+) {
+  return agentWrite(c, scope, 40, async (sql, agent, body) => {
+    try {
+      return await run(sql, agent, body);
+    } catch (error) {
+      if (error instanceof CategoryError) return { status: error.status, body: { error: error.message } };
+      throw error;
+    }
+  });
+}
+app.get("/api/categories", (c) => {
+  const parsed = parseCategoryListQuery(c.req.query());
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  return withDb(c, (sql) => listCategories(sql, parsed.value));
+});
+app.get("/api/categories/audit", (c) => {
+  const limitRaw = c.req.query("limit");
+  const limit = limitRaw === undefined ? 50 : Number.parseInt(limitRaw, 10);
+  if (!Number.isFinite(limit) || limit < 1) return c.json({ error: "limit must be a positive integer" }, 400);
+  return withDb(c, (sql) => listCategoryAudit(sql, { categoryId: c.req.query("categoryId") ?? null, limit }));
+});
+app.post("/api/categories/reorder", (c) => categoryWrite(c, "category-reorder", async (sql, agent, body) => {
+  const parsed = parseCategoryReorderBody(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 200, body: await reorderCategories(sql, agent, parsed.value.ids) };
+}));
+app.post("/api/categories/bulk", (c) => categoryWrite(c, "category-bulk", async (sql, agent, body) => {
+  const parsed = parseCategoryBulkBody(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 200, body: await bulkCategories(sql, agent, parsed.value) };
+}));
+app.post("/api/categories", (c) => categoryWrite(c, "category-create", async (sql, agent, body) => {
+  const parsed = parseCategoryDraft(body, "create");
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 201, body: { category: await createCategory(sql, agent, parsed.value) } };
+}));
+app.get("/api/categories/:id", (c) =>
+  dbJson(c, async (sql) => (await getCategoryDetail(sql, c.req.param("id"))) ?? { error: "not found" }),
+);
+app.patch("/api/categories/:id", (c) => categoryWrite(c, "category-patch", async (sql, agent, body) => {
+  const parsed = parseCategoryDraft(body, "patch");
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 200, body: { category: await patchCategory(sql, agent, c.req.param("id"), parsed.value) } };
+}));
+app.delete("/api/categories/:id", (c) => categoryWrite(c, "category-delete", async (sql, agent) => {
+  const hard = c.req.query("hard") === "1" || c.req.query("hard") === "true";
+  return { status: 200, body: await deleteCategory(sql, agent, c.req.param("id"), hard) };
+}));
+app.post("/api/categories/:id/projects", (c) => categoryWrite(c, "category-projects", async (sql, agent, body) => {
+  const parsed = parseCategoryProjectsBody(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 200, body: await setCategoryProjects(sql, agent, c.req.param("id"), parsed.value) };
+}));
+app.get("/api/categories/:id/permissions", (c) => {
+  const agent = boardAgentKey(c.req.query("agent") ?? "humza");
+  if (!agent) return c.json({ error: "unknown agent" }, 400);
+  return dbJson(c, async (sql) =>
+    (await getCategoryPermissions(sql, c.req.param("id"), agent)) ?? { error: "not found" });
+});
+const putCategoryPermissionsRoute = (c: Parameters<typeof agentWrite>[0] & { req: { param: (name: string) => string; query: (name: string) => string | undefined } }) =>
+  categoryWrite(c, "category-permissions", async (sql, agent, body) => {
+    const record = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
+    const parsed = parseCategoryPermissions("permissions" in record ? record.permissions : record);
+    if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+    const forAgent = boardAgentKey(c.req.query("agent") ?? agent) ?? agent;
+    return {
+      status: 200,
+      body: await putCategoryPermissions(sql, agent, c.req.param("id"), parsed.value, forAgent),
+    };
+  });
+app.put("/api/categories/:id/permissions", putCategoryPermissionsRoute);
+app.post("/api/categories/:id/permissions", putCategoryPermissionsRoute);
 // Workspace preferences: everything the web app used to keep only in the
 // browser (favourites, issue columns, overview layout, appearance, command
 // recents) so agents can read and change it too.

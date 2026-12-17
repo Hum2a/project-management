@@ -14,7 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { useSourcedApi } from "@/lib/api";
+import { useApi, useSourcedApi } from "@/lib/api";
+import { categoriesForProject, normalizeCategoriesResponse } from "@/lib/categories";
 import { agentLabel } from "@/lib/agents";
 import {
   PROJECT_FAVOURITES_KEY,
@@ -59,6 +60,12 @@ const SORTS: { value: ProjectSort; label: string }[] = [
 
 export function ProjectsPage() {
   const { data, error, loading } = useSourcedApi<{ projects: ProjectRow[] }>("/api/projects");
+  // PRJ-708 category badges/grouping; a missing categories API just hides them.
+  const categoriesQuery = useApi<unknown>("/api/categories");
+  const categories = useMemo(
+    () => normalizeCategoriesResponse(categoriesQuery.data ?? { categories: [] }).categories.filter((c) => !c.archived),
+    [categoriesQuery.data],
+  );
   const [params, setParams] = useSearchParams();
   const [favourites, setFavourites] = useState<string[]>(() =>
     readFavourites(typeof localStorage === "undefined" ? null : localStorage),
@@ -85,17 +92,35 @@ export function ProjectsPage() {
     [projects],
   );
   const favouriteSet = useMemo(() => new Set(favourites), [favourites]);
-  const filtered = useMemo(
-    () => filterProjects(projects, {
+  const categoryFilter = params.get("category") ?? "";
+  const groupByCategory = params.get("group") === "categories" && !categoryFilter;
+  const activeCategory = categories.find((category) => category.id === categoryFilter);
+  const filtered = useMemo(() => {
+    const base = filterProjects(projects, {
       query: search,
       state: stateFilter,
       agent: agentFilter,
       chips,
       favourites: favouriteSet,
       sort: sortBy,
-    }),
-    [projects, search, stateFilter, agentFilter, chips, favouriteSet, sortBy],
-  );
+    });
+    if (!categoryFilter) return base;
+    const filed = new Set(categories.find((c) => c.id === categoryFilter)?.projectIds ?? []);
+    return base.filter((project) => filed.has(project.id));
+  }, [projects, search, stateFilter, agentFilter, chips, favouriteSet, sortBy, categoryFilter, categories]);
+  const categorySections = useMemo(() => {
+    if (!groupByCategory) return [];
+    const sections = categories
+      .map((category) => ({
+        category,
+        projects: filtered.filter((project) => category.projectIds.includes(project.id)),
+      }))
+      .filter((section) => section.projects.length > 0);
+    const uncategorised = filtered.filter((project) => categoriesForProject(categories, project.id).length === 0);
+    return uncategorised.length > 0
+      ? [...sections, { category: null, projects: uncategorised }]
+      : sections;
+  }, [groupByCategory, categories, filtered]);
   const favouriteProjects = filtered.filter((project) => favouriteSet.has(project.id));
   const restProjects = filtered.filter((project) => !favouriteSet.has(project.id));
 
@@ -201,6 +226,21 @@ export function ProjectsPage() {
                   ) : null}
                 </div>
               ) : null}
+              {categoriesForProject(categories, project.id).length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5" aria-label="Categories">
+                  {categoriesForProject(categories, project.id).map((category) => (
+                    <span
+                      key={category.id}
+                      title={`Filed in ${category.name} — organise in Categories`}
+                      className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium"
+                      style={{ borderColor: category.colour, background: `color-mix(in oklch, ${category.colour} 14%, transparent)` }}
+                    >
+                      <span aria-hidden>{category.icon ?? "📁"}</span>
+                      {category.name}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
             </CardHeader>
             <CardContent className="mt-auto flex flex-col gap-2.5">
               <div className="flex items-center gap-3">
@@ -234,7 +274,16 @@ export function ProjectsPage() {
     <Page
       title="Projects"
       description="Track delivery, spot blockers and pin favourite projects."
-      actions={<QuickAddTicket />}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" asChild>
+            <Link to="/categories">
+              <Layers className="size-4" /> Organise categories
+            </Link>
+          </Button>
+          <QuickAddTicket />
+        </div>
+      }
     >
       {projects.length > 0 ? (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -313,6 +362,27 @@ export function ProjectsPage() {
                 {chip.value === "attention" && attentionCount > 0 ? ` (${attentionCount})` : ""}
               </FilterChip>
             ))}
+            {categories.length > 0 ? (
+              <Button
+                size="sm"
+                variant={groupByCategory ? "default" : "outline"}
+                aria-pressed={groupByCategory}
+                onClick={() => setParam("group", groupByCategory ? "" : "categories")}
+              >
+                <Layers className="size-3.5" /> Group by category
+              </Button>
+            ) : null}
+            {categoryFilter ? (
+              <span className="inline-flex items-center gap-1.5 self-center text-xs font-medium">
+                Folder: {activeCategory ? `${activeCategory.icon ?? "📁"} ${activeCategory.name}` : categoryFilter}
+                <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => setParam("category", "")}>
+                  Clear
+                </button>
+                <Link to={`/categories?category=${encodeURIComponent(categoryFilter)}`} className="text-primary underline-offset-2 hover:underline">
+                  Open folder
+                </Link>
+              </span>
+            ) : null}
             <span className="ml-auto self-center text-xs text-muted-foreground tabular-nums">
               {filtered.length} of {projects.length} shown
             </span>
@@ -327,6 +397,37 @@ export function ProjectsPage() {
           title="No matching projects"
           description="Try clearing a filter chip, the agent filter or the search."
         />
+      ) : groupByCategory ? (
+        <>
+          {categorySections.map((section) => (
+            <section
+              key={section.category?.id ?? "uncategorised"}
+              aria-label={section.category ? `${section.category.name} projects` : "Uncategorised projects"}
+              className="flex flex-col gap-3"
+            >
+              <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold tracking-tight">
+                <span aria-hidden>{section.category?.icon ?? "🗂️"}</span>
+                {section.category?.name ?? "Uncategorised"}
+                <Badge variant="secondary" className="tabular-nums">{section.projects.length}</Badge>
+                {section.category ? (
+                  <Link
+                    to={`/categories?category=${encodeURIComponent(section.category.id)}`}
+                    className="text-xs font-medium text-primary underline-offset-2 hover:underline"
+                  >
+                    Open folder
+                  </Link>
+                ) : (
+                  <Link to="/categories" className="text-xs font-medium text-primary underline-offset-2 hover:underline">
+                    File these in Categories
+                  </Link>
+                )}
+              </h2>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {section.projects.map(card)}
+              </div>
+            </section>
+          ))}
+        </>
       ) : (
         <>
           {favouriteProjects.length > 0 ? (

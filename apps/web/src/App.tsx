@@ -16,6 +16,7 @@ const OpsPage = lazy(() => import("@/views/ops").then((module) => ({ default: mo
 const AgentsPage = lazy(() => import("@/views/agents").then((module) => ({ default: module.AgentsPage })));
 const AgentPage = lazy(() => import("@/views/agent").then((module) => ({ default: module.AgentPage })));
 const ProjectsPage = lazy(() => import("@/views/projects").then((module) => ({ default: module.ProjectsPage })));
+const CategoriesPage = lazy(() => import("@/views/categories").then((module) => ({ default: module.CategoriesPage })));
 const ProjectPage = lazy(() => import("@/views/project").then((module) => ({ default: module.ProjectPage })));
 const FlowPage = lazy(() => import("@/views/flow").then((module) => ({ default: module.FlowPage })));
 const ActivityPage = lazy(() => import("@/views/activity").then((module) => ({ default: module.ActivityPage })));
@@ -68,6 +69,7 @@ export function App() {
           <Route path="agents/compare" element={<PageRoute><ComparePage /></PageRoute>} />
           <Route path="agents/:key" element={<PageRoute><AgentPage /></PageRoute>} />
           <Route path="projects" element={<PageRoute><ProjectsPage /></PageRoute>} />
+          <Route path="categories" element={<PageRoute><CategoriesPage /></PageRoute>} />
           <Route path="projects/:id" element={<PageRoute><ProjectPage /></PageRoute>} />
           <Route path="traffic" element={<PageRoute><TrafficPage /></PageRoute>} />
           <Route path="analytics" element={<PageRoute><AnalyticsPage /></PageRoute>} />
