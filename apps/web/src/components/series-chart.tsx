@@ -27,7 +27,7 @@ export function TrendChart({
         columns={["Period", ...keys.map((key) => String(config[key]?.label ?? key))]}
         rows={data.map((row) => [String(row.label ?? ""), ...keys.map((key) => Number(row[key] ?? 0))])}
       />
-      <AreaChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} accessibilityLayer={false} aria-hidden>
+      <AreaChart accessibilityLayer={false} data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} aria-hidden>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={24} />
         <YAxis width={28} tickLine={false} axisLine={false} allowDecimals={false} />
@@ -72,7 +72,7 @@ export function BucketChart({
         columns={["Label", "Count"]}
         rows={data.map((row) => [row.label, row.count])}
       />
-      <BarChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} accessibilityLayer={false} aria-hidden>
+      <BarChart accessibilityLayer={false} data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} aria-hidden>
         <CartesianGrid vertical={false} />
         <XAxis
           dataKey="label"
@@ -100,7 +100,7 @@ export function StackedBarChart({
   for (const item of series) config[item.key] = { label: item.label, color: item.color };
   return (
     <ChartContainer config={config} className="aspect-auto h-64 w-full">
-      <ComposedChart data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+      <ComposedChart accessibilityLayer={false} data={data} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={24} />
         <YAxis width={32} tickLine={false} axisLine={false} allowDecimals={false} />
@@ -125,7 +125,7 @@ export function CycleScatter({
   const config = { y: { label: "Cycle hours", color: "var(--chart-1)" } } satisfies ChartConfig;
   return (
     <ChartContainer config={config} className="aspect-auto h-64 w-full">
-      <ScatterChart margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+      <ScatterChart accessibilityLayer={false} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
         <CartesianGrid />
         <XAxis
           dataKey="x"
