@@ -7,6 +7,7 @@ const routes = ["/", "/agents", "/projects", "/flow", "/activity", "/issues", "/
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test(`axe: no serious violations on main routes at ${viewport.width}px`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize(viewport);
     const found: string[] = [];
     for (const route of routes) {

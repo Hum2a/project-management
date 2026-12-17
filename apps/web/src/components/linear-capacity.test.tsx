@@ -26,14 +26,14 @@ vi.mock("@/lib/api", () => ({
 }));
 
 describe("LinearCapacityIndicator", () => {
-  it("starts aria-label with the visible label text (WCAG 2.5.3)", () => {
+  it("uses visible text as accessible name without aria-label mismatch (WCAG 2.5.3)", () => {
     render(
       <MemoryRouter>
         <LinearCapacityIndicator />
       </MemoryRouter>,
     );
     const link = screen.getByTestId("linear-capacity");
-    const ariaLabel = link.getAttribute("aria-label") ?? "";
-    expect(ariaLabel).toContain("Linear 6 / 250 · 244 left");
+    expect(link.getAttribute("aria-label")).toBeNull();
+    expect(link.textContent?.replace(/\s+/g, " ").trim()).toBe("Linear 6 / 250 · 244 left");
   });
 });

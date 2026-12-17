@@ -83,7 +83,6 @@ export function LinearCapacityIndicator({ compact = false }: { compact?: boolean
           to="/sync"
           data-testid="linear-capacity"
           title={detail}
-          aria-label={`Linear ${displayValue}${staleSuffix}. ${detail}`}
           className={cn(
             "flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border/80 bg-muted/35 px-2 text-xs whitespace-nowrap tabular-nums transition-colors hover:bg-muted/60",
             data && (data.level === "critical" || data.level === "over")
@@ -94,9 +93,9 @@ export function LinearCapacityIndicator({ compact = false }: { compact?: boolean
           )}
         >
           <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", data ? TONE[data.level] : "bg-muted-foreground/60")} />
-          <span className={cn("font-medium", compact ? "sr-only" : "hidden xl:inline")}>Linear</span>
+          <span className={cn("font-medium", compact ? "sr-only" : "hidden xl:inline")}>Linear</span>{" "}
           <span>{displayValue}</span>
-          {staleSuffix ? <span className="text-muted-foreground">(stale)</span> : null}
+          {staleSuffix ? <span className="text-muted-foreground">{" "}(stale)</span> : null}
     </NavLink>
   );
 }
