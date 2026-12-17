@@ -1543,7 +1543,7 @@ export async function meta(sql: Sql, _filter: ReadFilter = ALL, include?: string
   const empty: Record<string, unknown>[] = [];
   // PRJ-614: only query/return requested sections; no include = all (compat).
   const [agentRows, projectRows, milestoneRows, stateRows, labelRows, teamRows, assigneeRows, cycleRows, estimateRows, sourceRows, scopeRows] = await Promise.all([
-    want.has("agents") ? sql`SELECT DISTINCT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key FROM issues WHERE agent_key IS NOT NULL AND agent_key <> '' ORDER BY 1` : empty,
+    (want.has("agents") || want.has("identities")) ? sql`SELECT DISTINCT ${sql.unsafe(canonicalAgentSql("agent_key"))} AS agent_key FROM issues WHERE agent_key IS NOT NULL AND agent_key <> '' ORDER BY 1` : empty,
     want.has("projects") ? sql`SELECT id, name FROM projects ORDER BY name` : empty,
     want.has("milestones") ? sql`SELECT id, name, project_id FROM milestones ORDER BY name` : empty,
     want.has("states") ? sql`SELECT DISTINCT state_name, state_type FROM issues WHERE state_name IS NOT NULL ORDER BY 1` : empty,
@@ -1557,8 +1557,8 @@ export async function meta(sql: Sql, _filter: ReadFilter = ALL, include?: string
   ]);
   const metaAgents = [...new Set(agentRows.map((row) => canonicalAgentKey(String(row.agent_key)) ?? String(row.agent_key)))].sort();
   const out: Record<string, unknown> = { include: parsed.sections };
-  if (want.has("agents")) {
-    out.agents = metaAgents;
+  if (want.has("agents")) out.agents = metaAgents;
+  if (want.has("identities")) {
     out.agentIdentities = metaAgents.map((key) => agentIdentity(key)).filter(Boolean);
     out.agentProducts = [...new Set(metaAgents.map((key) => agentIdentity(key)?.product).filter(Boolean))].sort();
     out.agentGroups = groupAgentsByProduct(metaAgents, (key) => key).map((group) => ({

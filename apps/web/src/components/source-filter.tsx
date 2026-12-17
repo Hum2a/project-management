@@ -9,8 +9,8 @@ export function SourceFilter() {
   const source = params.get("source") ?? "all";
   const scope = params.get("scope") ?? "all";
   const kinds = ["all", "linear", "github"];
-  for (const row of meta.data?.sources ?? []) {
-    if (row.kind && !kinds.includes(row.kind)) kinds.push(row.kind);
+  for (const row of meta.data?.scopes ?? []) {
+    if (row.sourceKind && !kinds.includes(row.sourceKind)) kinds.push(row.sourceKind);
   }
   const scopes = (meta.data?.scopes ?? []).filter((item) => source === "all" || item.sourceKind === source);
 

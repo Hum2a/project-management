@@ -6,6 +6,7 @@
 
 export const META_SECTIONS = [
   "agents",
+  "identities",
   "projects",
   "milestones",
   "states",
@@ -21,9 +22,9 @@ export type MetaSection = (typeof META_SECTIONS)[number];
 
 /** Named subsets the shell/pickers use; `shell` is the bootstrap payload. */
 export const META_PRESETS: Record<string, readonly MetaSection[]> = {
-  shell: ["agents", "sources", "scopes"],
+  shell: ["agents", "scopes"],
   pickers: ["agents", "projects"],
-  filters: ["agents", "projects", "states", "labels", "teams", "assignees", "cycles", "estimates", "sources", "scopes"],
+  filters: ["agents", "identities", "projects", "states", "labels", "teams", "assignees", "cycles", "estimates", "sources", "scopes"],
   all: META_SECTIONS,
 };
 

@@ -10,7 +10,7 @@ describe("parseMetaInclude (PRJ-614)", () => {
   });
 
   it("shell preset is agents+sources+scopes only", () => {
-    expect(parseMetaInclude("shell")).toEqual({ ok: true, sections: ["agents", "sources", "scopes"] });
+    expect(parseMetaInclude("shell")).toEqual({ ok: true, sections: ["agents", "scopes"] });
   });
 
   it("comma lists dedupe, trim, lowercase and keep canonical order", () => {
