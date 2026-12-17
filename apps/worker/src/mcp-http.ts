@@ -1,6 +1,3 @@
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { PROJECTS_MCP_TOOLS } from "./mcp-tool-definitions.ts";
 
 type McpTools = { call(name: string, args: Record<string, unknown>): Promise<unknown> };
@@ -10,6 +7,8 @@ type McpHttpOptions = {
   authorize(request: Request): Promise<McpTools | null>;
 };
 
+const PARSE_ERROR = -32700;
+const INVALID_REQUEST = -32600;
 const MAX_REQUEST_BYTES = 32_768;
 const PRIVATE = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
 
@@ -66,32 +65,38 @@ export async function handleProjectsMcp(request: Request, options: McpHttpOption
     // Current Streamable HTTP sends one request or notification per POST.
     // A transport-level rate limit must not be multiplied by JSON-RPC batches.
     if (Array.isArray(parsedBody)) {
-      return Response.json({ jsonrpc: "2.0", id: null, error: { code: ErrorCode.InvalidRequest, message: "Batch requests are not supported" } },
+      return Response.json({ jsonrpc: "2.0", id: null, error: { code: INVALID_REQUEST, message: "Batch requests are not supported" } },
         { status: 400, headers: PRIVATE });
     }
   } catch {
-    return Response.json({ jsonrpc: "2.0", id: null, error: { code: ErrorCode.ParseError, message: "Parse error" } },
+    return Response.json({ jsonrpc: "2.0", id: null, error: { code: PARSE_ERROR, message: "Parse error" } },
       { status: 400, headers: PRIVATE });
   }
 
-  const server = new Server({ name: "projects-mcp", version: "0.1.0" }, { capabilities: { tools: {} } });
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: PROJECTS_MCP_TOOLS }));
-  server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    if (!PROJECTS_MCP_TOOLS.some((tool) => tool.name === params.name)) {
-      throw new McpError(ErrorCode.InvalidParams, "Unknown tool");
-    }
-    try {
-      const result = await executor.call(params.name, params.arguments ?? {});
-      return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
-    } catch (error) {
-      const code = error !== null && typeof error === "object" && "code" in error ? error.code : undefined;
-      const message = code === "invalid_arguments" ? "Invalid tool arguments"
-        : code === "not_found" ? "Not found" : "Tool unavailable";
-      return { isError: true, content: [{ type: "text" as const, text: message }] };
-    }
-  });
-  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+  let server: import("@modelcontextprotocol/sdk/server/index.js").Server | undefined;
   try {
+    // Load the SDK after authorization, not during Worker boot. This also
+    // defers Zod initialization in Wrangler's single-file bundle.
+    const { Server } = await import("@modelcontextprotocol/sdk/server/index.js");
+    const { WebStandardStreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js");
+    const { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } = await import("@modelcontextprotocol/sdk/types.js");
+    server = new Server({ name: "projects-mcp", version: "0.1.0" }, { capabilities: { tools: {} } });
+    server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: PROJECTS_MCP_TOOLS }));
+    server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+      if (!PROJECTS_MCP_TOOLS.some((tool) => tool.name === params.name)) {
+        throw new McpError(ErrorCode.InvalidParams, "Unknown tool");
+      }
+      try {
+        const result = await executor.call(params.name, params.arguments ?? {});
+        return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+      } catch (error) {
+        const code = error !== null && typeof error === "object" && "code" in error ? error.code : undefined;
+        const message = code === "invalid_arguments" ? "Invalid tool arguments"
+          : code === "not_found" ? "Not found" : "Tool unavailable";
+        return { isError: true, content: [{ type: "text" as const, text: message }] };
+      }
+    });
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport);
     const response = await transport.handleRequest(request, { parsedBody });
     const headers = new Headers(response.headers);
@@ -100,6 +105,6 @@ export async function handleProjectsMcp(request: Request, options: McpHttpOption
   } catch {
     return problem(503, "MCP unavailable");
   } finally {
-    await server.close().catch(() => {});
+    await server?.close().catch(() => {});
   }
 }
