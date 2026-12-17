@@ -8,38 +8,41 @@ import { sourceSql, statsSql, type ReadFilter } from "./filter.ts";
  * notification views; maths lives in @pm/core so it is unit-tested.
  */
 export async function insights(sql: Sql, filter: ReadFilter) {
-  const issueRows = await sql.query(
-    `SELECT i.id, i.identifier, i.display_id, i.title, i.state_name, i.state_type,
-            i.priority, i.estimate, i.agent_key, i.project_id, p.name AS project_name,
-            i.milestone_id, m.name AS milestone_name, i.cycle_id, i.labels, i.blocked,
-            i.created_at, i.started_at, i.picked_up_at, i.completed_at, i.canceled_at,
-            i.archived_at, i.deleted_at, i.updated_at, i.url, i.parent_id
-     FROM issues i
-     LEFT JOIN projects p ON p.id = i.project_id
-     LEFT JOIN milestones m ON m.id = i.milestone_id
-     WHERE ${statsSql(filter, "i")}
-     ORDER BY i.created_at ASC NULLS LAST`,
-  );
-  const projectRows = await sql.query(
-    `SELECT id, name, state, start_date, target_date, archived_at, updated_at, url
-     FROM projects p WHERE ${sourceSql(filter, "p")} ORDER BY name`,
-  );
-  const milestoneRows = await sql`SELECT m.id, m.project_id, p.name AS project_name, m.name, m.target_date
-    FROM milestones m LEFT JOIN projects p ON p.id = m.project_id
-    ORDER BY m.target_date ASC NULLS LAST, m.name`;
-  const cycleRows = await sql`SELECT id, name, number, starts_at, ends_at, completed_at
-    FROM cycles ORDER BY starts_at ASC NULLS LAST`;
-  const updateRows = await sql`SELECT id, project_id, body, health, url, created_at
-    FROM project_updates WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 500`;
-  const documentRows = await sql`SELECT id, title, project_id, url, updated_at
-    FROM documents WHERE deleted_at IS NULL ORDER BY updated_at DESC NULLS LAST LIMIT 500`;
-  const relationRows = await sql`SELECT id, issue_id, related_issue_id, type, direction
-    FROM issue_relations LIMIT 5000`;
-  const eventRows = await sql`SELECT issue_id, event_type, occurred_at, payload
-    FROM issue_events
-    WHERE event_type IN ('state_changed', 'labels_changed', 'agent_changed', 'archived', 'deleted', 'created')
-    ORDER BY occurred_at ASC LIMIT 30000`;
-  const syncRows = await sql`SELECT last_error, updated_at FROM sync_state WHERE id = 1`;
+  // PRJ-612: independent queries concurrently (Neon HTTP = round trip each).
+  const [issueRows, projectRows, milestoneRows, cycleRows, updateRows, documentRows, relationRows, eventRows, syncRows] = await Promise.all([
+    sql.query(
+      `SELECT i.id, i.identifier, i.display_id, i.title, i.state_name, i.state_type,
+              i.priority, i.estimate, i.agent_key, i.project_id, p.name AS project_name,
+              i.milestone_id, m.name AS milestone_name, i.cycle_id, i.labels, i.blocked,
+              i.created_at, i.started_at, i.picked_up_at, i.completed_at, i.canceled_at,
+              i.archived_at, i.deleted_at, i.updated_at, i.url, i.parent_id
+       FROM issues i
+       LEFT JOIN projects p ON p.id = i.project_id
+       LEFT JOIN milestones m ON m.id = i.milestone_id
+       WHERE ${statsSql(filter, "i")}
+       ORDER BY i.created_at ASC NULLS LAST`,
+    ),
+    sql.query(
+      `SELECT id, name, state, start_date, target_date, archived_at, updated_at, url
+       FROM projects p WHERE ${sourceSql(filter, "p")} ORDER BY name`,
+    ),
+    sql`SELECT m.id, m.project_id, p.name AS project_name, m.name, m.target_date
+      FROM milestones m LEFT JOIN projects p ON p.id = m.project_id
+      ORDER BY m.target_date ASC NULLS LAST, m.name`,
+    sql`SELECT id, name, number, starts_at, ends_at, completed_at
+      FROM cycles ORDER BY starts_at ASC NULLS LAST`,
+    sql`SELECT id, project_id, body, health, url, created_at
+      FROM project_updates WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 500`,
+    sql`SELECT id, title, project_id, url, updated_at
+      FROM documents WHERE deleted_at IS NULL ORDER BY updated_at DESC NULLS LAST LIMIT 500`,
+    sql`SELECT id, issue_id, related_issue_id, type, direction
+      FROM issue_relations LIMIT 5000`,
+    sql`SELECT issue_id, event_type, occurred_at, payload
+      FROM issue_events
+      WHERE event_type IN ('state_changed', 'labels_changed', 'agent_changed', 'archived', 'deleted', 'created')
+      ORDER BY occurred_at ASC LIMIT 30000`,
+    sql`SELECT last_error, updated_at FROM sync_state WHERE id = 1`,
+  ]);
 
   return {
     issues: issueRows.map((row) => ({

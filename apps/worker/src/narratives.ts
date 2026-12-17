@@ -12,6 +12,7 @@ import {
   isNotificationRule,
   likeContains,
   mondayOf,
+  narrativeMode,
   notificationDrafts,
   parseModelRoute,
   projectSummaryFacts,
@@ -181,6 +182,7 @@ export async function projectSummary(sql: Sql, env: Env, projectId: string, refr
     subjectId: projectId,
     facts: projectSummaryFacts(facts),
     refresh,
+    cacheOnly: narrativeMode(refresh) === "cache-only",
   }).catch(() => null);
   const citations = [...facts.completedRecent, ...facts.blocked].slice(0, 12).map((issue) => ({
     id: issue.id,
@@ -194,6 +196,8 @@ export async function projectSummary(sql: Sql, env: Env, projectId: string, refr
     model: narrative?.model ?? null,
     cached: narrative?.cached ?? false,
     limited: narrative?.limited ?? false,
+    narrativePending: narrative?.pending ?? false,
+    narrativeGeneratedAt: narrative?.generatedAt ?? null,
     citations,
   };
 }
@@ -228,7 +232,7 @@ export async function agentStandup(sql: Sql, env: Env, agentKey: string, weekSta
     blocked: blocked.map(weekIssue),
   });
   const facts = standupFacts(standup);
-  const narrative = await narrate(env, sql, { kind: "standup", subjectId: `${agentKey}:${weekStart}`, facts, refresh }).catch(() => null);
+  const narrative = await narrate(env, sql, { kind: "standup", subjectId: `${agentKey}:${weekStart}`, facts, refresh, cacheOnly: narrativeMode(refresh) === "cache-only" }).catch(() => null);
   return {
     aiConfigured: Boolean(env.AI),
     structured: structuredStandup(standup),
@@ -236,6 +240,8 @@ export async function agentStandup(sql: Sql, env: Env, agentKey: string, weekSta
     model: narrative?.model ?? null,
     cached: narrative?.cached ?? false,
     limited: narrative?.limited ?? false,
+    narrativePending: narrative?.pending ?? false,
+    narrativeGeneratedAt: narrative?.generatedAt ?? null,
     standup,
   };
 }

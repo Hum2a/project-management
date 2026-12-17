@@ -112,7 +112,7 @@ export function SourcesPage() {
 
 function RepoMap() {
   const maps = useApi<{ maps: { repo: string; projectId: string | null; projectName: string | null; unmapped: boolean }[] }>("/api/repo-maps");
-  const meta = useApi<{ projects: { id: string; name: string | null }[] }>("/api/meta");
+  const meta = useApi<{ projects: { id: string; name: string | null }[] }>("/api/meta?include=projects");
   if (maps.loading) return null;
   if (maps.error || !maps.data) return <p className="text-sm text-destructive">{maps.error}</p>;
   async function assign(repo: string, projectId: string) {

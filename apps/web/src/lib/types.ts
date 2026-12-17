@@ -216,6 +216,7 @@ export interface Patterns {
 }
 
 export interface MetaResponse {
+  include?: string[];
   agents: string[];
   agentIdentities?: { key: string; product: string; nickname: string; displayName: string }[];
   agentProducts?: string[];

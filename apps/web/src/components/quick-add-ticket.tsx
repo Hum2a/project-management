@@ -42,8 +42,9 @@ export function QuickAddTicket({
 }) {
   const { signedIn, headers, openSignIn, defaultAgent } = useWriteAuth();
   const navigate = useNavigate();
-  const meta = useApi<MetaResponse>("/api/meta");
   const [open, setOpen] = useState(false);
+  // PRJ-614: project picker data loads lazily when the dialog opens.
+  const meta = useApi<MetaResponse>(open ? "/api/meta?include=projects" : null);
   const [title, setTitle] = useState("");
   const [agent, setAgent] = useState<string | null>(null);
   const effectiveAgent = agent ?? (TICKET_AGENTS.includes(defaultAgent as (typeof TICKET_AGENTS)[number]) ? defaultAgent : "muse");

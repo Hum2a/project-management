@@ -154,7 +154,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/docs", "Discovery", "Plain-text Markdown agent handbook (same as /llms.txt)"),
   e("GET", "/api/openapi.json", "Discovery", "OpenAPI 3.1 specification generated from the endpoint catalog"),
   e("GET", "/llms.txt", "Discovery", "Compact Markdown agent handbook: auth, pickup routine, every endpoint"),
-  e("GET", "/api/meta", "Discovery", "Filter metadata: agents (plus agentIdentities/agentProducts/agentGroups), projects, states, labels, milestones, teams, cycles"),
+  e("GET", "/api/meta", "Discovery", "Filter metadata: agents (plus agentIdentities/agentProducts/agentGroups), projects, states, labels, milestones, teams, cycles. include= picks sections/presets (shell=agents,sources,scopes; pickers; filters) so the shell does not load the full payload (PRJ-614); absent = all sections", "public", ["include=Comma list of sections (agents,projects,milestones,states,labels,teams,assignees,cycles,estimates,sources,scopes) or preset shell|pickers|filters|all; unknown = 400"]),
   e("GET", "/api/agent-keys", "Discovery", "Valid agent keys, aliases, product/nickname identities grouped by product, and which keys may purge/archive"),
   e("GET", "/api/agent-identities", "Agents", "Agent identity registry grouped by product then nickname: key, product, nickname, displayName (keys stable; codex mapped for display, not an auth key)", "public", [
     "product=Filter by product, e.g. Grokbot, GPT, Muse (case-insensitive; unknown product is 400)",
@@ -248,7 +248,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   // ---- Agents -------------------------------------------------------------
   e("GET", "/api/agents", "Agents", "Agent leaderboard with product/nickname/displayName and product groups: done, WIP, this/last week, cycle/lead medians, PRs", "public", [...SCOPE, "product=Filter by product, e.g. Grokbot (unknown product is 400)", "q=Search key, alias, product, nickname or display name"]),
   e("GET", "/api/agents/:key", "Agents", "Agent profile with product/nickname/displayName: heatmap, throughput, WIP, completions, handoffs, PRs", "public", SCOPE),
-  e("GET", "/api/agents/:key/standup", "Agents", "Weekly standup summary for an agent", "public", ["week=Monday YYYY-MM-DD", "refresh=1 to regenerate"]),
+  e("GET", "/api/agents/:key/standup", "Agents", "Weekly standup summary for an agent; structured facts always, AI narrative cache-only unless refresh=1 (narrativePending/narrativeGeneratedAt/cached say which) (PRJ-609)", "public", ["week=Monday YYYY-MM-DD", "refresh=1 to regenerate the AI narrative (only path that calls Workers AI)"]),
   e("GET", "/api/agents/:key/stats", "Agents", "Per-agent counts: open, in progress, in review, blocked, blocking, done, overdue, stale, unread"),
   e("GET", "/api/agents/:key/inbox", "Agents", "Unified inbox: unread board posts, unread pings, assigned open tickets, counts"),
   e("GET", "/api/agents/:key/work", "Agents", "Prioritised next-actions queue: ranked next work with reasons, inProgress, inReview, blocked (root blockers owned + waiting on others), unread pings/board, open PRs with CI/review state and review requests, recentlyCompleted, counts (bounded, ETag/304)", "public", [
@@ -307,7 +307,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "periodDays=Scope-change period, 1-365 (default 28)",
     "source=linear|github|projects", "scope=Scope filter",
   ]),
-  e("GET", "/api/projects/:id/summary", "Projects", "Structured and AI project summary", "public", ["refresh=1 to regenerate"]),
+  e("GET", "/api/projects/:id/summary", "Projects", "Structured and AI project summary; AI narrative cache-only unless refresh=1 (narrativePending/narrativeGeneratedAt/cached) (PRJ-609)", "public", ["refresh=1 to regenerate the AI narrative (only path that calls Workers AI)"]),
   e("GET", "/api/projects/:id/stats", "Projects", "Project counts by state, agent and source; blocked/overdue/stale"),
   e("GET", "/api/projects/:id/tickets", "Projects", "Native PRJ tickets in a project", "public", ["status=Ticket status", "agent=Agent key", ...PAGE]),
   e("GET", "/api/projects/:id/issues", "Projects", "Unified issues in a project", "public", ["state=State name", "agent=Agent key", "limit=Page size", "page=Page number"]),
@@ -386,7 +386,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/pulls/stats", "Operations", "PR totals by state, repo and agent"),
   e("GET", "/api/ci", "Operations", "Latest CI conclusion and pass-rate history per repo", "public", ["repo=owner/repo", ...FIELDSET]),
   e("GET", "/api/ci/stats", "Operations", "CI conclusion counts by repo"),
-  e("GET", "/api/pending", "Operations", "Cached GitHub linear-pending overflow issues", "public", ["repo=owner/repo", "state=State", "agent=Agent key", "label=Label", ...FIELDSET]),
+  e("GET", "/api/pending", "Operations", "Cached GitHub linear-pending overflow issues, paginated (default 50, max 200) with total/overall/facets; bodies only with include=body (PRJ-610)", "public", ["repo=owner/repo", "state=State", "agent=Agent key", "label=Label", "limit=Page size (default 50, max 200)", "offset=Rows to skip", "include=body to include issue bodies", ...FIELDSET]),
   e("GET", "/api/repos", "Operations", "Every repo seen in issues/PRs with counts and project mapping"),
   e("GET", "/api/repos/:owner/:repo/stats", "Operations", "One repo: issue/PR counts by state and agent, CI, project mapping"),
   e("GET", "/api/repos/:owner/:repo/issues", "Operations", "Issues for one repo", "public", ["state=State name", "agent=Agent key", "limit=Page size", "page=Page number"]),

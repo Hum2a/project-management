@@ -1,5 +1,7 @@
 import { Link } from "react-router";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatWhenTime } from "@/lib/format";
 
 export function NarrativeCard({
   title,
@@ -7,25 +9,45 @@ export function NarrativeCard({
   narrative,
   aiConfigured,
   citations,
+  cached,
+  narrativePending,
+  narrativeGeneratedAt,
+  onRefresh,
+  refreshing,
 }: {
   title: string;
   structured: string;
   narrative: string | null;
   aiConfigured: boolean;
   citations?: { id: string; identifier: string | null; title: string | null }[];
+  cached?: boolean;
+  narrativePending?: boolean;
+  narrativeGeneratedAt?: string | null;
+  onRefresh?: () => void;
+  refreshing?: boolean;
 }) {
   if (!aiConfigured && !narrative && title === "Project summary") return null;
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle>{title}</CardTitle>
+        {aiConfigured && onRefresh ? (
+          <Button size="sm" variant="outline" onClick={onRefresh} disabled={refreshing}>
+            {refreshing ? "Refreshing…" : "Refresh summary"}
+          </Button>
+        ) : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         {narrative ? (
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-primary">AI-generated</p>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-primary">
+              AI-generated{cached ? " · cached" : ""}
+              {narrativeGeneratedAt ? ` · ${formatWhenTime(narrativeGeneratedAt)}` : ""}
+            </p>
             <p className="mt-1 leading-relaxed">{narrative}</p>
           </div>
+        ) : narrativePending ? (
+          <p className="text-muted-foreground">AI summary not generated yet — use Refresh summary to generate it.</p>
         ) : null}
         <pre className="whitespace-pre-wrap font-sans text-muted-foreground">{structured}</pre>
         {citations && citations.length > 0 ? (

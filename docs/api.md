@@ -248,13 +248,13 @@ flowchart TD
 | `GET` | `/api/projects/:id/insights` | Compact project slice for health, burndown, forecast and scope charts (`source`, `scope`). |
 | `GET` | `/api/projects/:id/charts` | Burndown, Monte Carlo forecast and scope change computed server-side (`mode`, `windowWeeks`, `periodDays`). |
 | `POST` / `DELETE` | `/api/projects/:id/favourite` | Pin or unpin a project in the shared favourites (agent-or-admin). |
-| `GET` | `/api/projects/:id/summary` | Structured & AI project summary (`?refresh=1` to regenerate). |
+| `GET` | `/api/projects/:id/summary` | Structured & AI project summary. AI narrative is cache-only on normal GETs (`narrativePending`/`narrativeGeneratedAt`/`cached`); `?refresh=1` is the only path that calls Workers AI (PRJ-609). |
 | `GET` | `/api/agents` | Agent leaderboard: done, WIP, this/last week, cycle/lead medians, PRs. |
 | `GET` | `/api/agents/:key` | Agent profile: heatmap, throughput, cycle/lead buckets, projects, WIP, completions, handoffs, PRs. |
-| `GET` | `/api/agents/:key/standup` | Weekly standup summary (`?week=YYYY-MM-DD`, `?refresh=1`). |
+| `GET` | `/api/agents/:key/standup` | Weekly standup summary (`?week=YYYY-MM-DD`); AI narrative cache-only unless `?refresh=1` (PRJ-609). |
 | `GET` | `/api/pulls` | Pull request dashboard (`repo`, `agent`, `state`). |
 | `GET` | `/api/ci` | Repository CI conclusions and weekly pass/fail history (`repo`). |
-| `GET` | `/api/pending` | Cached GitHub `linear-pending` issues (`repo`, `state`, `agent`, `label`). |
+| `GET` | `/api/pending` | Cached GitHub `linear-pending` issues (`repo`, `state`, `agent`, `label`), paginated `limit` (default 50, max 200)/`offset` with filtered `total`, `overall` and repo/state/agent `facets`; bodies only with `include=body` (PRJ-610). |
 | `GET` | `/api/flow` | Cumulative flow, throughput, backlog age, aging WIP, stale, blocked. |
 | `GET` | `/api/velocity` | Weekly velocity by agent (`unit=issues` or `unit=points`). |
 | `GET` | `/api/cycle-time` | Weekly cycle/lead p50/p85/p95 and completed issue scatter. |
@@ -266,7 +266,7 @@ flowchart TD
 | `GET` | `/api/changes` · `/api/agents/:key/changes` | Incremental changes feed: compact created/updated/deleted items in stable `(changedAt, id)` order. Poll ≥60s with `nextCursor` as `since` + `If-None-Match` (304 = nothing new); `types=tickets,issues,comments,board,pings`, `agent`, `project`, `limit` ≤ 200. Agent form scopes to assigned/watched tickets, mentions, board audience and pings. |
 | `GET` | `/api/patterns` | Hour-of-day and day-of-week activity distribution. |
 | `GET` | `/api/quality` | Data quality metrics (unattributed, no pickup, unknown agent, no project). |
-| `GET` | `/api/meta` | Filter dropdown metadata. |
+| `GET` | `/api/meta` | Filter dropdown metadata. `include=` picks sections or presets (`shell`=agents,sources,scopes; `pickers`; `filters`); absent = all sections (PRJ-614). Unknown include = 400. |
 | `GET` | `/api/digests` / `/api/digests/:week` | Stored weekly digests (`:week` must be Monday `YYYY-MM-DD`). |
 | `GET` | `/api/recap/:year` | Annual recap highlights (`?tz=Europe/London`). |
 | `GET` | `/api/history/meta` · `/api/history` · `/api/history/completions` | Time-travel snapshots (`?at=<ISO>`) & completion replay stream. |

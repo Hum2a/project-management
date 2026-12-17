@@ -37,7 +37,7 @@ export const OPERATIONS = {
   whoami: { method: "GET", path: "/api/whoami", auth: "public", response: "Whoami", query: [] },
   agentKeys: { method: "GET", path: "/api/agent-keys", auth: "public", response: "AgentKeys", query: [] },
   agentIdentities: { method: "GET", path: "/api/agent-identities", auth: "public", response: "AgentIdentities", query: ["product", "q"] },
-  meta: { method: "GET", path: "/api/meta", auth: "public", response: "JsonObject", query: [] },
+  meta: { method: "GET", path: "/api/meta", auth: "public", response: "JsonObject", query: ["include"] },
   openapi: { method: "GET", path: "/api/openapi.json", auth: "public", response: "JsonObject", query: [] },
   agentGuide: { method: "GET", path: "/api/agent-guide", auth: "public", response: "text", query: [] },
   docs: { method: "GET", path: "/api/docs", auth: "public", response: "text", query: [] },
