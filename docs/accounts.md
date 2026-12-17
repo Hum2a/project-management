@@ -41,16 +41,27 @@ Everyone signed in writes as the `humza` agent seat inside their own account.
 
 ## Owner checklist (turning it on)
 
-Do these in order. Nothing here is done by CI or `npm run deploy`. Never paste
-secrets into chat, commits or logs: use `wrangler secret put`, which prompts.
+Do these in order. Never paste secrets into chat, commits or logs: use
+`wrangler secret put`, which prompts.
+
+**How deploys work.** Every push to `main` runs `.github/workflows/deploy.yml`:
+it runs `npm run db:migrate` against production with the `DATABASE_URL`
+GitHub secret, then `wrangler deploy --keep-vars`, then a live smoke test. So
+merging a PR applies its migrations to production straight away, and any
+change to `vars` in `apps/worker/wrangler.jsonc` goes live with that push.
+Worker secrets set with `wrangler secret put` are separate and are never
+touched by the workflow.
 
 1. **Back up.** In Neon, create a branch or snapshot of the production
-   database before migrating.
-2. **Migrate as the database owner.** `DATABASE_URL=<owner url> npm run db:migrate`
-   applies `1000_accounts.sql`: accounts tables, `account_id` on every table
+   database. Do it before merging any PR that adds a migration, because the
+   merge runs it. (For `1000_accounts.sql` this step is past: the merge of
+   PR #234 applied it. Neon's point-in-time restore covers that window.)
+2. **Migrate as the database owner.** This happens on merge, through the
+   workflow above. To run it by hand: `DATABASE_URL=<owner url> npm run db:migrate`.
+   `1000_accounts.sql` adds the accounts tables, `account_id` on every table
    (existing rows go to the original account), row-level security and
-   per-account keys. The live site keeps working: the old Worker still
-   connects as the table owner, which the policy does not restrict.
+   per-account keys. The live site keeps working: the Worker still connects
+   as the table owner, which the policy does not restrict.
 3. **Create the runtime role** in the Neon console (Roles → New role), named
    `pm_app`. In the SQL editor, as the owner:
    ```sql
@@ -62,7 +73,9 @@ secrets into chat, commits or logs: use `wrangler secret put`, which prompts.
    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO pm_app;
    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO pm_app;
    ```
-   Keep using the owner URL for `npm run db:migrate` from now on.
+   Keep using the owner URL for `npm run db:migrate` from now on. In
+   particular, leave the `DATABASE_URL` **GitHub** secret on the owner URL:
+   `pm_app` cannot run migrations, so the deploy workflow would fail.
 4. **Point the Worker at `pm_app`:** `npx wrangler secret put DATABASE_URL -c apps/worker/wrangler.jsonc`
    and paste the `pm_app` connection string at the prompt.
 5. **Sign-in secrets** (each prompts for the value):
@@ -85,13 +98,15 @@ secrets into chat, commits or logs: use `wrangler secret put`, which prompts.
    verified in the Cloudflare account. Mailing any invited friend needs
    Workers Paid (3,000 emails a month included, then $0.35 per 1,000). That is
    the owner's decision. Google sign-in needs no mail at all.
-8. **Deploy** the main Worker (`npm run deploy`).
-9. **Switch it on last:** add `"ACCOUNTS_ENABLED": "true"` to `vars` and deploy.
+8. **Deploy** the main Worker: commit steps 6 and 7 and push to `main` (the
+   workflow deploys), or run `npm run deploy` by hand. Sign-in is still off.
+9. **Switch it on last:** add `"ACCOUNTS_ENABLED": "true"` to `vars` and push
+   to `main`.
    Sign in at `/login` with `OWNER_EMAIL`. You land in the original account
    with every project.
 
 **Rollback:** remove `ACCOUNTS_ENABLED` (or set it to anything but `true`) and
-deploy. The site goes back to the original account for every request. The
+push to `main`. The site goes back to the original account for every request. The
 data stays as it is. **Keep `DATABASE_URL` on `pm_app`.** Once friend accounts
 exist, a Worker connected as the owner role (which skips row-level security)
 would mix their rows into your views, so the API and scheduled jobs refuse to
