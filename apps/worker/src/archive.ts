@@ -29,7 +29,7 @@ export const ARCHIVE_TABLES = [
 
 export const ARCHIVE_EXCLUDED_TABLES = [
   // Sign-in and account identity: secrets and other accounts' members.
-  "accounts", "account_counters", "account_invitations", "account_members",
+  "accounts", "account_audit", "account_counters", "account_invitations", "account_members",
   "account_suspensions", "auth_identity", "auth_rate", "auth_session",
   "auth_user", "auth_verification",
   // Credentials and replay state, never part of a data backup.
