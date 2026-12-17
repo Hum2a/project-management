@@ -198,7 +198,9 @@ import {
   ticketsToCsv,
 } from "./tickets.ts";
 import {
+  parseCategoryAssignBody,
   parseCategoryBulkBody,
+  parseCategoryMigrateBody,
   parseCategoryDraft,
   parseCategoryListQuery,
   parseCategoryPermissions,
@@ -207,7 +209,10 @@ import {
 } from "@pm/core";
 import {
   CategoryError,
+  assignCategoryProjects,
   bulkCategories,
+  categoryAssignments,
+  migrateCategories,
   createCategory,
   deleteCategory,
   getCategoryDetail,
@@ -297,6 +302,7 @@ function categoryWrite(
   c: Parameters<typeof agentWrite>[0],
   scope: string,
   run: (sql: ReturnType<typeof getSql>, agent: string, body: unknown) => Promise<{ status: number; body: unknown }>,
+  payloadBytes = 32_000,
 ) {
   return agentWrite(c, scope, 40, async (sql, agent, body) => {
     try {
@@ -305,14 +311,14 @@ function categoryWrite(
       if (error instanceof CategoryError) return { status: error.status, body: { error: error.message } };
       throw error;
     }
-  });
+  }, payloadBytes);
 }
-app.get("/api/categories", (c) => {
+app.get("/api/categories", async (c) => {
   const parsed = parseCategoryListQuery(c.req.query());
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   return withDb(c, (sql) => listCategories(sql, parsed.value));
 });
-app.get("/api/categories/audit", (c) => {
+app.get("/api/categories/audit", async (c) => {
   const limitRaw = c.req.query("limit");
   const limit = limitRaw === undefined ? 50 : Number.parseInt(limitRaw, 10);
   if (!Number.isFinite(limit) || limit < 1) return c.json({ error: "limit must be a positive integer" }, 400);
@@ -328,6 +334,18 @@ app.post("/api/categories/bulk", (c) => categoryWrite(c, "category-bulk", async 
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
   return { status: 200, body: await bulkCategories(sql, agent, parsed.value) };
 }));
+app.get("/api/categories/assignments", (c) =>
+  withDb(c, (sql) => categoryAssignments(sql)));
+app.post("/api/categories/assign", (c) => categoryWrite(c, "category-assign", async (sql, agent, body) => {
+  const parsed = parseCategoryAssignBody(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 200, body: await assignCategoryProjects(sql, agent, parsed.value) };
+}, 256_000));
+app.post("/api/categories/migrate", (c) => categoryWrite(c, "category-migrate", async (sql, agent, body) => {
+  const parsed = parseCategoryMigrateBody(body);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 200, body: await migrateCategories(sql, agent, parsed.value) };
+}, 256_000));
 app.post("/api/categories", (c) => categoryWrite(c, "category-create", async (sql, agent, body) => {
   const parsed = parseCategoryDraft(body, "create");
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
@@ -350,7 +368,7 @@ app.post("/api/categories/:id/projects", (c) => categoryWrite(c, "category-proje
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
   return { status: 200, body: await setCategoryProjects(sql, agent, c.req.param("id"), parsed.value) };
 }));
-app.get("/api/categories/:id/permissions", (c) => {
+app.get("/api/categories/:id/permissions", async (c) => {
   const agent = boardAgentKey(c.req.query("agent") ?? "humza");
   if (!agent) return c.json({ error: "unknown agent" }, 400);
   return dbJson(c, async (sql) =>

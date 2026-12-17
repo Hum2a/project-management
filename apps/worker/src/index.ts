@@ -1,8 +1,12 @@
+import { handleProjectsMcp } from "./mcp-http.ts";
+import { createMcpTools } from "./mcp-tools.ts";
 import { OWNER_ACCOUNT, currentAccount, withAccount } from "./account-scope.ts";
 import { registerAccountRoutes } from "./accounts/routes.ts";
 import { registerMetaRoutes } from "./routes-meta.ts";
 import { registerCommsRoutes, ticketListQueryOf } from "./routes-comms.ts";
 import { labelCatalog, receiptStorageId, registerCategoryRoutes, stampForWorkspace } from "./routes-categories.ts";
+import { registerWebhookRoutes } from "./routes-webhooks.ts";
+import { scheduleOutboundEvent } from "./outbound-webhooks.ts";
 import {
   accountsConfigured,
   accountsEnabled,
@@ -54,6 +58,7 @@ import {
   ticketTypeCatalog,
   isTicketCategory,
   isTicketType,
+  isWebhookOriginated,
   parseWorkQuery,
   parsePingMarkRead,
   PING_LIMITS,
@@ -144,7 +149,7 @@ import {
   storeWeek,
 } from "./narratives.ts";
 import { OPEN_API_PATHS, SIGN_IN_API_PATH } from "@pm/core";
-import { filterInbox, filterProjects, parseInboxQuery, parseProjectListQuery, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
+import { filterInbox, filterProjects, parseDeskAction, parseDeskUndo, parseDeskUpdatesQuery, parseInboxQuery, parseProjectListQuery, parseQuickSubmit, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
 import { ANALYTICS_METRICS, ANALYTICS_QUERY, analyticsMetric, computeAchievements, isMonday, mondayOf, parsePreferencesPatch, projectCharts, widenProjectIssues } from "@pm/core";
 import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
@@ -154,13 +159,14 @@ import { exportArchiveStream } from "./archive.ts";
 import { boardInbox, boardUnreadCount, createBoardPost, getBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
 import { listChanges } from "./changes.ts";
 import { desk } from "./desk.ts";
+import { DeskActionError, deskUpdates, quickSubmit, runDeskAction, runDeskUndo } from "./desk-actions.ts";
+import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { agentWork, ticketContext } from "./agent-work.ts";
 import { PingError, assignPing, createPings, getPing, listBlockedPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
 import {
   applyBoardState, applyNotificationState, applyPingState,
   getNotificationPreferences, putNotificationPreferences, toggleBoardReaction,
 } from "./inbox.ts";
-import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { createDialog, listDialog } from "./dialog.ts";
 import { resolveAgentAuth, type AgentAuth } from "./agent-auth.ts";
 import {
@@ -349,7 +355,7 @@ app.use("*", async (c, next) => {
     // cookie is SameSite=Strict.
     c.header("access-control-allow-origin", "*");
     c.header("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-    c.header("access-control-allow-headers", "Authorization, Content-Type, X-Agent, If-None-Match, If-Match, Idempotency-Key");
+    c.header("access-control-allow-headers", "Authorization, Content-Type, X-Agent, X-Projects-Origin, If-None-Match, If-Match, Idempotency-Key");
     c.header("access-control-expose-headers", "ETag, X-Request-Id, Idempotency-Replayed");
     c.header("access-control-max-age", "86400");
     if (c.req.method === "OPTIONS") return c.body(null, 204);
@@ -418,7 +424,20 @@ async function authenticate(request: Request, env: Env, path: string): Promise<P
   return denied(401, "sign in required");
 }
 
+// The MCP endpoint authenticates with dedicated scoped credentials. Do not let
+// it fall through to owner-mode, a browser cookie, or the legacy GitHub gate.
+app.all("/api/mcp", async (c) => {
+  if (c.env.MCP_ENABLED === "true" && await limited(c.req.raw, c.env, "mcp", 60)) {
+    return Response.json({ error: "rate limited" }, { status: 429, headers: { "cache-control": "no-store", "retry-after": "60" } });
+  }
+  return handleProjectsMcp(c.req.raw, {
+    enabled: c.env.MCP_ENABLED === "true",
+    siteOrigin: c.env.SITE_ORIGIN,
+    authorize: (request) => createMcpTools(request, c.env),
+  });
+});
 const EXPENSIVE_READS = /^\/api\/(search(\/all)?|insights|analytics(\/[^/]+)?|archive\.jsonl|issues\.csv|tickets\/export)$/;
+
 
 app.use("/api/*", async (c, next) => {
   if (c.req.method === "OPTIONS") return next();
@@ -450,12 +469,13 @@ registerAccountRoutes(app);
 registerMetaRoutes(app);
 registerCommsRoutes(app);
 registerCategoryRoutes(app);
+registerWebhookRoutes(app);
 
 const filterOf = (c: { req: { query: (name: string) => string | undefined } }) =>
   readFilter({ source: c.req.query("source"), scope: c.req.query("scope") });
 
 app.get("/api/overview", (c) => withDbStamped(c, (sql) => overview(sql, readScope(c), filterOf(c))));
-app.get("/api/desk", (c) => {
+app.get("/api/desk", async (c) => {
   const agent = boardAgentKey(c.req.query("agent") ?? "humza");
   if (!agent) return c.json({ error: "unknown agent" }, 404);
   // Same inbox filters as the Needs-<agent> page: channel, project, unread, maxAgeDays.
@@ -466,6 +486,54 @@ app.get("/api/desk", (c) => {
     if (!inboxFilter.value) return body;
     return { ...body, inbox: filterInbox(body.inbox, inboxFilter.value), inboxFilter: inboxFilter.value };
   });
+});
+// My Desk one-tap actions (PRJ-983): one call per tap, undo descriptor back.
+app.post("/api/desk/actions", (c) => agentWrite(c, "desk-action", 60, async (sql, _agent, body, auth) => {
+  const parsed = parseDeskAction(body);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  try {
+    const result = await runDeskAction(sql, parsed.value, auth);
+    await sweepBlockerPingsSafe(sql);
+    return { status: 200, body: result };
+  } catch (error) {
+    if (error instanceof DeskActionError) {
+      return { status: error.status, body: { error: error.message, undo: error.undo } };
+    }
+    throw error;
+  }
+}));
+app.post("/api/desk/actions/undo", (c) => agentWrite(c, "desk-action-undo", 60, async (sql, _agent, body, auth) => {
+  const parsed = parseDeskUndo(body);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  try {
+    const result = await runDeskUndo(sql, parsed.value, auth);
+    await sweepBlockerPingsSafe(sql);
+    return { status: 200, body: result };
+  } catch (error) {
+    if (error instanceof DeskActionError) {
+      return { status: error.status, body: { error: error.message, undo: error.undo } };
+    }
+    throw error;
+  }
+}));
+app.post("/api/desk/quick-submit", (c) => agentWrite(c, "desk-quick-submit", 30, async (sql, _agent, body, auth) => {
+  const parsed = parseQuickSubmit(body, auth.agent);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  try {
+    const result = await quickSubmit(sql, parsed.value, auth);
+    await sweepBlockerPingsSafe(sql);
+    return { status: 201, body: result };
+  } catch (error) {
+    if (error instanceof DeskActionError) {
+      return { status: error.status, body: { error: error.message, undo: error.undo } };
+    }
+    throw error;
+  }
+}));
+app.get("/api/desk/updates", async (c) => {
+  const parsed = parseDeskUpdatesQuery(c.req.query());
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  return withDb(c, (sql) => deskUpdates(sql, parsed.value));
 });
 app.get("/api/history/meta", (c) => withDb(c, (sql) => historyMeta(sql)));
 app.get("/api/history/completions", (c) => withDb(c, (sql) => historyCompletions(sql, filterOf(c))));
@@ -479,7 +547,7 @@ app.get("/api/history", async (c) => {
     return serverError(c, error);
   }
 });
-app.get("/api/agents", (c) => {
+app.get("/api/agents", async (c) => {
   const productRaw = c.req.query("product");
   const product = productRaw ? normalizeAgentProduct(productRaw) : null;
   if (productRaw && !product) {
@@ -490,7 +558,7 @@ app.get("/api/agents", (c) => {
 });
 app.get("/api/agents/:key", (c) => withDb(c, (sql) => agentProfile(sql, c.req.param("key"), readScope(c), filterOf(c))));
 app.get("/api/agents/:key/stats", (c) => withAgent(c, (sql, agent) => agentStats(sql, agent)));
-app.get("/api/agents/:key/inbox", (c) => {
+app.get("/api/agents/:key/inbox", async (c) => {
   const agent = agentKeyOf(c);
   if (!agent) return c.json({ error: "unknown agent" }, 404);
   const limitRaw = Number(c.req.query("limit"));
@@ -499,7 +567,7 @@ app.get("/api/agents/:key/inbox", (c) => {
     view: c.req.query("view") ?? null,
   }));
 });
-app.get("/api/agents/:key/work", (c) => {
+app.get("/api/agents/:key/work", async (c) => {
   const agent = agentKeyOf(c);
   if (!agent) return c.json({ error: "unknown agent" }, 404);
   const parsed = parseWorkQuery({ limit: c.req.query("limit"), include: c.req.query("include") });
@@ -507,7 +575,7 @@ app.get("/api/agents/:key/work", (c) => {
   return withDb(c, (sql) => agentWork(sql, agent, parsed.value));
 });
 app.get("/api/agents/:key/unread", (c) => withAgent(c, (sql, agent) => agentUnread(sql, agent)));
-app.get("/api/agents/:key/tickets", (c) => {
+app.get("/api/agents/:key/tickets", async (c) => {
   const agent = agentKeyOf(c);
   if (!agent) return c.json({ error: "unknown agent" }, 404);
   const parsed = parseTicketListQuery({ ...c.req.query(), agent });
@@ -570,7 +638,7 @@ app.get("/api/agents/:key/blockers", (c) =>
 app.get("/api/agents/:key/activity", (c) =>
   withAgent(c, (sql, agent) => agentActivity(sql, agent, parsePage(c.req.query()))),
 );
-app.get("/api/agents/:key/changes", (c) => {
+app.get("/api/agents/:key/changes", async (c) => {
   const agent = agentKeyOf(c);
   if (!agent) return c.json({ error: "unknown agent" }, 404);
   const parsed = parseChangesQuery({
@@ -686,7 +754,7 @@ app.get("/api/achievements", (c) =>
     return { achievements, unlocked: achievements.filter((item) => item.unlockedAt).length };
   }),
 );
-app.get("/api/blockers", (c) => {
+app.get("/api/blockers", async (c) => {
   const parsed = parseBlockerFilters({ agent: c.req.query("agent"), project: c.req.query("project") });
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   return withDbStamped(c, async (sql) => {
@@ -720,7 +788,7 @@ const fieldsetOf = (
   spec: Parameters<typeof parseFieldset>[1],
 ) => parseFieldset({ fields: c.req.query("fields"), view: c.req.query("view") }, spec);
 
-app.get("/api/tickets", (c) => {
+app.get("/api/tickets", async (c) => {
   const parsed = ticketListQueryOf(c);
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
   const fieldset = fieldsetOf(c, TICKET_FIELDSET);
@@ -779,7 +847,7 @@ app.get("/api/tickets/:key", async (c) => {
   }
 });
 // The "Copy agent prompt" text from the ticket page, built server-side.
-app.get("/api/tickets/:key/prompt", (c) => {
+app.get("/api/tickets/:key/prompt", async (c) => {
   const number = parseTicketKey(c.req.param("key"));
   if (number == null) return c.json({ error: "not found" }, 404);
   const key = `PRJ-${number}`;
@@ -800,7 +868,7 @@ app.get("/api/tickets/:key/prompt", (c) => {
     return { key, prompt };
   });
 });
-app.get("/api/tickets/:key/context", (c) => {
+app.get("/api/tickets/:key/context", async (c) => {
   const number = parseTicketKey(c.req.param("key"));
   if (number == null) return c.json({ error: "not found" }, 404);
   const parsed = parseContextQuery({ comments: c.req.query("comments"), activity: c.req.query("activity") });
@@ -885,7 +953,10 @@ app.post("/api/tickets", (c) => agentWrite(c, "ticket-create", 30, async (sql, a
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   try {
     const ticket = await createTicket(sql, parsed.value, auth);
-    await sweepBlockerPingsSafe(sql);
+    if (!isWebhookOriginated(c.req.raw.headers)) {
+      await sweepBlockerPingsSafe(sql);
+      scheduleOutboundEvent(c, { eventType: "ticket.created", eventId: ticket.key, data: ticket });
+    }
     return { status: 201, body: ticket };
   } catch (error) {
     if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
@@ -906,7 +977,10 @@ app.patch("/api/tickets/:key", (c) => agentWrite(c, "ticket-patch", 60, async (s
   }
   try {
     const ticket = await patchTicket(sql, number, parsed.value, auth, precondition);
-    await sweepBlockerPingsSafe(sql);
+    if (!isWebhookOriginated(c.req.raw.headers)) {
+      await sweepBlockerPingsSafe(sql);
+      scheduleOutboundEvent(c, { eventType: "ticket.updated", eventId: ticket.key, data: ticket });
+    }
     return { status: 200, body: ticket };
   } catch (error) {
     if (error instanceof TicketError) {
@@ -931,7 +1005,10 @@ app.post("/api/tickets/:key/unblock", (c) => agentWrite(c, "ticket-patch", 60, a
   try {
     // Precondition on what we just read, so a concurrent relation edit is a 409, not lost.
     const ticket = await patchTicket(sql, number, parsed.value, auth, current.updatedAt);
-    await sweepBlockerPingsSafe(sql);
+    if (!isWebhookOriginated(c.req.raw.headers)) {
+      await sweepBlockerPingsSafe(sql);
+      scheduleOutboundEvent(c, { eventType: "ticket.updated", eventId: ticket.key, data: ticket });
+    }
     return { status: 200, body: { ticket, removed: plan.removed, blockedBy: plan.keep } };
   } catch (error) {
     if (error instanceof TicketError) {
@@ -946,7 +1023,13 @@ app.post("/api/tickets/:key/comments", (c) => agentWrite(c, "ticket-comment", 60
   const parsed = parseTicketComment(body, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   try {
-    return { status: 201, body: await addTicketComment(sql, number, parsed.value.body, auth) };
+    const comment = await addTicketComment(sql, number, parsed.value.body, auth);
+    scheduleOutboundEvent(c, {
+      eventType: "ticket.commented",
+      eventId: comment.id,
+      data: { key: `PRJ-${number}`, comment },
+    });
+    return { status: 201, body: comment };
   } catch (error) {
     if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
     throw error;
@@ -1182,7 +1265,10 @@ const ticketShortcut = (
     if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
     try {
       const ticket = await patchTicket(sql, number, parsed.value, auth);
-      await sweepBlockerPingsSafe(sql);
+      if (!isWebhookOriginated(c.req.raw.headers)) {
+        await sweepBlockerPingsSafe(sql);
+        scheduleOutboundEvent(c, { eventType: "ticket.updated", eventId: ticket.key, data: ticket });
+      }
       return { status: 200, body: ticket };
     } catch (error) {
       if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
@@ -1211,7 +1297,7 @@ app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, readScope(c), filterOf(
 app.get("/api/activity", (c) =>
   withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40), readScope(c), filterOf(c))),
 );
-app.get("/api/changes", (c) => {
+app.get("/api/changes", async (c) => {
   const parsed = parseChangesQuery({
     since: c.req.query("since"), types: c.req.query("types"), agent: c.req.query("agent"),
     project: c.req.query("project"), limit: c.req.query("limit"),
@@ -1237,7 +1323,7 @@ app.get("/api/source-record", async (c) => {
   response.headers.set("cache-control", "private, no-store");
   return response;
 });
-app.get("/api/issues", (c) => {
+app.get("/api/issues", async (c) => {
   const fieldset = fieldsetOf(c, ISSUE_FIELDSET);
   if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
   const updated = parseUpdatedRange({
@@ -1283,17 +1369,17 @@ app.get("/api/issues.csv", async (c) => {
     return serverError(c, error);
   }
 });
-app.get("/api/pulls", (c) => {
+app.get("/api/pulls", async (c) => {
   const fieldset = fieldsetOf(c, PULL_FIELDSET);
   if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
   return withDb(c, (sql) => pullDashboard(sql, c.req.query(), fieldset.value));
 });
-app.get("/api/ci", (c) => {
+app.get("/api/ci", async (c) => {
   const fieldset = fieldsetOf(c, CI_FIELDSET);
   if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
   return withDb(c, (sql) => ciReport(sql, c.req.query(), fieldset.value));
 });
-app.get("/api/pending", (c) => {
+app.get("/api/pending", async (c) => {
   const fieldset = fieldsetOf(c, PENDING_FIELDSET);
   if (!fieldset.ok) return c.json({ error: fieldset.error }, fieldset.status);
   return withDb(c, (sql) => pendingIssues(sql, c.req.query(), fieldset.value));
@@ -1439,7 +1525,7 @@ async function applySignedLinearWebhook(c: Context<{ Bindings: Env }>, spec: Lin
 
 app.post("/api/linear/webhook", (c) => applySignedLinearWebhook(c, PRIMARY_LINEAR_WORKSPACE));
 
-app.post("/api/linear/webhook/:slug", (c) => {
+app.post("/api/linear/webhook/:slug", async (c) => {
   const spec = linearWorkspaceBySlug(c.req.param("slug"), c.env.LINEAR_WORKSPACES);
   if (!spec?.slug) return c.json({ error: "not found" }, 404);
   return applySignedLinearWebhook(c, spec);
@@ -1548,6 +1634,11 @@ app.post("/api/issues/:id/comments", (c) => agentWrite(c, "issue-comment", 60, a
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   try {
     const comment = await addIssueComment(sql, c.req.param("id"), parsed.value.body, auth);
+    scheduleOutboundEvent(c, {
+      eventType: "ticket.commented",
+      eventId: comment.id,
+      data: { key: comment.key, comment },
+    });
     return { status: 201, body: comment };
   } catch (error) {
     if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
@@ -1570,7 +1661,7 @@ app.get("/api/stats/sources", (c) => withDb(c, (sql) => statsSources(sql)));
 app.get("/api/stats/throughput", (c) =>
   withDb(c, (sql) => throughput(sql, parseDays(c.req.query("days"), 84), boardAgentKey(c.req.query("agent")))),
 );
-app.get("/api/search/all", (c) => {
+app.get("/api/search/all", async (c) => {
   const q = c.req.query("q")?.trim();
   if (!q) return c.json({ error: "q is required" }, 400);
   return withDb(c, (sql) => searchAll(sql, q, Math.min(50, parsePage(c.req.query()).limit)));

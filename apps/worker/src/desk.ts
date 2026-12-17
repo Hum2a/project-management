@@ -9,10 +9,18 @@ import { draftColumn } from "./draft.ts";
  * owner tickets), CI failures and stale/recent agent work. Compact items
  * only; detail stays on the linked ticket/PR/page.
  */
-import { canonicalAgentKey, compareDecisionItems, pullBucket } from "@pm/core";
+import {
+  buildDecisionCards,
+  canonicalAgentKey,
+  compareDecisionItems,
+  pullBucket,
+  type DecisionCardInput,
+  type DeskCardTicket,
+} from "@pm/core";
+import { deskUpdates } from "./desk-actions.ts";
 import type { Sql } from "./db.ts";
 import { nullableNum, num, text } from "./db.ts";
-import { enrichWithTicketContext } from "./inbox.ts";
+import { enrichWithTicketContext, ticketContextCards, type TicketContextCard } from "./inbox.ts";
 
 type Row = Record<string, unknown>;
 
@@ -38,9 +46,7 @@ function boardTicketRef(row: Row): string | null {
 function labelNames(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value
-    .map((entry) =>
-      typeof entry === "string" ? entry : entry && typeof entry === "object" ? text((entry as Row).name) : null,
-    )
+    .map((entry) => (typeof entry === "string" ? entry : entry && typeof entry === "object" ? text((entry as Row).name) : null))
     .filter((name): name is string => Boolean(name));
 }
 
@@ -212,9 +218,7 @@ export async function desk(sql: Sql, agent: string) {
       projectName: text(row.project_name),
       createdAt: text(row.created_at),
       updatedAt: text(row.updated_at),
-      ticket: ticketRef
-        ? { ref: ticketRef, title: text(row.ticket_title), href: `/issues/${encodeURIComponent(ticketRef)}` }
-        : null,
+      ticket: ticketRef ? { ref: ticketRef, title: text(row.ticket_title), href: `/issues/${encodeURIComponent(ticketRef)}` } : null,
     };
   });
   const review = {
@@ -225,36 +229,47 @@ export async function desk(sql: Sql, agent: string) {
   };
   const ciFailing = ciRows
     .filter((row) => !["success", "passed", "pending", "queued", "in_progress", "neutral", "skipped"].includes(text(row.conclusion) ?? ""))
-    .map((row) => ({ repo: text(row.repo) ?? "", conclusion: text(row.conclusion) ?? "unknown", recordedAt: text(row.recorded_at), href: "/ci" }));
+    .map((row) => ({
+      repo: text(row.repo) ?? "",
+      conclusion: text(row.conclusion) ?? "unknown",
+      recordedAt: text(row.recorded_at),
+      href: "/ci",
+    }));
 
-  const pings = await enrichWithTicketContext(sql, pingRows.map((row) => ({
-    id: String(row.id),
-    from: text(row.sender),
-    kind: text(row.kind) ?? "heads-up",
-    priority: text(row.priority),
-    message: excerpt(text(row.message), 1000),
-    ticket: text(row.ticket),
-    autoSource: text(row.auto_source),
-    starred: text(row.starred_at) != null,
-    pinned: text(row.pinned_at) != null,
-    context: row.context && typeof row.context === "object" ? (row.context as Record<string, unknown>) : null,
-    createdAt: text(row.created_at),
-  })));
-  const board = await enrichWithTicketContext(sql, boardRows.map((row) => ({
-    id: String(row.id),
-    author: text(row.author),
-    kind: text(row.kind) ?? "update",
-    title: text(row.title),
-    body: excerpt(text(row.body)),
-    links: Array.isArray(row.links) ? row.links.filter((link): link is string => typeof link === "string") : [],
-    ticket: boardTicketRef(row),
-    parentId: text(row.parent_id),
-    starred: text(row.starred_at) != null,
-    pinned: text(row.pinned_at) != null,
-    targeted: Array.isArray(row.audience) && row.audience.includes(agent),
-    createdAt: text(row.created_at),
-    href: "/board",
-  })));
+  const pings = await enrichWithTicketContext(
+    sql,
+    pingRows.map((row) => ({
+      id: String(row.id),
+      from: text(row.sender),
+      kind: text(row.kind) ?? "heads-up",
+      priority: text(row.priority),
+      message: excerpt(text(row.message), 1000),
+      ticket: text(row.ticket),
+      autoSource: text(row.auto_source),
+      starred: text(row.starred_at) != null,
+      pinned: text(row.pinned_at) != null,
+      context: row.context && typeof row.context === "object" ? (row.context as Record<string, unknown>) : null,
+      createdAt: text(row.created_at),
+    })),
+  );
+  const board = await enrichWithTicketContext(
+    sql,
+    boardRows.map((row) => ({
+      id: String(row.id),
+      author: text(row.author),
+      kind: text(row.kind) ?? "update",
+      title: text(row.title),
+      body: excerpt(text(row.body)),
+      links: Array.isArray(row.links) ? row.links.filter((link): link is string => typeof link === "string") : [],
+      ticket: boardTicketRef(row),
+      parentId: text(row.parent_id),
+      starred: text(row.starred_at) != null,
+      pinned: text(row.pinned_at) != null,
+      targeted: Array.isArray(row.audience) && row.audience.includes(agent),
+      createdAt: text(row.created_at),
+      href: "/board",
+    })),
+  );
   const mentions = commentRows.map((row) => {
     const ref = text(row.display_id) ?? text(row.identifier) ?? String(row.issue_id);
     return {
@@ -287,6 +302,7 @@ export async function desk(sql: Sql, agent: string) {
       channel: "ping" as const,
       title: ping.summary ?? `${ping.kind ?? "Ping"} from ${ping.from ?? "an agent"}`,
       body: ping.action ? `${ping.message ?? ""} ${ping.action}`.trim() : ping.message,
+      kind: ping.kind ?? null,
       summary: ping.summary ?? null,
       action: ping.action ?? null,
       context: ping.context ?? null,
@@ -307,6 +323,7 @@ export async function desk(sql: Sql, agent: string) {
       channel: "board" as const,
       title: post.title ?? "Board post",
       body: post.body,
+      kind: post.kind ?? null,
       summary: post.summary ?? null,
       action: post.action ?? null,
       context: post.context ?? null,
@@ -333,6 +350,7 @@ export async function desk(sql: Sql, agent: string) {
       ticketRef: mentionItem.ticketRef,
       projectName: mentionItem.projectName,
       href: mentionItem.href,
+      kind: null as string | null,
       summary: null as string | null,
       action: null as string | null,
       context: null as Record<string, unknown> | null,
@@ -353,6 +371,7 @@ export async function desk(sql: Sql, agent: string) {
       ticketRef: message.ticket,
       projectName: null as string | null,
       href: "/dialog",
+      kind: null as string | null,
       summary: null as string | null,
       action: null as string | null,
       context: null as Record<string, unknown> | null,
@@ -373,6 +392,7 @@ export async function desk(sql: Sql, agent: string) {
       ticketRef: issue.displayId ?? issue.identifier,
       projectName: issue.projectName,
       href: issue.href,
+      kind: null as string | null,
       summary: null as string | null,
       action: null as string | null,
       context: null as Record<string, unknown> | null,
@@ -382,16 +402,171 @@ export async function desk(sql: Sql, agent: string) {
       pingId: null as string | null,
       boardId: null as string | null,
     })),
-  ].sort((a, b) =>
-    Number(b.pinned) - Number(a.pinned) ||
-    Number(b.starred) - Number(a.starred) ||
-    Number(b.unread) - Number(a.unread) ||
-    (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+  ].sort(
+    (a, b) =>
+      Number(b.pinned) - Number(a.pinned) ||
+      Number(b.starred) - Number(a.starred) ||
+      Number(b.unread) - Number(a.unread) ||
+      (b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
+  );
 
   const waitingOnYou = waitingRows.map(issueItem);
   const yourBlocked = yourBlockedRows.map(issueItem);
   const stale = staleRows.map(issueItem);
   const recentlyCompleted = recentRows.map(issueItem);
+
+  // ---- Human-first decision cards + grouped updates (PRJ-983) -------------
+  // One card per thing needing a person, deduped by ticket, full context
+  // inline and one-tap actions ready to POST to /api/desk/actions.
+  const cardTicket = (card: TicketContextCard | undefined): DeskCardTicket | null =>
+    card
+      ? {
+          ref: card.key,
+          title: card.title,
+          status: card.status.name,
+          agent: card.agent,
+          projectName: card.project.name,
+          blocked: card.blocked,
+          blockedBy: card.blockedBy.map((ref) => ({ key: ref.key, title: ref.title, agent: ref.agent })),
+          blocks: card.blocks.map((ref) => ({ key: ref.key, title: ref.title, agent: ref.agent })),
+          pullRequests: card.pullRequests.map((pr) => ({
+            key: pr.key,
+            title: pr.title,
+            url: pr.url,
+            ciStatus: pr.ciStatus,
+          })),
+          href: card.href,
+        }
+      : null;
+  const contextCards = await ticketContextCards(sql, [
+    ...needsDecision.map((issue) => issue.displayId ?? issue.identifier),
+    ...waitingOnYou.map((issue) => issue.displayId ?? issue.identifier),
+    ...inbox.map((item) => item.ticketRef),
+  ]);
+  const cardFor = (ref: string | null | undefined) =>
+    ref ? (contextCards.get(ref) ?? contextCards.get(ref.replace(/^(linear|projects|github):/, ""))) : undefined;
+
+  const cardInputs: DecisionCardInput[] = [];
+  for (const issue of needsDecision) {
+    const ref = issue.displayId ?? issue.identifier;
+    const card = cardFor(ref);
+    cardInputs.push({
+      id: `ticket:${issue.id}`,
+      kind: issue.blocked ? "blocked" : "decision",
+      title: `${ref ?? "Ticket"}: ${issue.title ?? "Untitled"}`,
+      summary: card
+        ? `${card.key}${card.title ? ` “${card.title}”` : ""}${card.status.name ? ` (${card.status.name}${card.project.name ? ` · ${card.project.name}` : ""})` : ""} is waiting on you.`
+        : null,
+      why: issue.agentKey === agent ? "Assigned to you" : "Labelled owner/decision — needs your call",
+      from: issue.agentKey,
+      projectName: issue.projectName,
+      priority: issue.priority,
+      createdAt: issue.createdAt,
+      updatedAt: issue.updatedAt,
+      dueDate: issue.dueDate,
+      href: issue.href,
+      ticket: cardTicket(card),
+      target: { channel: "ticket", ticketRef: ref, pingId: null, boardId: null },
+    });
+  }
+  for (const item of inbox) {
+    if (!item.unread || item.channel === "ticket") continue;
+    const card = cardFor(item.ticketRef);
+    const kind: DecisionCardInput["kind"] =
+      item.kind === "blocked"
+        ? "blocked"
+        : item.kind === "review-request"
+          ? "review"
+          : item.channel === "comment"
+            ? "mention"
+            : item.kind === "question" || item.kind === "needs-help"
+              ? "decision"
+              : "message";
+    cardInputs.push({
+      id: item.id,
+      kind,
+      title: item.title,
+      summary: item.summary ?? item.body,
+      why:
+        item.action ??
+        (item.channel === "ping"
+          ? `${item.from ?? "An agent"} pinged you`
+          : item.channel === "board"
+            ? "Board post aimed at you"
+            : item.channel === "comment"
+              ? "You were mentioned"
+              : "Direct message"),
+      from: item.from,
+      projectName: item.projectName,
+      priority: item.priority,
+      createdAt: item.createdAt,
+      updatedAt: item.createdAt,
+      dueDate: null,
+      href: item.href,
+      ticket:
+        cardTicket(card) ??
+        (item.context && typeof item.context === "object" && "key" in item.context ? cardTicket(item.context as TicketContextCard) : null),
+      target: {
+        channel: item.channel,
+        ticketRef: item.ticketRef,
+        pingId: item.pingId,
+        boardId: item.boardId,
+      },
+    });
+  }
+  for (const issue of waitingOnYou) {
+    const ref = issue.displayId ?? issue.identifier;
+    const card = cardFor(ref);
+    cardInputs.push({
+      id: `blocked:${issue.id}`,
+      kind: "blocked",
+      title: `${ref ?? "Ticket"}: ${issue.title ?? "Untitled"}`,
+      summary: card?.blocks.length
+        ? `${card.key} is blocking ${card.blocks
+            .slice(0, 3)
+            .map((blocked) => blocked.key)
+            .join(", ")}${card.blocks.length > 3 ? ` +${card.blocks.length - 3} more` : ""}.`
+        : null,
+      why: "Open work is blocked waiting on this",
+      from: issue.agentKey,
+      projectName: issue.projectName,
+      priority: issue.priority,
+      createdAt: issue.createdAt,
+      updatedAt: issue.updatedAt,
+      dueDate: issue.dueDate,
+      href: issue.href,
+      ticket: cardTicket(card),
+      target: { channel: "ticket", ticketRef: ref, pingId: null, boardId: null },
+    });
+  }
+  for (const pull of review.ready.slice(0, 10)) {
+    if (!pull.ticket) continue;
+    cardInputs.push({
+      id: `pull:${pull.id}`,
+      kind: "review",
+      title: `${pull.identifier ?? "PR"}: ${pull.title ?? "Pull request"}`,
+      summary: `CI is green and ${pull.ticket.ref}${pull.ticket.title ? ` “${pull.ticket.title}”` : ""} is ready for your review.`,
+      why: "Ready-to-review pull request",
+      from: pull.agentKey,
+      projectName: pull.projectName,
+      priority: null,
+      createdAt: pull.createdAt,
+      updatedAt: pull.updatedAt,
+      dueDate: null,
+      href: pull.href,
+      ticket: cardTicket(cardFor(pull.ticket.ref)),
+      target: { channel: "ticket", ticketRef: pull.ticket.ref, pingId: null, boardId: null },
+    });
+  }
+  const decisionCards = buildDecisionCards(cardInputs).slice(0, 50);
+  const updates = await deskUpdates(sql, {
+    agent,
+    days: 7,
+    limit: 30,
+    groupBy: "day",
+    scope: "workspace",
+    tz: "Europe/London",
+  }).catch(() => null);
 
   return {
     agent,
@@ -399,6 +574,7 @@ export async function desk(sql: Sql, agent: string) {
     lastSyncAt: text(syncRows[0]?.updated_at),
     counts: {
       needsDecision: num(decisionCount[0]?.count),
+      decisionCards: decisionCards.length,
       reviewOpen: pulls.length,
       reviewReady: review.ready.length,
       reviewFailing: review.failing.length,
@@ -415,6 +591,8 @@ export async function desk(sql: Sql, agent: string) {
       recentlyCompleted: recentlyCompleted.length,
     },
     needsDecision,
+    decisionCards,
+    updates,
     review,
     ci: { failing: ciFailing.slice(0, 25), totalRepos: ciRows.length },
     blocked: { waitingOnYou, yours: yourBlocked },

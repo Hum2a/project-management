@@ -303,12 +303,38 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/agents/:key/work", "Agents", "Prioritised next-actions queue: ranked next work with reasons, inProgress, inReview, blocked (root blockers owned + waiting on others), unread pings/board, open PRs with CI/review state and review requests, recentlyCompleted, counts (bounded, ETag/304)", "public", [
     "limit=Per-section cap (default 20, max 50)", "include=Comma-separated sections: next,inProgress,inReview,blocked,unread,pulls,recentlyCompleted",
   ]),
-  e("GET", "/api/desk", "Agents", "Your desk / Needs Humza: owner tickets, PR review buckets, blocked waiting on you, unified inbox (pings/board with rich ticket context, summary, action, star/pin; snoozed/archived hidden; mentions, DMs, tickets), CI failures, stale and recent work", "public", [
+  e("GET", "/api/desk", "Agents", "Your desk / Needs Humza (human-first, PRJ-983): decisionCards (one deduped card per thing needing a person, full ticket context, why, recommendedAction and one-tap actions ready for POST /api/desk/actions), grouped recent updates (readable, deduped, by day), plus owner tickets, PR review buckets, blocked waiting on you, unified inbox (pings/board with rich ticket context, summary, action, star/pin; snoozed/archived hidden; mentions, DMs, tickets), CI failures, stale and recent work", "public", [
     "agent=Agent key (default humza)",
     "channel=Inbox filter: all | ping | board | comment | dialog | ticket",
     "project=Inbox filter: project name",
     "unread=1 for unread inbox items only",
     "maxAgeDays=Inbox filter: newest N days (1-3650)",
+  ]),
+  e("POST", "/api/desk/actions", "Agents", "One-tap desk action (PRJ-983): done | approve | reject | unblock | submit against a ticket and/or inbox item, executed server-side in one call. Approve/reject route through the self-approve matrix (native/linked comment, board reply, ping reply, dialog, or mark-read-only — never a message to yourself); done/submit move native tickets, linked tickets are recorded on the ticket (no upstream write-back, recordedOnly says so); unblock removes blocker refs. Returns message, route and an undo descriptor (24h, actor-bound). Idempotency-Key honoured", "agent", [], [
+    "action:string:done | approve | reject | unblock | submit",
+    "target:object:{ channel?: ping|board|comment|dialog|ticket, ticketRef?: PRJ-123 | MUD-4 | github:owner/repo#12, pingId?: id, boardId?: id } (flat ticketRef/pingId/boardId also accepted)",
+    "note:string:Optional note appended to the recorded/sent message (<=2000 chars)",
+    "blocker:string:Unblock only: the one blocker ref to remove (omit to remove all)",
+  ]),
+  e("POST", "/api/desk/actions/undo", "Agents", "Undo a desk action or quick-submit from its descriptor (PRJ-983): restores ticket status/blockers, soft-deletes recorded comments, expires board replies, restores inbox read/archive state, deletes a quick-submitted ticket. A sent ping/dialog cannot be unsent — undo sends a correction follow-up and says so. 409 if the ticket changed since (undo never clobbers), 403 for another agent, 400 after the 24h window. Returns a redo descriptor when the steps are reversible", "agent", [], [
+    "undo:object:The undo descriptor returned by the action (or the descriptor as the whole body)",
+  ]),
+  e("POST", "/api/desk/quick-submit", "Agents", "Quick ticket submit (PRJ-983): title only is enough — type defaults to task, status todo, assignee defaults to muse when humza submits (otherwise the caller). Returns the ticket plus an undo descriptor (undo soft-deletes it). Idempotency-Key honoured", "agent", [], [
+    "title:string:Required, <=200 chars",
+    "body:string:Optional detail (note also accepted)",
+    "agent:string:Assignee override (default muse for humza, else caller)",
+    "project:string:Optional project id or slug",
+    "type:string:Ticket type (default task)",
+    "priority:string:none|low|medium|high|urgent",
+    "labels:array:Label names",
+  ]),
+  e("GET", "/api/desk/updates", "Agents", "Recent updates feed (PRJ-983): readable one-line sentences, chronological newest-first, repeated changes to the same thing collapsed (collapsed count says how many), grouped by day (Today/Yesterday labels, timezone-aware), project or agent. Scope workspace (default) or mine", "public", [
+    "agent=Agent key (default humza)",
+    "days=Window in days (default 7, max 90)",
+    "limit=Max updates after collapsing (default 50, max 200)",
+    "groupBy=day (default) | project | agent",
+    "scope=workspace (default) | mine",
+    "tz=IANA timezone for day grouping (default Europe/London)",
   ]),
   e("GET", "/api/agents/:key/unread", "Agents", "Unread counts only: board, pings, notifications, total"),
   e("GET", "/api/agents/:key/tickets", "Agents", "Native PRJ tickets assigned to an agent", "public", ["category=TicketCategory identifier", "type=TicketType identifier", "status=Ticket status", ...PAGE]),
@@ -433,6 +459,18 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "agents:object:{ agentKey: level } per-agent overrides",
     "products:object:{ productName: level } per-product overrides, e.g. Grokbot covers every Grokbot bot",
     "humans:object:{ level } for a signed-in human with no agent key (default manage)",
+  ]),
+  e("GET", "/api/categories/assignments", "Categories", "Filing map for tap-chip UIs (PRJ-985): unarchived folders (id/name/slug/colour/icon/sortOrder/projectCount), assignments (projectId -> categoryIds), counts per folder, every project with its categoryIds, uncategorisedProjectIds and totalProjects", "public"),
+  e("POST", "/api/categories/assign", "Categories", "Bulk filing in one call (PRJ-985) — the tap-chip/bulk-select endpoint. exclusive (default true) is a move: each project is removed from every other folder and ends in exactly one category; exclusive false is a plain add. Needs manage on target folders (and on folders moved out of, when exclusive); all-or-nothing validation. Returns assignments, counts and uncategorisedProjectIds", "agent", [], [
+    "assignments:array:[{ projectId, categoryId }] (max 500; a project named twice with different folders is 400)",
+    "categoryId:string:Shorthand with projectIds: file many projects into one folder",
+    "projectIds:array:Shorthand project ids (max 500)",
+    "exclusive:boolean:Move (default true) or add (false)",
+  ]),
+  e("POST", "/api/categories/migrate", "Categories", "Replace the folder set (PRJ-985): listed folders become the top-level set in list order. Matched by slug they are renamed/recoloured in place (id, permissions and audit preserved); new folders are created, optionally copying permissions from permissionsFrom. projectIds is the exact filing per folder; exclusive (default) unfiles listed projects from everywhere else so each ends in exactly one folder; archiveOthers (default) archives every other unarchived folder (restorable, audit kept). Needs manage on existing folders touched. Returns folders with counts, archivedCategoryIds and uncategorisedProjectIds", "agent", [], [
+    "categories:array:[{ name, slug?, description?, colour?, icon?, permissionsFrom?, projectIds? }] 1-50 folders, unique slugs",
+    "archiveOthers:boolean:Archive folders not listed (default true)",
+    "exclusive:boolean:Exactly-one filing for listed projects (default true)",
   ]),
   e("GET", "/api/categories/audit", "Categories", "Category audit log, newest first: create/update/archive/restore/purge/reorder/projects/permissions/bulk actions with actor and detail object", "public", [
     "categoryId=Only events for this category",
@@ -596,10 +634,28 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("POST", "/api/linear/archive-done", "Sync", "Archive Done Linear issues (humza/muse/grok; dryRun defaults true; max 35/call)", "agent", [], ["dryRun:boolean:Default true", "limit:integer:Max 35"]),
   e("GET", "/api/archive.jsonl", "Sync", "Download the full NDJSON archive snapshot", "admin"),
 
-  // ---- Webhooks (inbound, signed) ------------------------------------------
+  // ---- Webhooks (inbound + outbound, signed) ------------------------------
   e("POST", "/api/linear/webhook", "Webhooks", "Inbound Linear webhook (HMAC-signed; not for bots to call)", "webhook"),
   e("POST", "/api/linear/webhook/:slug", "Webhooks", "Inbound Linear webhook for an extra workspace (HMAC-signed)", "webhook"),
   e("POST", "/api/github/webhook", "Webhooks", "Inbound GitHub webhook (HMAC-signed; not for bots to call)", "webhook"),
+  e("GET", "/api/webhooks/outbound", "Webhooks", "List outbound webhook subscriptions for the current account (secrets never returned)", "agent-or-admin"),
+  e("POST", "/api/webhooks/outbound", "Webhooks", "Create a signed, loop-safe outbound webhook subscription (HTTPS only, SSRF-protected; signing secret returned once)", "agent-or-admin", [], [
+    "url:string:HTTPS target URL (private/loopback/metadata hosts blocked)",
+    "events:array:Event names (ticket.created, ticket.updated, ticket.commented, board.posted, ping.created, or *)",
+    "secret:string:Optional 16-256 char HMAC secret (auto-generated when omitted)",
+    "enabled:boolean:Default true",
+    "rateLimitPerMin:integer:Per-subscriber delivery cap per minute (1-600, default 60)",
+  ]),
+  e("PATCH", "/api/webhooks/outbound/:id", "Webhooks", "Update an outbound webhook (url, events, enabled, rateLimitPerMin, or rotateSecret: true)", "agent-or-admin", [], [
+    "url:string:New HTTPS target URL",
+    "events:array:Updated event list",
+    "enabled:boolean:Enable or pause deliveries",
+    "rateLimitPerMin:integer:1-600 deliveries per minute",
+    "rotateSecret:boolean:Generate a new signing secret (returned once)",
+  ]),
+  e("DELETE", "/api/webhooks/outbound/:id", "Webhooks", "Delete an outbound webhook subscription and its delivery logs", "agent-or-admin"),
+  e("GET", "/api/webhooks/outbound/:id/deliveries", "Webhooks", "List recent delivery attempts for an outbound webhook (newest first)", "agent-or-admin", PAGE),
+  e("POST", "/api/webhooks/outbound/:id/test", "Webhooks", "Send a signed webhook.test delivery immediately and return the delivery result", "agent-or-admin"),
 ];
 
 export function apiIndex(version: string) {

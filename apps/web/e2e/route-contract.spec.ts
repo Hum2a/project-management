@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import ts from "typescript";
+import { parseAst } from "vite";
 import { enabled } from "../../worker/test/seeded-database";
 import { seededReads } from "./seeded-reads";
 
@@ -17,24 +17,40 @@ const examples: Record<string, string> = {
   "*": "qa-missing-page",
 };
 
-function routeCases(code: string) {
-  const app = ts.createSourceFile("App.tsx", code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const routes: string[] = [];
-  function visit(node: ts.Node) {
-    if ((ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && node.tagName.getText() === "Route") {
-      for (const attr of node.attributes.properties) {
-        if (!ts.isJsxAttribute(attr)) throw Error("Route spread needs explicit QA coverage");
-        if (attr.name.getText() === "index") routes.push("/");
-        if (attr.name.getText() !== "path") continue;
-        if (!attr.initializer || !ts.isStringLiteral(attr.initializer)) throw Error("Route needs a static test example");
-        const path = attr.initializer.text;
-        if (/[:*?]/.test(path) && !examples[path]) throw Error("Missing seeded example for " + path);
-        routes.push("/" + (examples[path] ?? path));
-      }
-    }
-    ts.forEachChild(node, visit);
+type AstNode = { type?: string; [key: string]: unknown };
+
+function walk(node: unknown, visit: (node: AstNode) => void) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const item of node) walk(item, visit);
+    return;
   }
-  visit(app);
+  const ast = node as AstNode;
+  if (typeof ast.type === "string") visit(ast);
+  for (const value of Object.values(ast)) walk(value, visit);
+}
+
+function routeCases(code: string) {
+  const app = parseAst(code, { lang: "tsx" } as never);
+  const routes: string[] = [];
+  walk(app, (node) => {
+    if (node.type !== "JSXOpeningElement") return;
+    const name = node.name as AstNode | undefined;
+    if (name?.type !== "JSXIdentifier" || name.name !== "Route") return;
+    for (const attr of (node.attributes as AstNode[]) ?? []) {
+      if (attr.type !== "JSXAttribute") throw Error("Route spread needs explicit QA coverage");
+      const attrName = (attr.name as AstNode | undefined)?.name;
+      if (attrName === "index") routes.push("/");
+      if (attrName !== "path") continue;
+      const value = attr.value as AstNode | null;
+      if (!value || value.type !== "Literal" || typeof value.value !== "string") {
+        throw Error("Route needs a static test example");
+      }
+      const path = value.value;
+      if (/[:*?]/.test(path) && !examples[path]) throw Error("Missing seeded example for " + path);
+      routes.push("/" + (examples[path] ?? path));
+    }
+  });
   return routes;
 }
 

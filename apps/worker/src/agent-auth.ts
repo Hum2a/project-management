@@ -113,7 +113,8 @@ async function checkAgent(
     return { ok: true, value: { agent: SESSION_AGENT, via: "session", login: principal.email, person: { id: principal.userId, email: principal.email, name: principal.name } } };
   }
   const presented = bearerToken(request.headers.get("authorization"));
-  if (!presented || presented.length > 500) return { ok: false, status: 401, error: "unauthorized" };
+  // Dedicated Projects MCP credentials are not valid on the REST surface; never forward them to GitHub.
+  if (!presented || presented.length > 500 || presented.toLowerCase().startsWith("pm_mcp_")) return { ok: false, status: 401, error: "unauthorized" };
   const agentHeader = request.headers.get("x-agent");
 
   const boardTokenAgent = await findBoardTokenAgent(sql, await hashBoardToken(presented));

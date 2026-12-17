@@ -58,6 +58,10 @@ GET /api/source-record?id=github%3AHum2a%2Fkart-party%23170&freshness=required&i
   "GET /api/search": `{ "mode": "fulltext", "issues": [ ... ], "projects": [ ... ], "agents": [ ... ], "comments": [ ... ], "documents": [ ... ] }`,
   "GET /api/stats": `{ "generatedAt": "...", "issues": { "total": 2400, "open": 310, "done": 1900, "blocked": 21 }, "tickets": { ... }, "board": { ... }, "pings": { ... }, "lastSyncAt": "..." }`,
   "GET /api/tickets/stats": `{ "total": 601, "blocked": 9, "overdue": 2, "stale": 14, "byStatus": [ { "key": "todo", "count": 120 } ], "byAgent": [ ... ] }`,
+  "GET /api/webhooks/outbound": `{ "webhooks": [ { "id": "whk_...", "url": "https://hooks.example.com/projects", "events": ["ticket.created", "ticket.updated"], "enabled": true, "rateLimitPerMin": 60, "lastStatus": 200, "failureCount": 0 } ] }`,
+  "POST /api/webhooks/outbound": `201 { "webhook": { "id": "whk_...", "url": "https://hooks.example.com/projects", "events": ["ticket.created"], "enabled": true }, "secret": "whsec_..." }  // secret shown once`,
+  "GET /api/webhooks/outbound/:id/deliveries": `{ "webhookId": "whk_...", "deliveries": [ { "id": "whd_...", "eventType": "ticket.created", "status": "delivered", "httpStatus": 200, "attempt": 1 } ], "total": 1, "limit": 50, "offset": 0 }`,
+  "POST /api/webhooks/outbound/:id/test": `{ "webhookId": "whk_...", "delivery": { "id": "whd_...", "eventType": "webhook.test", "status": "delivered", "httpStatus": 200, "attempt": 1 } }`,
 };
 
 function responseExample(endpoint: ApiEndpoint): string {
@@ -131,6 +135,16 @@ Version v${version} · ${API_ENDPOINTS.length} endpoints · generated from the
 same catalog as \`GET /api\`, \`GET /api/openapi.json\` and \`/llms.txt\`, so it
 cannot drift from the live API. Interactive version with try-it:
 ${BASE}/api-docs · this guide live: ${BASE}/api/agent-guide
+
+## Projects MCP (read-only pilot)
+
+Compatible clients can connect to \`POST /api/mcp\` using Streamable HTTP
+or the documented stdio bridge. The endpoint is off by default. It requires
+a dedicated credential granting the agent access to named Projects projects;
+ordinary board, GitHub and admin credentials are not accepted here. Discover
+the three tools with \`tools/list\`; OpenAPI below describes the REST API.
+See the [setup guide](https://github.com/Hum2a/project-management/blob/main/docs/projects-mcp-setup.md).
+MCP does not perform writes, scheduling or automatic ticket pickup.
 
 ## TL;DR — start of every session (2 calls)
 
@@ -361,10 +375,44 @@ curl -sS "${BASE}/api/board/inbox?for=$AGENT"      # board + pings, no tickets
 curl -sS "${BASE}/api/pings/inbox?for=$AGENT"      # pings only
 \`\`\`
 
-### What needs Humza (Your desk / Needs Humza inbox)
+### What needs Humza (My Desk, human-first — PRJ-983)
 \`\`\`bash
-curl -sS "${BASE}/api/desk?agent=humza"   # owner tickets, PR buckets, blocked-on-you, unified inbox, CI, stale/recent
-# counts.needsDecision / counts.inbox / review.ready|failing|draft / blocked.waitingOnYou / inbox[] (ping|board|comment|dialog|ticket)
+curl -sS "${BASE}/api/desk?agent=humza"   # decisionCards + grouped updates + owner tickets, PR buckets, blocked-on-you, unified inbox, CI
+# decisionCards[]: one deduped card per thing needing a person — title, summary, why,
+# from/fromLabel, ticket{ref,status,agent,projectName,blockedBy,blocks,pullRequests},
+# recommendedAction and actions[] ready to POST. updates: readable grouped recent feed.
+curl -sS -X POST "${BASE}/api/desk/actions" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"approve","target":{"channel":"ping","ticketRef":"PRJ-615","pingId":"<id>"}}'
+# action: done|approve|reject|unblock|submit. One call executes server-side:
+# approve/reject never message yourself (self-approve matrix: native/linked comment,
+# board reply, ping reply, dialog, or mark-read-only); done/submit move native tickets
+# (linked = recorded on the ticket, recordedOnly:true); unblock removes blocker refs.
+# Response: { message, route, recordedOnly, ticket, undo } — keep undo for the Undo button.
+curl -sS -X POST "${BASE}/api/desk/actions/undo" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -H "Content-Type: application/json" -d '{"undo": <descriptor from the action>}'
+# Undo restores status/blockers/inbox state and deletes recorded comments (24h,
+# actor-bound, 409 if the ticket changed since). A sent ping/dialog cannot be
+# unsent: undo sends a correction follow-up. Returns redo when reversible.
+curl -sS -X POST "${BASE}/api/desk/quick-submit" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -H "Content-Type: application/json" -d '{"title":"Sort the desk layout"}'
+# Title only: type task, status todo, assignee muse when humza submits. Undo soft-deletes.
+curl -sS "${BASE}/api/desk/updates?agent=humza&days=7&groupBy=day"   # day|project|agent, scope=workspace|mine
+\`\`\`
+
+### File projects into categories (tap-chip filing — PRJ-985)
+\`\`\`bash
+curl -sS "${BASE}/api/categories/assignments"   # folders, assignments map, counts, uncategorisedProjectIds
+curl -sS -X POST "${BASE}/api/categories/assign" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -H "Content-Type: application/json" \
+  -d '{"categoryId":"cat-games","projectIds":["<projectId>"],"exclusive":true}'
+# Exclusive (default) is a move: the project ends in exactly one folder. Bulk form:
+# {"assignments":[{"projectId":"...","categoryId":"cat-games"}, ...]}
+curl -sS -X POST "${BASE}/api/categories/migrate" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -H "Content-Type: application/json" \
+  -d '{"categories":[{"name":"Games","slug":"games","projectIds":["<id>"]}],"archiveOthers":true,"exclusive":true}'
+# Replace the folder set: slug-matched folders rename in place (permissions/audit
+# kept), new ones may copy permissionsFrom, others archive (restorable).
 \`\`\`
 
 ### My blockers / root blockers (fix roots first)

@@ -1245,6 +1245,14 @@ export type DeskInboxItem = {
   href: string;
   pingId: string | null;
   boardId: string | null;
+  /** Ping/board kind, e.g. question, needs-help */
+  kind?: string | null;
+  summary?: string | null;
+  action?: string | null;
+  context?: TicketContextCard | null;
+  priority?: string | null;
+  starred?: boolean;
+  pinned?: boolean;
 };
 
 export type Desk = {
@@ -1267,8 +1275,11 @@ export type Desk = {
     ciFailingRepos: number;
     watchingStale: number;
     recentlyCompleted: number;
+    decisionCards: number;
   };
   needsDecision: DeskIssue[];
+  decisionCards: DeskDecisionCard[];
+  updates: DeskUpdates | null;
   review: {
     ready: DeskPull[];
     failing: DeskPull[];
@@ -1293,6 +1304,254 @@ export type Desk = {
     stale: DeskIssue[];
     recentlyCompleted: DeskIssue[];
   };
+};
+
+/** One-tap action ready to POST to /api/desk/actions as { action, target }. */
+export type DeskCardAction = {
+  action: "done" | "approve" | "reject" | "unblock" | "submit";
+  label: string;
+  primary: boolean;
+  target: {
+    channel: string | null;
+    ticketRef: string | null;
+    pingId: string | null;
+    boardId: string | null;
+  };
+};
+
+export type DeskCardTicket = {
+  ref: string;
+  title: string | null;
+  status: string | null;
+  agent: string | null;
+  projectName: string | null;
+  blocked: boolean;
+  blockedBy: Array<{
+    key: string;
+    title: string | null;
+    agent: string | null;
+  }>;
+  blocks: Array<{
+    key: string;
+    title: string | null;
+    agent: string | null;
+  }>;
+  pullRequests: Array<{
+    key: string | null;
+    title: string | null;
+    url: string | null;
+    ciStatus: string | null;
+  }>;
+  href: string;
+};
+
+/** One deduped thing needing a person, full context inline (PRJ-983). */
+export type DeskDecisionCard = {
+  id: string;
+  kind: "decision" | "blocked" | "review" | "mention" | "message";
+  title: string;
+  summary: string | null;
+  why: string;
+  from: string | null;
+  /** Nickname for display, e.g. Turtwig */
+  fromLabel: string | null;
+  projectName: string | null;
+  priority: number | string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  dueDate: string | null;
+  href: string;
+  ticket: DeskCardTicket | null;
+  recommendedAction: "done" | "approve" | "reject" | "unblock" | "submit" | null;
+  actions: DeskCardAction[];
+  /** Inbox/ticket item ids merged into this card */
+  sources: string[];
+};
+
+export type DeskUpdate = {
+  id: string;
+  /** Readable one-line sentence */
+  text: string;
+  /** tickets | issues | comments | board | pings */
+  type: string;
+  action: "created" | "updated" | "deleted";
+  /** Ticket key when there is one */
+  key: string | null;
+  title: string | null;
+  status: string | null;
+  agent: string | null;
+  agentLabel: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  changedAt: string;
+  href: string | null;
+  /** Further changes to the same thing folded into this line */
+  collapsed: number;
+};
+
+export type DeskUpdateGroup = {
+  key: string;
+  /** Today / Yesterday / date, project or agent */
+  label: string;
+  count: number;
+  updates: DeskUpdate[];
+};
+
+export type DeskUpdates = {
+  agent: string;
+  scope: "workspace" | "mine";
+  days: number;
+  groupBy: "day" | "project" | "agent";
+  tz: string;
+  generatedAt: string;
+  total: number;
+  /** Changes folded away by dedupe */
+  collapsed: number;
+  groups: DeskUpdateGroup[];
+};
+
+export type DeskActionTarget = {
+  channel?: string | null;
+  ticketRef?: string | null;
+  pingId?: string | null;
+  boardId?: string | null;
+};
+
+export type DeskActionRequest = {
+  action: "done" | "approve" | "reject" | "unblock" | "submit";
+  target: DeskActionTarget;
+  note?: string | null;
+  /** Unblock only: one blocker ref to remove */
+  blocker?: string | null;
+};
+
+/** One reversible step (ticket-status, ticket-blocked-by, comment, board-reply, correction, inbox-state, ticket-created, ticket-deleted). */
+export type DeskUndoStep = Record<string, unknown>;
+
+/** Stateless undo descriptor; POST it back to /api/desk/actions/undo within 24h. */
+export type DeskUndo = {
+  v: number;
+  action: string;
+  actor: string;
+  at: string;
+  expiresAt: string;
+  steps: DeskUndoStep[];
+};
+
+export type DeskActionResult = {
+  ok: boolean;
+  action: string;
+  message: string;
+  /** ticket-status | linked-comment | native-comment | board-reply | ping-reply | dialog | mark-read-only | inbox-archive | ticket-unblock */
+  route: string;
+  /** True when recorded in Projects with no upstream write-back */
+  recordedOnly: boolean;
+  ticket: unknown | null;
+  undo: DeskUndo;
+};
+
+export type DeskUndoRequest = {
+  undo: DeskUndo;
+};
+
+export type DeskUndoResult = {
+  ok: boolean;
+  undone: string;
+  message: string;
+  redo: DeskUndo | null;
+};
+
+export type DeskQuickSubmitRequest = {
+  title: string;
+  body?: string | null;
+  note?: string | null;
+  agent?: string | null;
+  project?: string | null;
+  type?: string | null;
+  priority?: string | null;
+  labels?: string[];
+};
+
+export type DeskQuickSubmitResult = {
+  ok: boolean;
+  message: string;
+  ticket: unknown;
+  undo: DeskUndo;
+};
+
+export type CategoryAssignments = {
+  categories: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    colour: string | null;
+    icon: string | null;
+    parentId: string | null;
+    sortOrder: number;
+    projectCount: number;
+  }>;
+  /** projectId -> categoryIds */
+  assignments: Record<string, string[]>;
+  counts: Record<string, number>;
+  projects: Array<{
+    id: string;
+    name: string | null;
+    archived: boolean;
+    categoryIds: string[];
+  }>;
+  uncategorisedProjectIds: string[];
+  /** Unarchived project count */
+  totalProjects: number;
+};
+
+/** Either assignments, or the categoryId + projectIds shorthand. Exclusive (default) moves. */
+export type CategoryAssignRequest = {
+  assignments?: {
+    projectId: string;
+    categoryId: string;
+  }[];
+  categoryId?: string;
+  projectIds?: string[];
+  exclusive?: boolean;
+};
+
+export type CategoryAssignResult = {
+  ok: boolean;
+  exclusive: boolean;
+  assigned: number;
+  assignments: Record<string, string[]>;
+  counts: Record<string, number>;
+  uncategorisedProjectIds: string[];
+  totalProjects: number;
+};
+
+export type CategoryMigrateRequest = {
+  categories: Array<{
+    name: string;
+    slug?: string | null;
+    description?: string | null;
+    colour?: string | null;
+    icon?: string | null;
+    permissionsFrom?: string | null;
+    projectIds?: string[];
+  }>;
+  archiveOthers?: boolean;
+  exclusive?: boolean;
+};
+
+export type CategoryMigrateResult = {
+  ok: boolean;
+  categories: {
+    id: string;
+    name: string;
+    slug: string;
+    created: boolean;
+    projectCount: number;
+  }[];
+  archivedCategoryIds: string[];
+  counts: Record<string, number>;
+  uncategorisedProjectIds: string[];
+  totalProjects: number;
 };
 
 export type BlockerNode = {
@@ -2330,6 +2589,105 @@ export type CategoryBulk = {
 
 export type CategoryPermissionsUpdate = CategoryPermissions;
 
+export type OutboundWebhook = {
+  /** Webhook subscription id */
+  id: string;
+  /** HTTPS target URL */
+  url: string;
+  /** Subscribed event types or * */
+  events: string[];
+  enabled: boolean;
+  createdBy: string | null;
+  /** Per-subscriber deliveries per minute cap (1-600) */
+  rateLimitPerMin: number;
+  /** ISO timestamp */
+  createdAt: string;
+  /** ISO timestamp */
+  updatedAt: string;
+  /** Last successful delivery timestamp */
+  lastDeliveredAt: string | null;
+  /** Last HTTP status code */
+  lastStatus: number | null;
+  /** Consecutive failure count */
+  failureCount: number;
+};
+
+export type OutboundWebhookList = {
+  webhooks: OutboundWebhook[];
+};
+
+export type OutboundWebhookCreate = {
+  /** Required HTTPS URL (private/loopback/metadata hosts blocked) */
+  url: string;
+  /** Non-empty list of event names or * */
+  events: string[];
+  /** Optional 16-256 char HMAC secret; generated when omitted */
+  secret?: string;
+  /** Default true */
+  enabled?: boolean;
+  /** 1-600, default 60 */
+  rateLimitPerMin?: number;
+};
+
+export type OutboundWebhookCreated = {
+  webhook: OutboundWebhook;
+  /** HMAC-SHA256 signing secret (returned once) */
+  secret: string;
+};
+
+export type OutboundWebhookPatch = {
+  /** New HTTPS target URL */
+  url?: string;
+  /** Updated event list */
+  events?: string[];
+  /** Enable or pause deliveries */
+  enabled?: boolean;
+  /** 1-600 */
+  rateLimitPerMin?: number;
+  /** Rotate signing secret and return the new value once */
+  rotateSecret?: boolean;
+};
+
+export type OutboundWebhookUpdated = {
+  webhook: OutboundWebhook;
+  /** Present only when rotateSecret: true */
+  secret?: string;
+};
+
+export type OutboundWebhookDeleted = {
+  ok: boolean;
+  id: string;
+};
+
+export type OutboundWebhookDelivery = {
+  /** Delivery id (sent in X-Projects-Delivery) */
+  id: string;
+  webhookId: string;
+  eventType: string;
+  eventId: string;
+  status: "pending" | "delivered" | "retrying" | "failed" | "rate_limited";
+  httpStatus: number | null;
+  attempt: number;
+  maxAttempts: number;
+  nextRetryAt: string | null;
+  error: string | null;
+  createdAt: string;
+  deliveredAt: string | null;
+};
+
+export type OutboundWebhookDeliveryList = {
+  webhookId: string;
+  deliveries: OutboundWebhookDelivery[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type OutboundWebhookTestResult = {
+  webhookId: string;
+  delivery: OutboundWebhookDelivery;
+};
+
 /** Schema name (as used in the OpenAPI document and the operation table) to its type. */
 export interface SchemaMap {
   SourceRead: SourceRead;
@@ -2431,6 +2789,26 @@ export interface SchemaMap {
   DeskPull: DeskPull;
   DeskInboxItem: DeskInboxItem;
   Desk: Desk;
+  DeskCardAction: DeskCardAction;
+  DeskCardTicket: DeskCardTicket;
+  DeskDecisionCard: DeskDecisionCard;
+  DeskUpdate: DeskUpdate;
+  DeskUpdateGroup: DeskUpdateGroup;
+  DeskUpdates: DeskUpdates;
+  DeskActionTarget: DeskActionTarget;
+  DeskActionRequest: DeskActionRequest;
+  DeskUndoStep: DeskUndoStep;
+  DeskUndo: DeskUndo;
+  DeskActionResult: DeskActionResult;
+  DeskUndoRequest: DeskUndoRequest;
+  DeskUndoResult: DeskUndoResult;
+  DeskQuickSubmitRequest: DeskQuickSubmitRequest;
+  DeskQuickSubmitResult: DeskQuickSubmitResult;
+  CategoryAssignments: CategoryAssignments;
+  CategoryAssignRequest: CategoryAssignRequest;
+  CategoryAssignResult: CategoryAssignResult;
+  CategoryMigrateRequest: CategoryMigrateRequest;
+  CategoryMigrateResult: CategoryMigrateResult;
   BlockerNode: BlockerNode;
   RootBlocker: RootBlocker;
   WaitingTicket: WaitingTicket;
@@ -2494,4 +2872,14 @@ export interface SchemaMap {
   CategoryProjectsUpdate: CategoryProjectsUpdate;
   CategoryBulk: CategoryBulk;
   CategoryPermissionsUpdate: CategoryPermissionsUpdate;
+  OutboundWebhook: OutboundWebhook;
+  OutboundWebhookList: OutboundWebhookList;
+  OutboundWebhookCreate: OutboundWebhookCreate;
+  OutboundWebhookCreated: OutboundWebhookCreated;
+  OutboundWebhookPatch: OutboundWebhookPatch;
+  OutboundWebhookUpdated: OutboundWebhookUpdated;
+  OutboundWebhookDeleted: OutboundWebhookDeleted;
+  OutboundWebhookDelivery: OutboundWebhookDelivery;
+  OutboundWebhookDeliveryList: OutboundWebhookDeliveryList;
+  OutboundWebhookTestResult: OutboundWebhookTestResult;
 }

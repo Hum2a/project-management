@@ -1,4 +1,7 @@
 export interface Env {
+  MCP_ENABLED?: string;
+  /** Explicit account/project grants for dedicated MCP credentials. Never log. */
+  MCP_READ_GRANTS?: string;
   LOG_DATABASE_URL?: string;
   LOG_READ_TOKEN?: string;
   /**
@@ -82,6 +85,7 @@ export function publicError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return message
     .replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted]")
+    .replace(/\bpm_mcp_[a-f0-9]+/gi, "[redacted]")
     .replace(/lin_api_\w+/gi, "[redacted]")
     .replace(/\bre_[A-Za-z0-9]+/g, "[redacted]")
     .replace(/\b(ghp|github_pat|gho|ghu|ghs)_[A-Za-z0-9_]+/g, "[redacted]")

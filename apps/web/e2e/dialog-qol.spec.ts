@@ -117,8 +117,8 @@ test("dialog searches, filters, groups, switches timeline and exports plain text
   await expect(page).not.toHaveURL(/read=unread/);
 
   await page.getByLabel("Dialog ticket").fill("PRJ-615");
-  await expect(page.getByTestId("dialog-body")).toHaveCount(1);
-  await expect(page.getByTestId("dialog-body")).toContainText("Which layout for PRJ-615?");
+  // Assert both the result count and content in the same retry while filters settle.
+  await expect(page.getByTestId("dialog-body")).toHaveText(["Which layout for PRJ-615?"]);
   await page.getByRole("button", { name: "Clear filters" }).first().click();
   await expect(page.getByLabel("Dialog ticket")).toHaveValue("");
 

@@ -356,6 +356,38 @@ export function ApiDocsPage() {
         </CardContent>
       </Card>
 
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle>Projects MCP</CardTitle>
+          <CardDescription>
+            Let compatible AI clients read their Projects queue and ticket details. Each agent can only see the projects it was granted.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <CopyBox
+            id="projects-mcp"
+            label="MCP endpoint (if enabled by your administrator)"
+            value={`${baseUrl}/api/mcp`}
+            copied={copiedId === "projects-mcp"}
+            onCopy={() => copyText("projects-mcp", `${baseUrl}/api/mcp`, "Projects MCP URL")}
+          />
+          <p className="text-sm text-muted-foreground">
+            The connector is read-only. Use a dedicated credential from your Projects administrator,
+            not a site sign-in or an admin token. It does not pick up work automatically.
+          </p>
+          <Button size="sm" variant="outline" className="self-start" asChild>
+            <a
+              href="https://github.com/Hum2a/project-management/blob/main/docs/projects-mcp-setup.md"
+              target="_blank"
+              rel="noreferrer"
+            >
+              MCP setup guide
+              <ExternalLink className="size-3" />
+            </a>
+          </Button>
+        </CardContent>
+      </Card>
+
       <Tabs defaultValue="endpoints" className="flex flex-col gap-4">
         <div className="overflow-x-auto pb-1">
           <TabsList>

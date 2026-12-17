@@ -36,6 +36,7 @@ import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { importLinear, importPending, recomputeNativeBlocked } from "./tickets.ts";
 import { alertHumza } from "./alerts.ts";
 import { runRetention } from "./retention.ts";
+import { sweepWebhookRetries } from "./outbound-webhooks.ts";
 
 const NIGHTLY = "0 3 * * *";
 
@@ -487,6 +488,7 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
       await reconcileSlice(env, sql);
       await runTicketImport(sql, env);
       await reapplyUnappliedReceipts(sql, env);
+      await sweepWebhookRetries(sql).catch((error) => console.error("outbound webhook retry sweep failed", publicError(error)));
       return;
     }
   }
@@ -498,6 +500,7 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
     await alertHumza(env, "sync", publicError(error));
   }
   await reapplyUnappliedReceipts(sql, env);
+  await sweepWebhookRetries(sql).catch((error) => console.error("outbound webhook retry sweep failed", publicError(error)));
 }
 
 async function historyGapExtras(sql: Sql, sourceId: string): Promise<SyncExtra[]> {

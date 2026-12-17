@@ -97,6 +97,10 @@ export const OPERATIONS = {
   "preferences.get": { method: "GET", path: "/api/preferences", auth: "read", response: "JsonObject", query: [] },
   "preferences.update": { method: "PATCH", path: "/api/preferences", auth: "agent-or-admin", response: "JsonObject", query: [] },
   desk: { method: "GET", path: "/api/desk", auth: "read", response: "Desk", query: ["agent", "channel", "project", "unread", "maxAgeDays"] },
+  deskAction: { method: "POST", path: "/api/desk/actions", auth: "agent", response: "DeskActionResult", query: [], body: "DeskActionRequest" },
+  deskUndo: { method: "POST", path: "/api/desk/actions/undo", auth: "agent", response: "DeskUndoResult", query: [], body: "DeskUndoRequest" },
+  deskQuickSubmit: { method: "POST", path: "/api/desk/quick-submit", auth: "agent", response: "DeskQuickSubmitResult", query: [], body: "DeskQuickSubmitRequest", status: 201 },
+  deskUpdates: { method: "GET", path: "/api/desk/updates", auth: "read", response: "DeskUpdates", query: ["agent", "days", "limit", "groupBy", "scope", "tz"] },
   "agents.unread": { method: "GET", path: "/api/agents/:key/unread", auth: "read", response: "AgentUnread", query: [] },
   "agents.tickets": { method: "GET", path: "/api/agents/:key/tickets", auth: "read", response: "TicketList", query: ["category", "type", "status", "limit", "offset"] },
   "agents.issues": { method: "GET", path: "/api/agents/:key/issues", auth: "read", response: "IssueList", query: ["state", "source", "limit", "page"] },
@@ -117,6 +121,9 @@ export const OPERATIONS = {
   "categories.permissions.get": { method: "GET", path: "/api/categories/:id/permissions", auth: "read", response: "CategoryPermissionsResult", query: ["agent"] },
   "categories.permissions.set": { method: "PUT", path: "/api/categories/:id/permissions", auth: "agent", response: "CategoryPermissionsResult", query: ["agent"], body: "CategoryPermissionsUpdate" },
   "categories.audit": { method: "GET", path: "/api/categories/audit", auth: "read", response: "CategoryAudit", query: ["categoryId", "limit"] },
+  "categories.assignments": { method: "GET", path: "/api/categories/assignments", auth: "read", response: "CategoryAssignments", query: [] },
+  "categories.assign": { method: "POST", path: "/api/categories/assign", auth: "agent", response: "CategoryAssignResult", query: [], body: "CategoryAssignRequest" },
+  "categories.migrate": { method: "POST", path: "/api/categories/migrate", auth: "agent", response: "CategoryMigrateResult", query: [], body: "CategoryMigrateRequest" },
   "projects.list": { method: "GET", path: "/api/projects", auth: "read", response: "ProjectList", query: ["source", "scope", "q", "state", "agent", "show", "sort"] },
   "projects.favourite": { method: "POST", path: "/api/projects/:id/favourite", auth: "agent-or-admin", response: "JsonObject", query: [] },
   "projects.unfavourite": { method: "DELETE", path: "/api/projects/:id/favourite", auth: "agent-or-admin", response: "JsonObject", query: [] },
@@ -170,6 +177,12 @@ export const OPERATIONS = {
   "search.ask": { method: "POST", path: "/api/ask", auth: "read", response: "AskResult", query: [], body: "AskRequest" },
   "tickets.export": { method: "GET", path: "/api/tickets/export", auth: "read", response: "TicketExport", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "category", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "format"], fixedQuery: { format: "json" } },
   "tickets.exportCsv": { method: "GET", path: "/api/tickets/export", auth: "read", response: "csv", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "category", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "format"], fixedQuery: { format: "csv" } },
+  "webhooks.list": { method: "GET", path: "/api/webhooks/outbound", auth: "agent-or-admin", response: "OutboundWebhookList", query: [] },
+  "webhooks.create": { method: "POST", path: "/api/webhooks/outbound", auth: "agent-or-admin", response: "OutboundWebhookCreated", query: [], body: "OutboundWebhookCreate", status: 201 },
+  "webhooks.update": { method: "PATCH", path: "/api/webhooks/outbound/:id", auth: "agent-or-admin", response: "OutboundWebhookUpdated", query: [], body: "OutboundWebhookPatch" },
+  "webhooks.delete": { method: "DELETE", path: "/api/webhooks/outbound/:id", auth: "agent-or-admin", response: "OutboundWebhookDeleted", query: [] },
+  "webhooks.deliveries": { method: "GET", path: "/api/webhooks/outbound/:id/deliveries", auth: "agent-or-admin", response: "OutboundWebhookDeliveryList", query: ["limit", "offset"] },
+  "webhooks.test": { method: "POST", path: "/api/webhooks/outbound/:id/test", auth: "agent-or-admin", response: "OutboundWebhookTestResult", query: [] },
 } as const satisfies Record<string, OperationDef>;
 
 export type OperationName = keyof typeof OPERATIONS;
