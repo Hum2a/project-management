@@ -11,6 +11,9 @@ const actions = new Set([
   "POST /api/links", "DELETE /api/links", "POST /api/pings", "POST /api/pings/read",
   "POST /api/repo-maps", "POST /api/saved-views/starters", "POST /api/sources/:id/sync",
   "POST /api/tickets/:id/comments",
+  "POST /api/categories", "PATCH /api/categories/:id", "PUT /api/categories/:id/permissions",
+  "POST /api/categories/:id/projects", "POST /api/categories/reorder", "POST /api/categories/bulk",
+  "DELETE /api/categories/:id",
 ]);
 
 function calls(code: string, file: string) {
@@ -49,7 +52,15 @@ function calls(code: string, file: string) {
   }
   function visit(node: ts.Node) {
     if (ts.isVariableDeclaration(node) && node.initializer) variables.set(node.name.getText(), node.initializer);
-    if (ts.isCallExpression(node) && ["api", "useApi", "useSourcedApi"].includes(node.expression.getText())) {
+    if (ts.isCallExpression(node) && file === "categories.tsx" && node.expression.getText() === "post") {
+      // The view's post(path, body, method?) helper wraps api(); inventory
+      // its call sites (literal paths) instead of the helper body.
+      const [url, , methodArg] = node.arguments;
+      const method = methodArg && ts.isStringLiteral(methodArg) ? methodArg.text : "POST";
+      for (const path of resolve(url!)) paths.add(method + " " + path);
+    }
+    if (ts.isCallExpression(node) && ["api", "useApi", "useSourcedApi"].includes(node.expression.getText())
+      && !(file === "categories.tsx" && node.arguments[0]?.getText() === "path")) {
       const [url, init] = node.arguments;
       let methods = ["GET"];
       if (init) {
@@ -58,6 +69,7 @@ function calls(code: string, file: string) {
         if (!method) methods = ["GET"]; // hook options such as { keepPrevious: true }
         else if (ts.isPropertyAssignment(method) && ts.isStringLiteral(method.initializer)) methods = [method.initializer.text];
         else if (method && ts.isShorthandPropertyAssignment(method) && file === "issue.tsx") methods = ["POST", "DELETE"];
+        else if (method && ts.isShorthandPropertyAssignment(method) && file === "categories.tsx") methods = ["POST", "PATCH", "PUT"];
         else throw Error("Unresolved API method in " + file);
       }
       for (const path of resolve(url!)) for (const method of methods) paths.add(method + " " + path);
