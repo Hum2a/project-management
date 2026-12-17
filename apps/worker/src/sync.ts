@@ -422,6 +422,19 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
         for (const row of pending) {
           await migrateAttachmentToR2(sql, env.ARCHIVE, String(row.id)).catch(() => false);
         }
+        // Purge/comment-delete remove rows in tickets.ts without bucket
+        // access; sweep orphaned objects here (PRJ-747).
+        const listed = await env.ARCHIVE.list({ prefix: "attachments/", limit: 1000 });
+        if (listed.objects.length > 0) {
+          const keys = listed.objects.map((object) => object.key);
+          const live = await sql.query(
+            `SELECT object_key FROM ticket_attachments WHERE object_key = ANY($1::text[])`,
+            [keys],
+          );
+          const liveKeys = new Set(live.map((row) => String(row.object_key)));
+          const orphans = keys.filter((key) => !liveKeys.has(key));
+          if (orphans.length > 0) await env.ARCHIVE.delete(orphans);
+        }
       }
     } catch (error) {
       console.error("archive cron failed", publicError(error));
