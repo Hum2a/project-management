@@ -79,7 +79,7 @@ export function usePreferenceRefresh(key: PreferenceKey, reload: () => void): vo
     window.addEventListener(PREFERENCES_EVENT, onChange);
     return () => window.removeEventListener(PREFERENCES_EVENT, onChange);
     // reload is a state setter wrapper; re-binding on every render is unnecessary.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Deliberately partial deps (see Biome useExhaustiveDependencies warning): re-running on every identity change would loop/refetch.
   }, [key]);
 }
 

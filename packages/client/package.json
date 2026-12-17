@@ -16,7 +16,8 @@
     "generate": "node scripts/generate-types.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
     "@pm/core": "1.0.0",
