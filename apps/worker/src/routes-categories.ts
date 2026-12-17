@@ -313,12 +313,12 @@ function categoryWrite(
     }
   }, payloadBytes);
 }
-app.get("/api/categories", (c) => {
+app.get("/api/categories", async (c) => {
   const parsed = parseCategoryListQuery(c.req.query());
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   return withDb(c, (sql) => listCategories(sql, parsed.value));
 });
-app.get("/api/categories/audit", (c) => {
+app.get("/api/categories/audit", async (c) => {
   const limitRaw = c.req.query("limit");
   const limit = limitRaw === undefined ? 50 : Number.parseInt(limitRaw, 10);
   if (!Number.isFinite(limit) || limit < 1) return c.json({ error: "limit must be a positive integer" }, 400);
@@ -368,7 +368,7 @@ app.post("/api/categories/:id/projects", (c) => categoryWrite(c, "category-proje
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
   return { status: 200, body: await setCategoryProjects(sql, agent, c.req.param("id"), parsed.value) };
 }));
-app.get("/api/categories/:id/permissions", (c) => {
+app.get("/api/categories/:id/permissions", async (c) => {
   const agent = boardAgentKey(c.req.query("agent") ?? "humza");
   if (!agent) return c.json({ error: "unknown agent" }, 400);
   return dbJson(c, async (sql) =>
