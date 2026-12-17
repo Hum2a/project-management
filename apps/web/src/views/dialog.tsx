@@ -77,12 +77,12 @@ export function DialogPage() {
   }, [path]);
 
   function setParam(key: string, value: string) {
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      if (!value) next.delete(key);
-      else next.set(key, value);
-      return next;
-    });
+    // Start from the address bar, not this render's params: a second pick made
+    // before React re-renders would otherwise drop the first (agent, then pair).
+    const next = new URLSearchParams(window.location.search);
+    if (!value) next.delete(key);
+    else next.set(key, value);
+    setParams(next);
   }
 
   async function loadOlder() {

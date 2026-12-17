@@ -34,8 +34,10 @@ function calls(code: string, file: string) {
         if (path.endsWith("/")) path += ":id";
         else {
           const suffix = span.expression;
-          const optionalQuery = ts.isConditionalExpression(suffix) && ts.isTemplateExpression(suffix.whenTrue)
-            && suffix.whenTrue.head.text.startsWith("?") && ts.isStringLiteral(suffix.whenFalse) && !suffix.whenFalse.text;
+          const queryText = (node: ts.Expression) => ts.isTemplateExpression(node) ? node.head.text
+            : ts.isStringLiteralLike(node) ? node.text : "";
+          const optionalQuery = ts.isConditionalExpression(suffix) && queryText(suffix.whenTrue).startsWith("?")
+            && ts.isStringLiteral(suffix.whenFalse) && !suffix.whenFalse.text;
           const scopeQuery = ts.isIdentifier(suffix) && variables.get(suffix.text)?.getText().startsWith("scopeQuery(");
           if (!optionalQuery && !scopeQuery) throw Error("Unresolved API suffix in " + file + ": " + expr.getText());
         }
