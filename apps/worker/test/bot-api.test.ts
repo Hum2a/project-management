@@ -14,8 +14,8 @@ async function call(path: string, init: RequestInit = {}) {
 
 describe("bot API discovery and conventions", () => {
   it("catalog and route table are in exact parity", () => {
-    const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8")
-      + readFileSync(new URL("../src/accounts/routes.ts", import.meta.url), "utf8");
+    const source = ["../src/index.ts", "../src/accounts/routes.ts", "../src/routes-meta.ts", "../src/routes-comms.ts", "../src/routes-categories.ts"]
+      .map((file) => readFileSync(new URL(file, import.meta.url), "utf8")).join("\n");
     const routes = [...source.matchAll(/^\s*app\.(get|post|put|patch|delete)\("([^"]+)"/gm)]
       .map((match) => `${(match[1] as string).toUpperCase()} ${match[2]}`)
       .filter((route) => !route.endsWith("/issues/*") && !route.endsWith("/assets/*"));

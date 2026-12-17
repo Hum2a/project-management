@@ -532,7 +532,7 @@ text/markdown document
 
 #### `GET /api/docs`
 
-Plain-text Markdown agent handbook (same as /llms.txt).
+DEPRECATED alias of /llms.txt (Deprecation header; use /llms.txt).
 
 - **Auth:** Public (no token)
 
@@ -1828,7 +1828,7 @@ Response (trimmed):
 
 #### `POST /api/tickets/:key/status`
 
-Set only the status of a ticket.
+DEPRECATED: set only the status (use PATCH /api/tickets/:key).
 
 - **Auth:** Agent write (board token, or GitHub token + X-Agent)
 - **Path params:** `key`
