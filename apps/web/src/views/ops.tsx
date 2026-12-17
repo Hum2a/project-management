@@ -1,23 +1,8 @@
+import { Bell, CircleCheckBig as CheckCircle2, Gauge, Layers, MessageSquare, Pause, Play, RefreshCw } from "@/components/animate-ui";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { isBoardAgent, type RootBlocker } from "@pm/core";
-import {
-  AlertOctagon,
-  ArrowUpRight,
-  Bell,
-  CheckCircle2,
-  Gauge,
-  GitBranch,
-  GitPullRequest,
-  Layers,
-  Maximize2,
-  MessageSquare,
-  Minimize2,
-  Pause,
-  Play,
-  RefreshCw,
-  ShieldAlert,
-} from "lucide-react";
+import { AlertOctagon, ArrowUpRight, GitBranch, GitPullRequest, Maximize2, Minimize2, ShieldAlert } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { BlockerGraph } from "@/components/blocker-graph";
 import { Page } from "@/components/page";

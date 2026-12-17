@@ -1,4 +1,4 @@
-import { Lock, Trophy } from "lucide-react";
+import { LockKeyhole as Lock, Trophy } from "@/components/animate-ui";
 import { AgentMark } from "@/components/agent-mark";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -72,7 +72,7 @@ export function AchievementsPage() {
                     <motion.div
                       key={item.id}
                       className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2.5 transition-colors ${
-                        unlocked ? "bg-muted/25" : "opacity-65"
+                        unlocked ? "bits-glare bg-muted/25" : "opacity-65"
                       }`}
                       initial={reduced || !unlocked ? false : { scale: 0.98, opacity: 0.6 }}
                       animate={{ scale: 1, opacity: unlocked ? 1 : 0.65 }}

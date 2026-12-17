@@ -1,3 +1,4 @@
+import { ChartColumn, Layers, Route, Users, ShieldCheck } from "@/components/animate-ui";
 import { Link } from "react-router";
 import { GitCompareArrows } from "lucide-react";
 import { Page } from "@/components/page";
@@ -43,11 +44,11 @@ export function AnalyticsPage() {
       <Tabs defaultValue="overview" className="flex flex-col gap-4">
         <div className="overflow-x-auto pb-1">
           <TabsList>
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="delivery">Delivery</TabsTrigger>
-            <TabsTrigger value="team">Team</TabsTrigger>
-            <TabsTrigger value="quality">Quality & Labels</TabsTrigger>
-            <TabsTrigger value="all">All sections</TabsTrigger>
+            <TabsTrigger value="overview"><ChartColumn /> Overview</TabsTrigger>
+            <TabsTrigger value="delivery"><Route /> Delivery</TabsTrigger>
+            <TabsTrigger value="team"><Users /> Team</TabsTrigger>
+            <TabsTrigger value="quality"><ShieldCheck /> Quality & Labels</TabsTrigger>
+            <TabsTrigger value="all"><Layers /> All sections</TabsTrigger>
           </TabsList>
         </div>
 

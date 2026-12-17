@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { applySearchToParams, groupIssues, isIssueGroup, priorityLabel, SEARCH_HINTS, type IssueGroupBy } from "@pm/core";
-import { ChevronDown, ChevronUp, Columns3, Download, Kanban, LayoutList, RotateCcw, Search, SlidersHorizontal, Table2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, Kanban, RotateCcw, Search, SlidersHorizontal } from "@/components/animate-ui";
+import { Columns3, LayoutList, Table2, X } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { HistoricalIssues } from "@/components/historical";
 import { IssueBoard, IssueGroups } from "@/components/issue-layouts";

@@ -1,3 +1,5 @@
+import { Layers, CircleCheck, Activity, Flame, ChartColumn, ArrowRight } from "@/components/animate-ui";
+import { KpiCard } from "@/components/ui-kit";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { MobileFrame } from "@/components/mobile-frame";
@@ -10,28 +12,22 @@ import type { OverviewResponse } from "@/lib/types";
 export function MobileOverview({ data, top }: { data: OverviewResponse; top?: ReactNode }) {
   const weeks = data.weeks.map((week) => ({ label: shortDay(week.week), completed: week.completed }));
   const stats = [
-    { label: "Issues", value: data.totals.created, hint: `${data.totals.archived} archived` },
-    { label: "Done", value: data.totals.completed, hint: `${delta(data.compare.thisCompleted, data.compare.lastCompleted)} vs last week` },
-    { label: "In flight", value: data.totals.inFlight, hint: `${data.totals.inReview} in review` },
-    { label: "Streak", value: `${data.streak.currentDays}d`, hint: `Longest ${data.streak.longestDays}d` },
-  ];
+    { icon: Layers, tone: "info", label: "Issues", value: data.totals.created, hint: `${data.totals.archived} archived` },
+    { icon: CircleCheck, tone: "success", label: "Done", value: data.totals.completed, hint: `${delta(data.compare.thisCompleted, data.compare.lastCompleted)} vs last week` },
+    { icon: Activity, tone: "warning", label: "In flight", value: data.totals.inFlight, hint: `${data.totals.inReview} in review` },
+    { icon: Flame, tone: "neutral", label: "Streak", value: `${data.streak.currentDays}d`, hint: `Longest ${data.streak.longestDays}d` },
+  ] as const;
   return (
     <MobileFrame title="Overview" description={`Sync ${data.sync.phase}`}>
       {top ? <div className="mb-3">{top}</div> : null}
       <div className="grid grid-cols-2 gap-3">
         {stats.map((stat) => (
-          <Card key={stat.label} className="min-w-0">
-            <CardHeader className="pb-2">
-              <CardDescription>{stat.label}</CardDescription>
-              <CardTitle className="text-3xl leading-9 font-semibold tracking-tight tabular-nums">{typeof stat.value === "number" ? stat.value.toLocaleString("en-GB") : stat.value}</CardTitle>
-            </CardHeader>
-            <CardContent className="text-sm text-muted-foreground">{stat.hint}</CardContent>
-          </Card>
+          <KpiCard key={stat.label} {...stat} icon={<stat.icon className="size-4" />} />
         ))}
       </div>
       <Card className="mt-4">
         <CardHeader>
-          <CardTitle>Completed</CardTitle>
+          <CardTitle data-motion-target="" className="flex items-center gap-2"><ChartColumn className="size-4 text-primary" />Completed</CardTitle>
           <CardDescription>Weekly. Tap a point to inspect it.</CardDescription>
         </CardHeader>
         <CardContent>
@@ -61,7 +57,7 @@ export function MobileOverview({ data, top }: { data: OverviewResponse; top?: Re
 function Jump({ to, label, value, hint }: { to: string; label: string; value: number; hint?: string }) {
   return (
     <Link to={to} className="flex min-h-14 items-center justify-between rounded-xl border px-4">
-      <span className="font-medium">{label}</span>
+      <span className="flex items-center gap-2 font-medium"><ArrowRight />{label}</span>
       <span className="text-muted-foreground tabular-nums">
         {value}
         {hint ? ` · ${hint}` : ""}

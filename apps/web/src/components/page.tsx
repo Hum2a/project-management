@@ -1,5 +1,7 @@
+import { routeIcon } from "@/lib/nav-config";
+import { GradientText } from "@/components/react-bits";
+import { ChevronRight } from "@/components/animate-ui";
 import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { MobileFrame } from "@/components/mobile-frame";
 import { PageHeaderEffects } from "@/components/page-header-effects";
@@ -27,6 +29,7 @@ export function Page({
 }) {
   const mode = useLayoutMode();
   const { pathname } = useLocation();
+  const Icon = routeIcon(pathname);
   if (mode === "mobile") {
     const depth = pathname.split("/").filter(Boolean).length;
     return (
@@ -63,7 +66,10 @@ export function Page({
                 {currentCrumb ? <span className="truncate font-medium text-foreground">{currentCrumb}</span> : null}
               </nav>
             ) : null}
-            <h1 className="text-xl leading-7 font-semibold tracking-tight text-balance">{title}</h1>
+            <h1 data-motion-target="" className="flex w-fit max-w-full items-center gap-2.5 text-xl leading-7 font-semibold tracking-tight text-balance">
+              <span className="bits-route-icon"><Icon className="size-5" /></span>
+              <GradientText>{title}</GradientText>
+            </h1>
             {description ? (
               <p className="max-w-2xl text-sm leading-5 text-muted-foreground">{description}</p>
             ) : null}

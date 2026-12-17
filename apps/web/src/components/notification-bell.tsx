@@ -1,6 +1,6 @@
+import { Bell } from "@/components/animate-ui";
 import { useState } from "react";
 import { Link } from "react-router";
-import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { storedAgentToken } from "@/lib/agent-auth";
 import { agentOrAdminHeaders, api, useApi } from "@/lib/api";

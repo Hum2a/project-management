@@ -1,3 +1,5 @@
+import { Radio } from "@/components/animate-ui";
+import { ShinyText } from "@/components/react-bits";
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { api } from "@/lib/api";
@@ -35,7 +37,7 @@ export function LiveActivityTicker() {
 
   return (
     <div className="rounded-xl border bg-card px-4 py-3" aria-live="polite" aria-label="Recent activity">
-      <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Live activity</p>
+      <p data-motion-target="" className="mb-2 flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"><Radio className="size-4 text-primary" /><ShinyText>Live activity</ShinyText></p>
       <ul className="flex flex-col gap-1.5 overflow-hidden text-sm">
         <AnimatePresence initial={false}>
           {events.map((event) => (

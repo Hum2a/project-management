@@ -1,6 +1,7 @@
+import { Download, ExternalLink, Link2 } from "@/components/animate-ui";
 import { useState } from "react";
 import { describeEvent } from "@pm/core";
-import { Download, ExternalLink, Link2, Paperclip } from "lucide-react";
+import { Paperclip } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { Link, useLocation } from "react-router";
 import { Markdown } from "@/components/markdown";

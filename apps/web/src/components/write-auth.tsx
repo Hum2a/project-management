@@ -1,7 +1,8 @@
+import { KeyRound } from "@/components/animate-ui";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { WriteAuthContext, useWriteAuth, type WriteAuth } from "@/components/write-auth-context";
 import { agentLabel } from "@/lib/agents";
-import { KeyRound, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {

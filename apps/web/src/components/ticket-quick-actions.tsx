@@ -1,5 +1,5 @@
+import { Copy as ClipboardCopy, Link2, Send } from "@/components/animate-ui";
 import { useState } from "react";
-import { ClipboardCopy, Link2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { SignInPrompt, useWriteAuth } from "@/components/write-auth-context";
 import { Button } from "@/components/ui/button";

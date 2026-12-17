@@ -1,7 +1,8 @@
+import { PixelMark, projectSeed, spotlight } from "@/components/react-bits";
+import { Calendar, CircleCheckBig as CheckCircle2, FolderOpen as FolderKanban, Layers, Play as PlayCircle, Search, Star, TriangleAlert } from "@/components/animate-ui";
 import { useMemo, useState } from "react";
 import { pushPreference, usePreferenceRefresh } from "@/lib/preferences-sync";
 import { Link, useSearchParams } from "react-router";
-import { Calendar, CheckCircle2, FolderKanban, Layers, PlayCircle, Search, Star, TriangleAlert } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { FilterChip } from "@/components/filter-chip";
 import { Page } from "@/components/page";
@@ -149,11 +150,12 @@ export function ProjectsPage() {
     const pinned = favouriteSet.has(project.id);
     return (
       <div key={project.id} className="group relative min-w-0">
-        <Link to={`/projects/${project.id}`} className="block min-w-0">
-          <Card className="h-full transition-all hover:bg-accent/30 hover:ring-ring/40 focus-visible:ring-2 focus-visible:ring-ring">
+        <Link to={`/projects/${project.id}`} className="block h-full min-w-0">
+          <Card onPointerMove={spotlight} style={{ "--tile-hue": projectSeed(project.id) % 360 } as React.CSSProperties} className="bits-project bits-spotlight h-full transition-all hover:bg-accent/30 hover:ring-ring/40 focus-visible:ring-2 focus-visible:ring-ring">
             <CardHeader className="gap-2 pr-11">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <PixelMark id={project.id} />
                   <StatusDot tone={tone} />
                   <CardTitle className="min-w-0 flex-1 truncate group-hover:text-primary">{project.name}</CardTitle>
                 </div>
@@ -231,7 +233,7 @@ export function ProjectsPage() {
   return (
     <Page
       title="Projects"
-      description="Scope, delivery progress, and active work across all synced initiatives. Pin favourites; filters live in the URL."
+      description="Track delivery, spot blockers and pin favourite projects."
       actions={<QuickAddTicket />}
     >
       {projects.length > 0 ? (

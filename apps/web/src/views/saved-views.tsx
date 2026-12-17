@@ -1,6 +1,6 @@
+import { ChevronRight, Kanban, Pin, Sparkles } from "@/components/animate-ui";
 import { useState } from "react";
 import { Link } from "react-router";
-import { ChevronRight, Kanban, Pin, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";

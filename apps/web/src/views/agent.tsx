@@ -1,5 +1,6 @@
+import { Activity, CircleCheckBig as CheckCircle2, Clock, Kanban } from "@/components/animate-ui";
 import { Link, useParams } from "react-router";
-import { Activity, CheckCircle2, Clock, GitCompareArrows, GitMerge, Kanban } from "lucide-react";
+import { GitCompareArrows, GitMerge } from "lucide-react";
 import { NarrativeCard } from "@/components/narrative-card";
 import { MobileAgent } from "@/components/mobile/agent";
 import { AgentMark } from "@/components/agent-mark";

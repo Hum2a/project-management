@@ -1,14 +1,8 @@
+import { routeIcon } from "@/lib/nav-config";
+import { ArrowRight, Eye, CircleCheck, Mail as Inbox, ClipboardList as ListTodo, RefreshCw, TriangleAlert } from "@/components/animate-ui";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import {
-  Ban,
-  CircleCheck,
-  GitPullRequest,
-  Inbox,
-  ListTodo,
-  RefreshCw,
-  TriangleAlert,
-} from "lucide-react";
+import { Ban, GitPullRequest } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { Page } from "@/components/page";
@@ -43,16 +37,18 @@ function Section({
   emptyDescription: string;
   children: ReactNode;
 }) {
+  const Icon = title === "Watching" ? Eye : routeIcon(href.split("?")[0] ?? "/desk");
   return (
     <Card>
-      <CardHeader className="pb-2">
+      <CardHeader data-motion-target="" className="pb-2">
         <div className="flex flex-wrap items-center gap-2">
+          <Icon className="size-4 text-primary" />
           <CardTitle>{title}</CardTitle>
           <Badge variant={count > 0 ? "default" : "outline"} className="tabular-nums">
             {count}
           </Badge>
           <Button size="sm" variant="ghost" className="ml-auto" asChild>
-            <Link to={href}>{linkLabel}</Link>
+            <Link to={href}>{linkLabel}<ArrowRight /></Link>
           </Button>
         </div>
       </CardHeader>

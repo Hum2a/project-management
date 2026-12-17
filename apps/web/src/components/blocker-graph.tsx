@@ -1,7 +1,8 @@
+import { Pin, PinOff } from "@/components/animate-ui";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { RootBlocker } from "@pm/core";
-import { ArrowUpRight, GitBranch, Pin, PinOff } from "lucide-react";
+import { ArrowUpRight, GitBranch } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

@@ -1,7 +1,8 @@
+import { PageHeaderEffects } from "@/components/page-header-effects";
+import { GradientText } from "@/components/react-bits";
+import { Search, ChevronRight, RefreshCw, ArrowLeft } from "@/components/animate-ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
 import { Link, useNavigate } from "react-router";
-import { Search } from "@/components/animate-ui/icons/search";
 import { Button } from "@/components/ui/button";
 import { useChrome } from "@/components/mobile-shell";
 import type { BreadcrumbItem } from "@/components/page";
@@ -75,10 +76,11 @@ export function MobileFrame({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-start gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
+      <header className="relative isolate flex shrink-0 items-start gap-1 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
+        <div className="absolute inset-0 -z-10 overflow-hidden"><PageHeaderEffects /></div>
         {back ? (
           <Button variant="ghost" className="size-11 shrink-0" aria-label="Back" onClick={() => navigate(-1)}>
-            <span aria-hidden className="text-lg">←</span>
+            <ArrowLeft className="size-5" />
           </Button>
         ) : null}
         <div className="min-w-0 flex-1">
@@ -98,7 +100,7 @@ export function MobileFrame({
               {currentCrumb ? <span className="truncate font-medium text-foreground">{currentCrumb}</span> : null}
             </nav>
           ) : null}
-          <h1 className={cn("font-semibold tracking-tight break-words", compact ? "truncate text-base" : "line-clamp-2 text-2xl leading-8")}>{title}</h1>
+          <h1 className={cn("font-semibold tracking-tight break-words", compact ? "truncate text-base" : "line-clamp-2 text-2xl leading-8")}><GradientText>{title}</GradientText></h1>
           {!compact && description ? <p className="mt-1 line-clamp-3 text-sm break-words text-muted-foreground">{description}</p> : null}
         </div>
         <Button variant="ghost" className="size-11 shrink-0" data-testid="search-button" aria-label="Search" onClick={openSearch}>
@@ -111,7 +113,7 @@ export function MobileFrame({
           disabled={refreshing}
           onClick={() => refresh()}
         >
-          <span className={cn("text-lg", refreshing && "motion-safe:animate-spin")}>↻</span>
+          <RefreshCw className={cn("size-5", refreshing && "motion-safe:animate-spin")} />
         </Button>
       </header>
       <div

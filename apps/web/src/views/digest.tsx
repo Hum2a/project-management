@@ -1,6 +1,6 @@
+import { Copy } from "@/components/animate-ui";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";

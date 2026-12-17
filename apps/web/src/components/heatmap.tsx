@@ -87,7 +87,7 @@ export function Heatmap({
         </tbody>
       </table>
       <div ref={scroller} data-testid={windowWeeks ? "heatmap" : undefined} className="overflow-x-auto">
-        <div className="flex w-max gap-0.5" role="img" aria-hidden>
+        <div className="bits-heatmap flex w-max gap-0.5" role="img" aria-hidden>
           {weeks.map((week, weekIndex) => (
             <div key={week[0]?.date ?? weekIndex} className="flex flex-col gap-0.5">
               {week.map((cell) =>

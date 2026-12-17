@@ -1,6 +1,6 @@
+import { Plus as PlusIcon } from "@/components/animate-ui";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -111,12 +111,12 @@ export function QuickAddTicket({
           <Button
             size="icon"
             aria-label="New ticket"
-            className="fixed right-4 bottom-20 z-40 size-14 rounded-full shadow-lg"
+            data-spark="" className="bits-star-border fixed right-4 bottom-20 z-40 size-14 rounded-full shadow-lg"
           >
             <PlusIcon className="size-6" />
           </Button>
         ) : (
-          <Button size="sm">
+          <Button size="sm" className="bits-star-border" data-spark="">
             <PlusIcon /> New ticket
           </Button>
         )}

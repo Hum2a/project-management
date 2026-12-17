@@ -1,6 +1,7 @@
+import { List } from "@/components/animate-ui";
 import { Link, useSearchParams } from "react-router";
 import { isBoardAgent, type BlockerChainPath, type BlockerTreeNode, type ChainNode, type RootBlocker } from "@pm/core";
-import { AlertOctagon, ArrowUpRight, Ban, GitBranch, List, Network } from "lucide-react";
+import { AlertOctagon, ArrowUpRight, Ban, GitBranch, Network } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { BlockerGraph } from "@/components/blocker-graph";
 import { FilterChip } from "@/components/filter-chip";

@@ -1,6 +1,7 @@
+import { Activity, CircleCheckBig as CheckCircle2, Search, Users } from "@/components/animate-ui";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Activity, CheckCircle2, GitMerge, GitCompareArrows, Search, Users } from "lucide-react";
+import { GitMerge, GitCompareArrows } from "lucide-react";
 import { HistoricalAgents } from "@/components/historical";
 import { TimeTravelBar } from "@/components/time-travel-bar";
 import { MobileAgents } from "@/components/mobile/agents";

@@ -1,5 +1,5 @@
+import { Orbit, Users, FolderOpen as FolderKanban } from "@/components/animate-ui";
 import { lazy, Suspense, useState } from "react";
-import { Orbit, Users, FolderKanban } from "lucide-react";
 import { Galaxy2D } from "@/components/galaxy/galaxy-2d";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";

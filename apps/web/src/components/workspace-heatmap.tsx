@@ -1,3 +1,4 @@
+import { ChartColumn, Flame } from "@/components/animate-ui";
 import { useNavigate } from "react-router";
 import { AgentMark } from "@/components/agent-mark";
 import { Heatmap } from "@/components/heatmap";
@@ -19,7 +20,7 @@ export function WorkspaceHeatmap() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Activity heatmap and streaks</CardTitle>
+        <CardTitle data-motion-target="" className="flex items-center gap-2"><ChartColumn className="size-4 text-primary" />Activity heatmap and streaks</CardTitle>
         <CardDescription>
           Workspace completions per Europe/London day, last year. Click a day to open Issues for that day.
         </CardDescription>
@@ -31,8 +32,8 @@ export function WorkspaceHeatmap() {
         />
         <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
           {streaks.map((row) => (
-            <span key={row.agentKey ?? "workspace"} className="flex items-center gap-1.5">
-              {row.agentKey ? <AgentMark agentKey={row.agentKey} className="size-5" /> : null}
+            <span key={row.agentKey ?? "workspace"} data-motion-target="" className="flex items-center gap-1.5">
+              {row.agentKey ? <AgentMark agentKey={row.agentKey} className="size-5" /> : <Flame className="size-4 text-[var(--status-warning)]" />}
               <span className="font-medium">{row.agentKey ? agentLabel(row.agentKey) : "Workspace"}</span>
               <span className="text-muted-foreground">
                 {row.currentDays}d current · {row.longestDays}d longest
