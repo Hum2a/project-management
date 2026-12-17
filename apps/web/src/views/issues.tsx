@@ -2,7 +2,7 @@ import { TicketTypePicker } from "@/components/ticket-type-picker";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { applySearchToParams, groupIssues, isIssueGroup, priorityLabel, SEARCH_HINTS, type IssueGroupBy } from "@pm/core";
-import { ChevronDown, ChevronUp, Download, Kanban, RotateCcw, Search, SlidersHorizontal } from "@/components/animate-ui";
+import { ArrowUpDown, ChevronDown, ChevronUp, Download, Eye, Kanban, RotateCcw, Search, SlidersHorizontal } from "@/components/animate-ui";
 import { Columns3, LayoutList, Table2, X } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { HistoricalIssues } from "@/components/historical";
@@ -36,12 +36,28 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { registerFocusIssuesSearch } from "@/lib/shortcut-actions";
+import { issuesCsvHref } from "@/lib/export-href";
 import { useApi, useSourcedApi } from "@/lib/api";
 import { agentLabel, groupedAgentOptions } from "@/lib/agents";
 import { formatDuration, formatWhen } from "@/lib/format";
 import type { IssueItem, MetaResponse } from "@/lib/types";
 
 const COLUMN_KEY = "pm-issue-columns";
+
+const SORT_OPTIONS = [
+  { value: "updated", label: "Updated" },
+  { value: "created", label: "Created" },
+  { value: "priority", label: "Priority" },
+  { value: "state", label: "State" },
+  { value: "agent", label: "Agent" },
+  { value: "project", label: "Project" },
+  { value: "title", label: "Title" },
+  { value: "identifier", label: "Identifier" },
+  { value: "estimate", label: "Estimate" },
+  { value: "completed", label: "Completed" },
+] as const;
+
+const PAGE_SIZE_OPTIONS = [20, 40, 60, 100] as const;
 
 const COLUMNS = [
   { key: "identifier", label: "Identifier" },
@@ -222,6 +238,50 @@ export function IssuesPage() {
     if (!event.shiftKey) setBulkAnchor(index);
   }
 
+  function openPeek(issue: IssueItem) {
+    const index = issues.findIndex((row) => row.id === issue.id);
+    if (index < 0) return;
+    setSelectedIndex(index);
+    setPeekOpen(true);
+  }
+
+  function setSort(key: string) {
+    const next = new URLSearchParams(params);
+    if (key === "updated") {
+      next.delete("sort");
+      next.delete("dir");
+    } else {
+      next.set("sort", key);
+      next.set("dir", ["title", "identifier", "agent", "project", "state"].includes(key) ? "asc" : "desc");
+    }
+    next.delete("page");
+    setParams(next);
+  }
+
+  function toggleSortDirection() {
+    const next = new URLSearchParams(params);
+    const current = params.get("sort") ?? "updated";
+    const direction = params.get("dir") === "asc" ? "asc" : "desc";
+    const nextDirection = direction === "asc" ? "desc" : "asc";
+    if (current === "updated" && nextDirection === "desc") {
+      next.delete("sort");
+      next.delete("dir");
+    } else {
+      next.set("sort", current);
+      next.set("dir", nextDirection);
+    }
+    next.delete("page");
+    setParams(next);
+  }
+
+  function setPageSize(size: number) {
+    const next = new URLSearchParams(params);
+    if (size === 40) next.delete("pageSize");
+    else next.set("pageSize", String(size));
+    next.delete("page");
+    setParams(next);
+  }
+
   function selectAllOnPage() {
     setBulkIds((current) =>
       issues.length > 0 && issues.every((issue) => current.has(issue.id))
@@ -248,6 +308,9 @@ export function IssuesPage() {
 
   const page = list.data.page;
   const pages = Math.max(1, Math.ceil(list.data.total / list.data.pageSize));
+  const sortKey = params.get("sort") ?? "updated";
+  const sortDir = params.get("dir") === "asc" ? "asc" : "desc";
+  const knownSort = SORT_OPTIONS.some((option) => option.value === sortKey);
   const peekIssue = issues[selectedIndex] ?? null;
   const hintPrefix = draft.match(/(?:^|\s)(-?[a-z]*)$/i)?.[1]?.replace(/^-/, "").toLowerCase() ?? "";
   const hints = SEARCH_HINTS.filter((hint) => hintPrefix.length === 0 || hint.replace(/^-/, "").startsWith(hintPrefix));
@@ -303,17 +366,10 @@ export function IssuesPage() {
   }
 
   function exportCsv() {
-    const header = "identifier,title,state,agent";
-    const lines = (list.data?.issues ?? []).map((issue) => [issue.identifier, issue.title, issue.stateName, issue.agentKey]
-      .map((value) => `"${String(value ?? "").replaceAll("\"", "\"\"")}"`)
-      .join(","));
-    const blob = new Blob([[header, ...lines].join("\n")], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.href = url;
+    link.href = issuesCsvHref(params);
     link.download = "issues.csv";
     link.click();
-    URL.revokeObjectURL(url);
   }
 
   return (
@@ -389,6 +445,31 @@ export function IssuesPage() {
               Board
             </Button>
           </div>
+
+          <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <ArrowUpDown className="size-3.5" aria-hidden="true" />
+            <span className="sr-only">Sort issues</span>
+            <select
+              aria-label="Sort issues"
+              value={sortKey}
+              onChange={(event) => setSort(event.target.value)}
+            >
+              {SORT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+              {knownSort ? null : <option value={sortKey}>{sortKey}</option>}
+            </select>
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-label={`Reverse sort order, currently ${sortDir === "asc" ? "ascending" : "descending"}`}
+            title={sortDir === "asc" ? "Sort ascending — click for descending" : "Sort descending — click for ascending"}
+            onClick={toggleSortDirection}
+          >
+            <span aria-hidden="true">{sortDir === "asc" ? "↑" : "↓"}</span>
+          </Button>
 
           {!table && !board ? (
             <Filter
@@ -573,8 +654,9 @@ export function IssuesPage() {
           onBulkToggle={toggleBulk}
           onSelectAll={selectAllOnPage}
           columns={columns}
-          sort={params.get("sort") ?? "updated"}
-          dir={params.get("dir") === "asc" ? "asc" : "desc"}
+          sort={sortKey}
+          dir={sortDir}
+          onPeek={openPeek}
           onSort={(key) => {
             const next = new URLSearchParams(params);
             const current = params.get("sort") ?? "updated";
@@ -620,8 +702,22 @@ export function IssuesPage() {
                     <IssueTitle issue={issue} />
                   </div>
                 </div>
-                <div className="shrink-0">
+                <div className="flex shrink-0 items-center gap-1">
                   <IssueMeta issue={issue} />
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={`Quick look at ${issue.displayId ?? issue.identifier ?? issue.title ?? "issue"}`}
+                    title="Quick look (Space)"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openPeek(issue);
+                    }}
+                    onDoubleClick={(event) => event.stopPropagation()}
+                  >
+                    <Eye className="size-4" />
+                  </Button>
                 </div>
               </div>
             );
@@ -633,6 +729,9 @@ export function IssuesPage() {
         issueRef={peekIssue ? { id: peekIssue.id, identifier: peekIssue.identifier, displayId: peekIssue.displayId } : null}
         open={peekOpen}
         onOpenChange={setPeekOpen}
+        position={peekIssue ? { index: selectedIndex + 1, total: issues.length } : undefined}
+        onPrevious={selectedIndex > 0 ? () => setSelectedIndex((index) => Math.max(0, index - 1)) : undefined}
+        onNext={selectedIndex < issues.length - 1 ? () => setSelectedIndex((index) => Math.min(issues.length - 1, index + 1)) : undefined}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -644,7 +743,18 @@ export function IssuesPage() {
           <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px]">Enter</kbd>
           <span>open</span>
         </span>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            Rows
+            <select aria-label="Rows per page" value={list.data.pageSize} onChange={(event) => setPageSize(Number(event.target.value))}>
+              {PAGE_SIZE_OPTIONS.map((size) => (
+                <option key={size} value={size}>{size}</option>
+              ))}
+            </select>
+          </label>
+          <span className="tabular-nums text-muted-foreground">
+            {list.data.total === 0 ? "0" : `${(page - 1) * list.data.pageSize + 1}–${Math.min(page * list.data.pageSize, list.data.total)}`} of {list.data.total}
+          </span>
           <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setFilterPage(params, setParams, page - 1)}>Previous</Button>
           <span className="tabular-nums">{page} / {pages}</span>
           <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => setFilterPage(params, setParams, page + 1)}>Next</Button>
@@ -660,6 +770,7 @@ function IssueTable({
   sort,
   dir,
   onSort,
+  onPeek,
   bulkIds,
   onBulkToggle,
   onSelectAll,
@@ -669,6 +780,7 @@ function IssueTable({
   sort: string;
   dir: "asc" | "desc";
   onSort: (key: ColumnKey) => void;
+  onPeek: (issue: IssueItem) => void;
   bulkIds: ReadonlySet<string>;
   onBulkToggle: (issue: IssueItem, event: MouseEvent<HTMLInputElement>) => void;
   onSelectAll: () => void;
@@ -696,6 +808,7 @@ function IssueTable({
                 </button>
               </TableHead>
             ))}
+            <TableHead className="w-10"><span className="sr-only">Quick look</span></TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -709,6 +822,18 @@ function IssueTable({
                   <Cell column={column.key} issue={issue} />
                 </TableCell>
               ))}
+              <TableCell className="w-10">
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={`Quick look at ${issue.displayId ?? issue.identifier ?? issue.title ?? "issue"}`}
+                  title="Quick look (Space)"
+                  onClick={() => onPeek(issue)}
+                >
+                  <Eye className="size-4" />
+                </Button>
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

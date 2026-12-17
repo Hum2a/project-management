@@ -81,4 +81,16 @@ slice). Each item has `type` (`ping` or `log`), `from`, `to`, `channel`,
 
 `/dialog` renders that payload as escaped plain text (`white-space:
 pre-wrap`). Message bodies are not markdown and not HTML. Timestamps are
-Europe/London. Filter by agent and by the other side of the pair.
+Europe/London.
+
+The Dialog page keeps its filters in the URL: free-text search (message,
+sender, recipient, ticket, channel), agent/pair, channel, ticket, kind,
+read state and time window, plus a thread/timeline view and newest/oldest
+order. Filters apply to the loaded page; **Load older messages** walks
+back and the summary cards show loaded totals, threads, unread pings and
+channels. Threads can be collapsed individually or all at once; Timeline
+groups messages by UK day. Each message has copy-text (and, for pings, a
+deep link to its inbox row), threads can be copied as plain text, and
+**Export .txt** downloads the filtered transcript. Keyboard shortcuts:
+`j`/`k` move through visible messages, `e` toggles the focused message's
+thread, and `c` copies the focused message.

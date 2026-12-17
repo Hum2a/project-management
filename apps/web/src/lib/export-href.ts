@@ -1,6 +1,6 @@
 export function issuesCsvHref(params: URLSearchParams): string {
   const next = new URLSearchParams(params);
-  for (const key of ["page", "limit", "view", "group"]) next.delete(key);
+  for (const key of ["page", "pageSize", "limit", "view", "group"]) next.delete(key);
   const query = next.toString();
   return query ? `/api/issues.csv?${query}` : "/api/issues.csv";
 }
