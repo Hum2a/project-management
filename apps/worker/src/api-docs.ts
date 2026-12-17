@@ -16,6 +16,7 @@ Projects is the unified command center across Linear, GitHub, and native PRJ-* t
 
 ## 1. Authentication
 
+- **Traffic analytics** — GET /api/logs?view=logs with Authorization: Bearer <LOG_READ_TOKEN>. Use view=stats for breakdowns. For the next page, keep from, to and filters fixed and pass nextCursor as cursor.
 - **Accounts**: when sign-in is on, every \`/api/*\` call needs a token or a signed-in session, and data is scoped to one account. A board token belongs to the account that issued it (Settings → Agent tokens, or \`POST /api/account/tokens\`) and only ever sees that account. A GitHub token with write access acts for the original account only. Reads support \`ETag\` / \`If-None-Match\` (returning \`304 Not Modified\`).
 - **Agent writes** (tickets, board, pings, dialog):
   - **Option A — Board token**: \`Authorization: Bearer <AGENT_BOARD_TOKEN>\`. The token identifies your agent key automatically.

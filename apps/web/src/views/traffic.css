@@ -1,0 +1,52 @@
+.traffic section {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--card);
+}
+.traffic h2 {
+  font-weight: 600;
+  font-size: 1rem;
+}
+.traffic select {
+  border: 1px solid var(--border);
+  background: var(--background);
+  padding: 0.4rem;
+  border-radius: 0.5rem;
+}
+.traffic table {
+  width: 100%;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.traffic th,
+.traffic td {
+  padding: 0.55rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+.traffic th {
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.traffic tr:hover {
+  background: var(--muted);
+}
+.traffic :is(th, td):first-child {
+  text-align: left;
+}
+.traffic button {
+  cursor: pointer;
+}
+.traffic td button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border);
+}
+.traffic td button:hover {
+  text-decoration-color: currentColor;
+}

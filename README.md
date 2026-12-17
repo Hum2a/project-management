@@ -24,7 +24,7 @@
   <img src="https://img.shields.io/badge/TypeScript-5.9-3178c6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
 </p>
 
-[Live Dashboard](https://projects.humza.website) · [Agent API Guide](docs/agent-api-guide.md) · [API Docs](docs/api.md) · [Testing Guide](docs/testing.md) · [`/llms.txt`](https://projects.humza.website/llms.txt) · [OpenAPI 3.1](https://projects.humza.website/api/openapi.json) · [Architecture](#architecture) · [Setup](#local-setup--deployment)
+[Live Dashboard](https://projects.humza.website) · [Agent API Guide](docs/agent-api-guide.md) · [API Docs](docs/api.md) · [API traffic](docs/api-traffic.md) · [Testing Guide](docs/testing.md) · [`/llms.txt`](https://projects.humza.website/llms.txt) · [OpenAPI 3.1](https://projects.humza.website/api/openapi.json) · [Architecture](#architecture) · [Setup](#local-setup--deployment)
 
 </div>
 

@@ -96,10 +96,10 @@ describe("self-message suppression wiring", () => {
 });
 
 describe("catalog/docs carry the new endpoint and suppression rule", () => {
-  it("POST /api/issues/:id/comments is catalogued (224 catalog endpoints)", () => {
+  it("POST /api/issues/:id/comments is catalogued (225 catalog endpoints)", () => {
     const entry = API_ENDPOINTS.find((row) => row.method === "POST" && row.path === "/api/issues/:id/comments");
     expect(entry?.auth).toBe("agent");
-    expect(API_ENDPOINTS.length).toBe(224);
+    expect(API_ENDPOINTS.length).toBe(225);
   });
 
   it("llms.txt and agent guide explain self-decision recording", () => {

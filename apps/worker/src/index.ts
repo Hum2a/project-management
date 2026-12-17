@@ -12,6 +12,7 @@ import {
   tokenAccount,
   type Principal,
 } from "./accounts/session.ts";
+import { readTraffic, recordTraffic, trafficEvent } from "./traffic.ts";
 import { sourceRecord } from "./source-record.ts";
 import { Hono, type Context } from "hono";
 import {
@@ -83,7 +84,7 @@ import {
   type RateBucket,
 } from "@pm/core";
 import { cycleTime, velocity } from "./analytics.ts";
-import { applyChangeSet, getSql, num, text } from "./db.ts";
+import { applyChangeSet, getSql, getSystemSql, num, text } from "./db.ts";
 import type { Env } from "./env.ts";
 import { publicError } from "./env.ts";
 import {
@@ -271,9 +272,29 @@ function limited(request: Request, scope: string, limit: number): boolean {
 }
 
 app.use("*", async (c, next) => {
-  const requestId = crypto.randomUUID();
-  const started = Date.now();
-  c.header("x-request-id", requestId);
+  const path = c.req.path;
+  if (path !== "/api" && !path.startsWith("/api/") && path !== "/llms.txt") return next();
+  const start = Date.now();
+  const id = crypto.randomUUID();
+  const url = c.env.LOG_DATABASE_URL;
+  await next();
+  c.header("x-request-id", id);
+  const event = trafficEvent(c.req.raw, path, id, start, c.res);
+  console.log(JSON.stringify(event));
+  if (url) {
+    const pending = recordTraffic(url, event);
+    let ctx;
+    try { ctx = c.executionCtx; } catch { /* standalone Hono */ }
+    if (ctx?.waitUntil) ctx.waitUntil(pending);
+    else await pending;
+  }
+});
+
+app.use("*", async (c, next) => {
+  // The log reader token is only ever a key to GET /api/logs.
+  if (c.req.path !== "/api/logs" && adminTokenMatches(bearerToken(c.req.header("authorization") ?? null), c.env.LOG_READ_TOKEN)) {
+    return c.json({ error: "unauthorized" }, 401);
+  }
   if (c.req.path.startsWith("/api") || c.req.path === "/llms.txt") {
     // Bot-friendly CORS for token callers. Credentials (the session cookie)
     // are never allowed cross-origin: no allow-credentials header, and the
@@ -287,18 +308,20 @@ app.use("*", async (c, next) => {
   }
   await next();
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.header(name, value);
-  if (c.req.path.startsWith("/api")) {
-    const log: Record<string, string | number> = {
-      requestId,
-      method: c.req.method,
-      route: c.req.path,
-      status: c.res.status,
-      durationMs: Date.now() - started,
-    };
-    if (c.req.path === "/api/linear/webhook") {
-      log.deliveryId = c.req.header("linear-delivery") ?? "";
-    }
-    console.log(JSON.stringify(log));
+});
+
+app.get("/api/logs", async (c) => {
+  c.header("cache-control", "private, no-store");
+  if (limited(c.req.raw, "logs", 30)) return c.json({ error: "rate limited" }, 429);
+  if (!adminTokenMatches(bearerToken(c.req.header("authorization") ?? null), c.env.LOG_READ_TOKEN)) {
+    return c.json({ error: "Log reader token required" }, 401);
+  }
+  if (!c.env.LOG_DATABASE_URL) return c.json({ error: "Log storage is not configured" }, 503);
+  try {
+    const result = await readTraffic(getSystemSql(c.env.LOG_DATABASE_URL), new URL(c.req.url).searchParams);
+    return c.json(result, "error" in result ? 400 : 200);
+  } catch {
+    return c.json({ error: "Log storage unavailable" }, 503);
   }
 });
 

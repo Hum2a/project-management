@@ -90,7 +90,19 @@ async function githubCheck(token: string, fetchImpl: typeof fetch): Promise<Cach
   return entry;
 }
 
-export async function resolveAgentAuth(
+// Request-scoped attribution without a second credential lookup.
+const identities = new WeakMap<Request, AgentAuth>();
+export function authenticatedAgent(request: Request) {
+  return identities.get(request)?.agent;
+}
+
+export async function resolveAgentAuth(sql: Sql, request: Request, fetchImpl: typeof fetch = fetch) {
+  const result = await checkAgent(sql, request, fetchImpl);
+  if (result.ok) identities.set(request, result.value);
+  return result;
+}
+
+async function checkAgent(
   sql: Sql,
   request: Request,
   fetchImpl: typeof fetch = fetch,

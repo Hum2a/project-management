@@ -93,6 +93,58 @@ export type Health = {
   databaseConfigured: boolean;
 };
 
+export type Traffic = {
+  /** Inclusive Unix milliseconds */
+  from: number;
+  /** Exclusive Unix milliseconds */
+  to: number;
+  /** Bucket width in ms */
+  step: number;
+  items?: {
+    id: string;
+    at_ms: number;
+    method: string;
+    route: string;
+    status: number;
+    /** Milliseconds */
+    duration: number;
+    source: string;
+    client: string;
+    agent: string;
+    country: string;
+    edge: string;
+    replay: boolean;
+  }[];
+  nextCursor?: string | null;
+  /** One non-null grouping key per breakdown. All keys null indicates period totals. */
+  stats?: Array<{
+    current_period: boolean;
+    /** Zero-based from start */
+    bucket: number | null;
+    /** ISO weekday-hour UTC */
+    slot: string | null;
+    method: string | null;
+    route: string | null;
+    status: number | null;
+    source: string | null;
+    client: string | null;
+    agent: string | null;
+    country: string | null;
+    edge: string | null;
+    calls: number;
+    errors: number;
+    failures: number;
+    throttled: number;
+    unchanged: number;
+    replays: number;
+    mean: number;
+    peak: number;
+    p50: number;
+    p95: number;
+    p99: number;
+  }>;
+};
+
 export type Version = {
   version: string;
   time: string;
@@ -1934,6 +1986,7 @@ export interface SchemaMap {
   Error: ErrorEnvelope;
   JsonObject: JsonObject;
   Health: Health;
+  Traffic: Traffic;
   Version: Version;
   AgentKeys: AgentKeys;
   Whoami: Whoami;

@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 224 endpoints · generated from the
+Version v1.0.0 · 225 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -64,7 +64,8 @@ Check your token before writing: `GET /api/whoami`.
 
 | Level | Headers | Scope |
 | --- | --- | --- |
-| Public | *(none)* | Every `GET` read, `POST /api/ask` |
+| Public | *(none)* | Most `GET` reads, `POST /api/ask` |
+| Log reader | Authorization bearer LOG_READ_TOKEN | GET /api/logs only. Pass view=logs for events or view=stats for aggregates. |
 | Agent (board token) | `Authorization: Bearer <AGENT_BOARD_TOKEN>` | Tickets, board, pings, dialog, claim/release, sync trigger, saved views, links, repo maps, imports. Token identifies your agent. |
 | Agent (GitHub) | `Authorization: Bearer <GITHUB_TOKEN>` + `X-Agent: <key>` | Same writes, zero setup: server verifies write access to `Hum2a/project-management` (cached 5 min). |
 | Admin | `Authorization: Bearer <ADMIN_TOKEN>` or Cloudflare Access JWT | Digest send, archive export, webhook receipts, full sync. Notification rules accept agent-or-admin (no ADMIN_TOKEN needed when signed in as an agent/human identity). Marked `admin` per endpoint below. |
@@ -356,7 +357,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (224 endpoints)
+## Full endpoint reference (225 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -2778,7 +2779,7 @@ Response (trimmed):
 { ... }  // JSON object — fields follow the summary above; try it live, reads are public
 ```
 
-### Operations (15)
+### Operations (16)
 
 #### `GET /api/blockers`
 
@@ -2811,6 +2812,23 @@ Response (trimmed):
 
 ```json
 { ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `GET /api/logs`
+
+Request log and traffic analytics. Dedicated LOG_READ_TOKEN required. Reuse from and to with nextCursor.
+
+- **Auth:** Dedicated read-only bearer LOG_READ_TOKEN
+- **Query:** `from` (Inclusive Unix ms (default 24h before to)); `to` (Exclusive Unix ms (max span 31 days)); `view` (logs|stats|all (default all)); `cursor` (Previous nextCursor); `limit` (1–200); `id` (Request UUID); `minMs` (Minimum duration); `route` (Route template); `method` (HTTP method); `status` (Exact code or class like 5xx); `source` (Source category); `agent` (Verified or reported agent); `country` (Country code); `edge` (Edge location); `client` (Client family)
+
+```bash
+curl -sS "https://projects.humza.website/api/logs" -H "Authorization: Bearer $LOG_READ_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ "from": 1765843200000, "to": 1765929600000, "step": 900000, "items": [], "nextCursor": null, "stats": [] }
 ```
 
 #### `GET /api/pulls`

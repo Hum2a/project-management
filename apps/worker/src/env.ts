@@ -1,4 +1,6 @@
 export interface Env {
+  LOG_DATABASE_URL?: string;
+  LOG_READ_TOKEN?: string;
   /**
    * "true" turns on sign-in: every API route then needs a session or an
    * account-scoped token, and / sends signed-out visitors to /login.
