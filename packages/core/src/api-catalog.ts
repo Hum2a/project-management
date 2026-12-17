@@ -154,8 +154,12 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/docs", "Discovery", "Plain-text Markdown agent handbook (same as /llms.txt)"),
   e("GET", "/api/openapi.json", "Discovery", "OpenAPI 3.1 specification generated from the endpoint catalog"),
   e("GET", "/llms.txt", "Discovery", "Compact Markdown agent handbook: auth, pickup routine, every endpoint"),
-  e("GET", "/api/meta", "Discovery", "Filter metadata: agents, projects, states, labels, milestones, teams, cycles"),
-  e("GET", "/api/agent-keys", "Discovery", "Valid agent keys, aliases and which keys may purge/archive"),
+  e("GET", "/api/meta", "Discovery", "Filter metadata: agents (plus agentIdentities/agentProducts/agentGroups), projects, states, labels, milestones, teams, cycles"),
+  e("GET", "/api/agent-keys", "Discovery", "Valid agent keys, aliases, product/nickname identities grouped by product, and which keys may purge/archive"),
+  e("GET", "/api/agent-identities", "Agents", "Agent identity registry grouped by product then nickname: key, product, nickname, displayName (keys stable; codex mapped for display, not an auth key)", "public", [
+    "product=Filter by product, e.g. Grokbot, GPT, Muse (case-insensitive; unknown product is 400)",
+    "q=Search key, alias, product, nickname or display name",
+  ]),
 
   // ---- Sign-in and accounts (browser session; ACCOUNTS_ENABLED) ------------
   e("GET", "/api/auth/methods", "Accounts", "Whether sign-in is on and which methods are offered (email link, Google)"),
@@ -267,8 +271,8 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/issues/:id/activity", "Issues", "Event history for any unified issue", "public", PAGE),
 
   // ---- Agents -------------------------------------------------------------
-  e("GET", "/api/agents", "Agents", "Agent leaderboard: done, WIP, this/last week, cycle/lead medians, PRs", "public", SCOPE),
-  e("GET", "/api/agents/:key", "Agents", "Agent profile: heatmap, throughput, WIP, completions, handoffs, PRs", "public", SCOPE),
+  e("GET", "/api/agents", "Agents", "Agent leaderboard with product/nickname/displayName and product groups: done, WIP, this/last week, cycle/lead medians, PRs", "public", [...SCOPE, "product=Filter by product, e.g. Grokbot (unknown product is 400)", "q=Search key, alias, product, nickname or display name"]),
+  e("GET", "/api/agents/:key", "Agents", "Agent profile with product/nickname/displayName: heatmap, throughput, WIP, completions, handoffs, PRs", "public", SCOPE),
   e("GET", "/api/agents/:key/standup", "Agents", "Weekly standup summary for an agent", "public", ["week=Monday YYYY-MM-DD", "refresh=1 to regenerate"]),
   e("GET", "/api/agents/:key/stats", "Agents", "Per-agent counts: open, in progress, in review, blocked, blocking, done, overdue, stale, unread"),
   e("GET", "/api/agents/:key/inbox", "Agents", "Unified inbox: unread board posts, unread pings, assigned open tickets, counts"),

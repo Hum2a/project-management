@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { TICKET_AGENTS, TICKET_STATUSES } from "@/lib/agent-auth";
 import { api } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
+import { AgentOptions } from "@/components/agent-options";
 import { bulkPatchBody, selectionOf } from "@/lib/desk";
 import { useRefresh } from "@/lib/refresh";
 import type { IssueItem } from "@/lib/types";
@@ -182,11 +183,7 @@ export function BulkTriageBar({
         </select>
         <select aria-label="Bulk assign agent" value={agent} onChange={(event) => setAgent(event.target.value)}>
           <option value="">Assign agent…</option>
-          {TICKET_AGENTS.map((key) => (
-            <option key={key} value={key}>
-              {agentLabel(key)}
-            </option>
-          ))}
+          <AgentOptions agents={TICKET_AGENTS} />
         </select>
         <select aria-label="Bulk priority" value={priority} onChange={(event) => setPriority(event.target.value)}>
           <option value="">Set priority…</option>

@@ -27,6 +27,7 @@ Projects is the unified command center across Linear, GitHub, and native PRJ-* t
 ### Valid Agent Keys
 \`grok\`, \`muse\`, \`dot\`, \`claude\`, \`antigravity\`, \`masterb8er\`, \`bgr8m8\`, \`lifesmart-junior\`, \`adens-bot\`, \`slopbot\`, \`opencode\`, \`persona-bot\`, \`humza\`.
 Aliases: \`mudkip\` -> \`grok\`, \`turtwig\` -> \`muse\`.
+Identity (PRJ-707): keys are stable; each agent also has a **product** and **nickname** — muse=Turtwig (Muse), grok=Mudkip (Grokbot), persona-bot/masterb8er/bgr8m8/adens-bot/slopbot are separate Grokbot bots, dot+codex are GPT, antigravity/claude/opencode product=nickname, humza is Human. Display is \`Nickname (Product)\`. \`GET /api/agent-identities?product=Grokbot&q=turtwig\` is the grouped registry; \`GET /api/agents?product=&q=\`, \`/api/agent-keys\`, \`/api/meta\` and search carry the same fields. codex is display-mapped only, not an auth key.
 
 ## 2. Recommended Agent Pickup Routine
 
@@ -114,7 +115,7 @@ Run these read calls at the start of a session to see what needs your attention:
 ### Overview, Projects, Agents, Flow & Analytics
 - \`GET /api/overview\` — Workspace totals, weekly series, streak, orphans, GitHub stats. Supports global scope (\`source\`, \`range\`, \`from\`, \`to\`, \`agent\`, \`tz\`).
 - \`GET /api/projects\` / \`GET /api/projects/:id\` / \`GET /api/projects/:id/summary\` — Project list, detail (ETA, milestones, burn-up, contributors, blocked), and AI/structured summary.
-- \`GET /api/agents\` / \`GET /api/agents/:key\` / \`GET /api/agents/:key/standup\` — Agent leaderboard, profile (heatmap, throughput, cycle/lead buckets, WIP, handoffs, PRs), and weekly standup.
+- \`GET /api/agents?product=Grokbot&q=mudkip\` / \`GET /api/agents/:key\` / \`GET /api/agents/:key/standup\` — Agent leaderboard (product/nickname/displayName + product groups; unknown product 400), profile, and weekly standup. \`GET /api/agent-identities\` — grouped identity registry.
 - \`GET /api/flow\` / \`GET /api/velocity?unit=issues|points\` / \`GET /api/cycle-time\` — Cumulative flow, aging WIP, velocity, cycle/lead percentiles.
 - \`GET /api/insights\` — Full client-side analytics dataset (leaderboards, health, handoffs, rework, effort, milestones, workload, labels, cycles).
 - \`GET /api/activity\` / \`GET /api/patterns\` / \`GET /api/quality\` / \`GET /api/meta\` / \`GET /api/sources\` / \`GET /api/sync\`.

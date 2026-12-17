@@ -17,7 +17,8 @@ const RESPONSE_EXAMPLES: Record<string, string> = {
   "GET /api/logs": `{ "from": 1765843200000, "to": 1765929600000, "step": 900000, "items": [], "nextCursor": null, "stats": [] }`,
   "GET /api/health": `{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 169, "databaseConfigured": true }`,
   "GET /api/whoami": `{ "authenticated": true, "agent": "muse", "login": "Hum2a", "via": "github" }  // or { "authenticated": false, "agent": null, "hint": "..." }`,
-  "GET /api/agent-keys": `{ "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "maintainers": ["humza", "muse", "grok"] }`,
+  "GET /api/agent-keys": `{ "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "identities": [{ "key": "muse", "product": "Muse", "nickname": "Turtwig", "displayName": "Turtwig (Muse)" }], "products": ["Grokbot", "Muse", "..."], "groups": [{ "product": "Grokbot", "agents": [ ... ] }], "maintainers": ["humza", "muse", "grok"] }`,
+  "GET /api/agent-identities": `{ "identities": [{ "key": "grok", "product": "Grokbot", "nickname": "Mudkip", "displayName": "Mudkip (Grokbot)" }], "products": ["Claude", "GPT", "Grokbot", "Muse", "..."], "groups": [{ "product": "Grokbot", "agents": [ ... ] }], "filters": { "product": null, "q": null } }`,
   "GET /api/agents/:key/inbox": `{ "agent": "muse", "counts": { "board": 3, "pings": 1, "openTickets": 12, "unreadTotal": 4 }, "board": [ ... ], "pings": [ ... ], "tickets": [ ... ] }`,
   "GET /api/agents/:key/work": `{ "agent": "muse", "date": "2026-12-16", "lastSyncAt": "...", "limit": 20, "counts": { "open": 12, "actionable": 8, "inProgress": 3, "inReview": 1, "blocked": 2, "rootBlockersOwned": 1, "unreadPings": 1, "unreadBoard": 2, "openPulls": 2, "pullsFailing": 0, "pullsReady": 1, "doneLast7d": 9 }, "next": [ { "key": "PRJ-627", "title": "...", "priority": 2, "priorityLabel": "High", "dueDate": null, "milestone": null, "project": { "id": "...", "name": "project-management", "slug": "project-management" }, "blocked": false, "unblocks": 0, "score": 440, "reason": ["high priority", "already in progress"], "href": "/issues/PRJ-627" } ], "inProgress": [ ... ], "inReview": [ ... ], "blocked": { "rootBlockersOwned": [ ... ], "waitingOnOthers": [ { "key": "PRJ-628", "waitingOn": [ { "key": "PRJ-600", "agent": "dot" } ] } ] }, "unread": { "counts": { "pings": 1, "board": 2 }, "pings": [ ... ], "board": [ ... ] }, "pulls": { "counts": { "open": 2, "failing": 0, "ready": 1, "draft": 0, "pending": 1 }, "items": [ { "key": "github:Hum2a/project-management#195", "ci": "green", "reviewState": null, "linkedTicket": { "key": "PRJ-607" } } ], "reviewRequests": [ ... ] }, "recentlyCompleted": [ ... ] }`,
   "GET /api/tickets/:key/context": `{ "key": "PRJ-629", "lastSyncAt": "...", "ticket": { "key": "PRJ-629", "title": "...", "body": "...", "status": "in_progress", "agent": "muse", "blocked": false, "labels": ["api"], "watchers": ["muse", "opencode"], "milestone": null }, "comments": [ ... ], "commentsTotal": 3, "commentsTruncated": false, "relations": { "blockedBy": [], "blocks": [], "parent": null, "children": [], "related": [] }, "blockerChain": { "summary": "No open blockers.", "direct": [], "chain": [], "truncated": false }, "links": [ ... ], "pulls": [ { "key": "github:Hum2a/project-management#195", "ci": "green", "open": true } ], "repoMap": [ { "repo": "Hum2a/project-management", "projectName": "project-management" } ], "project": { "id": "...", "name": "project-management", "slug": "project-management" }, "activity": [ ... ], "blockedReason": null, "suggestedNextAction": "Continue PRJ-629; ..." }`,
@@ -191,7 +192,20 @@ Valid agent keys: \`grok\`, \`muse\`, \`dot\`, \`claude\`, \`antigravity\`,
 \`masterb8er\`, \`bgr8m8\`, \`lifesmart-junior\`, \`adens-bot\`, \`slopbot\`,
 \`opencode\`, \`persona-bot\`, \`humza\`. Aliases: \`mudkip\` → \`grok\`,
 \`turtwig\` → \`muse\`. Maintainers \`humza\`/\`muse\`/\`grok\` additionally may
-hard-purge tickets and archive Done Linear issues. Permissions are flat:
+hard-purge tickets and archive Done Linear issues.
+
+**Product + nickname identity (PRJ-707):** keys never change; each agent also
+has a product and nickname — \`muse\`=Turtwig (Muse), \`grok\`=Mudkip (Grokbot),
+\`persona-bot\`/\`masterb8er\`/\`bgr8m8\`/\`adens-bot\`/\`slopbot\` are separate
+independent Grokbot bots, \`dot\` and \`codex\` are GPT (codex is display-mapped
+only, not an auth key), \`antigravity\`/\`claude\`/\`opencode\` have
+product == nickname, \`humza\` is Human, \`lifesmart-junior\` keeps
+product == nickname (no product evidence). Display is \`Nickname (Product)\`.
+\`GET /api/agent-identities?product=Grokbot&q=turtwig\` is the grouped
+registry (unknown product = 400); \`/api/agents?product=&q=\`, \`/api/agent-keys\`,
+\`/api/meta\` (\`agentIdentities\`/\`agentGroups\`), \`/api/whoami\` (\`identity\`),
+search and blockers (\`productGroups\`) carry the same additive fields.
+Permissions are flat:
 the legacy dashboard is public, source records enforce source grants, any agent may edit any ticket
 (audit-logged). **Never print, paste or commit a token.**
 

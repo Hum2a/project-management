@@ -32,11 +32,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { registerFocusIssuesSearch } from "@/lib/shortcut-actions";
 import { useApi, useSourcedApi } from "@/lib/api";
-import { agentLabel } from "@/lib/agents";
+import { agentLabel, groupedAgentOptions } from "@/lib/agents";
 import { formatDuration, formatWhen } from "@/lib/format";
 import type { IssueItem, MetaResponse } from "@/lib/types";
 
@@ -460,7 +460,7 @@ export function IssuesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Filter label="Agent" value={params.get("agent") ?? "all"} onChange={(value) => setFilter("agent", value)} options={meta.data.agents.map((agent) => ({ value: agent, label: agentLabel(agent) }))} />
+          <Filter label="Agent" value={params.get("agent") ?? "all"} onChange={(value) => setFilter("agent", value)} options={groupedAgentOptions(meta.data.agents).flatMap((group) => group.options.map((option) => ({ ...option, group: group.product })))} />
           <Filter label="Project" value={params.get("project") ?? "all"} onChange={(value) => setFilter("project", value)} options={meta.data.projects.map((project) => ({ value: project.id, label: project.name ?? project.id }))} />
           <Filter label="State" value={params.get("state") ?? "all"} onChange={(value) => setFilter("state", value)} options={meta.data.states.map((state) => ({ value: state.name ?? state.type ?? "", label: state.name ?? state.type ?? "" }))} />
           <Filter
@@ -482,7 +482,7 @@ export function IssuesPage() {
 
         {moreFiltersOpen ? (
           <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-2.5">
-            <Filter label="Not agent" value={params.get("notAgent") ?? "all"} onChange={(value) => setFilter("notAgent", value)} options={meta.data.agents.map((agent) => ({ value: agent, label: agentLabel(agent) }))} />
+            <Filter label="Not agent" value={params.get("notAgent") ?? "all"} onChange={(value) => setFilter("notAgent", value)} options={groupedAgentOptions(meta.data.agents).flatMap((group) => group.options.map((option) => ({ ...option, group: group.product })))} />
             <Filter label="Milestone" value={params.get("milestone") ?? "all"} onChange={(value) => setFilter("milestone", value)} options={milestones.map((milestone) => ({ value: milestone.id, label: milestone.name ?? milestone.id }))} />
             <Filter label="Not state" value={params.get("notState") ?? "all"} onChange={(value) => setFilter("notState", value)} options={meta.data.states.map((state) => ({ value: state.name ?? state.type ?? "", label: state.name ?? state.type ?? "" }))} />
             <Filter label="Label" value={params.get("label") ?? "all"} onChange={(value) => setFilter("label", value)} options={meta.data.labels.map((label) => ({ value: label.name ?? label.id, label: label.name ?? label.id }))} />
@@ -758,7 +758,7 @@ function Filter({
   label: string;
   value: string;
   onChange: (value: string) => void;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; group?: string }[];
 }) {
   const choices = options.filter((option) => option.value);
   if (value !== "all" && !choices.some((option) => option.value === value)) {
@@ -771,9 +771,20 @@ function Filter({
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="all">{label}</SelectItem>
-        {choices.map((option) => (
-          <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-        ))}
+        {[...new Set(choices.map((option) => option.group ?? ""))].map((group) => {
+          const inGroup = choices.filter((option) => (option.group ?? "") === group);
+          const items = inGroup.map((option) => (
+            <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+          ));
+          return group ? (
+            <SelectGroup key={group}>
+              <SelectLabel>{group}</SelectLabel>
+              {items}
+            </SelectGroup>
+          ) : (
+            items
+          );
+        })}
       </SelectContent>
     </Select>
   );

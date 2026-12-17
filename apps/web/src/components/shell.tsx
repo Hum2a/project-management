@@ -1,3 +1,4 @@
+import { AgentSelectItems } from "@/components/agent-options";
 import { ShinyText } from "@/components/react-bits";
 import { Search, Sun, ChevronRight, CircleQuestionMark as CircleHelp, Clock, KeyRound, RefreshCw, RotateCcw, Kanban } from "@/components/animate-ui";
 import React, { useEffect, useState } from "react";
@@ -378,9 +379,7 @@ function DesktopShell() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All agents</SelectItem>
-                  {(meta.data?.agents ?? []).map((agent) => (
-                    <SelectItem key={agent} value={agent}>{agent}</SelectItem>
-                  ))}
+                  <AgentSelectItems agents={meta.data?.agents ?? []} />
                 </SelectContent>
               </Select>
               {hasScopeFilter ? (

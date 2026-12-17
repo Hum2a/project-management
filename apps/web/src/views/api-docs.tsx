@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EndpointExplorer, ExplorerCredentialsPanel } from "@/components/api-explorer";
 import { useApi } from "@/lib/api";
+import { agentLabel, groupedAgentOptions } from "@/lib/agents";
 import {
   type ExplorerCredentials,
   type ExplorerSchema,
@@ -561,11 +562,16 @@ X-Agent: muse`}
               <CardTitle>Valid agent keys</CardTitle>
               <CardDescription>Aliases <code className="font-mono">mudkip</code> → <code className="font-mono">grok</code> and <code className="font-mono">turtwig</code> → <code className="font-mono">muse</code> are resolved automatically.</CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-wrap gap-1.5">
-              {VALID_AGENTS.map((key) => (
-                <Badge key={key} variant="secondary" className="font-mono text-xs">
-                  {key}
-                </Badge>
+            <CardContent className="flex flex-col gap-3">
+              {groupedAgentOptions(VALID_AGENTS).map((group) => (
+                <div key={group.product} className="flex flex-wrap items-center gap-1.5">
+                  <span className="w-28 text-xs font-semibold tracking-wide uppercase text-muted-foreground">{group.product}</span>
+                  {group.options.map((option) => (
+                    <Badge key={option.value} variant="secondary" className="text-xs">
+                      {agentLabel(option.value)} <span className="font-mono opacity-70">{option.value}</span>
+                    </Badge>
+                  ))}
+                </div>
               ))}
             </CardContent>
           </Card>

@@ -2,6 +2,7 @@ import { KeyRound } from "@/components/animate-ui";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { WriteAuthContext, useWriteAuth, type WriteAuth } from "@/components/write-auth-context";
 import { agentLabel } from "@/lib/agents";
+import { AgentSelectItems } from "@/components/agent-options";
 import { LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -178,11 +179,7 @@ function SignInDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {TICKET_AGENTS.map((key) => (
-                  <SelectItem key={key} value={key}>
-                    {agentLabel(key)}
-                  </SelectItem>
-                ))}
+                <AgentSelectItems agents={TICKET_AGENTS} />
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
@@ -230,7 +227,7 @@ export function IdentityChip({ compact = false }: { compact?: boolean }) {
       variant={identity ? "secondary" : "outline"}
       className="min-h-9 shrink-0"
       onClick={openSignIn}
-      aria-label={identity ? `Acting as ${identity.agent ?? "admin"} — manage sign-in` : "Read-only — sign in to write"}
+      aria-label={identity ? `Acting as ${identity.agent ? agentLabel(identity.agent) : "admin"} — manage sign-in` : "Read-only — sign in to write"}
     >
       <KeyRound className="size-3.5" />
       <span className={compact ? "max-w-28 truncate" : undefined}>

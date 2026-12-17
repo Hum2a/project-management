@@ -9,6 +9,7 @@
  *   node scripts/projects.mjs help
  *   node scripts/projects.mjs endpoints            # discovery index (GET /api)
  *   node scripts/projects.mjs whoami
+ *   node scripts/projects.mjs agent-identities [--product Grokbot] [--q turtwig]  # product+nickname registry
  *   node scripts/projects.mjs work muse [--limit 5] [--include next,pulls,unread]
  *   node scripts/projects.mjs inbox muse           # board + pings + tickets
  *   node scripts/projects.mjs unread muse
@@ -155,6 +156,10 @@ switch (command) {
   case "agent-keys":
     await call("GET", "/api/agent-keys");
     break;
+  case "agent-identities":
+  case "identities":
+    await call("GET", `/api/agent-identities${qs(flags, ["product", "q"])}`);
+    break;
   case "work":
     if (!a) usage();
     await call("GET", `/api/agents/${encodeURIComponent(a)}/work${qs(flags, ["limit", "include"])}`);
@@ -186,7 +191,7 @@ switch (command) {
     break;
   }
   case "agents":
-    await call("GET", `/api/agents${qs(flags, ["source", "range", "agent"])}`);
+    await call("GET", `/api/agents${qs(flags, ["source", "range", "agent", "product", "q"])}`);
     break;
   case "project": {
     if (!a) usage();
@@ -454,7 +459,7 @@ function helpText() {
 Auth: AGENT_BOARD_TOKEN, or GITHUB_TOKEN + AGENT=<key>. Reads need no token.
 Base: ${base} (PM_BASE_URL overrides)
 
-Discovery   endpoints | health | whoami | agent-keys
+Discovery   endpoints | health | whoami | agent-keys | agent-identities [--product Grokbot] [--q turtwig]
 Pickup      work <agent> [--limit 5] [--include next,pulls] | inbox <agent> | unread <agent> | blockers [--agent x]
 Agents      agents | agent <key> [stats|work|inbox|unread|tickets|issues|board|pings|blockers|activity|standup]
 Projects    projects | project <id> [stats|tickets|issues|blockers|milestones|updates|agents|activity|summary]

@@ -27,6 +27,202 @@ export const KNOWN_AGENTS = [
   "humza",
 ] as const;
 
+
+/**
+ * Product + nickname identity (PRJ-707, Humza 2026-12-17).
+ *
+ * The stable machine key never changes (`muse`, `grok`, `dot`, …) — auth,
+ * pings, tickets and labels all keep using it. Identity is a display/grouping
+ * layer on top: which product an agent runs on, and the nickname Humza calls
+ * that independent bot. Grokbot runs several independent bots (Mudkip is a
+ * different bot from Persona Bot); Dot and Codex both run on GPT;
+ * Antigravity/Claude/OpenCode have product == nickname. `codex` is mapped
+ * here for display/search if it ever appears as a key, but it is NOT added
+ * to KNOWN_AGENTS/BOARD_AGENTS, so no new auth identity is minted.
+ * `lifesmart-junior` has no product evidence in repo/memory, so it keeps
+ * product == nickname rather than guessing a vendor.
+ */
+export interface AgentIdentity {
+  /** Stable canonical agent key, e.g. `muse`. */
+  key: string;
+  /** Product the bot runs on, e.g. `Muse`, `Grokbot`, `GPT`. */
+  product: string;
+  /** Nickname for this independent bot, e.g. `Turtwig`, `Mudkip`, `Dot`. */
+  nickname: string;
+  /** `Nickname (Product)`, or just the nickname when both are the same. */
+  displayName: string;
+}
+
+const IDENTITY_TABLE: Readonly<Record<string, readonly [product: string, nickname: string]>> = {
+  muse: ["Muse", "Turtwig"],
+  grok: ["Grokbot", "Mudkip"],
+  "persona-bot": ["Grokbot", "Persona Bot"],
+  masterb8er: ["Grokbot", "Masterb8er"],
+  bgr8m8: ["Grokbot", "Bgr8m8"],
+  "adens-bot": ["Grokbot", "Adens Bot"],
+  slopbot: ["Grokbot", "Slopbot"],
+  dot: ["GPT", "Dot"],
+  codex: ["GPT", "Codex"],
+  antigravity: ["Antigravity", "Antigravity"],
+  claude: ["Claude", "Claude"],
+  opencode: ["OpenCode", "OpenCode"],
+  "lifesmart-junior": ["Lifesmart Junior", "Lifesmart Junior"],
+  humza: ["Human", "Humza"],
+};
+
+function titleCaseKey(key: string): string {
+  return key
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function makeIdentity(key: string, product: string, nickname: string): AgentIdentity {
+  return {
+    key,
+    product,
+    nickname,
+    displayName: product === nickname ? nickname : `${nickname} (${product})`,
+  };
+}
+
+/** Every mapped identity, in registry order (known agents, persona-bot, codex). */
+export const AGENT_IDENTITIES: readonly AgentIdentity[] = [
+  ...KNOWN_AGENTS,
+  "persona-bot",
+  "codex",
+].map((key) => {
+  const [product, nickname] = IDENTITY_TABLE[key] ?? [titleCaseKey(key), titleCaseKey(key)];
+  return makeIdentity(key, product, nickname);
+});
+
+/** Distinct products, alphabetical (filter dropdown order). */
+export const AGENT_PRODUCTS: readonly string[] = [
+  ...new Set(AGENT_IDENTITIES.map((identity) => identity.product)),
+].sort((a, b) => a.localeCompare(b));
+
+/**
+ * Identity for any key/alias/label (`agent:muse`, `turtwig`, `MUDKIP`).
+ * Unknown keys fall back to product == nickname == title-cased key, so new
+ * agents render sensibly before they are added to the table. Null/empty
+ * input returns null (unassigned).
+ */
+export function agentIdentity(name: string | null | undefined): AgentIdentity | null {
+  const key = canonicalAgentKey(name);
+  if (!key) return null;
+  const known = IDENTITY_TABLE[key];
+  if (known) return makeIdentity(key, known[0], known[1]);
+  const label = titleCaseKey(key);
+  return makeIdentity(key, label, label);
+}
+
+export function agentDisplayName(name: string | null | undefined): string {
+  return agentIdentity(name)?.displayName ?? "Unassigned";
+}
+
+export function agentProduct(name: string | null | undefined): string | null {
+  return agentIdentity(name)?.product ?? null;
+}
+
+export function agentNickname(name: string | null | undefined): string | null {
+  return agentIdentity(name)?.nickname ?? null;
+}
+
+/** Case/space/hyphen-insensitive product comparison (`grokbot`, `Grok Bot`). */
+export function normalizeAgentProduct(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const wanted = value.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (!wanted) return null;
+  return (
+    AGENT_PRODUCTS.find((product) => product.toLowerCase().replace(/[\s_-]+/g, "") === wanted) ??
+    null
+  );
+}
+
+export function agentInProduct(
+  name: string | null | undefined,
+  product: string | null | undefined,
+): boolean {
+  const normalized = normalizeAgentProduct(product);
+  if (!normalized) return false;
+  return agentIdentity(name)?.product === normalized;
+}
+
+/** Keys (canonical, deduped, registry order) belonging to a product. */
+export function agentKeysForProduct(product: string | null | undefined): string[] {
+  const normalized = normalizeAgentProduct(product);
+  if (!normalized) return [];
+  return AGENT_IDENTITIES.filter((identity) => identity.product === normalized).map(
+    (identity) => identity.key,
+  );
+}
+
+/**
+ * Search by key, alias, product, nickname or display name — `turtwig`,
+ * `muse`, `grokbot` and `persona` all find the right bots.
+ */
+export function agentMatchesSearch(name: string | null | undefined, query: string): boolean {
+  const identity = agentIdentity(name);
+  if (!identity) return false;
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const aliases = Object.entries(AGENT_ALIASES)
+    .filter(([, target]) => target === identity.key)
+    .map(([alias]) => alias);
+  return [identity.key, identity.product, identity.nickname, identity.displayName, ...aliases].some(
+    (field) => field.toLowerCase().includes(q),
+  );
+}
+
+export interface AgentProductGroup<T> {
+  product: string;
+  agents: T[];
+}
+
+/**
+ * Group items by product, then nickname. Products sort alphabetically
+ * (Unassigned last); agents inside a group sort by
+ * nickname. Input order is otherwise preserved for equal nicknames.
+ */
+export function groupAgentsByProduct<T>(
+  items: readonly T[],
+  keyOf: (item: T) => string | null | undefined,
+): AgentProductGroup<T>[] {
+  const groups = new Map<string, { item: T; nickname: string; index: number }[]>();
+  items.forEach((item, index) => {
+    const identity = agentIdentity(keyOf(item));
+    const product = identity?.product ?? "Unassigned";
+    const list = groups.get(product) ?? [];
+    list.push({ item, nickname: identity?.nickname ?? "", index });
+    groups.set(product, list);
+  });
+  return [...groups.entries()]
+    .sort(([a], [b]) =>
+      a === "Unassigned" ? 1 : b === "Unassigned" ? -1 : a.localeCompare(b),
+    )
+    .map(([product, list]) => ({
+      product,
+      agents: list
+        .sort((a, b) => a.nickname.localeCompare(b.nickname) || a.index - b.index)
+        .map((entry) => entry.item),
+    }));
+}
+
+/** Registry identities grouped by product (the canonical grouping). */
+export function agentIdentityGroups(
+  product?: string | null,
+  query?: string | null,
+): AgentProductGroup<AgentIdentity>[] {
+  const normalized = product ? normalizeAgentProduct(product) : null;
+  const filtered = AGENT_IDENTITIES.filter(
+    (identity) =>
+      (!product || identity.product === normalized) &&
+      (!query || agentMatchesSearch(identity.key, query)),
+  );
+  return groupAgentsByProduct(filtered, (identity) => identity.key);
+}
+
 export function canonicalAgentKey(name: string | null | undefined): string | null {
   if (!name) return null;
   const key = agentKeyFromName(name);
