@@ -51,6 +51,7 @@ import {
   ticketTypeCatalog,
   isTicketCategory,
   isTicketType,
+  isWebhookOriginated,
   parseWorkQuery,
   parsePingMarkRead,
   PING_LIMITS,
@@ -287,6 +288,7 @@ import {
 } from "./bot-api.ts";
 
 import { agentWrite, withAgent, dbJson, isAdmin, limited, readBodyLimited, readJsonObject, readScope, serverError, withDb, withDbStamped, isAdminOrAgent, savedViewWrite } from "./http.ts";
+import { scheduleOutboundEvent } from "./outbound-webhooks.ts";
 
 /** Route module (PRJ-754). */
 export function registerCommsRoutes(app: Hono<{ Bindings: Env }>): void {
@@ -331,6 +333,9 @@ app.post("/api/board", (c) => agentWrite(c, "board-post", 20, async (sql, agent,
   const parsed = parseBoardPost(body, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   const post = await createBoardPost(sql, parsed.value, auth);
+  if (post) {
+    scheduleOutboundEvent(c, { eventType: "board.posted", eventId: post.id, data: post });
+  }
   return { status: 201, body: post ?? { error: "not stored" } };
 }));
 app.get("/api/board/stats", (c) => withDb(c, (sql) => boardStats(sql)));
@@ -467,6 +472,9 @@ async function recordSelfDecision(
 }
 
 app.post("/api/pings", (c) => agentWrite(c, "ping-post", 20, async (sql, agent, body, auth) => {
+  if (isWebhookOriginated(c.req.raw.headers)) {
+    return { status: 409, body: { error: "webhook-originated requests cannot create cascading pings" } };
+  }
   const parsed = parsePingCreate(body, agent);
   if (!parsed.ok) {
     if (parsed.error === "cannot ping yourself") {
@@ -477,7 +485,11 @@ app.post("/api/pings", (c) => agentWrite(c, "ping-post", 20, async (sql, agent, 
   }
   try {
     const result = await createPings(sql, parsed.value, auth);
-    const created = result.pings.some((ping) => !ping.deduped);
+    const createdPings = result.pings.filter((ping) => !ping.deduped);
+    const created = createdPings.length > 0;
+    for (const ping of createdPings) {
+      scheduleOutboundEvent(c, { eventType: "ping.created", eventId: ping.id, data: ping });
+    }
     return { status: created ? 201 : 200, body: { ...result, suppressedSelf: parsed.value.suppressedSelf ?? false } };
   } catch (error) {
     if (error instanceof PingError && error.message === "cannot ping yourself") {
@@ -640,6 +652,9 @@ app.post("/api/board/:id/replies", (c) => agentWrite(c, "board-reply", 40, async
   const parsed = parseBoardPost(record, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   const post = await createBoardPost(sql, parsed.value, auth);
+  if (post) {
+    scheduleOutboundEvent(c, { eventType: "board.posted", eventId: post.id, data: post });
+  }
   return { status: 201, body: post ?? { error: "not stored" } };
 }));
 app.get("/api/inbox", (c) => {

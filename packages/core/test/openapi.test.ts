@@ -207,8 +207,8 @@ describe("OpenAPI document (PRJ-634)", () => {
   });
 
   it("fits in a Worker bundle comfortably", () => {
-    // 500 KB since My Desk + category filing (260 endpoints, PRJ-983/985): every read documents its token, 401 and 429 (was 400 KB).
-    expect(JSON.stringify(spec).length).toBeLessThan(500_000);
+    // 520 KB since PRJ-602 webhooks + PRJ-983/985 desk/categories (266 endpoints; was 480/460/450/400 KB).
+    expect(JSON.stringify(spec).length).toBeLessThan(520_000);
   });
 });
 

@@ -2589,6 +2589,105 @@ export type CategoryBulk = {
 
 export type CategoryPermissionsUpdate = CategoryPermissions;
 
+export type OutboundWebhook = {
+  /** Webhook subscription id */
+  id: string;
+  /** HTTPS target URL */
+  url: string;
+  /** Subscribed event types or * */
+  events: string[];
+  enabled: boolean;
+  createdBy: string | null;
+  /** Per-subscriber deliveries per minute cap (1-600) */
+  rateLimitPerMin: number;
+  /** ISO timestamp */
+  createdAt: string;
+  /** ISO timestamp */
+  updatedAt: string;
+  /** Last successful delivery timestamp */
+  lastDeliveredAt: string | null;
+  /** Last HTTP status code */
+  lastStatus: number | null;
+  /** Consecutive failure count */
+  failureCount: number;
+};
+
+export type OutboundWebhookList = {
+  webhooks: OutboundWebhook[];
+};
+
+export type OutboundWebhookCreate = {
+  /** Required HTTPS URL (private/loopback/metadata hosts blocked) */
+  url: string;
+  /** Non-empty list of event names or * */
+  events: string[];
+  /** Optional 16-256 char HMAC secret; generated when omitted */
+  secret?: string;
+  /** Default true */
+  enabled?: boolean;
+  /** 1-600, default 60 */
+  rateLimitPerMin?: number;
+};
+
+export type OutboundWebhookCreated = {
+  webhook: OutboundWebhook;
+  /** HMAC-SHA256 signing secret (returned once) */
+  secret: string;
+};
+
+export type OutboundWebhookPatch = {
+  /** New HTTPS target URL */
+  url?: string;
+  /** Updated event list */
+  events?: string[];
+  /** Enable or pause deliveries */
+  enabled?: boolean;
+  /** 1-600 */
+  rateLimitPerMin?: number;
+  /** Rotate signing secret and return the new value once */
+  rotateSecret?: boolean;
+};
+
+export type OutboundWebhookUpdated = {
+  webhook: OutboundWebhook;
+  /** Present only when rotateSecret: true */
+  secret?: string;
+};
+
+export type OutboundWebhookDeleted = {
+  ok: boolean;
+  id: string;
+};
+
+export type OutboundWebhookDelivery = {
+  /** Delivery id (sent in X-Projects-Delivery) */
+  id: string;
+  webhookId: string;
+  eventType: string;
+  eventId: string;
+  status: "pending" | "delivered" | "retrying" | "failed" | "rate_limited";
+  httpStatus: number | null;
+  attempt: number;
+  maxAttempts: number;
+  nextRetryAt: string | null;
+  error: string | null;
+  createdAt: string;
+  deliveredAt: string | null;
+};
+
+export type OutboundWebhookDeliveryList = {
+  webhookId: string;
+  deliveries: OutboundWebhookDelivery[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type OutboundWebhookTestResult = {
+  webhookId: string;
+  delivery: OutboundWebhookDelivery;
+};
+
 /** Schema name (as used in the OpenAPI document and the operation table) to its type. */
 export interface SchemaMap {
   SourceRead: SourceRead;
@@ -2773,4 +2872,14 @@ export interface SchemaMap {
   CategoryProjectsUpdate: CategoryProjectsUpdate;
   CategoryBulk: CategoryBulk;
   CategoryPermissionsUpdate: CategoryPermissionsUpdate;
+  OutboundWebhook: OutboundWebhook;
+  OutboundWebhookList: OutboundWebhookList;
+  OutboundWebhookCreate: OutboundWebhookCreate;
+  OutboundWebhookCreated: OutboundWebhookCreated;
+  OutboundWebhookPatch: OutboundWebhookPatch;
+  OutboundWebhookUpdated: OutboundWebhookUpdated;
+  OutboundWebhookDeleted: OutboundWebhookDeleted;
+  OutboundWebhookDelivery: OutboundWebhookDelivery;
+  OutboundWebhookDeliveryList: OutboundWebhookDeliveryList;
+  OutboundWebhookTestResult: OutboundWebhookTestResult;
 }
