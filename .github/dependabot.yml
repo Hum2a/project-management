@@ -9,6 +9,10 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    ignore:
+      # Hold @types/node on 24 while CI and engines stay on Node 24 LTS (PRJ-742 / PRJ-743).
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     groups:
       production-minor-patch:
         dependency-type: production
