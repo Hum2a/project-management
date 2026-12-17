@@ -48,8 +48,8 @@ jobs:
       - name: Smoke test the live site
         run: |
           for i in 1 2 3 4 5 6; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' https://projects.humza.website/api/sync || true)
-            echo "attempt $i: GET /api/sync -> $code"
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://projects.humza.website/api/health || true)
+            echo "attempt $i: GET /api/health -> $code"
             [ "$code" = "200" ] && exit 0
             sleep 10
           done
