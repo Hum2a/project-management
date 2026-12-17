@@ -1,10 +1,30 @@
+import type { Env } from "../env.ts";
+
 /**
- * Message builder for the separate `projects-link-mail` Worker (entry.ts).
- * It sends exactly two kinds of mail and nothing else: a sign-in link and an
- * account invitation notice. Every URL must be this installation's /login
- * page. No codes, cookies, tokens or other free text can be injected: the
- * subject and body are fixed templates.
+ * Sign-in mail, sent through Resend with the site's RESEND_API_KEY from
+ * SIGNIN_MAIL_FROM. It sends exactly two kinds of mail and nothing else: a
+ * sign-in link and an account invitation notice. Every URL must be this
+ * installation's /login page. No codes, cookies, tokens or other free text
+ * can be injected: the subject and body are fixed templates.
  */
+export interface LinkMail {
+  link(email: string, url: string): Promise<void>;
+  invite(email: string, account: string, url: string): Promise<void>;
+}
+
+/** The sender for this Worker, or null when mail is not configured (fails closed). */
+export function linkMail(env: Env): LinkMail | null {
+  if (env.LINK_MAIL) return env.LINK_MAIL;
+  const key = env.RESEND_API_KEY?.trim();
+  const from = env.SIGNIN_MAIL_FROM?.trim();
+  if (!key || !from || !env.SITE_ORIGIN) return null;
+  const templates = { ORIGIN: env.SITE_ORIGIN, FROM: from };
+  return {
+    link: (email, url) => sendWithResend(key, signInMessage(templates, email, url)),
+    invite: (email, account, url) => sendWithResend(key, inviteMessage(templates, email, account, url)),
+  };
+}
+
 export interface LinkMailEnv {
   /** https origin of the site, e.g. https://projects.humza.website */
   ORIGIN: string;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { magicLinkUrl } from "@pm/core";
-import { inviteMessage, sendWithResend, signInMessage } from "../src/link-mail/message.ts";
+import { inviteMessage, linkMail, sendWithResend, signInMessage } from "../src/accounts/mail.ts";
+import type { Env } from "../src/env.ts";
 
 const env = { ORIGIN: "https://projects.example", FROM: "signin@mail.projects.example" };
 const token = "AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEf";
@@ -49,5 +50,13 @@ describe("link mail adapter", () => {
     expect(calls).toHaveLength(1);
     const refused = (async () => new Response("secret detail a@example.com", { status: 422 })) as unknown as typeof fetch;
     await expect(sendWithResend("re_test", mail, refused)).rejects.toThrow(/^mail provider refused \(422\)$/);
+  });
+
+  it("uses the site's Resend key and from address, and is off without either", () => {
+    const site = { SITE_ORIGIN: env.ORIGIN, SIGNIN_MAIL_FROM: env.FROM, RESEND_API_KEY: "re_test" } as Env;
+    expect(linkMail(site)).not.toBeNull();
+    expect(linkMail({ ...site, RESEND_API_KEY: undefined })).toBeNull();
+    expect(linkMail({ ...site, SIGNIN_MAIL_FROM: " " })).toBeNull();
+    expect(linkMail({ ...site, SITE_ORIGIN: undefined })).toBeNull();
   });
 });
