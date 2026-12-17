@@ -54,7 +54,7 @@ function isExempt(key: string): boolean {
 const opRoutes = new Set(Object.values(OPERATIONS).map((operation) => `${operation.method} ${operation.path}`));
 
 function workerRoutes(): string[] {
-  const source = ["index.ts", "routes-meta.ts", "routes-comms.ts", "routes-categories.ts", "accounts/routes.ts"]
+  const source = ["index.ts", "routes-meta.ts", "routes-comms.ts", "routes-categories.ts", "routes-webhooks.ts", "accounts/routes.ts"]
     .map((file) => readFileSync(resolve(repo, "apps/worker/src", file), "utf8")).join("\n");
   return [...source.matchAll(/^app\.(get|post|put|patch|delete)\("([^"]+)"/gm)].map((match) => `${match[1]!.toUpperCase()} ${match[2]}`);
 }

@@ -170,6 +170,12 @@ export const OPERATIONS = {
   "search.ask": { method: "POST", path: "/api/ask", auth: "read", response: "AskResult", query: [], body: "AskRequest" },
   "tickets.export": { method: "GET", path: "/api/tickets/export", auth: "read", response: "TicketExport", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "category", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "format"], fixedQuery: { format: "json" } },
   "tickets.exportCsv": { method: "GET", path: "/api/tickets/export", auth: "read", response: "csv", query: ["agent", "project", "status", "blocked", "q", "label", "creator", "watcher", "category", "type", "priority", "overdue", "archived", "deleted", "sort", "order", "limit", "offset", "format"], fixedQuery: { format: "csv" } },
+  "webhooks.list": { method: "GET", path: "/api/webhooks/outbound", auth: "agent-or-admin", response: "OutboundWebhookList", query: [] },
+  "webhooks.create": { method: "POST", path: "/api/webhooks/outbound", auth: "agent-or-admin", response: "OutboundWebhookCreated", query: [], body: "OutboundWebhookCreate", status: 201 },
+  "webhooks.update": { method: "PATCH", path: "/api/webhooks/outbound/:id", auth: "agent-or-admin", response: "OutboundWebhookUpdated", query: [], body: "OutboundWebhookPatch" },
+  "webhooks.delete": { method: "DELETE", path: "/api/webhooks/outbound/:id", auth: "agent-or-admin", response: "OutboundWebhookDeleted", query: [] },
+  "webhooks.deliveries": { method: "GET", path: "/api/webhooks/outbound/:id/deliveries", auth: "agent-or-admin", response: "OutboundWebhookDeliveryList", query: ["limit", "offset"] },
+  "webhooks.test": { method: "POST", path: "/api/webhooks/outbound/:id/test", auth: "agent-or-admin", response: "OutboundWebhookTestResult", query: [] },
 } as const satisfies Record<string, OperationDef>;
 
 export type OperationName = keyof typeof OPERATIONS;

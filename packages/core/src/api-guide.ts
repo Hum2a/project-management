@@ -58,6 +58,10 @@ GET /api/source-record?id=github%3AHum2a%2Fkart-party%23170&freshness=required&i
   "GET /api/search": `{ "mode": "fulltext", "issues": [ ... ], "projects": [ ... ], "agents": [ ... ], "comments": [ ... ], "documents": [ ... ] }`,
   "GET /api/stats": `{ "generatedAt": "...", "issues": { "total": 2400, "open": 310, "done": 1900, "blocked": 21 }, "tickets": { ... }, "board": { ... }, "pings": { ... }, "lastSyncAt": "..." }`,
   "GET /api/tickets/stats": `{ "total": 601, "blocked": 9, "overdue": 2, "stale": 14, "byStatus": [ { "key": "todo", "count": 120 } ], "byAgent": [ ... ] }`,
+  "GET /api/webhooks/outbound": `{ "webhooks": [ { "id": "whk_...", "url": "https://hooks.example.com/projects", "events": ["ticket.created", "ticket.updated"], "enabled": true, "rateLimitPerMin": 60, "lastStatus": 200, "failureCount": 0 } ] }`,
+  "POST /api/webhooks/outbound": `201 { "webhook": { "id": "whk_...", "url": "https://hooks.example.com/projects", "events": ["ticket.created"], "enabled": true }, "secret": "whsec_..." }  // secret shown once`,
+  "GET /api/webhooks/outbound/:id/deliveries": `{ "webhookId": "whk_...", "deliveries": [ { "id": "whd_...", "eventType": "ticket.created", "status": "delivered", "httpStatus": 200, "attempt": 1 } ], "total": 1, "limit": 50, "offset": 0 }`,
+  "POST /api/webhooks/outbound/:id/test": `{ "webhookId": "whk_...", "delivery": { "id": "whd_...", "eventType": "webhook.test", "status": "delivered", "httpStatus": 200, "attempt": 1 } }`,
 };
 
 function responseExample(endpoint: ApiEndpoint): string {

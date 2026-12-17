@@ -23,6 +23,7 @@ const DATA_TABLES = [
   "comments", "cycles", "digest_sends", "digest_summaries", "documents", "github_pending_issues",
   "github_pull_requests", "idempotency_keys", "issue_events", "issue_relations", "issues", "labels",
   "milestones", "native_tickets", "notification_preferences", "notification_rules", "notifications",
+  "outbound_webhook_deliveries", "outbound_webhooks",
   "preferences", "project_updates", "projects", "reconcile_state", "reconciliations", "repo_ci_checks",
   "repo_commit_days", "repo_project_map", "saved_views", "sources", "sync_runs", "sync_state", "teams",
   "ticket_attachments", "ticket_links", "users", "webhook_receipts", "weekly_digest_sends", "weekly_digests",

@@ -34,6 +34,8 @@ export const ARCHIVE_EXCLUDED_TABLES = [
   "auth_user", "auth_verification",
   // Credentials and replay state, never part of a data backup.
   "agent_board_tokens", "idempotency_keys", "account_connections",
+  // Outbound webhook subscriptions hold signing secrets; delivery logs hold raw payloads.
+  "outbound_webhooks", "outbound_webhook_deliveries",
   // Raw provider payloads (sensitive, ~85 MB): replay window is retention,
   // not the archive. ai_cache is a cache. schema_migrations is runner state.
   "webhook_receipts", "ai_cache", "ai_site_usage", "schema_migrations",
