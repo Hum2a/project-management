@@ -40,7 +40,9 @@ type Op<K extends OperationName> = (typeof OPERATIONS)[K];
 /** Response body type for an operation, derived from the operation table. */
 export type ResponseOf<K extends OperationName> = Op<K>["response"] extends keyof SchemaMap
   ? SchemaMap[Op<K>["response"]]
-  : string;
+  : Op<K>["response"] extends "binary"
+    ? Uint8Array
+    : string;
 /** Query parameters an operation accepts, derived from the operation table. */
 export type QueryOf<K extends OperationName> = { [P in Op<K>["query"][number]]?: QueryValue };
 
@@ -86,11 +88,11 @@ export function createClient(options: ClientOptions = {}) {
       return globalThis.fetch(input, init);
     });
 
-  async function send(method: HttpMethod, pathWithQuery: string, args: CallArgs, expectText: boolean) {
+  async function send(method: HttpMethod, pathWithQuery: string, args: CallArgs, expectText: boolean, expectBinary = false) {
     const url = `${baseUrl}${pathWithQuery}`;
     const path = pathWithQuery.split("?")[0] ?? pathWithQuery;
     const headers: Record<string, string> = {
-      accept: expectText ? "text/*, application/json;q=0.5" : "application/json",
+      accept: expectBinary ? "*/*" : expectText ? "text/*, application/json;q=0.5" : "application/json",
       ...options.headers,
       ...args.options?.headers,
     };
@@ -112,6 +114,7 @@ export function createClient(options: ClientOptions = {}) {
     }
 
     const requestId = response.headers.get("x-request-id");
+    if (expectBinary && response.ok) return new Uint8Array(await response.arrayBuffer());
     const text = await response.text();
     if (!response.ok) {
       let body: ErrorEnvelope | null = null;
@@ -142,7 +145,7 @@ export function createClient(options: ClientOptions = {}) {
     };
     const path = expandPath(operation.path, args.path ?? []);
     const expectText = operation.response === "text" || operation.response === "csv";
-    return send(operation.method, `${path}${serializeQuery(args.query, operation.fixedQuery)}`, args, expectText) as Promise<ResponseOf<K>>;
+    return send(operation.method, `${path}${serializeQuery(args.query, operation.fixedQuery)}`, args, expectText, operation.response === "binary") as Promise<ResponseOf<K>>;
   }
 
   const o = (options?: RequestOptions) => ({ options });
@@ -219,6 +222,11 @@ export function createClient(options: ClientOptions = {}) {
         edit: (key: string, id: string, body: string, opts?: RequestOptions) => call("tickets.comments.edit", { path: [key, id], body: { body }, options: opts }),
         delete: (key: string, id: string, opts?: RequestOptions) => call("tickets.comments.delete", { path: [key, id], options: opts }),
       },
+      attachments: {
+        list: (key: string, opts?: RequestOptions) => call("tickets.attachments.list", { path: [key], options: opts }),
+        /** POST: upload a file (JSON base64 form; 201). png/jpeg/webp/gif, txt/log/md/json/diff/patch; max 5 MB, 10 per ticket. */
+        add: (key: string, body: SchemaMap["AttachmentUpload"], opts?: RequestOptions) => call("tickets.attachments.add", { path: [key], body, options: opts }),
+      },
       activity: (key: string, opts?: RequestOptions) => call("tickets.activity", { path: [key], options: opts }),
       relations: (key: string, opts?: RequestOptions) => call("tickets.relations", { path: [key], options: opts }),
       watchers: (key: string, opts?: RequestOptions) => call("tickets.watchers", { path: [key], options: opts }),
@@ -226,6 +234,13 @@ export function createClient(options: ClientOptions = {}) {
       children: (key: string, opts?: RequestOptions) => call("tickets.children", { path: [key], options: opts }),
       watch: (key: string, opts?: RequestOptions) => call("tickets.watch", { path: [key], options: opts }),
       unwatch: (key: string, opts?: RequestOptions) => call("tickets.unwatch", { path: [key], options: opts }),
+    },
+
+    attachments: {
+      /** GET /api/attachments/{id}: file bytes (Uint8Array). Images inline unless download=1. */
+      get: (id: string, query?: QueryOf<"attachments.get">, opts?: RequestOptions) => call("attachments.get", { path: [id], query, options: opts }),
+      /** DELETE /api/attachments/{id}: delete the file and its stored bytes. */
+      delete: (id: string, opts?: RequestOptions) => call("attachments.delete", { path: [id], options: opts }),
     },
 
     // ---- unified issues (Linear, GitHub and PRJ together)

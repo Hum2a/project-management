@@ -119,9 +119,9 @@ describe("client <-> OpenAPI", () => {
       const status = String(("status" in operation ? operation.status : undefined) ?? 200);
       const response = openapi.responses[status];
       expect(response, `${name}: OpenAPI has no ${status} response`).toBeTruthy();
-      if (operation.response === "text" || operation.response === "csv") {
+      if (operation.response === "text" || operation.response === "csv" || operation.response === "binary") {
         const media = Object.keys(response.content).join(" ");
-        expect(media, `${name}: OpenAPI does not document a ${operation.response} body`).toMatch(operation.response === "csv" ? /csv/ : /text|markdown/);
+        expect(media, `${name}: OpenAPI does not document a ${operation.response} body`).toMatch(operation.response === "csv" ? /csv/ : operation.response === "binary" ? /octet-stream/ : /text|markdown/);
         // A route that also serves JSON (tickets/export) is selected by a fixed query value, so JSON is allowed beside it.
         if (!("fixedQuery" in operation)) expect(media).not.toContain("application/json");
       } else {
@@ -170,7 +170,7 @@ describe("client methods <-> operation table", () => {
   it("calling each method sends exactly the documented method and path", async () => {
     for (const name of Object.keys(OPERATIONS) as OperationName[]) {
       const operation = OPERATIONS[name];
-      const recorder = mockFetch({ text: operation.response === "text" || operation.response === "csv" ? "x" : "{}" });
+      const recorder = mockFetch({ text: operation.response === "text" || operation.response === "csv" || operation.response === "binary" ? "x" : "{}" });
       const probe = createClient({ baseUrl: "https://pm.test", token: "t", agent: "muse", fetch: recorder.fetch }) as unknown as Tree;
       const fn = name.split(".").reduce<any>((node, part) => node[part], probe) as (...args: unknown[]) => Promise<unknown>;
       const pathArgs = [...operation.path.matchAll(/:([A-Za-z_]+)/g)].map((match) => `${match[1]}-value`);

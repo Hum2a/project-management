@@ -46,7 +46,7 @@ if ((result.status ?? 1) !== 0) process.exit(result.status ?? 1);
 // The suite must actually have run against the restricted role, not been skipped.
 const report = JSON.parse(readFileSync(reportFile, "utf8"));
 rmSync(reportFile, { force: true });
-if (report.numPassedTests < 10 || report.numPendingTests > 0) {
+if (report.numPassedTests < 11 || report.numPendingTests > 0) {
   console.error(`Expected the isolation tests to run: ${report.numPassedTests} passed, ${report.numPendingTests} skipped`);
   process.exit(1);
 }

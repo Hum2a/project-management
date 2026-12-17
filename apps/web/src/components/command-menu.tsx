@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { Clock, Download, Palette, RefreshCw, Sun } from "@/components/animate-ui";
+import { createElement, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
@@ -7,7 +8,7 @@ import { api, useApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
 import { normalizeTicketRef } from "@/lib/qol";
 import { COMMAND_RECENT_EVENT, pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
-import { COMMAND_PAGES } from "@/lib/nav-config";
+import { COMMAND_PAGES, routeIcon } from "@/lib/nav-config";
 import { withScope } from "@/lib/scope";
 import { readOverseerNav, setOverseerNav } from "@/lib/theme-preferences";
 import type { SavedView, SearchResponse } from "@/lib/types";
@@ -160,6 +161,7 @@ export function CommandMenu({
           <CommandGroup heading="Recent">
             {recent.map((item) => (
               <CommandItem key={item.id} onSelect={() => go(item.path, item.label, item.group)}>
+                <Clock />
                 <span className="text-muted-foreground">{item.group}</span>
                 <span className="truncate">{item.label}</span>
               </CommandItem>
@@ -169,8 +171,8 @@ export function CommandMenu({
 
         {showDefault ? (
           <CommandGroup heading="Actions">
-            <CommandItem onSelect={() => void onSync().then(() => onOpenChange(false))}>Sync now</CommandItem>
-            <CommandItem onSelect={cycleTheme}>Toggle theme (light / dark / system)</CommandItem>
+            <CommandItem onSelect={() => void onSync().then(() => onOpenChange(false))}><RefreshCw /> Sync now</CommandItem>
+            <CommandItem onSelect={cycleTheme}><Sun /> Toggle theme (light / dark / system)</CommandItem>
             <CommandItem
               onSelect={() => {
                 const next = !readOverseerNav();
@@ -181,9 +183,9 @@ export function CommandMenu({
             >
               Toggle Overseer navigation
             </CommandItem>
-            <CommandItem onSelect={() => { onOpenAppearance(); onOpenChange(false); }}>Appearance settings</CommandItem>
+            <CommandItem onSelect={() => { onOpenAppearance(); onOpenChange(false); }}><Palette /> Appearance settings</CommandItem>
             <CommandItem onSelect={() => { onOpenShortcuts(); onOpenChange(false); }}>Keyboard shortcuts</CommandItem>
-            <CommandItem onSelect={() => void exportCurrentView()}>Export current Issues view (CSV)</CommandItem>
+            <CommandItem onSelect={() => void exportCurrentView()}><Download /> Export current Issues view (CSV)</CommandItem>
             <CommandItem onSelect={() => go(`/issues?from=${daysAgoIso(7)}`, "Last 7 days", "Date range")}>
               Date range: last 7 days
             </CommandItem>
@@ -223,6 +225,7 @@ export function CommandMenu({
           <CommandGroup heading="Views">
             {COMMAND_PAGES.map((page) => (
               <CommandItem key={page.to} onSelect={() => go(page.to, page.label, "View")}>
+                {createElement(routeIcon(page.to), {className: "size-4"})}
                 {page.label}
               </CommandItem>
             ))}

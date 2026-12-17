@@ -1,9 +1,11 @@
+import { Activity, TriangleAlert, Gauge, Zap, ArrowDown, LockKeyhole, RefreshCw } from "@/components/animate-ui";
+import { AnimatedNumber } from "@/components/animated-number";
+import { spotlight } from "@/components/react-bits";
 import { useEffect, useState } from "react";
 import { TrafficChart } from "@/components/series-chart";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { LockKeyhole, RefreshCw } from "lucide-react";
 import "./traffic.css";
 
 const facets = {
@@ -308,13 +310,15 @@ function Dashboard({ token, lock }: { token: string; lock: () => void }) {
             {(["calls", "errors", "p95", "p99"] as const).map((key, i) => {
               const value = total?.[key] ?? 0,
                 prev = prior?.[key] ?? 0;
+              const Icon = [Activity, TriangleAlert, Gauge, Zap][i] ?? Activity;
               return (
-                <section key={key}>
-                  <div className="text-muted-foreground">
+                <section key={key} data-motion-target="" onPointerMove={spotlight} className="bits-spotlight bits-kpi" data-tone={i===1?"danger":"info"}>
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <Icon className="size-4 text-primary" />
                     {["Requests", "Errors · 4xx + 5xx", "P95 latency", "P99 latency"][i]}
                   </div>
                   <div className="my-1 text-2xl font-semibold">
-                    {!total && i > 1 ? "—" : value.toLocaleString() + (i > 1 ? " ms" : "")}
+                    {!total && i > 1 ? "—" : <><AnimatedNumber value={value} />{i > 1 ? " ms" : ""}</>}
                   </div>
                   <div className="text-xs text-muted-foreground">
                     {key === "errors" ? pct(value, total?.calls ?? 0) + " · " : ""}
@@ -467,7 +471,7 @@ function Dashboard({ token, lock }: { token: string; lock: () => void }) {
                 <div className="flex items-center justify-between">
                   <h2>Request log</h2>
                   <Button variant="outline" size="sm" onClick={() => download(data)}>
-                    Export page + stats
+                    <ArrowDown /> Export page + stats
                   </Button>
                 </div>
                 <div className="my-3 max-h-[32rem] overflow-auto">

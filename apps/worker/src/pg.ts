@@ -34,26 +34,52 @@ function compile(strings: TemplateStringsArray, values: unknown[]): { text: stri
 const clients = new Map<string, ReturnType<typeof createLocalSql>>();
 const pools = new Map<string, pg.Pool>();
 
-function poolFor(databaseUrl: string): pg.Pool {
-  let pool = pools.get(databaseUrl);
+// Scoped and system clients never share connections: a scoped connection
+// carries its account in a session setting between queries.
+function poolFor(key: string, databaseUrl: string): pg.Pool {
+  let pool = pools.get(key);
   if (!pool) {
     pool = new pg.Pool({ connectionString: databaseUrl, max: 4 });
-    pools.set(databaseUrl, pool);
+    pools.set(key, pool);
   }
   return pool;
 }
 
+// The account each scoped connection is currently set to.
+const connectionAccount = new WeakMap<pg.PoolClient, string>();
+
 /**
- * Tagged-template client for a normal Postgres URL. Neon hosts stay on the
- * serverless driver. Like the Neon client in db.ts, every query runs in a
- * transaction that sets app.account first, unless this is the system
+ * One scoped statement on a pooled connection. The connection keeps
+ * app.account as a session setting, so it is written only when this
+ * connection last served a different account (one round trip, not four).
+ * Every scoped statement goes through here or inTransaction, so the setting
+ * always matches the account of the query that runs next.
+ */
+async function scopedQuery(pool: pg.Pool, account: string, text: string, params: unknown[]) {
+  const client = await pool.connect();
+  try {
+    if (connectionAccount.get(client) !== account) {
+      connectionAccount.delete(client);
+      await client.query("SELECT set_config('app.account', $1, false)", [account]);
+      connectionAccount.set(client, account);
+    }
+    return await client.query(text, params);
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Tagged-template client for a normal Postgres URL (local development and
+ * CI). Neon hosts stay on the serverless driver. Every scoped query runs with
+ * app.account set to the caller's account, unless this is the system
  * (account-free) client used only for auth and account tables.
  */
 export function localSql(databaseUrl: string, options: { system?: boolean } = {}) {
   const key = (options.system ? "system:" : "scoped:") + databaseUrl;
   const existing = clients.get(key);
   if (existing) return existing;
-  const created = createLocalSql(poolFor(databaseUrl), Boolean(options.system));
+  const created = createLocalSql(poolFor(key, databaseUrl), Boolean(options.system));
   clients.set(key, created);
   return created;
 }
@@ -62,6 +88,7 @@ async function inTransaction<T>(pool: pg.Pool, account: string | null, work: (cl
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    // Local to this transaction; the connection's session setting returns after it.
     if (account !== null) await client.query("SELECT set_config('app.account', $1, true)", [account]);
     const result = await work(client);
     await client.query("COMMIT");
@@ -82,7 +109,7 @@ function createLocalSql(pool: pg.Pool, system: boolean) {
     const start = () => {
       pending ??= (account === null
         ? pool.query(text, params)
-        : inTransaction(pool, account, (client) => client.query(text, params))
+        : scopedQuery(pool, account, text, params)
       ).then((result) => result.rows as Record<string, unknown>[]);
       return pending;
     };

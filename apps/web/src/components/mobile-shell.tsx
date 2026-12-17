@@ -1,4 +1,5 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
+import { Ellipsis } from "@/components/animate-ui";
+import { createElement, createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useSearchParams } from "react-router";
 import { APP_VERSION } from "@pm/core";
 import { CommandMenu } from "@/components/command-menu";
@@ -15,7 +16,7 @@ const QuickAddTicket = lazy(() =>
 import { useRefresh } from "@/lib/refresh";
 import { api, useApi } from "@/lib/api";
 import { COMMAND_RECENT_EVENT, pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
-import { MOBILE_MORE_GROUPS, MOBILE_TAB_PATHS, MOBILE_TABS, resolveRouteRecent } from "@/lib/nav-config";
+import { routeIcon, MOBILE_MORE_GROUPS, MOBILE_TAB_PATHS, MOBILE_TABS, resolveRouteRecent } from "@/lib/nav-config";
 import { withScope } from "@/lib/scope";
 import type { SavedView } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -172,6 +173,7 @@ export function MobileShell() {
               )}
               onClick={() => setMoreOpen((open) => !open)}
             >
+              <Ellipsis className="size-5" />
               More
             </button>
           </nav>
@@ -211,7 +213,7 @@ export function MobileShell() {
                         to={item.to}
                         className={({ isActive }) =>
                           cn(
-                            "flex min-h-11 items-center rounded-lg border px-3 text-sm transition-colors",
+                            "flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm transition-colors",
                             isActive
                               ? "border-primary/40 bg-accent font-medium text-foreground"
                               : "border-border/60 bg-card text-muted-foreground hover:text-foreground",
@@ -219,6 +221,7 @@ export function MobileShell() {
                         }
                         onClick={() => setMoreOpen(false)}
                       >
+                        {createElement(routeIcon(item.to), {className: "size-4 shrink-0"})}
                         {item.label}
                         <NavBadge count={unreadCounts[item.to]} />
                       </NavLink>

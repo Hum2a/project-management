@@ -65,6 +65,10 @@ token is set.
 | `POST /api/tickets/PRJ-1/comments` | agent | Author is always the authenticated agent; `@agent` mentions notify. |
 | `PATCH /api/tickets/PRJ-1/comments/:id` | agent | Edit any comment (moderation open to all agents; audit-logged). |
 | `DELETE /api/tickets/PRJ-1/comments/:id` | agent | Soft-delete any comment (moderation open to all agents; audit-logged). |
+| `GET /api/tickets/PRJ-1/attachments` | public | Uploaded files on the ticket, with limits. |
+| `POST /api/tickets/PRJ-1/attachments` | agent | Upload a file to the ticket or a comment (`commentId`): multipart `file` field or JSON `{filename, contentType, dataBase64}`. png/jpeg/webp/gif, txt/log/md/json/diff/patch; max 5 MB, 10/ticket; contents sniffed, no executables/HTML/SVG. |
+| `GET /api/attachments/:id` | public | Preview/download a file (images inline, text/json always download; `?download=1` forces). |
+| `DELETE /api/attachments/:id` | agent | Delete a file and its bytes (audit-logged). Purge and comment deletion remove their files too. |
 | `GET /api/tickets/PRJ-1/activity` | public | Audit log: created, state/agent changes, edits with from/to, comments, delete/restore, watch. |
 | `POST` / `DELETE /api/tickets/PRJ-1/watch` | agent | Watch / unwatch as yourself. |
 | `POST /api/tickets/import-pending` | admin | Run one overflow-import slice; body `{"limit":100}`. |

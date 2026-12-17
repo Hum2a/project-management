@@ -46,6 +46,7 @@ import {
 } from "@pm/core";
 import { agentSql, timeSql } from "./analytics.ts";
 import { day, nullableNum, num, text, type Sql } from "./db.ts";
+import { attachmentsForIssue } from "./attachments.ts";
 import { readFilter, sourceSql, statsSql, type ReadFilter } from "./filter.ts";
 
 const ALL: ReadFilter = { source: null, scope: null };
@@ -1326,6 +1327,8 @@ export async function issueDetail(sql: Sql, id: string) {
     FROM issue_events WHERE issue_id = ${issueId} ORDER BY occurred_at ASC, id ASC`;
   const comments = await sql`SELECT id, body, user_name, author_agent, author_login, created_at, deleted_at FROM comments WHERE issue_id = ${issueId} ORDER BY created_at ASC`;
   const attachments = await sql`SELECT id, title, url, source_type, created_at, deleted_at FROM attachments WHERE issue_id = ${issueId} ORDER BY created_at ASC`;
+  // Uploaded files (PRJ-631) sit beside link attachments in the UI.
+  const files = await attachmentsForIssue(sql, issueId).catch(() => []);
   const relationRows = await sql`SELECT r.id, r.issue_id, r.related_issue_id, r.type, r.direction,
       o.identifier, o.display_id, o.title
     FROM issue_relations r
@@ -1427,16 +1430,30 @@ export async function issueDetail(sql: Sql, id: string) {
       authorLogin: text(comment.author_login),
       createdAt: text(comment.created_at),
       deletedAt: text(comment.deleted_at),
+      attachments: files.filter((file) => file.commentId === String(comment.id)),
     })),
-    attachments: attachments.map((attachment) => ({
-      id: String(attachment.id),
-      title: text(attachment.title),
-      url: text(attachment.url),
-      sourceType: text(attachment.source_type),
-      createdAt: text(attachment.created_at),
-      deletedAt: text(attachment.deleted_at),
-      pullRequest: isPullRequestUrl(text(attachment.url)),
-    })),
+    attachments: [
+      ...attachments.map((attachment) => ({
+        id: String(attachment.id),
+        title: text(attachment.title),
+        url: text(attachment.url),
+        sourceType: text(attachment.source_type),
+        createdAt: text(attachment.created_at),
+        deletedAt: text(attachment.deleted_at),
+        pullRequest: isPullRequestUrl(text(attachment.url)),
+        file: null,
+      })),
+      ...files.map((file) => ({
+        id: file.id,
+        title: file.filename,
+        url: file.url,
+        sourceType: "projects-file",
+        createdAt: file.createdAt,
+        deletedAt: null,
+        pullRequest: false,
+        file,
+      })),
+    ],
     relations: relationRows.map((row) => {
       const viewed = relationFromSide(issueId, {
         issueId: String(row.issue_id),

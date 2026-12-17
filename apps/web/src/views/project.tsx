@@ -1,6 +1,7 @@
+import { Calendar, ExternalLink, Flag, Gauge, Kanban } from "@/components/animate-ui";
 import { useMemo } from "react";
 import { Link, useParams } from "react-router";
-import { Calendar, ExternalLink, Flag, Gauge, Kanban, ShieldAlert } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
 import { NarrativeCard } from "@/components/narrative-card";
 import { ProjectBurndown } from "@/components/project-burndown";
 import { ProjectForecast } from "@/components/project-forecast";

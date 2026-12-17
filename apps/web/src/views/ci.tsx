@@ -1,5 +1,6 @@
+import { CircleCheckBig as CheckCircle2, TrendingUp } from "@/components/animate-ui";
 import { useSearchParams } from "react-router";
-import { CheckCircle2, GitBranch, ShieldAlert, TrendingUp } from "lucide-react";
+import { GitBranch, ShieldAlert } from "lucide-react";
 import { Page } from "@/components/page";
 import { TrendChart } from "@/components/series-chart";
 import { KpiCard, StatusDot, ToolbarCard } from "@/components/ui-kit";

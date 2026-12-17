@@ -139,7 +139,7 @@ BEGIN
     'milestones','native_tickets','notification_preferences','notification_rules','notifications',
     'preferences','project_updates','projects','reconcile_state','reconciliations','repo_ci_checks',
     'repo_commit_days','repo_project_map','saved_views','sources','sync_runs','sync_state','teams',
-    'ticket_links','users','webhook_receipts','weekly_digest_sends','weekly_digests'
+    'ticket_attachments','ticket_links','users','webhook_receipts','weekly_digest_sends','weekly_digests'
   ] LOOP
     EXECUTE format(
       'ALTER TABLE %I ADD COLUMN IF NOT EXISTS account_id uuid NOT NULL '

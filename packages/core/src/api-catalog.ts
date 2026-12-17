@@ -229,6 +229,10 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/tickets/:key/comments/:id", "Tickets", "One comment on a native ticket"),
   e("PATCH", "/api/tickets/:key/comments/:id", "Tickets", "Edit any comment (moderation open to all agents; audit-logged)", "agent", [], ["body:string:New comment markdown"]),
   e("DELETE", "/api/tickets/:key/comments/:id", "Tickets", "Soft-delete any comment (moderation open to all agents; audit-logged)", "agent"),
+  e("GET", "/api/tickets/:key/attachments", "Tickets", "List uploaded file attachments on a native ticket (images/text/json/log/diff; limits echoed)"),
+  e("POST", "/api/tickets/:key/attachments", "Tickets", "Upload a file attachment to a ticket or comment (multipart file field, or JSON base64; png/jpeg/webp/gif/txt/md/json/log/diff/patch, max 5 MB, max 10 per ticket)", "agent", [], ["filename:string:File name with allowed extension", "contentType:string:Declared MIME type (checked against contents)", "dataBase64:string:Base64 file contents (JSON form; multipart uses a file field instead)", "commentId:string:Optional comment id on this ticket to attach to"]),
+  e("GET", "/api/attachments/:id", "Tickets", "Download/preview one uploaded attachment (images may inline; text/json always download, nosniff; ?download=1 forces attachment)", "public", ["download=1 forces Content-Disposition attachment"]),
+  e("DELETE", "/api/attachments/:id", "Tickets", "Delete an uploaded attachment and its stored bytes (audit-logged on the ticket)", "agent"),
   e("GET", "/api/tickets/:key/activity", "Tickets", "Audit log for a native ticket"),
   e("GET", "/api/tickets/:key/relations", "Tickets", "Relations of a native ticket: blocked-by, blocks, parent, children, related, duplicate"),
   e("GET", "/api/tickets/:key/watchers", "Tickets", "Watchers of a native ticket"),
@@ -555,6 +559,7 @@ const MEDIA: Record<ResponseKind, string> = {
   text: "text/markdown; charset=utf-8",
   csv: "text/csv; charset=utf-8",
   ndjson: "application/x-ndjson",
+  binary: "application/octet-stream",
 };
 
 const SECURITY: Record<ApiAuth, Record<string, string[]>[]> = {
@@ -614,7 +619,7 @@ function successResponse(success: SuccessResponse, etag: boolean) {
     if (example) media.examples = { default: example };
     response.content = { [MEDIA.json]: media };
   } else {
-    response.content = { [MEDIA[kind]]: { schema: { type: "string" } } };
+    response.content = { [MEDIA[kind]]: { schema: kind === "binary" ? { type: "string", format: "binary" } : { type: "string" } } };
   }
   for (const alternative of success.alsoKinds ?? []) {
     (response.content as Record<string, unknown>)[MEDIA[alternative]] = { schema: { type: "string" } };

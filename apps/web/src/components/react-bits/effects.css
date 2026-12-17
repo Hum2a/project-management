@@ -1,0 +1,160 @@
+/* React Bits adaptations. Use the existing shadcn tokens in every theme. */
+.bits-route-icon, .bits-kpi-icon, .bits-pixel {
+  color: var(--tint, var(--primary));
+  background: color-mix(in oklch, currentColor 11%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, currentColor 17%, transparent);
+}
+.bits-route-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: .68rem;
+}
+.bits-gradient { overflow-wrap: anywhere; }
+.bits-project {
+  --tint: oklch(53% .14 var(--tile-hue));
+  background-image: radial-gradient(ellipse at 0 0, color-mix(in oklch, var(--tint) 9%, transparent), transparent 58%);
+}
+.dark .bits-project { --tint: oklch(78% .13 var(--tile-hue)); }
+.bits-kpi { --tint: var(--primary); }
+.bits-kpi[data-tone=info] { --tint: var(--status-info); }
+.bits-kpi[data-tone=success] { --tint: var(--status-success); }
+.bits-kpi[data-tone=warning] { --tint: var(--status-warning); }
+.bits-kpi[data-tone=danger] { --tint: var(--status-danger); }
+.bits-kpi {
+  background-image: radial-gradient(ellipse at 100% 0%,color-mix(in oklch,var(--tint) 10%,transparent),transparent 70%);
+}
+.bits-spotlight, .bits-glare, .bits-logo { position: relative; isolation: isolate; overflow: hidden; }
+.bits-spotlight::before, .bits-glare::before, .bits-logo::after {
+  pointer-events: none;
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+}
+.bits-spotlight::before {
+  background: radial-gradient(260px circle at var(--spot-x,50%) var(--spot-y,50%),
+    color-mix(in oklch,var(--tint) 14%,transparent),transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch,var(--tint) 45%,transparent);
+  z-index: -1;
+}
+.bits-glare::before, .bits-logo::after {
+  background: linear-gradient(110deg,transparent 30%,color-mix(in oklch,white 22%,transparent) 50%,transparent 70%);
+  transform: translateX(-110%);
+}
+.bits-logo {
+  background-image: linear-gradient(140deg, var(--primary), color-mix(in oklch, var(--primary) 58%,var(--chart-4)));
+  box-shadow: 0 3px 14px color-mix(in oklch,var(--primary) 24%,transparent);
+}
+.bits-empty {
+  background: radial-gradient(ellipse at 50% 0%, color-mix(in oklch,var(--primary) 8%,transparent),transparent 75%);
+}
+[data-slot=progress-indicator] {
+  background-image: linear-gradient(90deg,var(--primary),var(--tint,var(--chart-2)));
+  transition: transform .65s cubic-bezier(.2,.7,.3,1);
+}
+a[data-sidebar=menu-button][aria-current=page], [role=tablist][aria-label=Primary] [aria-current=page] {
+  background: linear-gradient(105deg,color-mix(in oklch,var(--primary) 17%,transparent),color-mix(in oklch,var(--primary) 4%,transparent));
+  color: var(--foreground);
+}
+:is([aria-current=page], [data-slot=command-item][data-selected=true]) [data-motion-icon] { color: var(--primary); }
+[role=tablist][aria-label=Primary] [aria-current=page] { box-shadow: inset 0 2px 0 var(--primary); }
+.bits-waves {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(68%, 880px);
+  height: 100%;
+  opacity: .22;
+  mask-image: linear-gradient(100deg,transparent 4%,black 85%);
+}
+html:not(.dark) .bits-waves { filter: brightness(.28) sepia(1) hue-rotate(200deg); opacity: .14; }
+.bits-squares {
+  position: absolute;
+  inset: -24px;
+  background-image: linear-gradient(to right,currentColor 1px,transparent 1px),
+                    linear-gradient(to bottom,currentColor 1px,transparent 1px);
+  background-size: 24px 24px;
+  mask-image: linear-gradient(105deg,transparent,black 75%);
+  opacity: .055;
+}
+.page-header-effect {
+  background: radial-gradient(ellipse at 77% -16%,color-mix(in oklch,var(--primary) 22%,transparent),transparent 68%);
+}
+[data-layout=mobile] .page-header-effect { height: 100%; opacity: .7; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-page-effects=on] {
+    .bits-squares { animation: bits-drift 16s linear infinite; }
+    .bits-spotlight::before { transition: opacity .28s; }
+    .bits-spotlight:is(:hover,:focus-within)::before,
+    a:focus-visible .bits-spotlight::before { opacity: 1; }
+    .bits-project, a .bits-kpi { transition: translate .22s, box-shadow .22s; }
+    @media (hover: hover) {
+      .bits-project:hover, a:hover .bits-kpi { translate: 0 -2px; }
+      .bits-project:hover .bits-pixel rect { animation: bits-pixel .46s ease-out; transform-box: fill-box; transform-origin: center; }
+      .bits-glare:hover::before, button:hover .bits-logo::after { animation: bits-glare .72s ease-out; }
+      [data-sidebar=menu-button] [data-motion-icon] { transition: color .2s; }
+      [data-sidebar=menu-button]:hover [data-motion-icon] { color: var(--primary); }
+    }
+    .bits-star-border {
+      border: 1px solid transparent;
+      background: linear-gradient(120deg,var(--primary),color-mix(in oklch,var(--primary) 82%,var(--chart-4))) padding-box,
+                  linear-gradient(115deg,var(--primary) 40%,white 50%,var(--primary) 60%) border-box;
+      background-size: 100%,300% 100%;
+      animation: bits-border 5s ease-in-out infinite;
+      box-shadow: 0 3px 14px color-mix(in oklch,var(--primary) 23%,transparent);
+    }
+    .bits-star-border:hover { filter: brightness(1.09); }
+    .bits-gradient, .bits-shine {
+      background: linear-gradient(110deg,var(--foreground) 18%,color-mix(in oklch,var(--primary) 70%,var(--foreground)) 46%,var(--foreground) 76%);
+      background-size: 220% auto;
+      background-clip: text;
+      color: transparent;
+      animation: bits-text 7s ease-in-out infinite alternate;
+    }
+    .bits-shine {
+      background-image: linear-gradient(120deg,var(--foreground) 35%, var(--primary) 50%, var(--foreground) 65%);
+      animation: bits-shine 6s ease-in-out infinite;
+    }
+    [data-slot=page-header], [data-slot=page-body] > :nth-child(-n+5), [data-slot=tabs-content][data-state=active],
+    [data-testid=mobile-more] { animation: bits-enter .32s cubic-bezier(.22,.8,.3,1) backwards; }
+    [data-slot=page-body] > :nth-child(2) { animation-delay: 40ms; }
+    [data-slot=page-body] > :nth-child(3) { animation-delay: 65ms; }
+    [data-slot=page-body] > :nth-child(4) { animation-delay: 85ms; }
+    [data-slot=page-body] > :nth-child(5) { animation-delay: 105ms; }
+    [data-slot=progress-indicator] { animation: bits-progress .75s cubic-bezier(.2,.7,.3,1); }
+    [data-slot=skeleton] {
+      background-image: linear-gradient(110deg, transparent 30%, color-mix(in oklch,var(--primary) 8%,transparent),transparent 70%);
+      background-size: 250% auto;
+      animation: bits-text 1.6s linear infinite;
+    }
+  }
+}
+@media (forced-colors: active), print {
+  .bits-gradient, .bits-shine { color: inherit !important; background: none !important; }
+  .page-header-effect { display:none; }
+}
+@keyframes bits-enter { from { opacity: .25; translate: 0 5px; } }
+@keyframes bits-progress { from { scale: 0 1; transform-origin: left; } to { scale: 1; transform-origin: left; } }
+@keyframes bits-text { from { background-position: 100% 50%; } to { background-position: 0 50%; } }
+@keyframes bits-shine { 0%,60% { background-position: 150% center; } 100% { background-position: -50% center; } }
+@keyframes bits-border { 0%,55% { background-position: center, 100% 50%; } 100% { background-position: center, 0 50%; } }
+@keyframes bits-drift { to { transform: translate(24px,24px); } }
+@keyframes bits-pixel { 50% { transform: scale(.35); opacity: .35; } }
+@keyframes bits-glare { 10%,90% { opacity: 1; } to { transform: translateX(110%); } }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-page-effects=on] .bits-heatmap button { transition: scale .14s, box-shadow .14s; }
+  html[data-page-effects=on] .bits-heatmap button:is(:hover,:focus-visible) {
+    position: relative;
+    scale: 1.25;
+    box-shadow: 0 0 0 1px var(--primary);
+    z-index: 1;
+  }
+  html[data-page-effects=on] [role=tablist][aria-label=Primary] svg { transition: scale .22s, translate .22s; }
+  html[data-page-effects=on] [role=tablist][aria-label=Primary] [role=tab]:is(:hover,:active,:focus-visible) svg {
+    scale: 1.16;
+    translate: 0 -2px;
+  }
+}

@@ -1,5 +1,5 @@
+import { Copy as ClipboardCopy, ExternalLink, Clock } from "@/components/animate-ui";
 import { Link, useSearchParams } from "react-router";
-import { ClipboardCopy, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { FilterChip } from "@/components/filter-chip";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import {
   reviewChecklist,
   type ReviewBucket,
 } from "@/lib/pull-review";
-import { Clock, GitMerge, GitPullRequest, GitPullRequestDraft } from "lucide-react";
+import { GitMerge, GitPullRequest, GitPullRequestDraft } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { issueHref } from "@/components/source-badge";
 import { Page } from "@/components/page";

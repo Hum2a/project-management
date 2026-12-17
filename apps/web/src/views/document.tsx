@@ -1,5 +1,5 @@
+import { ExternalLink, FolderOpen as FolderKanban } from "@/components/animate-ui";
 import { Link, useParams } from "react-router";
-import { ExternalLink, FolderKanban } from "lucide-react";
 import { Markdown } from "@/components/markdown";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";

@@ -25,7 +25,7 @@ const DATA_TABLES = [
   "milestones", "native_tickets", "notification_preferences", "notification_rules", "notifications",
   "preferences", "project_updates", "projects", "reconcile_state", "reconciliations", "repo_ci_checks",
   "repo_commit_days", "repo_project_map", "saved_views", "sources", "sync_runs", "sync_state", "teams",
-  "ticket_links", "users", "webhook_receipts", "weekly_digest_sends", "weekly_digests",
+  "ticket_attachments", "ticket_links", "users", "webhook_receipts", "weekly_digest_sends", "weekly_digests",
 ];
 
 const mail: { to: string; url: string }[] = [];
@@ -235,6 +235,26 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     // Members cannot invite or issue tokens.
     expect((await collaborator.json("/api/account/invitations", { method: "POST", body: { email: STRANGER } })).status).toBe(403);
     expect((await collaborator.json("/api/account/tokens", { method: "POST", body: { agent: "claude" } })).status).toBe(403);
+  });
+
+  it("leaves no table without account isolation except sign-in and system tables", async () => {
+    // A new data table must be added to migrations/1000_accounts.sql (or a later
+    // migration) with account_id and the account_isolation policy.
+    const system = new Set([
+      "schema_migrations", "accounts", "account_members", "account_invitations", "account_suspensions",
+      "auth_user", "auth_session", "auth_identity", "auth_verification", "auth_rate",
+    ]);
+    const { rows } = await admin.query(`SELECT c.relname AS name, c.relrowsecurity AS rls,
+        EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname
+                AND p.policyname = 'account_isolation') AS policy,
+        EXISTS (SELECT 1 FROM information_schema.columns k WHERE k.table_schema = 'public'
+                AND k.table_name = c.relname AND k.column_name = 'account_id') AS scoped
+      FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'`);
+    const unprotected = rows
+      .filter((row) => !system.has(row.name) && !(row.rls && row.policy && row.scoped))
+      .map((row) => row.name);
+    expect(unprotected).toEqual([]);
+    expect(rows.length - system.size).toBeGreaterThanOrEqual(DATA_TABLES.length);
   });
 
   it("isolates every data table at the database, not just in the API", async () => {

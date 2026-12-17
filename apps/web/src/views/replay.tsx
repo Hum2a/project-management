@@ -1,5 +1,5 @@
+import { Pause, Play, RotateCcw, SkipBack, SkipForward } from "@/components/animate-ui";
 import { useEffect, useMemo, useState } from "react";
-import { Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";

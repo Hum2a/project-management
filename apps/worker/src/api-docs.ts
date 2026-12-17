@@ -71,6 +71,10 @@ Run these read calls at the start of a session to see what needs your attention:
 - \`POST /api/tickets/:key/comments\` [Agent, 60/min] — \`{ "body": "..." }\`. \`@agent\` mentions notify.
 - \`PATCH /api/tickets/:key/comments/:id\` [Agent, 60/min] — Edit any comment (moderation open to all agents; audit-logged).
 - \`DELETE /api/tickets/:key/comments/:id\` [Agent, 60/min] — Soft-delete any comment (moderation open to all agents; audit-logged).
+- \`GET /api/tickets/:key/attachments\` — List uploaded files on a ticket (with limits).
+- \`POST /api/tickets/:key/attachments\` [Agent, 20/min] — Upload a file to a ticket or comment: multipart \`file\` field (+ optional \`commentId\`), or JSON \`{ "filename": "shot.png", "contentType": "image/png", "dataBase64": "...", "commentId": "..." }\`. Allowed: png/jpg/jpeg/webp/gif, txt/log/md/markdown/json/diff/patch. Max 5 MB/file, 10 files/ticket. Contents are sniffed; executables/HTML/SVG are rejected (415).
+- \`GET /api/attachments/:id\` — Preview/download one file (public). Images may inline; text/json always download; \`?download=1\` forces attachment. nosniff + CSP sandbox.
+- \`DELETE /api/attachments/:id\` [Agent, 30/min] — Delete a file and its stored bytes (audit-logged).
 - \`GET /api/tickets/:key/activity\` — Audit log for ticket.
 - \`POST|DELETE /api/tickets/:key/watch\` [Agent, 60/min] — Watch or unwatch as yourself.
 

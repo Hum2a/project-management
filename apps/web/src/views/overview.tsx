@@ -1,19 +1,7 @@
+import { Activity, TriangleAlert as AlertTriangle, CircleCheckBig as CheckCircle2, Clock, Flame, Mail as Inbox, Layers, SlidersHorizontal, Sparkles } from "@/components/animate-ui";
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import {
-  Activity,
-  AlertTriangle,
-  ArrowUpRight,
-  Ban,
-  CheckCircle2,
-  Clock,
-  Flame,
-  GitPullRequest,
-  Inbox,
-  Layers,
-  SlidersHorizontal,
-  Sparkles,
-} from "lucide-react";
+import { ArrowUpRight, Ban, GitPullRequest } from "lucide-react";
 import { HistoricalOverview } from "@/components/historical";
 import { TimeTravelBar } from "@/components/time-travel-bar";
 import { CaptureCard } from "@/components/export-png";

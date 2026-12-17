@@ -209,9 +209,60 @@ export type TicketComment = {
   authorLogin: string | null;
   /** Agent keys @mentioned in the body */
   mentions: string[];
+  /** Files on this comment (detail view only) */
+  attachments?: TicketAttachment[];
   createdAt: string | null;
   updatedAt: string | null;
   edited: boolean;
+};
+
+export type TicketAttachment = {
+  /** projects:attachment:<uuid> */
+  id: string;
+  ticketKey: string;
+  commentId: string | null;
+  filename: string;
+  /** Allow-listed type actually stored/served */
+  contentType: string;
+  sizeBytes: number;
+  sha256: string | null;
+  /** GET this for preview/download */
+  url: string;
+  /** url with ?download=1 */
+  downloadUrl: string;
+  /** Copy-paste markdown snippet */
+  markdown: string;
+  uploaderAgent: string | null;
+  uploaderLogin: string | null;
+  createdAt: string | null;
+};
+
+export type TicketAttachments = {
+  key: string;
+  attachments: TicketAttachment[];
+  limits: {
+    maxBytes: number;
+    maxPerTicket: number;
+    payloadBytes: number;
+    filenameMax: number;
+  };
+};
+
+export type AttachmentDeleted = {
+  id: string;
+  ticketKey: string;
+  deleted: boolean;
+};
+
+export type AttachmentUpload = {
+  /** Allowed: png jpg jpeg webp gif txt log md markdown json diff patch */
+  filename: string;
+  /** Declared MIME; must match the file contents */
+  contentType?: string;
+  /** Base64 contents, max 5 MB decoded. Or send multipart/form-data with a file field instead. */
+  dataBase64: string;
+  /** Attach to this comment on the ticket */
+  commentId?: string | null;
 };
 
 export type Ticket = {
@@ -267,6 +318,7 @@ export type Ticket = {
 /** A ticket plus its comments: the body of GET /api/tickets/{key} and of every ticket write (create, patch, claim, release, status, restore). `boardPosted` is only set on create. */
 export type TicketDetail = Ticket & {
   comments: TicketComment[];
+  attachments?: TicketAttachment[];
   boardPosted?: boolean;
 };
 
@@ -541,6 +593,7 @@ export type IssueComment = {
   authorLogin: string | null;
   createdAt: string | null;
   deletedAt: string | null;
+  attachments?: TicketAttachment[];
 };
 
 export type IssueAttachment = {
@@ -551,6 +604,7 @@ export type IssueAttachment = {
   createdAt: string | null;
   deletedAt: string | null;
   pullRequest: boolean;
+  file?: TicketAttachment | null;
 };
 
 export type IssueRelation = {
@@ -1995,6 +2049,10 @@ export interface SchemaMap {
   TicketRef: TicketRef;
   TicketLink: TicketLink;
   TicketComment: TicketComment;
+  TicketAttachment: TicketAttachment;
+  TicketAttachments: TicketAttachments;
+  AttachmentDeleted: AttachmentDeleted;
+  AttachmentUpload: AttachmentUpload;
   Ticket: Ticket;
   TicketDetail: TicketDetail;
   TicketList: TicketList;

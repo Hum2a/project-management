@@ -1,3 +1,4 @@
+import { CircleAlert, Sparkles } from "@/components/animate-ui";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,8 +28,9 @@ export function PageSkeleton() {
 
 export function ErrorState({ message }: { message: string }) {
   return (
-    <Empty className="min-h-48 border">
+    <Empty data-motion-target="" className="bits-empty min-h-48 border">
       <EmptyHeader>
+        <CircleAlert className="size-7 text-destructive" />
         <EmptyTitle>Could not load this view</EmptyTitle>
         <EmptyDescription>{message}</EmptyDescription>
       </EmptyHeader>
@@ -48,8 +50,9 @@ export function EmptyState({
   help?: string;
 }) {
   return (
-    <Empty className="min-h-48 border">
+    <Empty data-motion-target="" className="bits-empty min-h-48 border">
       <EmptyHeader>
+        <Sparkles className="size-7 text-primary" />
         <EmptyTitle>{title}</EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>

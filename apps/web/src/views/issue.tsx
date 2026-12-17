@@ -1,10 +1,12 @@
+import { Download, ExternalLink, Link2 } from "@/components/animate-ui";
 import { useState } from "react";
 import { describeEvent } from "@pm/core";
-import { Download, ExternalLink, Link2, Paperclip } from "lucide-react";
+import { Paperclip } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { Link, useLocation } from "react-router";
 import { Markdown } from "@/components/markdown";
 import { NativeCommentActions, NativeTicketActions } from "@/components/native-ticket-actions";
+import { AttachButton, AttachmentCards } from "@/components/ticket-attachments";
 import { QuickComment, TicketQuickActions } from "@/components/ticket-quick-actions";
 import { useWriteAuth } from "@/components/write-auth-context";
 import { Page } from "@/components/page";
@@ -128,6 +130,11 @@ export function IssuePage() {
                     <span className="tabular-nums">{formatWhenTime(comment.createdAt)}</span>
                   </div>
                   {comment.body ? <Markdown value={comment.body} /> : null}
+                  {(comment.attachments ?? []).length > 0 ? (
+                    <div className="mt-2">
+                      <AttachmentCards files={comment.attachments ?? []} compact />
+                    </div>
+                  ) : null}
                   {/* PRJ-204: comment moderation is open to any agent. */}
                   {data.native && !comment.deletedAt && comment.authorAgent && signedIn ? (
                     <NativeCommentActions ticketKey={data.native.key} commentId={comment.id} body={comment.body ?? ""} />
@@ -284,17 +291,30 @@ export function IssuePage() {
             </CardHeader>
             <CardContent className="flex flex-col gap-2 text-xs">
               {data.attachments.length === 0 ? <p className="text-muted-foreground">No attachments.</p> : null}
-              {data.attachments.map((attachment) => (
-                <a
-                  key={attachment.id}
-                  href={attachment.url ?? undefined}
-                  className="truncate rounded-md border bg-muted/20 px-2.5 py-1.5 hover:bg-muted/50 hover:underline"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {attachment.pullRequest ? "PR · " : ""}{attachment.title ?? attachment.url}
-                </a>
-              ))}
+              <AttachmentCards
+                files={data.attachments.flatMap((attachment) => (attachment.file ? [attachment.file] : []))}
+              />
+              {data.attachments
+                .filter((attachment) => !attachment.file)
+                .map((attachment) => (
+                  <a
+                    key={attachment.id}
+                    href={attachment.url ?? undefined}
+                    className="truncate rounded-md border bg-muted/20 px-2.5 py-1.5 hover:bg-muted/50 hover:underline"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {attachment.pullRequest ? "PR · " : ""}{attachment.title ?? attachment.url}
+                  </a>
+                ))}
+              {data.native ? (
+                <div className="flex flex-col gap-1.5 border-t pt-2">
+                  <AttachButton ticketKey={data.native.key} />
+                  <p className="text-[11px] text-muted-foreground">
+                    Images, text, markdown, JSON, logs and diffs. Max 5 MB, 10 per ticket.
+                  </p>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
 

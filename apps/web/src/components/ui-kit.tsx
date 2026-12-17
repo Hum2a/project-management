@@ -1,3 +1,4 @@
+import { spotlight } from "@/components/react-bits";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { AnimatedNumber } from "@/components/animated-number";
@@ -84,9 +85,12 @@ export function KpiCard({
 
   const card = (
     <Card
+      data-motion-target=""
+      data-tone={tone}
+      onPointerMove={spotlight}
       size={compact ? "sm" : "default"}
       className={cn(
-        "h-full transition-colors",
+        "bits-kpi bits-spotlight h-full transition-colors",
         href ? "hover:bg-accent/35 hover:ring-ring/40" : "",
         tone !== "neutral" && compact ? TONE_BORDER[tone] : "",
         className,
@@ -98,7 +102,7 @@ export function KpiCard({
             {labelNode}
           </CardDescription>
           {icon ? (
-            <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg", TONE_ICON_BG[tone])}>
+            <span className={cn("bits-kpi-icon flex size-7 shrink-0 items-center justify-center rounded-lg", TONE_ICON_BG[tone])}>
               {icon}
             </span>
           ) : null}
@@ -106,7 +110,7 @@ export function KpiCard({
         <CardTitle
           className={cn(
             "font-semibold tracking-tight tabular-nums",
-            compact ? "text-xl leading-7" : "text-3xl leading-9",
+            compact ? "group-data-[size=sm]/card:text-xl leading-7" : "text-3xl leading-9",
           )}
         >
           {typeof value === "number" ? <AnimatedNumber value={value} /> : value}

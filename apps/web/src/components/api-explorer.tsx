@@ -1,5 +1,6 @@
+import { Check, Copy, KeyRound, Send } from "@/components/animate-ui";
 import { type ComponentProps, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Check, Copy, KeyRound, Loader2, Send, ShieldAlert } from "lucide-react";
+import { Loader2, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";

@@ -1,6 +1,7 @@
+import { Search, Sparkles } from "@/components/animate-ui";
 import { useState } from "react";
 import { Link } from "react-router";
-import { ArrowUpRight, Search, Sparkles } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { Page } from "@/components/page";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

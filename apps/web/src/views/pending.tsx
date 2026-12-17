@@ -1,6 +1,7 @@
+import { Mail as Inbox, Link2 } from "@/components/animate-ui";
 import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
-import { FolderGit2, Inbox, Link2, UserX } from "lucide-react";
+import { FolderGit2, UserX } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { Page } from "@/components/page";
 import { SourceBadge } from "@/components/source-badge";

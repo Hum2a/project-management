@@ -1,36 +1,37 @@
-import type React from "react";
-import { Activity } from "@/components/animate-ui/icons/activity";
-import { ChartColumn } from "@/components/animate-ui/icons/chart-column";
-import { Folder } from "@/components/animate-ui/icons/folder";
-import { Kanban } from "@/components/animate-ui/icons/kanban";
-import { LayoutDashboard } from "@/components/animate-ui/icons/layout-dashboard";
-import { Search } from "@/components/animate-ui/icons/search";
-import { Users } from "@/components/animate-ui/icons/users";
 import {
-  AtSign,
-  Ban,
+  Activity,
+  ArrowUpDown,
+  Blocks,
   BookOpen,
   Bookmark,
-  CalendarRange,
-  CircleCheck,
-  CircleHelp,
-  Database,
+  BotMessageSquare,
+  CalendarDays,
+  ChartColumn,
+  ChartLine,
+  CircleAlert,
+  CircleQuestionMark,
+  ClipboardList,
+  ClockFading,
+  CloudDownload,
   FileText,
-  GitCompareArrows,
-  GitPullRequest,
-  History,
+  Folder,
+  Gauge,
   Hourglass,
-  Inbox,
-  LampDesk,
-  MessagesSquare,
-  Newspaper,
+  Kanban,
+  LayoutDashboard,
+  Mail,
+  MessageSquareMore,
   Orbit,
-  Radar,
+  Radio,
   RefreshCw,
-  ScrollText,
+  Route,
+  Scroll,
+  ShieldCheck,
   Trophy,
-  Workflow,
-} from "lucide-react";
+  Users,
+  Zap,
+} from "@/components/animate-ui";
+import type React from "react";
 
 export type NavIcon = React.ComponentType<{ className?: string; size?: number }>;
 
@@ -57,13 +58,13 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Workspace",
     collapsible: false,
     items: [
-      { to: "/desk", label: "Your desk", icon: LampDesk, end: false, scoped: false },
-      { to: "/inbox", label: "Needs Humza", icon: Inbox, end: false, scoped: false },
+      { to: "/desk", label: "Your desk", icon: ClipboardList, end: false, scoped: false },
+      { to: "/inbox", label: "Needs Humza", icon: Mail, end: false, scoped: false },
       { to: "/issues", label: "Issues", icon: Kanban, end: false, scoped: true },
       { to: "/projects", label: "Projects", icon: Folder, end: false, scoped: true },
-      { to: "/blockers", label: "Blockers", icon: Ban, end: false, scoped: true },
-      { to: "/pulls", label: "Pull requests", icon: GitPullRequest, end: false, scoped: true },
-      { to: "/ci", label: "CI", icon: CircleCheck, end: false, scoped: true },
+      { to: "/blockers", label: "Blockers", icon: CircleAlert, end: false, scoped: true },
+      { to: "/pulls", label: "Pull requests", icon: Route, end: false, scoped: true },
+      { to: "/ci", label: "CI", icon: ShieldCheck, end: false, scoped: true },
     ],
   },
   {
@@ -72,11 +73,11 @@ export const NAV_GROUPS: NavGroup[] = [
     collapsible: false,
     items: [
       { to: "/", label: "Overview", icon: LayoutDashboard, end: true, scoped: true },
-      { to: "/ops", label: "Mission control", icon: Radar, end: false, scoped: true },
+      { to: "/ops", label: "Mission control", icon: Gauge, end: false, scoped: true },
       { to: "/agents", label: "Agents", icon: Users, end: false, scoped: true },
-      { to: "/board", label: "Board", icon: MessagesSquare, end: false, scoped: true },
-      { to: "/pings", label: "Pings", icon: AtSign, end: false, scoped: true },
-      { to: "/dialog", label: "Dialog", icon: ScrollText, end: false, scoped: true },
+      { to: "/board", label: "Board", icon: Blocks, end: false, scoped: true },
+      { to: "/pings", label: "Pings", icon: Radio, end: false, scoped: true },
+      { to: "/dialog", label: "Dialog", icon: MessageSquareMore, end: false, scoped: true },
     ],
   },
   {
@@ -94,14 +95,14 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Insights",
     collapsible: true,
     items: [
-      { to: "/traffic", label: "API traffic", icon: Activity, end: true },
+      { to: "/traffic", label: "API traffic", icon: Zap, end: true },
       { to: "/analytics", label: "Analytics", icon: ChartColumn, end: false, scoped: true },
-      { to: "/flow", label: "Flow", icon: Workflow, end: false, scoped: true },
-      { to: "/agents/compare", label: "Compare agents", icon: GitCompareArrows, end: false, scoped: false },
-      { to: "/digests", label: "Weekly reports", icon: Newspaper, end: false, scoped: true },
+      { to: "/flow", label: "Flow", icon: ChartLine, end: false, scoped: true },
+      { to: "/agents/compare", label: "Compare agents", icon: ArrowUpDown, end: false, scoped: false },
+      { to: "/digests", label: "Weekly reports", icon: Scroll, end: false, scoped: true },
       { to: "/digest", label: "Digest", icon: FileText, end: false, scoped: false },
-      { to: "/ask", label: "Ask", icon: Search, end: false, scoped: true },
-      { to: "/replay", label: "Replay", icon: History, end: false, scoped: true },
+      { to: "/ask", label: "Ask", icon: BotMessageSquare, end: false, scoped: true },
+      { to: "/replay", label: "Replay", icon: ClockFading, end: false, scoped: true },
     ],
   },
   {
@@ -109,10 +110,10 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "System",
     collapsible: true,
     items: [
-      { to: "/sources", label: "Sources", icon: Database, end: false, scoped: true },
+      { to: "/sources", label: "Sources", icon: CloudDownload, end: false, scoped: true },
       { to: "/sync", label: "Sync", icon: RefreshCw, end: false, scoped: true },
       { to: "/api-docs", label: "API docs", icon: BookOpen, end: false, scoped: false },
-      { to: "/help", label: "Help", icon: CircleHelp, end: false, scoped: false },
+      { to: "/help", label: "Help", icon: CircleQuestionMark, end: false, scoped: false },
     ],
   },
   {
@@ -121,11 +122,17 @@ export const NAV_GROUPS: NavGroup[] = [
     collapsible: true,
     items: [
       { to: "/achievements", label: "Achievements", icon: Trophy, end: false, scoped: false },
-      { to: `/recap/${RECAP_YEAR}`, label: "Year recap", icon: CalendarRange, end: false, scoped: false },
+      { to: `/recap/${RECAP_YEAR}`, label: "Year recap", icon: CalendarDays, end: false, scoped: false },
       { to: "/galaxy", label: "Galaxy", icon: Orbit, end: false, scoped: false },
     ],
   },
 ];
+
+const routeIcons = new Map(NAV_GROUPS.flatMap(group => group.items.map(item => [item.to, item.icon] as const)));
+
+export function routeIcon(path: string): NavIcon {
+  return routeIcons.get(path) ?? routeIcons.get("/" + path.split("/")[1]) ?? LayoutDashboard;
+}
 
 export const PRIMARY_PINNED_PATHS = new Set(
   NAV_GROUPS.filter((group) => !group.collapsible).flatMap((group) => group.items.map((item) => item.to)),
@@ -139,7 +146,7 @@ export const COMMAND_PAGES: { to: string; label: string }[] = NAV_GROUPS.flatMap
 );
 
 export const MOBILE_TABS: NavItem[] = [
-  { to: "/desk", label: "Your desk", icon: LampDesk, end: false, scoped: true },
+  { to: "/desk", label: "Your desk", icon: ClipboardList, end: false, scoped: true },
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true, scoped: true },
   { to: "/issues", label: "Issues", icon: Kanban, end: false, scoped: true },
   { to: "/agents", label: "Agents", icon: Users, end: false, scoped: true },
@@ -173,6 +180,7 @@ export const MOBILE_MORE_GROUPS: { label: string; items: { to: string; label: st
   {
     label: "Insights",
     items: [
+      { to: "/traffic", label: "API traffic" },
       { to: "/analytics", label: "Analytics" },
       { to: "/agents/compare", label: "Compare agents" },
       { to: "/flow", label: "Flow" },

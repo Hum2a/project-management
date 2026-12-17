@@ -1,7 +1,8 @@
+import { Mail, CheckCheck, ChevronDown, ChevronUp, Link2, Search } from "@/components/animate-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { BOARD_AGENTS, BOARD_KINDS, planPingPerson, type BoardAudience, type BoardKind } from "@pm/core";
-import { AtSign, CheckCheck, ChevronDown, ChevronUp, Link2, Search } from "lucide-react";
+import { AtSign } from "lucide-react";
 import { toast } from "sonner";
 import { AgentMark } from "@/components/agent-mark";
 import { FilterChip } from "@/components/filter-chip";
@@ -254,7 +255,7 @@ export function BoardPage() {
         {viewer ? (
           <Card size="sm" className="bg-muted/30">
             <CardHeader>
-              <CardTitle><h2>For you</h2></CardTitle>
+              <CardTitle><h2 data-motion-target="" className="flex items-center gap-2"><Mail className="size-4 text-primary" />For you</h2></CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
               <p className="text-sm">
