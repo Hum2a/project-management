@@ -19,9 +19,18 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     // The bare /api prefix is required. A pattern of /api/* does not match /api.
-    "run_worker_first": ["/api", "/api/*", "/assets/*", "/issues/*", "/llms.txt"]
+    "run_worker_first": ["/*"]
   },
   "routes": [{ "pattern": "projects.humza.website", "custom_domain": true }],
+  // Shared rate-limit counters (PRJ-727), one binding per limit tier.
+  // Namespace ids are arbitrary account-unique integers as strings.
+  "ratelimits": [
+    { "name": "RATE_LIMIT_10", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RATE_LIMIT_30", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
+    { "name": "RATE_LIMIT_60", "namespace_id": "1003", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RATE_LIMIT_120", "namespace_id": "1004", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RATE_LIMIT_300", "namespace_id": "1005", "simple": { "limit": 300, "period": 60 } }
+  ],
   // Free-tier Workers AI for the digest TL;DR. The binding needs no secret.
   "ai": { "binding": "AI" },
   // Used only by sign-in (docs/accounts.md). It does nothing until

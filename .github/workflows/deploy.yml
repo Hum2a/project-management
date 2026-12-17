@@ -70,4 +70,12 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' "https://projects.humza.website$asset")
           echo "GET $asset -> $code"
           [ "$code" = "200" ] || fail "built asset $asset returned $code"
-          echo "smoke ok: deep health (DB), HTML shell and $asset all live"
+          # Edge headers + HTTPS redirect (PRJ-718/719/720).
+          code=$(curl -s -o /dev/null -w '%{http_code}' 'http://projects.humza.website/login')
+          echo "GET http://projects.humza.website/login -> $code"
+          [ "$code" = "301" ] || fail "plain HTTP did not 301 to HTTPS"
+          headers=$(curl -sI https://projects.humza.website/login)
+          printf '%s' "$headers" | grep -qi '^strict-transport-security: max-age=31536000' || fail "no HSTS on /login"
+          printf '%s' "$headers" | grep -qi "^content-security-policy:.*script-src 'self';" || fail "no strict script-src CSP on /login"
+          printf '%s' "$headers" | grep -qi '^x-frame-options: DENY' || fail "no X-Frame-Options on /login"
+          echo "smoke ok: deep health (DB), HTML shell, $asset, HTTPS redirect and security headers all live"

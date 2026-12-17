@@ -22,7 +22,7 @@ import { accountsConfigured, accountsEnabled, principalOf, type Principal } from
 type AppContext = Context<{ Bindings: Env }>;
 type SessionPrincipal = Extract<Principal, { kind: "session" }>;
 
-type HttpStatus = 400 | 401 | 403 | 404 | 409 | 429 | 503;
+type HttpStatus = 400 | 401 | 403 | 404 | 409 | 413 | 429 | 503;
 
 class HttpError extends Error {
   readonly status: HttpStatus;
@@ -56,8 +56,10 @@ export function landing(origin: string, location: string | null): string {
 }
 
 async function readBody(c: AppContext): Promise<Record<string, unknown>> {
+  const declared = Number(c.req.raw.headers.get("content-length") ?? 0);
+  if (declared > 4000) throw new HttpError(413, "payload too large");
   const raw = await c.req.raw.text();
-  if (raw.length > 4000) throw new HttpError(400, "payload too large");
+  if (new TextEncoder().encode(raw).byteLength > 4000) throw new HttpError(413, "payload too large");
   if (!raw.trim()) return {};
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -101,7 +103,8 @@ function respond(c: AppContext, body: unknown, status = 200, cookies: string[] =
 
 function fail(c: AppContext, error: unknown): Response {
   if (error instanceof HttpError) return respond(c, { error: error.message }, error.status);
-  return respond(c, { error: publicError(error) }, 500);
+  console.error(JSON.stringify({ route: c.req.path, outcome: "error", error: publicError(error) }));
+  return respond(c, { error: "internal error" }, 500);
 }
 
 function session(c: AppContext): SessionPrincipal {
