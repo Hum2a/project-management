@@ -286,6 +286,7 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     const system = new Set([
       "schema_migrations", "accounts", "account_members", "account_invitations", "account_suspensions",
       "auth_user", "auth_session", "auth_identity", "auth_verification", "auth_rate",
+      "ai_site_usage", // PRJ-774 global counter: no account data, deliberately unscoped
     ]);
     const { rows } = await admin.query(`SELECT c.relname AS name, c.relrowsecurity AS rls,
         EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname
