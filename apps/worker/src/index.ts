@@ -2517,6 +2517,23 @@ app.get("/api/ci/stats", (c) => withDb(c, (sql) => ciStats(sql)));
 
 app.all("/api/*", (c) => c.json({ error: "not found", hint: "GET /api lists every endpoint" }, 404));
 
+// Built files have a content hash in their name, so browsers may keep them for
+// good. This runs through the Worker (not a _headers file) because a missing
+// file would otherwise get the SPA's index.html, cached for a year under a
+// script's address.
+app.get("/assets/*", async (c) => {
+  const found = await c.env.ASSETS.fetch(c.req.raw);
+  if (found.headers.get("content-type")?.includes("text/html")) {
+    return new Response("not found", { status: 404, headers: { "cache-control": "no-store", "content-type": "text/plain" } });
+  }
+  const response = new Response(found.body, found);
+  if (response.status === 200 || response.status === 304) {
+    response.headers.set("cache-control", "public, max-age=31536000, immutable");
+  }
+  response.headers.set("x-content-type-options", "nosniff");
+  return response;
+});
+
 app.get("/issues/*", (c) => {
   const url = new URL(c.req.url);
   url.pathname = "/";

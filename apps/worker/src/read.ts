@@ -1,3 +1,4 @@
+import { currentAccount } from "./account-scope.ts";
 import { draftColumn } from "./draft.ts";
 import {
   AGENT_IDENTITIES,
@@ -52,7 +53,7 @@ import {
   type ReviewBucket,
 } from "@pm/core";
 import { agentSql, timeSql } from "./analytics.ts";
-import { day, nullableNum, num, text, type Sql } from "./db.ts";
+import { day, nullableNum, num, text, readAll, type Sql } from "./db.ts";
 import { attachmentsForIssue } from "./attachments.ts";
 import { readFilter, sourceSql, statsSql, type ReadFilter } from "./filter.ts";
 
@@ -153,7 +154,9 @@ export async function overview(sql: Sql, scope: ResolvedScope = resolveScope({})
   const completedDay = `to_char(${localTs("completed_at", zone)}, 'YYYY-MM-DD')`;
   const createdWeek = `to_char(date_trunc('week', ${localTs("created_at", zone)}), 'YYYY-MM-DD')`;
   const doneWeek = `to_char(date_trunc('week', ${localTs("completed_at", zone)}), 'YYYY-MM-DD')`;
-  const totalsRows = await sql`SELECT
+  // Independent reads, sent as one round trip.
+  const [totalsRows, compareRows, weekRows, dayRows, githubRows, syncRows, pendingRows, linkRows, sourceRows, prRows, noPr, orphanPrs] = await readAll(sql, [
+    sql`SELECT
       count(*) FILTER (WHERE ${sql.unsafe(createdWindow)})::int AS created,
       count(*) FILTER (WHERE state_type = 'completed' AND deleted_at IS NULL AND ${sql.unsafe(doneWindow)})::int AS completed,
       count(*) FILTER (WHERE state_type = 'started' AND deleted_at IS NULL)::int AS in_flight,
@@ -164,16 +167,14 @@ export async function overview(sql: Sql, scope: ResolvedScope = resolveScope({})
       count(*) FILTER (WHERE deleted_at IS NOT NULL)::int AS deleted,
       count(*) FILTER (WHERE blocked AND deleted_at IS NULL)::int AS blocked,
       count(*) FILTER (WHERE state_type = 'started' AND coalesce(state_name, '') NOT ILIKE '%review%' AND deleted_at IS NULL AND coalesce(updated_at, started_at) < now() - interval '7 days')::int AS stale
-    FROM issues WHERE ${sql.unsafe(where)}`;
-  const totals = totalsRows[0] ?? {};
-  const compareRows = await sql`SELECT
+    FROM issues WHERE ${sql.unsafe(where)}`,
+    sql`SELECT
       count(*) FILTER (WHERE created_at >= ${sql.unsafe(week)})::int AS this_created,
       count(*) FILTER (WHERE created_at >= ${sql.unsafe(week)} - interval '7 days' AND created_at < ${sql.unsafe(week)})::int AS last_created,
       count(*) FILTER (WHERE completed_at >= ${sql.unsafe(week)} AND deleted_at IS NULL)::int AS this_completed,
       count(*) FILTER (WHERE completed_at >= ${sql.unsafe(week)} - interval '7 days' AND completed_at < ${sql.unsafe(week)} AND deleted_at IS NULL)::int AS last_completed
-    FROM issues WHERE ${sql.unsafe(where)}`;
-  const compare = compareRows[0] ?? {};
-  const weekRows = await sql`SELECT week,
+    FROM issues WHERE ${sql.unsafe(where)}`,
+    sql`SELECT week,
       coalesce(sum(created), 0)::int AS created,
       coalesce(sum(completed), 0)::int AS completed
     FROM (
@@ -183,42 +184,45 @@ export async function overview(sql: Sql, scope: ResolvedScope = resolveScope({})
       SELECT ${sql.unsafe(doneWeek)} AS week, 0, count(*)::int
       FROM issues WHERE completed_at IS NOT NULL AND deleted_at IS NULL AND ${sql.unsafe(doneWindow)} AND ${sql.unsafe(where)} GROUP BY 1
     ) points
-    GROUP BY week ORDER BY week`;
-  const dayRows = await sql`SELECT DISTINCT ${sql.unsafe(completedDay)} AS day
-    FROM issues WHERE completed_at IS NOT NULL AND deleted_at IS NULL AND ${sql.unsafe(doneWindow)} AND ${sql.unsafe(where)}`;
-  const today = calendarDay(new Date(), zoneName(zone));
-  const githubRows = await sql`SELECT
+    GROUP BY week ORDER BY week`,
+    sql`SELECT DISTINCT ${sql.unsafe(completedDay)} AS day
+    FROM issues WHERE completed_at IS NOT NULL AND deleted_at IS NULL AND ${sql.unsafe(doneWindow)} AND ${sql.unsafe(where)}`,
+    sql`SELECT
       (SELECT count(*)::int FROM github_pending_issues WHERE state = 'open') AS pending,
-      (SELECT count(*)::int FROM attachments WHERE deleted_at IS NULL AND url ~* 'github\\.com/.+/pull/[0-9]+') AS linked`;
-  const syncRows = await sql`SELECT cursor, github_status, last_error, updated_at FROM sync_state WHERE id = 1`;
-  const pendingRows = await sql`SELECT count(*)::int AS pending FROM issues
+      (SELECT count(*)::int FROM attachments WHERE deleted_at IS NULL AND url ~* 'github\\.com/.+/pull/[0-9]+') AS linked`,
+    sql`SELECT cursor, github_status, last_error, updated_at FROM sync_state WHERE id = 1`,
+    sql`SELECT count(*)::int AS pending FROM issues
     WHERE deleted_at IS NULL AND COALESCE(kind, 'issue') = 'issue' AND ${sql.unsafe(sourceSql(filter, "issues"))}
       AND EXISTS (SELECT 1 FROM jsonb_array_elements(labels) label WHERE lower(label->>'name') = 'linear-pending')
-      AND COALESCE(state_type, '') <> 'completed' AND COALESCE(state_type, '') <> 'canceled'`;
-  const linkRows = await sql`SELECT count(*)::int AS linked FROM ticket_links
-    WHERE suppressed = false AND link_type IN ('closes', 'references', 'implements')`;
-  const sourceRows = await sql`SELECT COALESCE(source_kind, 'linear') AS source_kind, count(*)::int AS count
-    FROM issues WHERE ${sql.unsafe(where)} GROUP BY 1 ORDER BY 1`;
-  const bySource = sourceRows.map((row) => ({ sourceKind: text(row.source_kind) ?? "linear", count: num(row.count) }));
-  const prRows = await sql`SELECT
+      AND COALESCE(state_type, '') <> 'completed' AND COALESCE(state_type, '') <> 'canceled'`,
+    sql`SELECT count(*)::int AS linked FROM ticket_links
+    WHERE suppressed = false AND link_type IN ('closes', 'references', 'implements')`,
+    sql`SELECT COALESCE(source_kind, 'linear') AS source_kind, count(*)::int AS count
+    FROM issues WHERE ${sql.unsafe(where)} GROUP BY 1 ORDER BY 1`,
+    sql`SELECT
       count(*) FILTER (WHERE merged_at IS NOT NULL AND deleted_at IS NULL)::int AS merged,
       count(*) FILTER (WHERE merged_at IS NULL AND deleted_at IS NULL AND COALESCE(state_type, '') <> 'canceled')::int AS open
-    FROM issues WHERE COALESCE(kind, 'issue') = 'pull_request' AND ${sql.unsafe(sourceSql(filter, "issues"))}`;
-  const noPr = await sql`SELECT ${sql.unsafe(ISSUE_COLUMNS)} ${sql.unsafe(ISSUE_FROM)}
+    FROM issues WHERE COALESCE(kind, 'issue') = 'pull_request' AND ${sql.unsafe(sourceSql(filter, "issues"))}`,
+    sql`SELECT ${sql.unsafe(ISSUE_COLUMNS)} ${sql.unsafe(ISSUE_FROM)}
     WHERE ${sql.unsafe(statsSql(filter, "i"))} AND i.deleted_at IS NULL AND COALESCE(i.state_type, '') NOT IN ('completed', 'canceled')
       AND NOT EXISTS (
         SELECT 1 FROM ticket_links l
         JOIN issues pr ON pr.id = l.from_ticket
         WHERE l.to_ticket = i.id AND l.suppressed = false AND COALESCE(pr.kind, 'issue') = 'pull_request'
       )
-    ORDER BY i.updated_at DESC NULLS LAST LIMIT 12`;
-  const orphanPrs = await sql`SELECT ${sql.unsafe(ISSUE_COLUMNS)} ${sql.unsafe(ISSUE_FROM)}
+    ORDER BY i.updated_at DESC NULLS LAST LIMIT 12`,
+    sql`SELECT ${sql.unsafe(ISSUE_COLUMNS)} ${sql.unsafe(ISSUE_FROM)}
     WHERE COALESCE(i.kind, 'issue') = 'pull_request' AND i.deleted_at IS NULL AND ${sql.unsafe(sourceSql(filter, "i"))}
       AND NOT EXISTS (
         SELECT 1 FROM ticket_links l
         WHERE l.suppressed = false AND l.from_ticket = i.id AND l.link_type IN ('closes', 'references', 'implements')
       )
-    ORDER BY i.updated_at DESC NULLS LAST LIMIT 12`;
+    ORDER BY i.updated_at DESC NULLS LAST LIMIT 12`,
+  ]);
+  const totals = totalsRows[0] ?? {};
+  const compare = compareRows[0] ?? {};
+  const today = calendarDay(new Date(), zoneName(zone));
+  const bySource = sourceRows.map((row) => ({ sourceKind: text(row.source_kind) ?? "linear", count: num(row.count) }));
   const sync = syncRows[0];
   const cursor = sync?.cursor && typeof sync.cursor === "object" ? (sync.cursor as { phase?: string }) : {};
   return {
@@ -270,7 +274,9 @@ export async function agents(sql: Sql, scope: ResolvedScope = resolveScope({}), 
   const where = `${statsSql(filter, "issues")} AND ${who}`;
   const week = weekStartSql(zone);
   const key = canonicalAgentSql("agent_key");
-  const rows = await sql`SELECT ${sql.unsafe(key)} AS agent_key,
+  // Independent reads, sent as one round trip.
+  const [rows, prStats, sourceRows] = await readAll(sql, [
+    sql`SELECT ${sql.unsafe(key)} AS agent_key,
       count(*) FILTER (WHERE state_type = 'completed' AND deleted_at IS NULL AND ${sql.unsafe(doneWindow)})::int AS done,
       count(*) FILTER (WHERE state_type = 'started' AND coalesce(state_name, '') NOT ILIKE '%review%' AND deleted_at IS NULL)::int AS in_progress,
       count(*) FILTER (WHERE state_type = 'started' AND coalesce(state_name, '') ILIKE '%review%' AND deleted_at IS NULL)::int AS in_review,
@@ -284,19 +290,20 @@ export async function agents(sql: Sql, scope: ResolvedScope = resolveScope({}), 
     FROM issues
     WHERE agent_key IS NOT NULL AND agent_key <> '' AND ${sql.unsafe(where)}
     GROUP BY 1
-    ORDER BY done DESC, agent_key`;
-  const prStats = await sql`SELECT ${sql.unsafe(key)} AS agent_key,
+    ORDER BY done DESC, agent_key`,
+    sql`SELECT ${sql.unsafe(key)} AS agent_key,
       count(*)::int AS opened,
       count(*) FILTER (WHERE merged_at IS NOT NULL)::int AS merged
     FROM issues
     WHERE agent_key IS NOT NULL AND agent_key <> '' AND deleted_at IS NULL
       AND COALESCE(kind, 'issue') = 'pull_request' AND ${sql.unsafe(sourceSql(filter, "issues"))}
-    GROUP BY 1`;
-  const prByAgent = new Map(prStats.map((row) => [String(row.agent_key), row]));
-  const sourceRows = await sql`SELECT COALESCE(source_kind, 'linear') AS source_kind,
+    GROUP BY 1`,
+    sql`SELECT COALESCE(source_kind, 'linear') AS source_kind,
       count(*) FILTER (WHERE state_type = 'completed' AND deleted_at IS NULL)::int AS done,
       count(*) FILTER (WHERE state_type = 'started' AND deleted_at IS NULL)::int AS active
-    FROM issues WHERE ${sql.unsafe(where)} GROUP BY 1 ORDER BY 1`;
+    FROM issues WHERE ${sql.unsafe(where)} GROUP BY 1 ORDER BY 1`,
+  ]);
+  const prByAgent = new Map(prStats.map((row) => [String(row.agent_key), row]));
   const sourceBreakdown = sourceRows.map((row) => ({
     sourceKind: text(row.source_kind) ?? "linear",
     done: num(row.done),
@@ -2104,7 +2111,9 @@ export async function blockersReport(
   filter: { agent: string | null; project: string | null },
   now = new Date(),
 ): Promise<BlockersReport> {
-  const cacheKey = `${filter.agent ?? ""}\0${filter.project ?? ""}`;
+  // The account is part of the key: this cache outlives the request, so
+  // without it one account could be handed another account's report.
+  const cacheKey = `${currentAccount()}\0${filter.agent ?? ""}\0${filter.project ?? ""}`;
   const cached = cachedBlockers(cacheKey);
   if (cached) return cached;
 

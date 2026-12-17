@@ -102,13 +102,6 @@ export async function verifySignedValue(raw: string, secret: string): Promise<st
   return ok ? value : null;
 }
 
-export async function memberships(sql: Sql, userId: string): Promise<AccountSummary[]> {
-  const rows = await sql`SELECT a.id, a.name, m.role FROM account_members m JOIN accounts a ON a.id = m.account_id
-    WHERE m.user_id = ${userId}
-    ORDER BY (a.id = ${OWNER_ACCOUNT}::uuid) DESC, a.created_at, a.name`;
-  return rows.map((row) => ({ id: String(row.id), name: String(row.name), role: String(row.role) as AccountRole }));
-}
-
 /** The signed-in person, if the request carries a valid, current session. */
 export async function sessionPrincipal(request: Request, env: Env): Promise<Principal | null> {
   const raw = readCookie(request, sessionCookieName(env));
@@ -116,16 +109,23 @@ export async function sessionPrincipal(request: Request, env: Env): Promise<Prin
   const token = await verifySignedValue(raw, env.AUTH_SECRET);
   if (!token) return null;
   const sql = getSystemSql(env.DATABASE_URL);
-  const rows = await sql`SELECT u.id, u.email, u.name FROM auth_session s JOIN auth_user u ON u.id = s."userId"
+  // One round trip: the session check and the person's accounts together.
+  const rows = await sql`SELECT u.id, u.email, u.name, a.id AS account_id, a.name AS account_name, m.role
+    FROM auth_session s
+    JOIN auth_user u ON u.id = s."userId"
+    LEFT JOIN account_members m ON m.user_id = u.id
+    LEFT JOIN accounts a ON a.id = m.account_id
     WHERE s.token = ${token} AND s."expiresAt" > now() AND u."emailVerified"
       AND NOT EXISTS (SELECT 1 FROM account_suspensions x WHERE x.email = u.email)
-    LIMIT 1`;
+    ORDER BY (a.id = ${OWNER_ACCOUNT}::uuid) DESC, a.created_at, a.name`;
   const user = rows[0];
   if (!user) return null;
   const userId = String(user.id);
   const email = String(user.email);
   const name = String(user.name ?? "");
-  const accounts = await memberships(sql, userId);
+  const accounts: AccountSummary[] = rows
+    .filter((row) => row.account_id != null)
+    .map((row) => ({ id: String(row.account_id), name: String(row.account_name), role: String(row.role) as AccountRole }));
   if (accounts.length === 0) return { kind: "session-without-account", userId, email, name };
   const wanted = readCookie(request, ACCOUNT_COOKIE);
   const chosen = accounts.find((account) => account.id === wanted) ?? accounts[0]!;
