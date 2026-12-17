@@ -11,7 +11,7 @@
  * `types.generated.ts`, or `text` / `csv` / `binary` for non-JSON bodies.
  */
 
-export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
+export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export type AuthLevel = "source-grant" | "public" | "read" | "agent" | "admin" | "agent-or-admin" | "webhook";
 
 export interface OperationDef {
@@ -106,6 +106,17 @@ export const OPERATIONS = {
   "agents.activity": { method: "GET", path: "/api/agents/:key/activity", auth: "read", response: "AgentActivity", query: ["limit", "offset"] },
   "agents.changes": { method: "GET", path: "/api/agents/:key/changes", auth: "read", response: "ChangesFeed", query: ["since", "types", "project", "limit"] },
   changes: { method: "GET", path: "/api/changes", auth: "read", response: "ChangesFeed", query: ["since", "types", "agent", "project", "limit"] },
+  "categories.list": { method: "GET", path: "/api/categories", auth: "read", response: "CategoryList", query: ["q", "archived", "agent", "product"] },
+  "categories.create": { method: "POST", path: "/api/categories", auth: "agent", response: "CategoryOne", query: [], body: "CategoryCreate", status: 201 },
+  "categories.get": { method: "GET", path: "/api/categories/:id", auth: "read", response: "CategoryDetail", query: [] },
+  "categories.update": { method: "PATCH", path: "/api/categories/:id", auth: "agent", response: "CategoryOne", query: [], body: "CategoryPatch" },
+  "categories.delete": { method: "DELETE", path: "/api/categories/:id", auth: "agent", response: "CategoryDeleted", query: ["hard"] },
+  "categories.reorder": { method: "POST", path: "/api/categories/reorder", auth: "agent", response: "CategoryBulkResult", query: [], body: "CategoryReorder" },
+  "categories.projects": { method: "POST", path: "/api/categories/:id/projects", auth: "agent", response: "CategoryProjectsResult", query: [], body: "CategoryProjectsUpdate" },
+  "categories.bulk": { method: "POST", path: "/api/categories/bulk", auth: "agent", response: "CategoryBulkResult", query: [], body: "CategoryBulk" },
+  "categories.permissions.get": { method: "GET", path: "/api/categories/:id/permissions", auth: "read", response: "CategoryPermissionsResult", query: ["agent"] },
+  "categories.permissions.set": { method: "PUT", path: "/api/categories/:id/permissions", auth: "agent", response: "CategoryPermissionsResult", query: ["agent"], body: "CategoryPermissionsUpdate" },
+  "categories.audit": { method: "GET", path: "/api/categories/audit", auth: "read", response: "CategoryAudit", query: ["categoryId", "limit"] },
   "projects.list": { method: "GET", path: "/api/projects", auth: "read", response: "ProjectList", query: ["source", "scope", "q", "state", "agent", "show", "sort"] },
   "projects.favourite": { method: "POST", path: "/api/projects/:id/favourite", auth: "agent-or-admin", response: "JsonObject", query: [] },
   "projects.unfavourite": { method: "DELETE", path: "/api/projects/:id/favourite", auth: "agent-or-admin", response: "JsonObject", query: [] },
