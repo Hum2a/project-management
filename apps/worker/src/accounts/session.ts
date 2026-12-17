@@ -23,13 +23,14 @@ export type Principal =
   | {
       kind: "session";
       account: string;
+      sessionId: string;
       userId: string;
       email: string;
       name: string;
       role: AccountRole;
       accounts: AccountSummary[];
     }
-  | { kind: "session-without-account"; userId: string; email: string; name: string }
+  | { kind: "session-without-account"; sessionId: string; userId: string; email: string; name: string }
   | { kind: "token"; account: string }
   | { kind: "owner"; via: "disabled" | "admin" | "github" | "webhook" };
 
@@ -116,20 +117,21 @@ export async function sessionPrincipal(request: Request, env: Env): Promise<Prin
   const token = await verifySignedValue(raw, env.AUTH_SECRET);
   if (!token) return null;
   const sql = getSystemSql(env.DATABASE_URL);
-  const rows = await sql`SELECT u.id, u.email, u.name FROM auth_session s JOIN auth_user u ON u.id = s."userId"
+  const rows = await sql`SELECT s.id AS session_id, u.id, u.email, u.name FROM auth_session s JOIN auth_user u ON u.id = s."userId"
     WHERE s.token = ${token} AND s."expiresAt" > now() AND u."emailVerified"
       AND NOT EXISTS (SELECT 1 FROM account_suspensions x WHERE x.email = u.email)
     LIMIT 1`;
   const user = rows[0];
   if (!user) return null;
+  const sessionId = String(user.session_id ?? "");
   const userId = String(user.id);
   const email = String(user.email);
   const name = String(user.name ?? "");
   const accounts = await memberships(sql, userId);
-  if (accounts.length === 0) return { kind: "session-without-account", userId, email, name };
+  if (accounts.length === 0) return { kind: "session-without-account", sessionId, userId, email, name };
   const wanted = readCookie(request, ACCOUNT_COOKIE);
   const chosen = accounts.find((account) => account.id === wanted) ?? accounts[0]!;
-  return { kind: "session", account: chosen.id, userId, email, name, role: chosen.role, accounts };
+  return { kind: "session", account: chosen.id, sessionId, userId, email, name, role: chosen.role, accounts };
 }
 
 /** An agent board token: the definer function is the only path to its account. */

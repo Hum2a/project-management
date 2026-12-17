@@ -109,6 +109,21 @@ function session(c: AppContext): SessionPrincipal {
   return principal;
 }
 
+type AnySessionPrincipal = Extract<Principal, { kind: "session" | "session-without-account" }>;
+
+function anySession(c: AppContext): AnySessionPrincipal {
+  const principal = principalOf(c.req.raw);
+  if (principal?.kind !== "session" && principal?.kind !== "session-without-account") {
+    throw new HttpError(401, "sign in required");
+  }
+  return principal;
+}
+
+function clearAccountCookie(c: AppContext): string {
+  const secure = c.env.SITE_ORIGIN?.startsWith("https:") ? "; Secure" : "";
+  return `${ACCOUNT_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}`;
+}
+
 function requireRole(principal: SessionPrincipal, roles: readonly string[]): void {
   if (!roles.includes(principal.role)) throw new HttpError(403, "not allowed in this account");
 }
@@ -275,7 +290,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       ready(c);
       return await withAuth(c, async (auth) => {
         const result = await auth.api.signOut({ headers: c.req.raw.headers, asResponse: true });
-        return respond(c, { ok: true }, 200, setCookies(result.headers));
+        return respond(c, { ok: true }, 200, [...setCookies(result.headers), clearAccountCookie(c)]);
       });
     } catch (error) {
       return fail(c, error);
@@ -290,7 +305,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       await getSystemSql(c.env.DATABASE_URL!)`DELETE FROM auth_session WHERE "userId" = ${principal.userId}`;
       return await withAuth(c, async (auth) => {
         const result = await auth.api.signOut({ headers: c.req.raw.headers, asResponse: true });
-        return respond(c, { ok: true }, 200, setCookies(result.headers));
+        return respond(c, { ok: true }, 200, [...setCookies(result.headers), clearAccountCookie(c)]);
       });
     } catch (error) {
       return fail(c, error);
@@ -306,6 +321,109 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const secure = c.env.SITE_ORIGIN?.startsWith("https:") ? "; Secure" : "";
       const cookie = `${ACCOUNT_COOKIE}=${target.id}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000${secure}`;
       return respond(c, { ok: true, account: target }, 200, [cookie]);
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  // ---------------------------------------------------------------- profile & sessions
+  app.get("/api/account/profile", async (c) => {
+    try {
+      const principal = anySession(c);
+      const sql = getSystemSql(c.env.DATABASE_URL!);
+      const rows = await sql`SELECT id, email, name, "emailVerified", "createdAt", "updatedAt"
+        FROM auth_user WHERE id = ${principal.userId} LIMIT 1`;
+      const row = rows[0];
+      if (!row) throw new HttpError(404, "not found");
+      const accounts = principal.kind === "session" ? principal.accounts : [];
+      const account = principal.kind === "session"
+        ? accounts.find((item) => item.id === principal.account) ?? null
+        : null;
+      return respond(c, {
+        user: {
+          id: String(row.id),
+          email: String(row.email),
+          name: String(row.name ?? ""),
+          emailVerified: row.emailVerified === true,
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+        },
+        account,
+        accounts,
+        siteAdmin: await isSiteAdmin(sql, principal.userId),
+        signInMethods: signInMethods(c.env),
+      });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.patch("/api/account/profile", async (c) => {
+    try {
+      const principal = anySession(c);
+      const body = await readBody(c);
+      if (body.email != null && normalEmail(body.email) !== principal.email) {
+        throw new HttpError(400, "email is tied to your sign-in invitation and cannot be changed here");
+      }
+      const name = accountName(body.name);
+      if (!name) throw new HttpError(400, "name must be 1-100 characters");
+      const sql = getSystemSql(c.env.DATABASE_URL!);
+      await sql`UPDATE auth_user SET name = ${name}, "updatedAt" = now() WHERE id = ${principal.userId}`;
+      return respond(c, { ok: true, user: { id: principal.userId, email: principal.email, name } });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.get("/api/account/sessions", async (c) => {
+    try {
+      const principal = anySession(c);
+      const sql = getSystemSql(c.env.DATABASE_URL!);
+      const rows = await sql`SELECT id, "createdAt", "updatedAt", "expiresAt", "ipAddress", "userAgent"
+        FROM auth_session
+        WHERE "userId" = ${principal.userId} AND "expiresAt" > now()
+        ORDER BY "createdAt" DESC LIMIT 50`;
+      return respond(c, {
+        currentSessionId: principal.sessionId,
+        sessions: rows.map((row) => ({
+          id: String(row.id),
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+          expiresAt: row.expiresAt,
+          ipAddress: row.ipAddress ? String(row.ipAddress) : null,
+          userAgent: row.userAgent ? String(row.userAgent) : null,
+          current: String(row.id) === principal.sessionId,
+        })),
+      });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/account/sessions/revoke-others", async (c) => {
+    try {
+      const principal = anySession(c);
+      const sql = getSystemSql(c.env.DATABASE_URL!);
+      const rows = await sql`DELETE FROM auth_session
+        WHERE "userId" = ${principal.userId} AND id <> ${principal.sessionId}
+        RETURNING id`;
+      return respond(c, { ok: true, revoked: rows.length });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.delete("/api/account/sessions/:id", async (c) => {
+    try {
+      const principal = anySession(c);
+      const id = c.req.param("id");
+      if (!id || id.length > 200) throw new HttpError(404, "not found");
+      if (id === principal.sessionId) throw new HttpError(400, "use sign out to end this session");
+      const rows = await getSystemSql(c.env.DATABASE_URL!)`DELETE FROM auth_session
+        WHERE id = ${id} AND "userId" = ${principal.userId}
+        RETURNING id`;
+      if (!rows.length) throw new HttpError(404, "not found");
+      return respond(c, { ok: true });
     } catch (error) {
       return fail(c, error);
     }

@@ -112,6 +112,31 @@ exist, a Worker connected as the owner role (which skips row-level security)
 would mix their rows into your views, so the API and scheduled jobs refuse to
 run in that state (503 `the database role would expose other accounts`).
 
+### Profile, settings and sessions
+
+Once signed in, the account menu links to the traditional account pages under
+`/settings`:
+
+- **`/settings/profile`** — edit your display name, review your verified sign-in
+  email, see your role/account and switch between accounts you belong to.
+  `GET /api/account/profile` and `PATCH /api/account/profile` back this page
+  (`PATCH` only updates your own `auth_user.name`; changing the sign-in email
+  still needs a fresh invitation on the new address).
+- **`/settings/account`** — account name, members, invitations and agent tokens
+  for the active account (owner/admin actions as before).
+- **`/settings/appearance`** — the full appearance options: color mode, density,
+  accent color, chart palette, navigation layout and page effects. The same
+  controls are available in the quick Appearance sheet.
+- **`/settings/security`** — current session, active sessions, revoke one other
+  session or sign out other sessions, and sign out / sign out everywhere. The
+  APIs are `GET /api/account/sessions`, `DELETE /api/account/sessions/:id`
+  (another session owned by the signed-in person) and
+  `POST /api/account/sessions/revoke-others`. Signing out clears the session
+  cookie and the `pm_account` switcher cookie.
+- The account menu always has direct **Profile**, **Account settings**,
+  **Appearance**, **Sessions & security**, **Sign out** and **Sign out
+  everywhere** items. Signing out takes you back to `/login`.
+
 ### After it is on
 
 - **Bots must send their token on reads too.** Anonymous `GET /api/*` returns
@@ -123,6 +148,36 @@ run in that state (503 `the database role would expose other accounts`).
 - Suspending an address ends its sessions and blocks sign-in. Its account and
   any agent tokens issued in that account remain; revoke those tokens from the
   account if needed.
+
+## Sign-in mail design and deliverability
+
+The sign-in link and invitation templates in
+`apps/worker/src/link-mail/message.ts` are transactional, self-contained HTML
+with a full plain-text part. They use the website's violet/neutral visual
+language in a compact card with one action, inline styles for older clients,
+table layout for Outlook, a preheader, and responsive + dark-mode media
+queries. There are no remote images, web fonts, tracking pixels, extra links,
+URL shorteners or attachments, which keeps the message light and reduces
+content-based spam signals. Both templates send `Content-Language: en` and
+`X-Auto-Response-Suppress: All`; they are not marked as bulk mail.
+
+No template can guarantee the main inbox, because placement also depends on
+domain reputation and authentication. Keep the mail path healthy:
+
+1. Use the dedicated sending subdomain already configured for Cloudflare
+   Email Sending (`projects-signin.humza.website`), and keep its SPF, DKIM and
+   DMARC records intact. A DMARC record (`p=none` while monitoring, moving to
+   `p=quarantine` once clean) helps receiving providers trust the From domain.
+2. Keep `FROM` on that onboarded domain and keep the display name consistent
+   (`Projects`). Never switch sign-in mail to a personal or shared marketing
+   sender.
+3. Only mail invited or existing addresses. The invite-only gate, per-address
+   rate limits and one-time links in `/api/auth/link` already prevent the most
+   common complaint sources; keep it that way.
+4. Test with a fresh sign-in email at a Gmail/Outlook address before a launch
+   or after changing the template, and watch bounces/complaints in Cloudflare.
+   A short, plain-text fallback and consistent From identity age well as the
+   domain builds reputation.
 
 ## Still blocked or out of scope
 
