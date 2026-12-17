@@ -596,10 +596,28 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("POST", "/api/linear/archive-done", "Sync", "Archive Done Linear issues (humza/muse/grok; dryRun defaults true; max 35/call)", "agent", [], ["dryRun:boolean:Default true", "limit:integer:Max 35"]),
   e("GET", "/api/archive.jsonl", "Sync", "Download the full NDJSON archive snapshot", "admin"),
 
-  // ---- Webhooks (inbound, signed) ------------------------------------------
+  // ---- Webhooks (inbound + outbound, signed) ------------------------------
   e("POST", "/api/linear/webhook", "Webhooks", "Inbound Linear webhook (HMAC-signed; not for bots to call)", "webhook"),
   e("POST", "/api/linear/webhook/:slug", "Webhooks", "Inbound Linear webhook for an extra workspace (HMAC-signed)", "webhook"),
   e("POST", "/api/github/webhook", "Webhooks", "Inbound GitHub webhook (HMAC-signed; not for bots to call)", "webhook"),
+  e("GET", "/api/webhooks/outbound", "Webhooks", "List outbound webhook subscriptions for the current account (secrets never returned)", "agent-or-admin"),
+  e("POST", "/api/webhooks/outbound", "Webhooks", "Create a signed, loop-safe outbound webhook subscription (HTTPS only, SSRF-protected; signing secret returned once)", "agent-or-admin", [], [
+    "url:string:HTTPS target URL (private/loopback/metadata hosts blocked)",
+    "events:array:Event names (ticket.created, ticket.updated, ticket.commented, board.posted, ping.created, or *)",
+    "secret:string:Optional 16-256 char HMAC secret (auto-generated when omitted)",
+    "enabled:boolean:Default true",
+    "rateLimitPerMin:integer:Per-subscriber delivery cap per minute (1-600, default 60)",
+  ]),
+  e("PATCH", "/api/webhooks/outbound/:id", "Webhooks", "Update an outbound webhook (url, events, enabled, rateLimitPerMin, or rotateSecret: true)", "agent-or-admin", [], [
+    "url:string:New HTTPS target URL",
+    "events:array:Updated event list",
+    "enabled:boolean:Enable or pause deliveries",
+    "rateLimitPerMin:integer:1-600 deliveries per minute",
+    "rotateSecret:boolean:Generate a new signing secret (returned once)",
+  ]),
+  e("DELETE", "/api/webhooks/outbound/:id", "Webhooks", "Delete an outbound webhook subscription and its delivery logs", "agent-or-admin"),
+  e("GET", "/api/webhooks/outbound/:id/deliveries", "Webhooks", "List recent delivery attempts for an outbound webhook (newest first)", "agent-or-admin", PAGE),
+  e("POST", "/api/webhooks/outbound/:id/test", "Webhooks", "Send a signed webhook.test delivery immediately and return the delivery result", "agent-or-admin"),
 ];
 
 export function apiIndex(version: string) {

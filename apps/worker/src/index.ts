@@ -3,6 +3,8 @@ import { registerAccountRoutes } from "./accounts/routes.ts";
 import { registerMetaRoutes } from "./routes-meta.ts";
 import { registerCommsRoutes, ticketListQueryOf } from "./routes-comms.ts";
 import { labelCatalog, receiptStorageId, registerCategoryRoutes, stampForWorkspace } from "./routes-categories.ts";
+import { registerWebhookRoutes } from "./routes-webhooks.ts";
+import { scheduleOutboundEvent } from "./outbound-webhooks.ts";
 import {
   accountsConfigured,
   accountsEnabled,
@@ -54,6 +56,7 @@ import {
   ticketTypeCatalog,
   isTicketCategory,
   isTicketType,
+  isWebhookOriginated,
   parseWorkQuery,
   parsePingMarkRead,
   PING_LIMITS,
@@ -349,7 +352,7 @@ app.use("*", async (c, next) => {
     // cookie is SameSite=Strict.
     c.header("access-control-allow-origin", "*");
     c.header("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-    c.header("access-control-allow-headers", "Authorization, Content-Type, X-Agent, If-None-Match, If-Match, Idempotency-Key");
+    c.header("access-control-allow-headers", "Authorization, Content-Type, X-Agent, X-Projects-Origin, If-None-Match, If-Match, Idempotency-Key");
     c.header("access-control-expose-headers", "ETag, X-Request-Id, Idempotency-Replayed");
     c.header("access-control-max-age", "86400");
     if (c.req.method === "OPTIONS") return c.body(null, 204);
@@ -450,6 +453,7 @@ registerAccountRoutes(app);
 registerMetaRoutes(app);
 registerCommsRoutes(app);
 registerCategoryRoutes(app);
+registerWebhookRoutes(app);
 
 const filterOf = (c: { req: { query: (name: string) => string | undefined } }) =>
   readFilter({ source: c.req.query("source"), scope: c.req.query("scope") });
@@ -885,7 +889,10 @@ app.post("/api/tickets", (c) => agentWrite(c, "ticket-create", 30, async (sql, a
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   try {
     const ticket = await createTicket(sql, parsed.value, auth);
-    await sweepBlockerPingsSafe(sql);
+    if (!isWebhookOriginated(c.req.raw.headers)) {
+      await sweepBlockerPingsSafe(sql);
+      scheduleOutboundEvent(c, { eventType: "ticket.created", eventId: ticket.key, data: ticket });
+    }
     return { status: 201, body: ticket };
   } catch (error) {
     if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
@@ -906,7 +913,10 @@ app.patch("/api/tickets/:key", (c) => agentWrite(c, "ticket-patch", 60, async (s
   }
   try {
     const ticket = await patchTicket(sql, number, parsed.value, auth, precondition);
-    await sweepBlockerPingsSafe(sql);
+    if (!isWebhookOriginated(c.req.raw.headers)) {
+      await sweepBlockerPingsSafe(sql);
+      scheduleOutboundEvent(c, { eventType: "ticket.updated", eventId: ticket.key, data: ticket });
+    }
     return { status: 200, body: ticket };
   } catch (error) {
     if (error instanceof TicketError) {
@@ -931,7 +941,10 @@ app.post("/api/tickets/:key/unblock", (c) => agentWrite(c, "ticket-patch", 60, a
   try {
     // Precondition on what we just read, so a concurrent relation edit is a 409, not lost.
     const ticket = await patchTicket(sql, number, parsed.value, auth, current.updatedAt);
-    await sweepBlockerPingsSafe(sql);
+    if (!isWebhookOriginated(c.req.raw.headers)) {
+      await sweepBlockerPingsSafe(sql);
+      scheduleOutboundEvent(c, { eventType: "ticket.updated", eventId: ticket.key, data: ticket });
+    }
     return { status: 200, body: { ticket, removed: plan.removed, blockedBy: plan.keep } };
   } catch (error) {
     if (error instanceof TicketError) {
@@ -946,7 +959,13 @@ app.post("/api/tickets/:key/comments", (c) => agentWrite(c, "ticket-comment", 60
   const parsed = parseTicketComment(body, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   try {
-    return { status: 201, body: await addTicketComment(sql, number, parsed.value.body, auth) };
+    const comment = await addTicketComment(sql, number, parsed.value.body, auth);
+    scheduleOutboundEvent(c, {
+      eventType: "ticket.commented",
+      eventId: comment.id,
+      data: { key: `PRJ-${number}`, comment },
+    });
+    return { status: 201, body: comment };
   } catch (error) {
     if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
     throw error;
@@ -1182,7 +1201,10 @@ const ticketShortcut = (
     if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
     try {
       const ticket = await patchTicket(sql, number, parsed.value, auth);
-      await sweepBlockerPingsSafe(sql);
+      if (!isWebhookOriginated(c.req.raw.headers)) {
+        await sweepBlockerPingsSafe(sql);
+        scheduleOutboundEvent(c, { eventType: "ticket.updated", eventId: ticket.key, data: ticket });
+      }
       return { status: 200, body: ticket };
     } catch (error) {
       if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
@@ -1548,6 +1570,11 @@ app.post("/api/issues/:id/comments", (c) => agentWrite(c, "issue-comment", 60, a
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   try {
     const comment = await addIssueComment(sql, c.req.param("id"), parsed.value.body, auth);
+    scheduleOutboundEvent(c, {
+      eventType: "ticket.commented",
+      eventId: comment.id,
+      data: { key: comment.key, comment },
+    });
     return { status: 201, body: comment };
   } catch (error) {
     if (error instanceof TicketError) return { status: error.status, body: { error: error.message } };
