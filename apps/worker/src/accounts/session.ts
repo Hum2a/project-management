@@ -139,7 +139,9 @@ export async function tokenAccount(request: Request, env: Env): Promise<string |
   const presented = bearerToken(request.headers.get("authorization"));
   if (!presented || presented.length > 500 || !env.DATABASE_URL) return null;
   const sql = getSystemSql(env.DATABASE_URL);
-  const rows = await sql`SELECT account_id FROM account_for_board_token(${await hashBoardToken(presented)})`;
+  const hash = await hashBoardToken(presented);
+  const rows = await sql`SELECT account_id FROM account_for_board_token(${hash})`;
+  if (rows[0]) await sql`SELECT touch_board_token(${hash})`.catch(() => undefined);
   return rows[0] ? String(rows[0].account_id) : null;
 }
 

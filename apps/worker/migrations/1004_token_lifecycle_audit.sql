@@ -32,6 +32,18 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION revoke_tokens_by_creator(text) FROM PUBLIC;
 
+-- Throttled last-used stamp, callable before the account scope is known.
+CREATE OR REPLACE FUNCTION touch_board_token(p_hash text)
+RETURNS void
+LANGUAGE sql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  UPDATE agent_board_tokens SET last_used_at = now()
+  WHERE token_hash = p_hash AND revoked_at IS NULL
+    AND (last_used_at IS NULL OR last_used_at < now() - interval '1 hour')
+$$;
+REVOKE ALL ON FUNCTION touch_board_token(text) FROM PUBLIC;
+
 -- Account administration audit (PRJ-724). System table like auth_*: rows are
 -- filtered by account_id in the route; detail never holds secrets/tokens.
 CREATE TABLE IF NOT EXISTS account_audit (
@@ -52,5 +64,6 @@ BEGIN
     GRANT SELECT, INSERT, UPDATE, DELETE ON account_audit TO pm_app;
     GRANT EXECUTE ON FUNCTION account_for_board_token(text) TO pm_app;
     GRANT EXECUTE ON FUNCTION revoke_tokens_by_creator(text) TO pm_app;
+    GRANT EXECUTE ON FUNCTION touch_board_token(text) TO pm_app;
   END IF;
 END $$;
