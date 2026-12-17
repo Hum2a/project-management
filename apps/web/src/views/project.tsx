@@ -39,7 +39,7 @@ export function ProjectPage() {
     structured: string;
     narrative: string | null;
     cached?: boolean;
-    narrativePending?: boolean;
+    narrativePending?: boolean; limitedReason?: "account" | "site" | null;
     narrativeGeneratedAt?: string | null;
     citations: { id: string; identifier: string | null; title: string | null }[];
   }>(id ? `/api/projects/${encodeURIComponent(id)}/summary${refreshSummary ? "?refresh=1" : ""}` : null);
@@ -144,6 +144,7 @@ export function ProjectPage() {
           citations={summary.data.citations}
           cached={summary.data.cached}
           narrativePending={summary.data.narrativePending}
+          narrativeLimited={summary.data.limitedReason ?? null}
           narrativeGeneratedAt={summary.data.narrativeGeneratedAt}
           onRefresh={() => setRefreshSummary(true)}
           refreshing={refreshSummary && summary.loading}

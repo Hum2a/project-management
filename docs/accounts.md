@@ -11,9 +11,10 @@ tickets, board, pings, digests or settings.
 - One person can belong to several accounts and switch between them from the
   account menu.
 
-Sign-in is **off** until the owner switches it on (`ACCOUNTS_ENABLED=true`).
-While it is off, the site behaves exactly as it did before: every request acts
-for the original account.
+Sign-in is **on** in production (`ACCOUNTS_ENABLED=true` in
+`apps/worker/wrangler.jsonc` vars) and mail goes through Resend
+(`SIGNIN_MAIL_FROM`). The checklist below is the historical record of how it
+was switched on, kept for rollback and re-provisioning.
 
 ## How isolation works
 
@@ -23,7 +24,7 @@ for the original account.
 | Database role | The Worker connects as `pm_app`: not a superuser, no `BYPASSRLS`, owns no tables. Sign-in refuses to open (503) if the role could bypass the policy. |
 | Worker | Each request decides its account first (session cookie, account agent token, or the original account for the admin token, GitHub collaborator tokens, webhooks and cron jobs). Every query then runs in a transaction that sets `app.account`. A query outside an account throws. |
 | Agent tokens | A board token belongs to the account that issued it. The database function `account_for_board_token` is the only lookup across accounts. |
-| Sign-in | Better Auth sessions (8 hours, HttpOnly, SameSite=Strict cookies). Links and Google need an open invitation, existing membership, or the owner's address. Signing in never grants access to an account by itself. |
+| Sign-in | Better Auth sessions (rolling 7 days, refreshed after a day of activity, HttpOnly, SameSite=Strict cookies; sign out everywhere revokes all). Links and Google need an open invitation, existing membership, or the owner's address. Signing in never grants access to an account by itself. |
 
 Background work (Linear and GitHub sync, digests, crons, webhooks) runs for
 the original account only.
@@ -173,17 +174,13 @@ domain reputation and authentication. Keep the mail path healthy:
    short, plain-text fallback and consistent From identity age well as the
    domain builds reputation.
 
-## Still blocked or out of scope
+## Still out of scope
 
-- Nothing is live until the checklist above is done. This change ships with
-  sign-in off.
+- Sign-in is live (see above); the checklist is historical.
 - Friend accounts start empty. Linear and GitHub sync, digests and webhooks
-  feed the original account only; there is no per-account integration setup
-  yet.
-- Everyone signed in writes as the `humza` seat inside their account; there is
-  no per-person agent identity yet.
-- Email links to people outside the Cloudflare account need Workers Paid
-  (see step 7).
+  feed the original account only; per-account connections are PRJ-770.
+- Everyone signed in writes as the `humza` seat inside their account;
+  per-person identity is PRJ-771.
 
 ## Tests
 
