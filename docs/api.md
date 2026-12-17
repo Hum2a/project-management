@@ -266,7 +266,7 @@ flowchart TD
 | `GET` | `/api/changes` · `/api/agents/:key/changes` | Incremental changes feed: compact created/updated/deleted items in stable `(changedAt, id)` order. Poll ≥60s with `nextCursor` as `since` + `If-None-Match` (304 = nothing new); `types=tickets,issues,comments,board,pings`, `agent`, `project`, `limit` ≤ 200. Agent form scopes to assigned/watched tickets, mentions, board audience and pings. |
 | `GET` | `/api/patterns` | Hour-of-day and day-of-week activity distribution. |
 | `GET` | `/api/quality` | Data quality metrics (unattributed, no pickup, unknown agent, no project). |
-| `GET` | `/api/meta` | Filter dropdown metadata. `include=` picks sections or presets (`shell`=agents,sources,scopes; `pickers`; `filters`); absent = all sections (PRJ-614). Unknown include = 400. |
+| `GET` | `/api/meta` | Filter dropdown metadata. `include=` picks sections or presets (`shell`=agents,scopes; `pickers`; `filters`); absent = all sections (PRJ-614). Unknown include = 400. |
 | `GET` | `/api/digests` / `/api/digests/:week` | Stored weekly digests (`:week` must be Monday `YYYY-MM-DD`). |
 | `GET` | `/api/recap/:year` | Annual recap highlights (`?tz=Europe/London`). |
 | `GET` | `/api/history/meta` · `/api/history` · `/api/history/completions` | Time-travel snapshots (`?at=<ISO>`) & completion replay stream. |

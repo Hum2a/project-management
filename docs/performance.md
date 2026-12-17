@@ -105,7 +105,7 @@ filtered `total`/`overall`/`facets`, Pending page pages with Previous /
 Show more; independent SQL in `insights()`, `search()`, `searchAll()` and
 `pendingIssues()` runs via `Promise.all`; the `search_vector` readiness
 check is cached per Worker isolate for 10 minutes; `/api/meta?include=`
-selects sections/presets (`shell` for shell+source filter, lazy
+selects sections/presets (`shell`=agents+scopes only, ~8 KB live, for shell+source filter; agent identities are their own `identities` section, lazy
 `projects` for QuickAdd, `filters` for Issues) with ETag/304 unchanged
 and no-include backwards compatible. After numbers are measured live
 post-deploy and recorded on the tickets/PR.

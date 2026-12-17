@@ -520,10 +520,10 @@ text/markdown document
 
 #### `GET /api/meta`
 
-Filter metadata: agents (plus agentIdentities/agentProducts/agentGroups), projects, states, labels, milestones, teams, cycles. include= picks sections/presets (shell=agents,sources,scopes; pickers; filters) so the shell does not load the full payload (PRJ-614); absent = all sections.
+Filter metadata: agents (plus agentIdentities/agentProducts/agentGroups), projects, states, labels, milestones, teams, cycles. include= picks sections/presets (shell=agents,scopes; pickers; filters) so the shell does not load the full payload (PRJ-614); absent = all sections.
 
 - **Auth:** Public (no token)
-- **Query:** `include` (Comma list of sections (agents,projects,milestones,states,labels,teams,assignees,cycles,estimates,sources,scopes) or preset shell|pickers|filters|all; unknown = 400)
+- **Query:** `include` (Comma list of sections (agents,identities,projects,milestones,states,labels,teams,assignees,cycles,estimates,sources,scopes) or preset shell|pickers|filters|all; unknown = 400)
 
 ```bash
 curl -sS "https://projects.humza.website/api/meta"

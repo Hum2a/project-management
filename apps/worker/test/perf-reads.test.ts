@@ -31,24 +31,25 @@ function fakeSql(handler: (text: string) => Record<string, unknown>[] = () => []
 }
 
 describe("meta include subsets (PRJ-614)", () => {
-  it("shell preset only queries agents/sources/scopes and returns only those", async () => {
+  it("shell preset only queries agents/scopes and returns only those", async () => {
     const { sql, statements } = fakeSql((text) =>
       text.includes("DISTINCT") && text.includes("agent_key") ? [{ agent_key: "muse" }] : [],
     );
     const result = await meta(sql, { source: null, scope: null }, "shell") as Record<string, unknown>;
-    expect(result.include).toEqual(["agents", "sources", "scopes"]);
+    expect(result.include).toEqual(["agents", "scopes"]);
     expect(result.agents).toEqual(["muse"]);
-    expect(result.sources).toEqual([]);
+    expect(result).not.toHaveProperty("sources");
+    expect(result).not.toHaveProperty("agentIdentities");
     expect(result.scopes).toEqual([]);
     expect(result).not.toHaveProperty("projects");
     expect(result).not.toHaveProperty("milestones");
-    expect(statements).toHaveLength(3);
+    expect(statements).toHaveLength(2);
   });
 
   it("no include keeps the full backwards-compatible shape", async () => {
     const { sql, statements } = fakeSql(() => []);
     const result = await meta(sql) as Record<string, unknown>;
-    for (const key of ["agents", "projects", "milestones", "states", "labels", "teams", "assignees", "cycles", "estimates", "sources", "scopes"]) {
+    for (const key of ["agents", "agentIdentities", "projects", "milestones", "states", "labels", "teams", "assignees", "cycles", "estimates", "sources", "scopes"]) {
       expect(result).toHaveProperty(key);
     }
     expect(statements).toHaveLength(11);
