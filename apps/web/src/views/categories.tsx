@@ -96,7 +96,7 @@ export function CategoriesPage() {
   const visible = useMemo(
     () => filterCategories(categories, search, filter, projectName),
     // projectName is derived from projectById; listed via projects below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Deliberately partial deps (see Biome useExhaustiveDependencies warning): re-running on every identity change would loop/refetch.
     [categories, search, filter, projects],
   );
   const tree = useMemo(() => categoryTree(visible), [visible]);

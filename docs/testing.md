@@ -13,7 +13,7 @@ rules that affect API consumers.
 | Suite | Command | Where | Needs |
 | --- | --- | --- | --- |
 | Core unit | `npm run test -w @pm/core` | `packages/core/test/*.test.ts` | nothing (pure) |
-| Web unit | `npm run test -w @pm/web` | `apps/web/src/lib/*.test.ts` | nothing (pure, no DOM) |
+| Web unit + component | `npm run test -w @pm/web` | `apps/web/src/**/*.test.ts(x)` | nothing; component tests use jsdom + Testing Library (PRJ-761) |
 | Worker unit/integration | `npm run test -w @pm/worker` | `apps/worker/test/*.test.ts` | Postgres for DB tests (see below); pure/fake-Sql tests always run |
 | Client contract | `npm run test -w @pm/client` | `packages/client/test/*.test.ts` | nothing |
 | Everything unit | `npm test` | all workspaces | Postgres for worker DB tests |
@@ -24,7 +24,7 @@ rules that affect API consumers.
 
 CI (`.github/workflows/checks.yml`, every PR + push to `main`) runs, in
 order: `db:migrate`, `db:seed` against a Postgres 16 service,
-typecheck, `npm test`, build, bundle budgets, Playwright install, e2e.
+Biome lint, typecheck, `npm test`, coverage floors, account isolation, build, bundle budgets, Playwright install, e2e (including axe, PRJ-764).
 Deploy (`deploy.yml`, push to `main`) repeats the gates, migrates,
 deploys to Cloudflare and smoke-tests the live site. A red gate blocks
 merge/deploy — never merge around it, and never weaken a test to get
@@ -53,7 +53,10 @@ green without fixing the behaviour or proving the test wrong in the PR.
 
 ## Coverage expectations
 
-There is no percentage gate; the expectation is **behavioural**:
+Coverage is measured per workspace (`npm run test:coverage`, PRJ-762) with
+non-regressing floors in each `vitest.config.ts`, set just under the measured
+2026-12-17 baseline (core ~85% lines, client ~99%, web lib ~68%, worker ~24%
+without a database, higher in CI). The expectation is also **behavioural**:
 
 1. **Every parser/guard** gets accept + reject cases, including
    boundary values (limits, aliases, empty/null, wrong types).
@@ -173,3 +176,15 @@ Copy into every PR description; all boxes or an explicit "n/a because…":
 When a suite gains a new kind of test, document it here in the same
 PR. When a rule in this file stops being true, fix the file in the
 same PR that breaks it — stale testing docs are how coverage rots.
+
+## Lint, format and local database
+
+- `npm run lint` (Biome, PRJ-757): hooks (`useExhaustiveDependencies`),
+  unused imports/vars and `noDebugger` across all workspaces; CI fails on
+  errors. The 2026-12-17 baseline is 124 warnings (mostly unused imports and
+  deliberately-partial effect deps, justified inline where intentional) —
+  burn them down, do not add new ones. `npm run format` / `format:check`
+  use the Biome formatter config in `biome.json`.
+- `npm run db:local` (PRJ-763): docker-compose Postgres, migrate, seed,
+  `pm_app` role, printed `DATABASE_URL`. Without it, Worker tests print a
+  loud skip warning instead of silently passing.

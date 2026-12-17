@@ -113,7 +113,7 @@ export function TicketContextCard({ value }: { value: string }) {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Deliberately partial deps (see Biome useExhaustiveDependencies warning): re-running on every identity change would loop/refetch.
   }, [ref?.key]);
 
   if (!ref) return null;

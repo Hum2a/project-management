@@ -206,7 +206,7 @@ export function DialogPage() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Deliberately partial deps (see Biome useExhaustiveDependencies warning): re-running on every identity change would loop/refetch.
   }, [visibleMessages, focusedId]);
 
   if (data.loading && !data.data) return <PageSkeleton />;
