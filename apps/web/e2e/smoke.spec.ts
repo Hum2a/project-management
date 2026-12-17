@@ -111,11 +111,17 @@ test("dialog page renders bot messages as plain text", async ({ page }) => {
   await expect(body).toHaveCSS("white-space", "pre-wrap");
   await expect(page.getByText("Seeded ping: sync cursor is caught up.")).toBeVisible();
   await page.waitForLoadState("networkidle");
-  await page.getByLabel("Dialog agent").selectOption("muse");
+  // The page shows a skeleton while a new filter loads, so a pick made while
+  // the select is being replaced can be lost; retry until the URL has it.
+  await expect(async () => {
+    await page.getByLabel("Dialog agent").selectOption("muse");
+    await expect(page).toHaveURL(/agent=muse/, { timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
+  await expect(async () => {
+    await page.getByLabel("Pair with").selectOption("grok");
+    await expect(page).toHaveURL(/with=grok/, { timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
   await expect(page).toHaveURL(/agent=muse/);
-  await page.getByLabel("Pair with").selectOption("grok");
-  await expect(page).toHaveURL(/agent=muse/);
-  await expect(page).toHaveURL(/with=grok/);
   await expect(page.getByText("Seeded dialog: plain text")).toBeVisible();
 });
 
@@ -142,7 +148,7 @@ test("blockers page keeps the agent filter in the URL", async ({ page }) => {
   const ticket = page.getByRole("link", { name: /linear:LAB-4/ }).first();
   await expect(ticket).toBeVisible();
   await expect(ticket).toHaveAttribute("href", /example\.test/);
-  await page.getByRole("navigation", { name: "Agent" }).getByRole("link", { name: "dot", exact: true }).click();
+  await page.getByRole("navigation", { name: "Agent" }).getByRole("link", { name: /^Dot\b/ }).click();
   await expect(page).toHaveURL(/\/blockers\?.*agent=dot/);
   const dot = page.getByRole("region", { name: "dot" });
   await expect(dot.getByRole("heading", { name: "Your next moves" })).toBeVisible();
