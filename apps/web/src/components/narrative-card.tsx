@@ -11,6 +11,7 @@ export function NarrativeCard({
   citations,
   cached,
   narrativePending,
+  narrativeLimited,
   narrativeGeneratedAt,
   onRefresh,
   refreshing,
@@ -22,6 +23,7 @@ export function NarrativeCard({
   citations?: { id: string; identifier: string | null; title: string | null }[];
   cached?: boolean;
   narrativePending?: boolean;
+  narrativeLimited?: "account" | "site" | null;
   narrativeGeneratedAt?: string | null;
   onRefresh?: () => void;
   refreshing?: boolean;
@@ -46,6 +48,10 @@ export function NarrativeCard({
             </p>
             <p className="mt-1 leading-relaxed">{narrative}</p>
           </div>
+        ) : narrativeLimited ? (
+          <p className="text-muted-foreground">
+            Daily AI limit reached{narrativeLimited === "site" ? " for the whole site" : " for this account"} — the structured summary below still works, and the limit resets at midnight UTC.
+          </p>
         ) : narrativePending ? (
           <p className="text-muted-foreground">AI summary not generated yet — use Refresh summary to generate it.</p>
         ) : null}

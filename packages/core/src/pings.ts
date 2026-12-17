@@ -196,7 +196,7 @@ export function parsePingListQuery(input: {
   const sender = senderRaw ? boardAgentKey(senderRaw) : null;
   if (senderRaw && !sender) return { ok: false, status: 400, error: "unknown agent" };
   // Neither `for` nor `from` is the workspace-wide recent-pings read
-  // (Mission control's live comms stream, PRJ-607): ping reads are public,
+  // (Mission control's live comms stream, PRJ-607): ping reads need a token/session and are account-scoped,
   // so the latest pings across all agents need no scope. `unread=1` still
   // requires `for` below, since unread is per-recipient state.
   const unreadRaw = input.unread?.trim() ?? "";

@@ -1,6 +1,6 @@
 import { betterAuth } from "better-auth";
 import { magicLink } from "better-auth/plugins/magic-link";
-import { MAGIC_LINK_SECONDS, SESSION_COOKIE_PREFIX, SESSION_SECONDS, magicLinkUrl, safeNext, signInMethods } from "@pm/core";
+import { MAGIC_LINK_SECONDS, SESSION_COOKIE_PREFIX, SESSION_SECONDS, SESSION_UPDATE_SECONDS, magicLinkUrl, safeNext, signInMethods } from "@pm/core";
 import type pg from "pg";
 import { OWNER_ACCOUNT } from "../account-scope.ts";
 import type { Env } from "../env.ts";
@@ -105,7 +105,7 @@ export function makeAuth(env: Env, pool: pg.Pool) {
     session: {
       modelName: "auth_session",
       expiresIn: SESSION_SECONDS,
-      disableSessionRefresh: true,
+      updateAge: SESSION_UPDATE_SECONDS,
       cookieCache: { enabled: false },
     },
     verification: { modelName: "auth_verification" },

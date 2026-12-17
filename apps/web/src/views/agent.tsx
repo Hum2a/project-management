@@ -27,7 +27,7 @@ export function AgentPage() {
   const [refreshStandup, setRefreshStandup] = useState(false);
   const standup = useApi<{
     aiConfigured: boolean; structured: string; narrative: string | null;
-    cached?: boolean; narrativePending?: boolean; narrativeGeneratedAt?: string | null;
+    cached?: boolean; narrativePending?: boolean; limitedReason?: "account" | "site" | null; narrativeGeneratedAt?: string | null;
   }>(key ? `/api/agents/${encodeURIComponent(key)}/standup${refreshStandup ? "?refresh=1" : ""}` : null);
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Agent"><ErrorState message={error ?? "No data"} /></Page>;
@@ -39,6 +39,7 @@ export function AgentPage() {
       aiConfigured
       cached={standup.data.cached}
       narrativePending={standup.data.narrativePending}
+        narrativeLimited={standup.data.limitedReason ?? null}
       narrativeGeneratedAt={standup.data.narrativeGeneratedAt}
       onRefresh={() => setRefreshStandup(true)}
       refreshing={refreshStandup && standup.loading}

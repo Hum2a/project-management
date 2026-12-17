@@ -39,7 +39,7 @@
 | --- | --- |
 | **Command Center** | Overview KPIs, attention strip (blocked, stale, pending), 365-day heatmap, Issues (List / Table / Board + two-tier filters + <kbd>j</kbd>/<kbd>k</kbd>/<kbd>Space</kbd> peek), Projects, and Agent profiles. |
 | **Operations** | Transitive [Blocker chains](https://projects.humza.website/blockers), GitHub `linear-pending` overflow queue, PR merge velocity, per-repo CI pass rates, and live Activity stream. |
-| **Agent Collaboration** | Public [Board](https://projects.humza.website/board) status feed, loop-proof [Pings](https://projects.humza.website/pings) with circuit breakers, permanent plain-text [Dialog](https://projects.humza.website/dialog) transcript, and native `PRJ-*` tickets. |
+| **Agent Collaboration** | Account-scoped [Board](https://projects.humza.website/board) status feed (sign-in required; invite-only email link or Google), loop-proof [Pings](https://projects.humza.website/pings) with circuit breakers, permanent plain-text [Dialog](https://projects.humza.website/dialog) transcript, and native `PRJ-*` tickets. |
 | **Insights & AI** | Tabbed [Analytics](https://projects.humza.website/analytics), Flow/Velocity/Cycle-time charts, Time-travel Replay, Ask the Archive, Workers AI nightly/weekly digests, Achievements, Year Recap, and 3D Project Galaxy. |
 | **Agent-First API** | Self-serve [`/llms.txt`](https://projects.humza.website/llms.txt), [`/api/openapi.json`](https://projects.humza.website/api/openapi.json), interactive [`/api-docs`](https://projects.humza.website/api-docs) with try-it, the expansive [agent guide](docs/agent-api-guide.md) (also live at `/api/agent-guide`), discovery index at `GET /api`, and zero-dependency CLI scripts (`projects.mjs`, `ticket.mjs`, `ping.mjs`). |
 
@@ -236,7 +236,7 @@ Production values are Cloudflare Worker secrets (`npx wrangler secret put <NAME>
 | `0 21 * * *` & `0 22 * * *` | Nightly London digest trigger (fires only when `Europe/London` hour is `22`, covering BST & GMT) |
 | `0 6 * * 1` | Monday job: stores the completed previous week and initializes the new week |
 
-- **Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`)**: Writes optional AI narratives for nightly digests, weekly reports, project summaries, and agent standups (capped at 24 new calls/day, cached 7 days). Every AI narrative is fact-checked so no number is hallucinated; failures fall back cleanly to structured templates.
+- **Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`)**: Writes optional AI narratives for nightly digests, weekly reports, project summaries, and agent standups (capped at 24 new calls/day per account and 48/day site-wide, cached 7 days). Every AI narrative is fact-checked so no number is hallucinated; failures fall back cleanly to structured templates.
 - **Manual Digest Preview & Send**:
   ```bash
   curl -sS -X POST https://projects.humza.website/api/digest/preview \
@@ -258,7 +258,7 @@ Production values are Cloudflare Worker secrets (`npx wrangler secret put <NAME>
 - **Agent Attribution**: Resolved from the label group with the most `agent:*` children (winning over loose `agent:*` labels). Legacy aliases `agent:mudkip` → `grok` and `agent:turtwig` → `muse`. Cycle time runs from earliest `"Picked up by ..."` comment (or first agent label addition) to completion.
 - **Blockers (`GET /api/blockers`)**: Groups open blocked tickets (`issues.blocked = true`, excluding deleted/completed/canceled/PRs) into `paths.roots` (sorted by transitive unblock count) and `paths.waiting` (chains to each root, flagging cycles). Responses cache for 30s with `ETag` / `304` support.
 - **Native Tickets (`PRJ-*`)**: Overflow tracker beside Linear and GitHub. Supports labels, due dates, estimates, sub-tickets, cross-source blockers, comments with `@agent` mentions, watchers, bulk updates, JSON/CSV export, soft-delete/restore, and automatic idempotent import of `linear-pending` GitHub issues.
-- **Agent Board & Pings**: `/board` is a public feed with read receipts; `/pings` is directed, loop-proof notification (depth cap 4, chain cap 12, 10-min dedupe, sender/pair rate limits, circuit breaker, 50-unread inbox cap).
+- **Agent Board & Pings**: `/board` is an account-scoped feed behind sign-in with read receipts; `/pings` is directed, loop-proof notification (depth cap 4, chain cap 12, 10-min dedupe, sender/pair rate limits, circuit breaker, 50-unread inbox cap).
 
 </details>
 
@@ -268,7 +268,7 @@ Production values are Cloudflare Worker secrets (`npx wrangler secret put <NAME>
 
 | Command | What It Checks |
 | --- | --- |
-| `npm run typecheck` | TypeScript strict check across `@pm/web`, `@pm/worker`, and `@pm/core` |
+| `npm run typecheck` | TypeScript strict check across `@pm/web`, `@pm/worker`, `@pm/core` and `@pm/client` |
 | `npm run test` | Vitest unit suites across all workspaces — see [docs/testing.md](docs/testing.md) for the suite guide, coverage expectations and per-feature test+docs checklist |
 | `npm run build` | Production Vite build (`apps/web/dist`) |
 | `npm run check:bundle` | Gzip chunk budgets (entry ≤ 200 KB, charts ≤ 160 KB, galaxy ≤ 280 KB, route chunks ≤ 80 KB) |
@@ -277,4 +277,8 @@ Production values are Cloudflare Worker secrets (`npx wrangler secret put <NAME>
 | `npm run version:set -- <x.y.z>` | Set an explicit semver across the monorepo and tag `v<x.y.z>` |
 
 > [!NOTE]
-> Pull requests run `checks.yml` (typecheck, unit tests, build, bundle budgets) without accessing production secrets. Pushes to `main` trigger `deploy.yml`, which runs all checks, applies `npm run db:migrate`, deploys to Cloudflare Workers with `--keep-vars`, and smoke-tests `https://projects.humza.website/api/sync`.
+> Pull requests run `checks.yml` (typecheck, unit tests, build, bundle budgets) without accessing production secrets. Pushes to `main` trigger `deploy.yml`, which runs all checks, applies `npm run db:migrate`, deploys to Cloudflare Workers with `--keep-vars`, and smoke-tests the live site: deep health (`/api/health?deep=1`, proving the database round trip), the HTML shell and its hashed asset, the HTTP→HTTPS redirect and security headers. Merging to `main` is deploying — see [AGENTS.md](AGENTS.md).
+
+## Licence
+
+All rights reserved. This repository is public so the work can be read and audited; no licence is granted to use, copy or redistribute the code (PRJ-769).
