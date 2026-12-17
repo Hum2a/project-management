@@ -1,3 +1,5 @@
+import { handleProjectsMcp } from "./mcp-http.ts";
+import { createMcpTools } from "./mcp-tools.ts";
 import { OWNER_ACCOUNT, currentAccount, withAccount } from "./account-scope.ts";
 import { registerAccountRoutes } from "./accounts/routes.ts";
 import { registerMetaRoutes } from "./routes-meta.ts";
@@ -421,7 +423,20 @@ async function authenticate(request: Request, env: Env, path: string): Promise<P
   return denied(401, "sign in required");
 }
 
+// The MCP endpoint authenticates with dedicated scoped credentials. Do not let
+// it fall through to owner-mode, a browser cookie, or the legacy GitHub gate.
+app.all("/api/mcp", async (c) => {
+  if (c.env.MCP_ENABLED === "true" && await limited(c.req.raw, c.env, "mcp", 60)) {
+    return Response.json({ error: "rate limited" }, { status: 429, headers: { "cache-control": "no-store", "retry-after": "60" } });
+  }
+  return handleProjectsMcp(c.req.raw, {
+    enabled: c.env.MCP_ENABLED === "true",
+    siteOrigin: c.env.SITE_ORIGIN,
+    authorize: (request) => createMcpTools(request, c.env),
+  });
+});
 const EXPENSIVE_READS = /^\/api\/(search(\/all)?|insights|analytics(\/[^/]+)?|archive\.jsonl|issues\.csv|tickets\/export)$/;
+
 
 app.use("/api/*", async (c, next) => {
   if (c.req.method === "OPTIONS") return next();

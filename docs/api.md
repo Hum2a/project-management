@@ -28,6 +28,15 @@
 - **OpenAPI 3.1 schemas:** [`/api/openapi.json`](https://projects.humza.website/api/openapi.json) carries `operationId`s, response schemas and examples for tickets, issues, the board, pings, dialog, agent inbox/stats, blockers and search, the shared `Error` envelope (`{ "error": string }`), status codes (including `304` on ETag reads and the `201`/`200` ping send) and per-operation security. Schemas live in `packages/core/src/api-schemas.ts`.
 - All of the above plus `/llms.txt` and `/api/openapi.json` are generated from one catalog (`packages/core/src/api-catalog.ts`); a test asserts catalog ↔ route parity, so docs cannot drift.
 
+### Projects MCP (read-only pilot)
+
+The separate MCP endpoint, `POST /api/mcp`, uses Streamable HTTP and JSON-RPC.
+It is disabled by default and requires a dedicated project-scoped MCP credential.
+Discover the three read tools using `tools/list`. The REST OpenAPI document
+links to this connector under `x-projects-mcp`, not as a REST operation.
+See [client and operator setup](projects-mcp-setup.md) and the
+[machine-readable tool contract](contracts/projects-mcp-read-tools.json).
+
 ### Subsystem Deep Dives
 
 - [`docs/tickets.md`](tickets.md) — Native `PRJ-*` tickets & `scripts/ticket.mjs`

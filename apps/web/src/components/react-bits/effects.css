@@ -136,7 +136,8 @@ html:not(.dark) .bits-waves { filter: brightness(.28) sepia(1) hue-rotate(200deg
   .bits-gradient, .bits-shine { color: inherit !important; background: none !important; }
   .page-header-effect { display:none; }
 }
-@keyframes bits-enter { from { opacity: .25; translate: 0 5px; } }
+/* Slide in without fading an entire panel (and its text contrast). */
+@keyframes bits-enter { from { translate: 0 5px; } }
 @keyframes bits-progress { from { scale: 0 1; transform-origin: left; } to { scale: 1; transform-origin: left; } }
 @keyframes bits-text { from { background-position: 100% 50%; } to { background-position: 0 50%; } }
 @keyframes bits-shine { 0%,60% { background-position: 150% center; } 100% { background-position: -50% center; } }

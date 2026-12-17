@@ -145,6 +145,77 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     resetIsolationCheckForTests();
   });
 
+  it("Projects MCP enforces the dedicated grant against real account RLS", async () => {
+    const allowed = crypto.randomUUID();
+    const foreign = crypto.randomUUID();
+    const slug = crypto.randomUUID();
+    const space = `mcp-${slug}-allowed`;
+    const sibling = `mcp-${slug}-sibling`;
+    const other = `mcp-${slug}-other`;
+    await admin.query("INSERT INTO accounts (id, name) VALUES ($1, 'MCP fixture'), ($2, 'MCP other fixture')", [allowed, foreign]);
+    await admin.query("INSERT INTO projects (id, name, account_id) VALUES ($1, 'Granted project', $4), ($2, 'Sibling project', $4), ($3, 'Other account project', $5)", [space, sibling, other, allowed, foreign]);
+    const refs = ["PRJ-99901", "PRJ-99902", "PRJ-99903", "PRJ-99904"];
+    const [ownId, blockerId, siblingId, foreignId] = refs.map((ref) => `mcp-${slug}-${ref}`);
+    for (const [id, ref, project, account, agent] of [
+      [ownId, refs[0], space, allowed, "dot"], [blockerId, refs[1], space, allowed, "muse"],
+      [siblingId, refs[2], sibling, allowed, "dot"], [foreignId, refs[3], other, foreign, "dot"],
+    ]) {
+      await admin.query(`INSERT INTO issues
+        (id, display_id, identifier, title, description, kind, state_type, source_kind, project_id, account_id, agent_key)
+        VALUES ($1, $2, $2, $2, 'description omitted by MCP', 'issue', 'unstarted', 'projects', $3, $4, $5)`,
+        [id, ref, project, account, agent]);
+    }
+    for (const id of [blockerId, siblingId, foreignId]) {
+      await admin.query(`INSERT INTO issue_relations (id, issue_id, related_issue_id, type, direction, account_id)
+        VALUES ($1, $2, $3, 'blocks', 'incoming', $4)`, [`${slug}-${id}`, ownId, id, allowed]);
+    }
+
+    const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const token = `pm_mcp_${hex(crypto.getRandomValues(new Uint8Array(32)))}`;
+    const tokenHash = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))));
+    const grants = JSON.stringify([{ tokenHash, accountId: allowed, agent: "dot", projectIds: [space, other] }]);
+    const binding = env({ MCP_ENABLED: "true", MCP_READ_GRANTS: grants });
+    function rpc(method: string, params: unknown, bearer = token, vars = binding) {
+      return worker.fetch(new Request(`${ORIGIN}/api/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${bearer}`, accept: "application/json, text/event-stream",
+          "content-type": "application/json", "mcp-protocol-version": "2025-11-25",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      }), vars as never, {
+        waitUntil: () => undefined, passThroughOnException: () => undefined,
+      } as unknown as ExecutionContext);
+    }
+    async function call(name: string, args: Record<string, unknown>) {
+      const response = await rpc("tools/call", { name, arguments: args });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      const body = await response.json() as { result: { isError?: boolean; content: { text: string }[] } };
+      const text = body.result.content[0]!.text;
+      return body.result.isError ? { error: text } : JSON.parse(text);
+    }
+
+    const initialized = await rpc("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "fixture", version: "1" } });
+    expect(initialized.status).toBe(200);
+    expect((await rpc("tools/list", {}, "test-admin")).status).toBe(401);
+    expect((await rpc("tools/list", {}, token, env({ MCP_ENABLED: "true", MCP_READ_GRANTS: "[]" }))).status).toBe(401);
+    expect((await rpc("tools/list", {}, token, env({ MCP_READ_GRANTS: grants }))).status).toBe(404);
+    expect((await new Browser().json("/api/projects", { bearer: token })).status).toBe(401);
+    expect(await call("projects_list_spaces", {})).toMatchObject({ items: [{ spaceId: space, name: "Granted project" }] });
+    const work = await call("projects_get_work", { spaceId: space });
+    expect(work.items).toHaveLength(1);
+    expect(work.items[0]).toMatchObject({ ticketRef: refs[0], blockedByVisible: true });
+    const ticket = await call("projects_get_ticket", { spaceId: space, ticketRef: refs[0] });
+    expect(ticket.dependencies.map((dependency: { ticketRef: string }) => dependency.ticketRef)).toEqual([refs[1]]);
+    expect(JSON.stringify(ticket)).not.toContain("description omitted by MCP");
+    const missing = await call("projects_get_ticket", { spaceId: space, ticketRef: "PRJ-99999" });
+    expect(missing).toEqual({ error: "Not found" });
+    expect(await call("projects_get_ticket", { spaceId: space, ticketRef: refs[2] })).toEqual(missing);
+    expect(await call("projects_get_ticket", { spaceId: other, ticketRef: refs[3] })).toEqual(missing);
+    expect(await call("projects_get_work", { spaceId: sibling })).toEqual(missing);
+  });
+
   it("sends signed-out visitors away and keeps public routes open", async () => {
     const visitor = new Browser();
     expect((await visitor.json("/api/projects")).status).toBe(401);
