@@ -11,12 +11,15 @@
   "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": true },
+  // Run the API next to the database (Neon, London), not next to the visitor:
+  // a request makes several database round trips. Static assets stay at the edge.
+  "placement": { "region": "aws:eu-west-2" },
   "assets": {
     "directory": "../web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     // The bare /api prefix is required. A pattern of /api/* does not match /api.
-    "run_worker_first": ["/api", "/api/*", "/issues/*", "/llms.txt"]
+    "run_worker_first": ["/api", "/api/*", "/assets/*", "/issues/*", "/llms.txt"]
   },
   "routes": [{ "pattern": "projects.humza.website", "custom_domain": true }],
   // Free-tier Workers AI for the digest TL;DR. The binding needs no secret.

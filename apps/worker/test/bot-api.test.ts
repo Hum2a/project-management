@@ -18,7 +18,7 @@ describe("bot API discovery and conventions", () => {
       + readFileSync(new URL("../src/accounts/routes.ts", import.meta.url), "utf8");
     const routes = [...source.matchAll(/^\s*app\.(get|post|put|patch|delete)\("([^"]+)"/gm)]
       .map((match) => `${(match[1] as string).toUpperCase()} ${match[2]}`)
-      .filter((route) => !route.endsWith("/issues/*"));
+      .filter((route) => !route.endsWith("/issues/*") && !route.endsWith("/assets/*"));
     const catalog = API_ENDPOINTS.map((endpoint) => `${endpoint.method} ${endpoint.path}`);
     expect([...routes].sort()).toEqual([...catalog].sort());
   });
