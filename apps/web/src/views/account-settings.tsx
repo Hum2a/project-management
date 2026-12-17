@@ -31,6 +31,7 @@ interface Token {
   createdBy?: string | null;
 }
 interface AuditEntry { id: string; actor: string | null; action: string; target: string | null; createdAt: string }
+interface Connection { provider: "linear" | "github"; label: string | null; lastSyncAt: string | null; lastError: string | null }
 
 async function call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -65,6 +66,7 @@ export function AccountSettingsPage() {
   const [agents, setAgents] = useState<string[]>([]);
   const [siteInvites, setSiteInvites] = useState<Invitation[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [connections, setConnections] = useState<Connection[]>([]);
   const [newToken, setNewToken] = useState<{ agent: string; token: string } | null>(null);
 
   const signedIn = session.status === "signed-in" ? session : null;
@@ -81,6 +83,7 @@ export function AccountSettingsPage() {
       setTokens(issued.tokens);
       setAgents(issued.agents);
       setAudit((await call<{ entries: AuditEntry[] }>("/api/account/audit")).entries);
+      setConnections((await call<{ connections: Connection[] }>("/api/account/connections")).connections);
     }
     if (signedIn.siteAdmin) setSiteInvites((await call<{ invitations: Invitation[] }>("/api/site/invitations")).invitations);
   }, [signedIn, admin]);
@@ -266,6 +269,50 @@ export function AccountSettingsPage() {
                 </li>
               ))}
             </ul>
+          </Section>
+        )}
+
+
+        {admin && (
+          <Section title="Linear & GitHub connections" description="Connect this account's own sources. Keys are encrypted, write-only, and used only by scheduled sync for this account.">
+            {connections.length > 0 && (
+              <ul className="divide-y divide-border text-sm">
+                {connections.map((connection) => (
+                  <li key={connection.provider} className="flex flex-wrap items-center gap-2 py-2">
+                    <span className="font-medium capitalize">{connection.provider}</span>
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                      {connection.label ?? ""}{connection.lastSyncAt ? ` · synced ${day(connection.lastSyncAt)}` : " · not synced yet"}
+                      {connection.lastError ? ` · ${connection.lastError}` : ""}
+                    </span>
+                    <Button size="sm" variant="ghost" onClick={() => void act(() => call(`/api/account/connections/${connection.provider}`, "DELETE"), "Connection removed")}>
+                      Remove
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form className="flex flex-wrap gap-2" onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const provider = formValue(event, "provider");
+              const secret = formValue(event, "secret");
+              const sources = formValue(event, "sources");
+              void act(async () => {
+                await call("/api/account/connections", "POST", { provider, secret, sources: sources || undefined });
+                form.reset();
+              }, "Connection saved");
+            }}>
+              <Label htmlFor="connection-provider" className="sr-only">Provider</Label>
+              <select id="connection-provider" name="provider" className="rounded-md border border-border bg-background px-2 text-sm">
+                <option value="linear">Linear</option>
+                <option value="github">GitHub</option>
+              </select>
+              <Label htmlFor="connection-secret" className="sr-only">API key or token</Label>
+              <Input id="connection-secret" name="secret" type="password" placeholder="API key / token" required className="min-w-48 flex-1" />
+              <Label htmlFor="connection-sources" className="sr-only">GitHub sources (optional)</Label>
+              <Input id="connection-sources" name="sources" placeholder="GitHub owners/repos (optional)" className="min-w-48 flex-1" />
+              <Button type="submit">Save connection</Button>
+            </form>
           </Section>
         )}
 

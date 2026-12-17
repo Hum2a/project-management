@@ -24,6 +24,7 @@ describe("AccountSettingsPage", () => {
       json: async () => {
         if (path === "/api/account") return { members: [{ id: "u1", email: "friend@example.test", name: "Friend", role: "owner" }], invitations: [] };
         if (path === "/api/account/tokens") return { agents: ["muse"], tokens: [{ id: "t1", agent: "muse", createdAt: "2026-12-17T00:00:00Z", createdBy: "friend@example.test", lastUsedAt: null, expiresAt: null }] };
+        if (path === "/api/account/connections") return { connections: [{ provider: "linear", label: null, lastSyncAt: null, lastError: null }] };
         if (path === "/api/account/audit") return { entries: [{ id: "e1", actor: "friend@example.test", action: "token.create", target: "muse", createdAt: "2026-12-17T00:00:00Z" }] };
         return {};
       },

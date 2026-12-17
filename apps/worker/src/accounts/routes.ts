@@ -16,6 +16,7 @@ import { OWNER_ACCOUNT, withAccount } from "../account-scope.ts";
 import { getSql, getSystemSql, type Sql } from "../db.ts";
 import { publicError, type Env } from "../env.ts";
 import { ARCHIVE_TABLES } from "../archive.ts";
+import { deleteConnection, encryptCredential, listConnections, upsertConnection, type ConnectionProvider } from "../connections.ts";
 import { eligible, makeAuth, type Auth } from "./auth.ts";
 import { linkMail } from "./mail.ts";
 import { accountsConfigured, accountsEnabled, principalOf, type Principal } from "./session.ts";
@@ -619,6 +620,62 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       );
       if (!rows.length) throw new HttpError(404, "not found");
       await audit(c, principal, principal.account, "token.revoke", c.req.param("id"));
+      return respond(c, { ok: true });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+
+  // ------------------------------------------------- connections (PRJ-770)
+  app.get("/api/account/connections", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner", "admin"]);
+      const connections = await withAccount(principal.account, () => listConnections(getSql(c.env.DATABASE_URL!)));
+      return respond(c, { connections });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/account/connections", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner", "admin"]);
+      if (!c.env.AUTH_SECRET) throw new HttpError(503, "connections are not configured on this deployment");
+      const body = await readBody(c);
+      const provider = body.provider === "linear" || body.provider === "github" ? body.provider as ConnectionProvider : null;
+      const secret = typeof body.secret === "string" ? body.secret.trim() : "";
+      if (!provider) throw new HttpError(400, "provider must be linear or github");
+      if (secret.length < 8 || secret.length > 512) throw new HttpError(400, "secret must be 8-512 characters");
+      const label = typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 80) : null;
+      const config: Record<string, unknown> = {};
+      if (provider === "github" && typeof body.sources === "string" && body.sources.trim()) {
+        config.sources = body.sources.trim().slice(0, 2000);
+      }
+      const { ciphertext, iv } = await encryptCredential(c.env.AUTH_SECRET, secret);
+      await withAccount(principal.account, () =>
+        upsertConnection(getSql(c.env.DATABASE_URL!), principal.account, provider, {
+          label, config, ciphertext, iv, createdBy: principal.email,
+        }));
+      await audit(c, principal, principal.account, "connection.save", provider, { label });
+      return respond(c, { ok: true, provider });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.delete("/api/account/connections/:provider", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner", "admin"]);
+      const provider = c.req.param("provider");
+      if (provider !== "linear" && provider !== "github") throw new HttpError(400, "provider must be linear or github");
+      const removed = await withAccount(principal.account, () =>
+        deleteConnection(getSql(c.env.DATABASE_URL!), provider));
+      if (!removed) throw new HttpError(404, "no such connection");
+      await audit(c, principal, principal.account, "connection.delete", provider);
       return respond(c, { ok: true });
     } catch (error) {
       return fail(c, error);

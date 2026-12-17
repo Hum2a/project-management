@@ -33,7 +33,7 @@ export const ARCHIVE_EXCLUDED_TABLES = [
   "account_suspensions", "auth_identity", "auth_rate", "auth_session",
   "auth_user", "auth_verification",
   // Credentials and replay state, never part of a data backup.
-  "agent_board_tokens", "idempotency_keys",
+  "agent_board_tokens", "idempotency_keys", "account_connections",
   // Raw provider payloads (sensitive, ~85 MB): replay window is retention,
   // not the archive. ai_cache is a cache. schema_migrations is runner state.
   "webhook_receipts", "ai_cache", "ai_site_usage", "schema_migrations",

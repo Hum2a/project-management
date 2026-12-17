@@ -25,7 +25,9 @@ import {
   type SyncExtra,
   type TicketRef,
 } from "@pm/core";
-import { applyChangeSet, getSql, runStatements, text, type Sql } from "./db.ts";
+import { applyChangeSet, getSql, getSystemSql, runStatements, text, type Sql } from "./db.ts";
+import { OWNER_ACCOUNT, withAccount } from "./account-scope.ts";
+import { decryptCredential } from "./connections.ts";
 import { runDigestCron } from "./digest.ts";
 import { runInsightCron } from "./narratives.ts";
 import type { Env } from "./env.ts";
@@ -771,4 +773,44 @@ async function runTicketImport(sql: Sql, env: Env): Promise<void> {
   // Sync/import can add or remove blocker relations (Linear, GitHub, PRJ
   // imports); notify blocker owners once the graph is current.
   await sweepBlockerPingsSafe(sql);
+}
+
+/**
+ * Per-account connections (PRJ-770): after the owner sync, every other
+ * account with a saved Linear/GitHub connection syncs under its own RLS
+ * scope with its own decrypted credential. Owner env secrets are never
+ * reused for another account; failures are recorded on the connection row.
+ */
+export async function runConnectionSyncs(env: Env): Promise<void> {
+  if (!env.DATABASE_URL || !env.AUTH_SECRET) return;
+  const system = getSystemSql(env.DATABASE_URL);
+  const rows = await system`SELECT account_id, provider, config, secret_ciphertext, secret_iv
+    FROM account_connections WHERE account_id <> ${OWNER_ACCOUNT}::uuid ORDER BY account_id, provider`;
+  const byAccount = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const account = String(row.account_id);
+    byAccount.set(account, [...(byAccount.get(account) ?? []), row]);
+  }
+  for (const [account, connections] of byAccount) {
+    try {
+      const override: Env = { ...env, LINEAR_API_KEY: undefined, LINEAR_WORKSPACES: undefined, GITHUB_TOKEN: undefined, GITHUB_SOURCES: undefined, GITHUB_EXCLUDE_REPOS: undefined };
+      for (const row of connections) {
+        const secret = await decryptCredential(env.AUTH_SECRET, String(row.secret_ciphertext), String(row.secret_iv));
+        const config = (row.config ?? {}) as Record<string, unknown>;
+        if (row.provider === "linear") override.LINEAR_API_KEY = secret;
+        if (row.provider === "github") {
+          override.GITHUB_TOKEN = secret;
+          if (typeof config.sources === "string" && config.sources.trim()) override.GITHUB_SOURCES = config.sources;
+        }
+      }
+      const result = await withAccount(account, () => executeSync(override));
+      await system`UPDATE account_connections SET last_sync_at = now(), last_error = ${result.error}
+        WHERE account_id = ${account}::uuid`;
+    } catch (error) {
+      const message = publicError(error);
+      console.error("connection sync failed", account, message);
+      await system`UPDATE account_connections SET last_sync_at = now(), last_error = ${message}
+        WHERE account_id = ${account}::uuid`.catch(() => undefined);
+    }
+  }
 }
