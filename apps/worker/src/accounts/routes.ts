@@ -22,7 +22,7 @@ import { accountsConfigured, accountsEnabled, principalOf, type Principal } from
 type AppContext = Context<{ Bindings: Env }>;
 type SessionPrincipal = Extract<Principal, { kind: "session" }>;
 
-type HttpStatus = 400 | 401 | 403 | 404 | 409 | 429 | 503;
+type HttpStatus = 400 | 401 | 403 | 404 | 409 | 413 | 429 | 503;
 
 class HttpError extends Error {
   readonly status: HttpStatus;
