@@ -26,6 +26,7 @@ const EXEMPT_TAGS: Record<string, string> = {
   Sync: "operator endpoints (admin/webhook driven), not agent workflows",
   Webhooks: "inbound/outbound webhook plumbing, not agent workflows",
   Operations: "PR/CI/repo dashboards (only /api/blockers* are covered)",
+  Accounts: "browser sign-in and account settings (session cookie), not agent workflows",
 };
 /** Individual routes outside the exempt tags that the client does not wrap. */
 const EXEMPT_ROUTES: Record<string, string> = {

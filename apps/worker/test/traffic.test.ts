@@ -14,7 +14,6 @@ it("logs exactly one sanitized event even for early exits and unmatched routes",
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   for (const [path, method, status, route] of [
     ["/api", "GET", 200, "/api"],
-    ["/api/v2/accounts/secret/spaces/secret/records", "GET", 503, "/api/v2/accounts/{company}/spaces/{space}/records"],
     ["/api/tickets/secret", "OPTIONS", 204, "/api/tickets/:key"],
     ["/api/secret", "GET", 404, "/api/*"],
     ["/api/logs", "GET", 401, "/api/logs"],
@@ -58,7 +57,7 @@ it("restricts logs to a dedicated credential and never caches results", async ()
 
 it("retries the same event in waitUntil without breaking the original response", async () => {
   const insert = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce([]);
-  vi.spyOn(database, "getSql").mockReturnValue(insert as unknown as database.Sql);
+  vi.spyOn(database, "getSystemSql").mockReturnValue(insert as unknown as database.Sql);
   const waitUntil = vi.fn();
   const res = await worker.fetch(request("/api/health"), { ...env, LOG_DATABASE_URL: "test" }, { waitUntil } as never);
   expect(res.status).toBe(200);

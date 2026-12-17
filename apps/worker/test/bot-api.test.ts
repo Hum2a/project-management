@@ -14,8 +14,9 @@ async function call(path: string, init: RequestInit = {}) {
 
 describe("bot API discovery and conventions", () => {
   it("catalog and route table are in exact parity", () => {
-    const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
-    const routes = [...source.matchAll(/^app\.(get|post|patch|delete)\("([^"]+)"/gm)]
+    const source = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8")
+      + readFileSync(new URL("../src/accounts/routes.ts", import.meta.url), "utf8");
+    const routes = [...source.matchAll(/^\s*app\.(get|post|patch|delete)\("([^"]+)"/gm)]
       .map((match) => `${(match[1] as string).toUpperCase()} ${match[2]}`)
       .filter((route) => !route.endsWith("/issues/*"));
     const catalog = API_ENDPOINTS.map((endpoint) => `${endpoint.method} ${endpoint.path}`);

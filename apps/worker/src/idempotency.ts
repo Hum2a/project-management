@@ -74,7 +74,7 @@ export async function claimIdempotencyKey(
   const inserted = await sql`
     INSERT INTO idempotency_keys (agent, method, path, key, request_hash)
     VALUES (${claim.agent}, ${claim.method}, ${claim.path}, ${claim.key}, ${claim.requestHash})
-    ON CONFLICT (agent, method, path, key) DO NOTHING
+    ON CONFLICT (account_id, agent, method, path, key) DO NOTHING
     RETURNING key`;
   if (inserted.length > 0) return { kind: "claimed" };
 

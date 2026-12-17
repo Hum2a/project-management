@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 207 endpoints · generated from the
+Version v1.0.0 · 230 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -382,7 +382,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (207 endpoints)
+## Full endpoint reference (230 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -878,6 +878,392 @@ Update notification preferences (self or humza; honoured by automatic blocker pi
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/agents/muse/notification-preferences" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"quietHours":"<quietHours>","digestMode":"<digestMode>","minPriority":"<minPriority>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+### Accounts (23)
+
+#### `GET /api/auth/methods`
+
+Whether sign-in is on and which methods are offered (email link, Google).
+
+- **Auth:** Public (no token)
+
+```bash
+curl -sS "https://projects.humza.website/api/auth/methods"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `GET /api/auth/me`
+
+The signed-in person, their current account and every account they belong to.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+
+```bash
+curl -sS "https://projects.humza.website/api/auth/me"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `POST /api/auth/link`
+
+Email a one-use sign-in link (15 min). Always answers ok, invited or not.
+
+- **Auth:** Public (no token)
+- **Body (JSON):** `email` (string — Address); `next` (string — Same-origin path to land on)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/auth/link" -H "Content-Type: application/json" -d '{"email":"<email>","next":"<next>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/auth/magic`
+
+Spend a sign-in link token from the /login#magic= fragment; sets the session cookie.
+
+- **Auth:** Public (no token)
+- **Body (JSON):** `token` (string — 32 letters)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/auth/magic" -H "Content-Type: application/json" -d '{"token":"<token>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/auth/google`
+
+Start Continue with Google; returns the Google URL.
+
+- **Auth:** Public (no token)
+- **Body (JSON):** `next` (string — Same-origin path to land on)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/auth/google" -H "Content-Type: application/json" -d '{"next":"<next>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/auth/callback/google`
+
+Google OAuth redirect target; sets the session cookie and returns to the site.
+
+- **Auth:** Public (no token)
+
+```bash
+curl -sS "https://projects.humza.website/api/auth/callback/google"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `POST /api/auth/logout`
+
+End this session.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/auth/logout"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/auth/logout-all`
+
+End every session for this person.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/auth/logout-all"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/auth/switch`
+
+Switch to another account you belong to.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Body (JSON):** `account` (string — Account id)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/auth/switch" -H "Content-Type: application/json" -d '{"account":"<account>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/account`
+
+Current account: members and (for admins) open invitations.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+
+```bash
+curl -sS "https://projects.humza.website/api/account"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `PATCH /api/account`
+
+Rename the current account (owner).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Body (JSON):** `name` (string — 1-100 characters)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/account" -H "Content-Type: application/json" -d '{"name":"<name>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/account/invitations`
+
+Invite an email address to the current account (owner/admin).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Body (JSON):** `email` (string — Address); `role` (string — member|admin)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/account/invitations" -H "Content-Type: application/json" -d '{"email":"<email>","role":"<role>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/account/invitations/:id`
+
+Revoke an open invitation (owner/admin).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `id`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/account/invitations/1"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PATCH /api/account/members/:userId`
+
+Change a member role (owner).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `userId`
+- **Body (JSON):** `role` (string — member|admin)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/account/members/:userId" -H "Content-Type: application/json" -d '{"role":"<role>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/account/members/:userId`
+
+Remove a member (owner), or leave the account (yourself).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `userId`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/account/members/:userId"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/account/tokens`
+
+Agent board tokens issued in this account (owner/admin).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+
+```bash
+curl -sS "https://projects.humza.website/api/account/tokens"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `POST /api/account/tokens`
+
+Issue an agent board token for this account; shown once (owner/admin).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Body (JSON):** `agent` (string — Agent key)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/account/tokens" -H "Content-Type: application/json" -d '{"agent":"<agent>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/account/tokens/:id`
+
+Revoke an agent board token (owner/admin).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `id`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/account/tokens/1"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/site/invitations`
+
+Site invitations: friends who get their own new account (site owner).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+
+```bash
+curl -sS "https://projects.humza.website/api/site/invitations"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live, reads are public
+```
+
+#### `POST /api/site/invitations`
+
+Invite a friend to the site; they sign up into a new, empty account (site owner).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Body (JSON):** `email` (string — Address)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/site/invitations" -H "Content-Type: application/json" -d '{"email":"<email>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/site/invitations/:id`
+
+Revoke a site invitation (site owner).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `id`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/site/invitations/1"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/site/suspend`
+
+Suspend an address and end its sessions (site owner).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Body (JSON):** `email` (string — Address)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/site/suspend" -H "Content-Type: application/json" -d '{"email":"<email>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/site/restore`
+
+Lift a suspension (site owner).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Body (JSON):** `email` (string — Address)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/site/restore" -H "Content-Type: application/json" -d '{"email":"<email>"}'
 ```
 
 Response (trimmed):

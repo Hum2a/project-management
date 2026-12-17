@@ -31,3 +31,11 @@ GITHUB_AGENT_MAP=
 # Optional request history. Apply traffic.sql in the dedicated log database first.
 # LOG_DATABASE_URL=
 # LOG_READ_TOKEN=
+
+# Accounts and sign-in (docs/accounts.md). Off unless ACCOUNTS_ENABLED=true.
+# ACCOUNTS_ENABLED=true
+# AUTH_SECRET=<32+ random characters>
+# SITE_ORIGIN=http://localhost:8787
+# OWNER_EMAIL=you@example.com
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=

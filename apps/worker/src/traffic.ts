@@ -1,16 +1,12 @@
 import { authenticatedAgent } from "./agent-auth.ts";
 import { API_ENDPOINTS, boardAgentKey } from "@pm/core";
-import { privateSpec } from "./private/contract.ts";
-import { getSql, type Sql } from "./db.ts";
+// The log lives in its own database: plain connections, no account scope.
+import { getSystemSql, type Sql } from "./db.ts";
 
 // Match only known templates, including when auth or preflight ends dispatch early.
 const templates = [
   ...new Set([
     ...API_ENDPOINTS.map((e) => e.path),
-    "/api/v2",
-    "/api/v2/guide",
-    "/api/v2/openapi.json",
-    ...Object.keys(privateSpec().paths).map((p) => "/api/v2" + p),
   ]),
 ]
   .map((route) => ({ route, parts: route.split("/") }))
@@ -23,7 +19,7 @@ function routeOf(path: string) {
       (t) =>
         t.parts.length === parts.length &&
         t.parts.every((v, i) => v === parts[i] || ((v.startsWith(":") || v.startsWith("{")) && parts[i])),
-    )?.route ?? (path.startsWith("/api/v2/") ? "/api/v2/*" : "/api/*")
+    )?.route ?? "/api/*"
   );
 }
 
@@ -86,7 +82,7 @@ export function trafficEvent(req: Request, path: string, id: string, start: numb
 export async function recordTraffic(url: string, e: ReturnType<typeof trafficEvent>) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const sql = getSql(url);
+      const sql = getSystemSql(url);
       await sql`insert into api_requests(id,at_ms,method,route,status,duration,source,client,agent,country,edge,replay)
       values(${e.id},${e.at_ms},${e.method},${e.route},${e.status},${e.duration},${e.source},${e.client},${e.agent},${e.country},${e.edge},${e.replay})
       on conflict(id) do nothing`;

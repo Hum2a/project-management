@@ -200,7 +200,7 @@ export async function previewDigest(env: Env, date: string): Promise<DigestPrevi
 async function claimDigest(sql: Sql, date: string, force: boolean): Promise<boolean> {
   const rows = await sql`INSERT INTO digest_sends (date, status, sent_at)
     VALUES (${date}::date, ${DIGEST_SENDING}, now())
-    ON CONFLICT (date) DO UPDATE
+    ON CONFLICT (account_id, date) DO UPDATE
       SET status = ${DIGEST_SENDING}, sent_at = now()
       WHERE ${force}::boolean
         OR digest_sends.status = ${DIGEST_FAILED}

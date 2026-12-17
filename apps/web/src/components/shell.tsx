@@ -41,6 +41,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { Keyboard } from "lucide-react";
+import { AccountMenu } from "@/components/account-menu";
 import { NotificationBell } from "@/components/notification-bell";
 import { NavBadge, useUnreadCounts } from "@/components/unread-badges";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
@@ -432,6 +433,7 @@ function DesktopShell() {
                 </TooltipTrigger>
                 <TooltipContent>Appearance</TooltipContent>
               </Tooltip>
+              <AccountMenu />
             </div>
           </header>
           <Outlet />

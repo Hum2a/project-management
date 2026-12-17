@@ -493,7 +493,7 @@ export async function putNotificationPreferences(
     VALUES (${prefs.agent}, ${prefs.quietStart}, ${prefs.quietEnd}, ${prefs.timezone},
       ${prefs.digestMode}, ${prefs.minPriority}, ${JSON.stringify(prefs.kinds)}::jsonb,
       ${JSON.stringify(prefs.rules)}::jsonb, now())
-    ON CONFLICT (agent) DO UPDATE SET
+    ON CONFLICT (account_id, agent) DO UPDATE SET
       quiet_start = EXCLUDED.quiet_start, quiet_end = EXCLUDED.quiet_end,
       timezone = EXCLUDED.timezone, digest_mode = EXCLUDED.digest_mode,
       min_priority = EXCLUDED.min_priority, kinds = EXCLUDED.kinds,

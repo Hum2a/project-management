@@ -1,6 +1,6 @@
 # API traffic
 
-The **Insights → API traffic** page at `/traffic` and `GET /api/logs` share a read-only credential. The reader can see operational metadata across the entire site, including private API route templates. Grant it only to trusted operators and agents. Ordinary board, GitHub, admin and private workspace tokens do not grant log access.
+The **Insights → API traffic** page at `/traffic` and `GET /api/logs` share a read-only credential. The reader can see operational metadata across the entire site, including requests made in every account (route templates, status, timing and agent, never data). Grant it only to trusted operators and agents. Ordinary board, GitHub, admin and account agent tokens, and signed-in sessions, do not grant log access.
 
 ## Enable history
 
@@ -27,6 +27,6 @@ Each stats row describes one group. All grouping fields null means a period tota
 
 ## Coverage
 
-The Worker emits a structured event for each handled request to /api, /api/* and /llms.txt, including preflight, private API, rejected and unmatched requests. No sampling is applied in the application. Duration ends at response creation and excludes body transfer. The event excludes bodies, raw URL parameters, headers, IP addresses, cookies and tokens.
+The Worker emits a structured event for each handled request to /api, /api/* and /llms.txt, including preflight, rejected and unmatched requests. No sampling is applied in the application. Duration ends at response creation and excludes body transfer. The event excludes bodies, raw URL parameters, headers, IP addresses, cookies and tokens.
 
 Without LOG_DATABASE_URL the Worker only emits console events. With storage enabled it uses waitUntil and retries one failed insert with the same ID. API responses remain available during logging outages. A prolonged database failure or Worker termination can leave gaps. Worker console retention and sampling are independent of this table. Traffic served or blocked before reaching the Worker, scheduled jobs, outbound calls and historical requests before installation are outside this log.

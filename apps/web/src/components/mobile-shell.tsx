@@ -7,6 +7,7 @@ import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
 import { IdentityChip } from "@/components/write-auth";
+import { AccountMenu } from "@/components/account-menu";
 import { NavBadge, useUnreadCounts } from "@/components/unread-badges";
 // Lazy so the quick-add dialog deps stay out of the entry/shared chunk (bundle budget).
 const QuickAddTicket = lazy(() =>
@@ -118,7 +119,10 @@ export function MobileShell() {
             stays pinned at the bottom instead of being pushed off-screen. */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]">
           <IdentityChip compact />
-          <LinearCapacityIndicator compact />
+          <div className="flex items-center gap-1">
+            <LinearCapacityIndicator compact />
+            <AccountMenu />
+          </div>
         </div>
         <div className="flex min-h-0 flex-1 flex-col [&>*]:min-h-0">
           <Outlet />

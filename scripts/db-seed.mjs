@@ -91,7 +91,12 @@ await sql.query(`INSERT INTO agent_pings
 ["Seeded dialog: plain text\n  **not bold**\n<script>not html</script>"]);
 // Sample native PRJ ticket, blocked by LAB-2, plus a local-only board token
 // for muse (documented in docs/tickets.md; this seed refuses production).
-const allocated = await sql.query("SELECT nextval('native_ticket_number_seq')::int AS number");
+// Ticket numbers come from the owner account's counter (migration 1000).
+const allocated = await sql.query(
+  `INSERT INTO account_counters (name, value) VALUES ('ticket', 1)
+   ON CONFLICT (account_id, name) DO UPDATE SET value = account_counters.value + 1
+   RETURNING value::int AS number`,
+);
 const nativeNumber = allocated[0].number;
 const nativeKey = `PRJ-${nativeNumber}`;
 const nativeId = `projects:${nativeKey}`;

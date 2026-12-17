@@ -2044,7 +2044,7 @@ export async function saveRepoMap(sql: Sql, repo: string, projectId: string | nu
     return;
   }
   await sql`INSERT INTO repo_project_map (repo, project_id) VALUES (${repo}, ${projectId})
-    ON CONFLICT (repo) DO UPDATE SET project_id = EXCLUDED.project_id, updated_at = now()`;
+    ON CONFLICT (account_id, repo) DO UPDATE SET project_id = EXCLUDED.project_id, updated_at = now()`;
   await sql`UPDATE issues SET project_id = ${projectId}
     WHERE source_kind = 'github' AND scope_key = ${repo} AND project_id IS NULL`;
 }

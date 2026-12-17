@@ -18,7 +18,7 @@ export async function patchPreferences(sql: Sql, patch: PreferencesPatch): Promi
       await sql`DELETE FROM preferences WHERE key = ${key}`;
     } else {
       await sql`INSERT INTO preferences (key, value, updated_at) VALUES (${key}, ${JSON.stringify(value)}::jsonb, now())
-        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+        ON CONFLICT (account_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
     }
   }
   return readPreferences(sql);

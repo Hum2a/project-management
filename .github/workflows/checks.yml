@@ -40,8 +40,8 @@ jobs:
       - run: npm run db:seed
       - run: npm run typecheck
       - run: npm run test
-      - name: Private v2 database tests (throwaway roles, loopback only)
-        run: node scripts/private-ci-db.mjs postgres://pm:pm@localhost:5432/pm
+      - name: Account isolation tests (restricted role, loopback only)
+        run: node scripts/accounts-ci-db.mjs postgres://pm:pm@localhost:5432/pm
       - run: npm run build
       - run: npm run check:bundle
       - run: npx playwright install --with-deps chromium

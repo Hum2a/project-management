@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+// Account isolation tests against a throwaway loopback Postgres (the CI
+// service container), after `npm run db:migrate` and `npm run db:seed`.
+// Creates the restricted runtime role `pm_app` (no superuser, no BYPASSRLS,
+// owns nothing) with a random one-run password, grants it what the Worker
+// needs, then runs apps/worker/test/accounts-isolation.test.ts as that role.
+// Refuses any non-loopback host.
+//
+//   node scripts/accounts-ci-db.mjs postgres://pm:pm@localhost:5432/pm
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
+import pg from "pg";
+
+const admin = new URL(process.argv[2] ?? process.env.DATABASE_URL ?? "");
+if (!["localhost", "127.0.0.1", "[::1]"].includes(admin.hostname)) throw new Error("Loopback Postgres only");
+const password = randomBytes(18).toString("hex");
+
+const db = new pg.Client(admin.toString());
+await db.connect();
+try {
+  const exists = (await db.query("SELECT 1 FROM pg_roles WHERE rolname = 'pm_app'")).rowCount;
+  await db.query(`${exists ? "ALTER" : "CREATE"} ROLE pm_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '${password}'`);
+  // The same grants as the end of migrations/1000_accounts.sql.
+  await db.query(`
+    GRANT USAGE ON SCHEMA public TO pm_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO pm_app;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pm_app;
+    GRANT EXECUTE ON FUNCTION account_for_board_token(text) TO pm_app;`);
+} finally {
+  await db.end();
+}
+
+const app = new URL(admin);
+app.username = "pm_app";
+app.password = password;
+const env = { ...process.env, PM_ACCOUNTS_APP_URL: app.toString(), PM_ACCOUNTS_ADMIN_URL: admin.toString() };
+const reportFile = new URL("../apps/worker/accounts-isolation-report.json", import.meta.url);
+const result = spawnSync(
+  "npm",
+  ["run", "test", "-w", "@pm/worker", "--", "accounts-isolation", "--reporter=default", "--reporter=json", "--outputFile.json=accounts-isolation-report.json"],
+  { env, stdio: "inherit", shell: process.platform === "win32" },
+);
+if ((result.status ?? 1) !== 0) process.exit(result.status ?? 1);
+
+// The suite must actually have run against the restricted role, not been skipped.
+const report = JSON.parse(readFileSync(reportFile, "utf8"));
+rmSync(reportFile, { force: true });
+if (report.numPassedTests < 11 || report.numPendingTests > 0) {
+  console.error(`Expected the isolation tests to run: ${report.numPassedTests} passed, ${report.numPendingTests} skipped`);
+  process.exit(1);
+}
+console.log(`Account isolation: ${report.numPassedTests} tests passed as pm_app`);

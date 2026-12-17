@@ -34,8 +34,10 @@ function calls(code: string, file: string) {
         if (path.endsWith("/")) path += ":id";
         else {
           const suffix = span.expression;
-          const optionalQuery = ts.isConditionalExpression(suffix) && ts.isTemplateExpression(suffix.whenTrue)
-            && suffix.whenTrue.head.text.startsWith("?") && ts.isStringLiteral(suffix.whenFalse) && !suffix.whenFalse.text;
+          const queryText = (node: ts.Expression) => ts.isTemplateExpression(node) ? node.head.text
+            : ts.isStringLiteralLike(node) ? node.text : "";
+          const optionalQuery = ts.isConditionalExpression(suffix) && queryText(suffix.whenTrue).startsWith("?")
+            && ts.isStringLiteral(suffix.whenFalse) && !suffix.whenFalse.text;
           const scopeQuery = ts.isIdentifier(suffix) && variables.get(suffix.text)?.getText().startsWith("scopeQuery(");
           if (!optionalQuery && !scopeQuery) throw Error("Unresolved API suffix in " + file + ": " + expr.getText());
         }
@@ -53,7 +55,8 @@ function calls(code: string, file: string) {
       if (init) {
         if (!ts.isObjectLiteralExpression(init)) throw Error("Unresolved API options in " + file);
         const method = init.properties.find(prop => prop.name?.getText() === "method");
-        if (method && ts.isPropertyAssignment(method) && ts.isStringLiteral(method.initializer)) methods = [method.initializer.text];
+        if (!method) methods = ["GET"]; // hook options such as { keepPrevious: true }
+        else if (ts.isPropertyAssignment(method) && ts.isStringLiteral(method.initializer)) methods = [method.initializer.text];
         else if (method && ts.isShorthandPropertyAssignment(method) && file === "issue.tsx") methods = ["POST", "DELETE"];
         else throw Error("Unresolved API method in " + file);
       }

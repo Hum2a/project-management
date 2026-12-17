@@ -75,6 +75,7 @@ const AUTH_LABEL: Record<ApiEndpoint["auth"], string> = {
   admin: "Admin (ADMIN_TOKEN / Cloudflare Access)",
   "agent-or-admin": "Agent or admin",
   webhook: "Signed webhook (not for bots to call)",
+  session: "Signed-in browser session (the site, not bots)",
 };
 
 function endpointSection(endpoint: ApiEndpoint): string {

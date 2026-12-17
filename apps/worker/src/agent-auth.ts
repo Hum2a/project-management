@@ -6,6 +6,7 @@ import {
   type AgentAuth,
   type AgentAuthResult,
 } from "@pm/core";
+import { principalOf } from "./accounts/session.ts";
 import { findBoardTokenAgent } from "./board.ts";
 import type { Sql } from "./db.ts";
 
@@ -22,6 +23,9 @@ import type { Sql } from "./db.ts";
  */
 
 export type { AgentAuth };
+
+/** The agent roster key a signed-in person acts as (the human seat). */
+export const SESSION_AGENT = "humza";
 
 const CACHE_MS = 5 * 60_000;
 const FAILURE_CACHE_MS = 60_000;
@@ -103,6 +107,11 @@ async function checkAgent(
   request: Request,
   fetchImpl: typeof fetch = fetch,
 ): Promise<AgentAuthResult> {
+  // A signed-in person writes from the web app as the human seat of their account.
+  const principal = principalOf(request);
+  if (principal?.kind === "session") {
+    return { ok: true, value: { agent: SESSION_AGENT, via: "session", login: principal.email } };
+  }
   const presented = bearerToken(request.headers.get("authorization"));
   if (!presented || presented.length > 500) return { ok: false, status: 401, error: "unauthorized" };
   const agentHeader = request.headers.get("x-agent");

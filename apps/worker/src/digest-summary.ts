@@ -45,7 +45,7 @@ export async function withAiSummary(env: Env, sql: Sql, model: DigestModel): Pro
     const text = readText(raw);
     if (!text || !summaryIsGrounded(text, facts)) return model;
     await sql`INSERT INTO digest_summaries (date, body) VALUES (${model.date}::date, ${text})
-      ON CONFLICT (date) DO UPDATE SET body = EXCLUDED.body, created_at = now()`;
+      ON CONFLICT (account_id, date) DO UPDATE SET body = EXCLUDED.body, created_at = now()`;
     return { ...model, summary: { text, source: "ai" } };
   } catch {
     return model;

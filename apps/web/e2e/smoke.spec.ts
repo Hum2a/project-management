@@ -41,6 +41,8 @@ test("linear capacity pill is in the shell header on desktop and mobile", async 
 
 test("command palette jumps to an issue", async ({ page }) => {
   await page.goto("/");
+  // The shell mounts once the session check answers.
+  await expect(page.locator("h1").first()).toBeVisible();
   await page.keyboard.press("Control+k");
   await page.getByPlaceholder("Commands, issues, agents, comments…").fill("LAB-1");
   await page.getByRole("option", { name: /Sketch the archive schema/ }).first().click();
@@ -111,6 +113,7 @@ test("dialog page renders bot messages as plain text", async ({ page }) => {
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Dialog agent").selectOption("muse");
   await expect(page).toHaveURL(/agent=muse/);
+  // Picked straight after the agent: the pair must keep it.
   await page.getByLabel("Pair with").selectOption("grok");
   await expect(page).toHaveURL(/agent=muse/);
   await expect(page).toHaveURL(/with=grok/);
@@ -140,7 +143,7 @@ test("blockers page keeps the agent filter in the URL", async ({ page }) => {
   const ticket = page.getByRole("link", { name: /linear:LAB-4/ }).first();
   await expect(ticket).toBeVisible();
   await expect(ticket).toHaveAttribute("href", /example\.test/);
-  await page.getByRole("navigation", { name: "Agent" }).getByRole("link", { name: "dot", exact: true }).click();
+  await page.getByRole("navigation", { name: "Agent" }).getByRole("link", { name: /^Dot\b/ }).click();
   await expect(page).toHaveURL(/\/blockers\?.*agent=dot/);
   const dot = page.getByRole("region", { name: "dot" });
   await expect(dot.getByRole("heading", { name: "Your next moves" })).toBeVisible();

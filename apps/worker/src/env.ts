@@ -1,24 +1,29 @@
 export interface Env {
   LOG_DATABASE_URL?: string;
   LOG_READ_TOKEN?: string;
-  PRIVATE_SPACES_ENABLED?: string;
-  PRIVATE_DATABASE_URL?: string;
-  PRIVATE_AUTH_SECRET?: string;
-  PRIVATE_ORIGIN?: string;
-  PRIVATE_SOURCES?: string;
-  PRIVATE_MAIL?: { deliver(email: string, otp: string): Promise<void> };
   /**
-   * Reviewed service binding for invited recipients (not the owner-only
-   * PRIVATE_MAIL adapter). Sends only a sign-in link or an invitation notice
-   * whose URL starts with PRIVATE_ORIGIN. See apps/private-link-mail.
+   * "true" turns on sign-in: every API route then needs a session or an
+   * account-scoped token, and / sends signed-out visitors to /login.
+   * Unset: the site behaves exactly as before, as the owner's account.
    */
-  PRIVATE_LINK_MAIL?: {
+  ACCOUNTS_ENABLED?: string;
+  /** Secret, at least 32 characters. Signs session cookies. */
+  AUTH_SECRET?: string;
+  /** Exact site origin, e.g. https://projects.humza.website (var). */
+  SITE_ORIGIN?: string;
+  /** Secret. The owner's sign-in address; joins the original account on first sign-in. */
+  OWNER_EMAIL?: string;
+  /**
+   * Service binding to the projects-link-mail Worker. Sends only a sign-in
+   * link or an invitation notice whose URL is on SITE_ORIGIN.
+   */
+  LINK_MAIL?: {
     link(email: string, url: string): Promise<void>;
-    invite(email: string, workspace: string, url: string): Promise<void>;
+    invite(email: string, account: string, url: string): Promise<void>;
   };
   /** Google OAuth client for "Continue with Google". Secrets, never vars. */
-  PRIVATE_GOOGLE_CLIENT_ID?: string;
-  PRIVATE_GOOGLE_CLIENT_SECRET?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
   LIFESMART_ENGINEERING_QUEUE?: string;
   SOURCE_READ_GRANTS?: string;
   DATABASE_URL?: string;

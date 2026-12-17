@@ -90,7 +90,8 @@ for (const viewport of MOBILE) {
     await page.getByRole("tab", { name: "Agents" }).click();
     await page.getByRole("link", { name: /quill/i }).click();
     const heatmap = page.getByTestId("heatmap");
-    await expect(heatmap).toBeVisible();
+    // The agent page loads its chunk and history first; slow CI runners need longer.
+    await expect(heatmap).toBeVisible({ timeout: 15_000 });
     const ratio = await heatmap.evaluate((element) => element.scrollWidth / element.clientWidth);
     expect(ratio).toBeGreaterThan(1.7);
     await expectNoOverflow(page);

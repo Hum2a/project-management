@@ -115,7 +115,7 @@ export function IssuesPage() {
   const listQuery = new URLSearchParams(params);
   if ((board || groupBy) && !listQuery.has("limit")) listQuery.set("limit", "200");
   const query = params.toString();
-  const list = useSourcedApi<{ page: number; pageSize: number; total: number; issues: IssueItem[] }>(`/api/issues?${listQuery.toString()}`);
+  const list = useSourcedApi<{ page: number; pageSize: number; total: number; issues: IssueItem[] }>(`/api/issues?${listQuery.toString()}`, { keepPrevious: true });
   const sourceIssues = list.data?.issues ?? [];
   const issues = useMemo(
     () => (board ? groupIssues(sourceIssues, "state").flatMap((group) => group.issues) : sourceIssues),

@@ -68,7 +68,7 @@ export default function Traffic() {
   return (
     <Page
       title="API traffic"
-      description="Request history and performance across the public API, private spaces and webhooks. All times UTC."
+      description="Request history and performance across the API, every account and webhooks. All times UTC."
       actions={
         token ? (
           <Button variant="outline" size="sm" onClick={() => unlock("")}>
