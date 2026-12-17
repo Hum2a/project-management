@@ -11,6 +11,9 @@ import { agentLabel } from "@/lib/agents";
 import { ApiError, api } from "@/lib/api";
 import { useRefresh } from "@/lib/refresh";
 import { planPingPerson } from "@/lib/item-actions";
+import { AttachButton } from "@/components/ticket-attachments";
+import { attachmentProblem, formatBytes, uploadAttachment } from "@/lib/attachments";
+import { Paperclip, X } from "lucide-react";
 import { ticketAgentPrompt } from "@/lib/ticket-prompt";
 import type { IssueDetail } from "@/lib/types";
 
@@ -65,7 +68,7 @@ export function TicketQuickActions({ issue }: { issue: IssueDetail }) {
 
   const ticketUrl = `${window.location.origin}/issues/${native.key}`;
   const links = issue.attachments
-    .filter((attachment) => attachment.url && !attachment.deletedAt)
+    .filter((attachment) => attachment.url && !attachment.deletedAt && !attachment.file)
     .map((attachment) => attachment.url as string);
 
   async function pingAssignee() {
@@ -215,23 +218,39 @@ export function QuickComment({ ticketKey }: { ticketKey: string }) {
   const { signedIn, headers, openSignIn } = useWriteAuth();
   const { refresh } = useRefresh();
   const [body, setBody] = useState("");
+  const [staged, setStaged] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
 
+  function stage(files: File[]) {
+    for (const file of files) {
+      const problem = attachmentProblem(file);
+      if (problem) {
+        toast.error(problem);
+        return;
+      }
+    }
+    setStaged((current) => [...current, ...files]);
+  }
+
   async function submit() {
-    if (!body.trim()) return;
+    if (!body.trim() && staged.length === 0) return;
     if (!signedIn) {
       openSignIn();
       return;
     }
     setBusy(true);
     try {
-      await api(`/api/tickets/${ticketKey}/comments`, {
+      const comment = await api<{ id: string }>(`/api/tickets/${ticketKey}/comments`, {
         method: "POST",
         headers: headers(),
-        body: JSON.stringify({ body: body.trim() }),
+        body: JSON.stringify({ body: body.trim() || "Attached files:" }),
       });
+      for (const file of staged) {
+        await uploadAttachment(ticketKey, file, headers(), comment.id);
+      }
       setBody("");
-      toast.success("Comment posted");
+      setStaged([]);
+      toast.success(staged.length > 0 ? "Comment posted with attachments" : "Comment posted");
       refresh();
     } catch (caught) {
       toast.error(caught instanceof ApiError ? writeAuthError(caught.status, caught.message) : "Comment failed.");
@@ -249,10 +268,30 @@ export function QuickComment({ ticketKey }: { ticketKey: string }) {
         rows={2}
         placeholder="Add a comment… (@dot mentions notify)"
       />
+      {staged.length > 0 ? (
+        <ul className="flex flex-wrap gap-1.5" data-testid="staged-attachments">
+          {staged.map((file, index) => (
+            <li key={`${file.name}-${index}`} className="flex items-center gap-1 rounded-md border bg-muted/20 px-2 py-1 text-xs">
+              <Paperclip className="size-3" />
+              <span className="max-w-40 truncate">{file.name}</span>
+              <span className="text-muted-foreground tabular-nums">{formatBytes(file.size)}</span>
+              <button
+                type="button"
+                aria-label={`Remove ${file.name}`}
+                className="min-h-6 min-w-6"
+                onClick={() => setStaged((current) => current.filter((_, i) => i !== index))}
+              >
+                <X className="size-3" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" className="min-h-11" disabled={busy || !body.trim()} onClick={() => void submit()}>
+        <Button size="sm" className="min-h-11" disabled={busy || (!body.trim() && staged.length === 0)} onClick={() => void submit()}>
           {busy ? "Posting…" : "Post comment"}
         </Button>
+        <AttachButton ticketKey={ticketKey} onFiles={stage} label="Attach" />
         {!signedIn ? (
           <Button size="sm" variant="ghost" className="min-h-11" onClick={openSignIn}>
             Sign in to write

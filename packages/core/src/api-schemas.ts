@@ -167,10 +167,38 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     authorAgent: nul(str()),
     authorLogin: nul(str()),
     mentions: arr(str(), "Agent keys @mentioned in the body"),
+    attachments: arr(ref("TicketAttachment"), "Files on this comment (detail view only)"),
     createdAt: nul(str()),
     updatedAt: nul(str()),
     edited: bool(),
+  }, ["attachments"]),
+  TicketAttachment: obj({
+    id: str("projects:attachment:<uuid>"),
+    ticketKey: str(),
+    commentId: nul(str()),
+    filename: str(),
+    contentType: str("Allow-listed type actually stored/served"),
+    sizeBytes: int(),
+    sha256: nul(str()),
+    url: str("GET this for preview/download"),
+    downloadUrl: str("url with ?download=1"),
+    markdown: str("Copy-paste markdown snippet"),
+    uploaderAgent: nul(str()),
+    uploaderLogin: nul(str()),
+    createdAt: nul(str()),
   }),
+  TicketAttachments: obj({
+    key: str(),
+    attachments: arr(ref("TicketAttachment")),
+    limits: obj({ maxBytes: int(), maxPerTicket: int(), payloadBytes: int(), filenameMax: int() }),
+  }),
+  AttachmentDeleted: obj({ id: str(), ticketKey: str(), deleted: bool() }),
+  AttachmentUpload: obj({
+    filename: str("Allowed: png jpg jpeg webp gif txt log md markdown json diff patch"),
+    contentType: str("Declared MIME; must match the file contents"),
+    dataBase64: str("Base64 contents, max 5 MB decoded. Or send multipart/form-data with a file field instead."),
+    commentId: nul(str("Attach to this comment on the ticket")),
+  }, ["contentType", "commentId"]),
   Ticket: obj({
     key: str("PRJ-<number>"),
     number: int(),
@@ -215,7 +243,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   TicketDetail: {
     description:
       "A ticket plus its comments: the body of GET /api/tickets/{key} and of every ticket write (create, patch, claim, release, status, restore). `boardPosted` is only set on create.",
-    allOf: [ref("Ticket"), obj({ comments: arr(ref("TicketComment")), boardPosted: bool() }, ["boardPosted"])],
+    allOf: [ref("Ticket"), obj({ comments: arr(ref("TicketComment")), attachments: arr(ref("TicketAttachment")), boardPosted: bool() }, ["attachments", "boardPosted"])],
   },
   TicketList: obj({
     tickets: arr(ref("Ticket")),
@@ -390,7 +418,8 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     authorLogin: nul(str()),
     createdAt: nul(str()),
     deletedAt: nul(str()),
-  }),
+    attachments: arr(ref("TicketAttachment")),
+  }, ["attachments"]),
   IssueAttachment: obj({
     id: str(),
     title: nul(str()),
@@ -399,7 +428,8 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     createdAt: nul(str()),
     deletedAt: nul(str()),
     pullRequest: bool(),
-  }),
+    file: nul(ref("TicketAttachment")),
+  }, ["file"]),
   IssueRelation: obj({
     id: str(),
     type: str(),
@@ -1569,7 +1599,7 @@ export const API_EXAMPLES: Record<string, unknown> = {
 
 // ---- per-endpoint responses --------------------------------------------------
 
-export type ResponseKind = "json" | "text" | "csv" | "ndjson";
+export type ResponseKind = "json" | "text" | "csv" | "ndjson" | "binary";
 
 export interface SuccessResponse {
   /** Component schema name; for non-JSON kinds the body is a string. */
@@ -1646,6 +1676,10 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "GET /api/tickets/:key/comments/:id": { ...ok("TicketCommentOne"), errors: { "404": "Ticket or comment not found" } },
   "PATCH /api/tickets/:key/comments/:id": { ...ok("TicketComment", "The edited comment"), errors: { "404": "Ticket or comment not found" } },
   "DELETE /api/tickets/:key/comments/:id": { ...ok("CommentDeleted"), errors: { "404": "Ticket or comment not found" } },
+  "GET /api/tickets/:key/attachments": { ...ok("TicketAttachments", "Uploaded files on the ticket, with limits"), errors: { "404": "Ticket not found" } },
+  "POST /api/tickets/:key/attachments": { ...created("TicketAttachment", "The stored attachment"), errors: { "400": "Missing/invalid file or commentId", "404": "Ticket or comment not found", "409": "Per-ticket attachment limit reached", "413": "File over 5 MB", "415": "Unsupported type, or contents do not match the extension" } },
+  "GET /api/attachments/:id": { success: { "200": { kind: "binary", description: "File bytes. Images inline unless ?download=1; text/json always attachment. nosniff + CSP sandbox." } }, errors: { "404": "Attachment not found" } },
+  "DELETE /api/attachments/:id": { ...ok("AttachmentDeleted"), errors: { "404": "Attachment not found" } },
   "GET /api/tickets/:key/activity": { ...ok("TicketActivity", "Audit log, oldest first, up to 200 events"), errors: TICKET_WRITE_ERRORS },
   "GET /api/tickets/:key/relations": { ...ok("TicketRelations"), errors: TICKET_WRITE_ERRORS },
   "GET /api/tickets/:key/watchers": { ...ok("TicketWatchers"), errors: TICKET_WRITE_ERRORS },
@@ -1764,6 +1798,7 @@ export const API_REQUEST_BODIES: Record<string, { schema: string; example?: stri
   "POST /api/tickets/:key/claim": { schema: "TicketClaim" },
   "POST /api/tickets/:key/release": { schema: "TicketClaim" },
   "POST /api/tickets/:key/purge": { schema: "TicketPurge" },
+  "POST /api/tickets/:key/attachments": { schema: "AttachmentUpload" },
   "POST /api/board": { schema: "BoardPostCreate", example: "BoardPostCreate" },
   "POST /api/board/read": { schema: "BoardMarkRead", example: "BoardMarkRead" },
   "POST /api/pings": { schema: "PingCreate", example: "PingCreate" },

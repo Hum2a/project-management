@@ -45,3 +45,11 @@ The original webhook above is unchanged. LifeSmart is a second workspace (`linea
 ## Access
 
 There is no Access application to verify. A 401 on a read route is a bug. A 401 on `POST /api/sync` means the admin token was missing or wrong.
+
+## Attachments (PRJ-631)
+
+Uploaded ticket/comment files are stored in Postgres (`ticket_attachments.data` bytea, migration `0907`), not R2: no R2 bucket exists yet and creating one is infra (Mudkip's lane), so bytea makes uploads work live with zero new resources. Caps are 5 MB per file and 10 live files per ticket (`ATTACHMENT_LIMITS` in `packages/core/src/attachments.ts`) because free-tier database storage is finite; watch database size if attachments grow (`SELECT pg_size_pretty(sum(size_bytes)) FROM ticket_attachments WHERE deleted_at IS NULL`).
+
+To move to R2 later (Mudkip/Humza): create the bucket, add an `ATTACHMENTS` (or reuse `ARCHIVE`) R2 binding in `apps/worker/wrangler.jsonc`, add an object-key column to `ticket_attachments`, backfill bytes to R2, then swap the read/write in `apps/worker/src/attachments.ts` behind the same API and drop `data`. Until the binding exists, do not add it to wrangler.jsonc or deploy will fail.
+
+Deleting an attachment removes the row and bytes immediately; hard purge and comment deletion remove their files too. External-link rows in `attachments` (`projects:link:*`) are a different thing and are untouched by uploads.
