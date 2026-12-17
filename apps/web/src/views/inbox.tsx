@@ -1,6 +1,7 @@
+import { CheckCheck, ChevronDown, ChevronUp, RefreshCw, Search } from "@/components/animate-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Ban, CheckCheck, ChevronDown, ChevronUp, RefreshCw, Search } from "lucide-react";
+import { Ban } from "lucide-react";
 import { toast } from "sonner";
 import { AgentMark } from "@/components/agent-mark";
 import { FilterChip } from "@/components/filter-chip";

@@ -1,4 +1,6 @@
 import { AgentSelectItems } from "@/components/agent-options";
+import { ShinyText } from "@/components/react-bits";
+import { Search, Sun, ChevronRight, CircleQuestionMark as CircleHelp, Clock, KeyRound, RefreshCw, RotateCcw, Kanban } from "@/components/animate-ui";
 import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
 import { APP_VERSION } from "@pm/core";
@@ -6,14 +8,11 @@ import { MobileShell } from "@/components/mobile-shell";
 import { useLayoutMode } from "@/hooks/use-layout";
 import { RefreshProvider } from "@/lib/refresh";
 import { toast } from "sonner";
-import { Search } from "@/components/animate-ui/icons/search";
-import { Sun } from "@/components/animate-ui/icons/sun";
 import { CommandMenu } from "@/components/command-menu";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { SourceFilter } from "@/components/source-filter";
 import { StatusDot, type StatusTone } from "@/components/ui-kit";
 import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
-import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { api, useApi } from "@/lib/api";
 import { COMMAND_RECENT_EVENT, pushCommandRecent, readCommandRecent, type CommandRecentItem } from "@/lib/command-recent";
 import { isGroupActive, NAV_GROUPS, PRIMARY_PINNED_PATHS, resolveRouteRecent } from "@/lib/nav-config";
@@ -41,16 +40,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
-import {
-  ChevronRight,
-  CircleHelp,
-  Clock,
-  KeyRound,
-  Keyboard,
-  RefreshCw,
-  RotateCcw,
-} from "lucide-react";
-import { Kanban } from "@/components/animate-ui/icons/kanban";
+import { Keyboard } from "lucide-react";
 import { NotificationBell } from "@/components/notification-bell";
 import { NavBadge, useUnreadCounts } from "@/components/unread-badges";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
@@ -84,7 +74,6 @@ function DesktopShell() {
   const [overseerNav, setOverseerNav] = useState(() => readOverseerNav());
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [recentPages, setRecentPages] = useState<CommandRecentItem[]>(() => readCommandRecent());
-  const reducedMotion = useReducedMotion();
   const { refresh } = useRefresh();
   const health = useApi<{ freshness?: string; lastError?: string | null; alerts?: { message: string }[] }>("/api/sync");
   const saved = useApi<{ views: SavedView[] }>(viewTick ? `/api/saved-views?t=${viewTick}` : "/api/saved-views");
@@ -163,12 +152,12 @@ function DesktopShell() {
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton size="lg" onClick={() => navigate(withScope("/", params))}>
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary/75 text-xs font-semibold text-primary-foreground shadow-xs">
+                  <span className="bits-logo flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary/75 text-xs font-semibold text-primary-foreground shadow-xs">
                     P
                   </span>
                   <span className="flex min-w-0 flex-col leading-tight">
                     <span className="flex items-center gap-1.5">
-                      <span className="truncate font-semibold tracking-tight">Projects</span>
+                      <span className="truncate font-semibold tracking-tight"><ShinyText>Projects</ShinyText></span>
                       <span className="shrink-0 rounded-full border border-sidebar-border bg-sidebar-accent/70 px-1.5 py-0.2 font-mono text-[10px] font-medium text-muted-foreground tabular-nums">
                         v{APP_VERSION}
                       </span>
@@ -438,7 +427,7 @@ function DesktopShell() {
                     aria-label="Appearance settings"
                     onClick={() => setThemeSettingsOpen(true)}
                   >
-                    <Sun size={16} className="size-4" animateOnHover={!reducedMotion} />
+                    <Sun size={16} className="size-4" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>Appearance</TooltipContent>

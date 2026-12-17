@@ -1,5 +1,6 @@
+import { BookOpen, Check, Copy, ExternalLink, KeyRound, Play, Search, Sparkles, Terminal } from "@/components/animate-ui";
 import { useMemo, useState } from "react";
-import { BookOpen, Check, Copy, ExternalLink, FileCode2, KeyRound, Play, Search, Sparkles, Terminal } from "lucide-react";
+import { FileCode2 } from "lucide-react";
 import { toast } from "sonner";
 import { Page } from "@/components/page";
 import { ToolbarCard } from "@/components/ui-kit";

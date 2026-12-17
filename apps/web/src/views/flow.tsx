@@ -1,6 +1,7 @@
+import { Activity, Clock, TrendingUp } from "@/components/animate-ui";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { Activity, Ban, Clock, TrendingUp } from "lucide-react";
+import { Ban } from "lucide-react";
 import { IssueMeta, IssueTitle } from "@/components/issue-row";
 import { Page } from "@/components/page";
 import { BucketChart, CycleScatter, StackedBarChart, TrendChart } from "@/components/series-chart";

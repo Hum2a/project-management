@@ -1,6 +1,7 @@
+import { Archive, CheckCheck, Clock, MessageSquare as MessageSquareReply, Send, Plus as TicketPlus } from "@/components/animate-ui";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
-import { Archive, CheckCheck, Clock, MessageSquareReply, Send, TicketPlus, UserRoundPlus } from "lucide-react";
+import { UserRoundPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";

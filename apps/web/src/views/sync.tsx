@@ -1,6 +1,7 @@
+import { Activity, TriangleAlert as AlertTriangle, CircleCheckBig as CheckCircle2, Download, RefreshCw } from "@/components/animate-ui";
 import { useState } from "react";
 import { Link } from "react-router";
-import { Activity, AlertTriangle, CheckCircle2, Download, RefreshCw, Webhook } from "lucide-react";
+import { Webhook } from "lucide-react";
 import { Page } from "@/components/page";
 import { KpiCard, StatusDot, type StatusTone } from "@/components/ui-kit";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";

@@ -16,6 +16,18 @@ export default defineConfig({
     },
   },
   build: {
+    // Keep the shared animated SVGs separate from Radix and the route chunks.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{
+            name: "animated-icons",
+            test: /[\\/]animate-ui[\\/]icons[\\/]/,
+            includeDependenciesRecursively: false,
+          }],
+        },
+      },
+    },
     outDir: "dist",
     emptyOutDir: true,
   },

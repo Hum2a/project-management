@@ -1,6 +1,7 @@
+import { ExternalLink } from "@/components/animate-ui";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { ArrowUpRight, Ban, CircleArrowRight, ExternalLink, LoaderCircle } from "lucide-react";
+import { ArrowUpRight, Ban, CircleArrowRight, LoaderCircle } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { Markdown } from "@/components/markdown";
 import { Badge } from "@/components/ui/badge";

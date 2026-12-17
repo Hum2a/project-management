@@ -1,5 +1,6 @@
+import { Archive } from "@/components/animate-ui";
 import { useMemo, useState, type MouseEvent } from "react";
-import { Archive, X } from "lucide-react";
+import { X } from "lucide-react";
 import { toast } from "sonner";
 import { ToolbarCard } from "@/components/ui-kit";
 import { SignInPrompt, useWriteAuth } from "@/components/write-auth-context";

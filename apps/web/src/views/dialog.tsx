@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { BOARD_AGENTS } from "@pm/core";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight } from "@/components/animate-ui";
 import { AgentMark } from "@/components/agent-mark";
 import { Page } from "@/components/page";
 import { TicketRefChip } from "@/components/ticket-context";

@@ -1,5 +1,6 @@
+import { Layers, RefreshCw } from "@/components/animate-ui";
 import { useState } from "react";
-import { Database, GitPullRequest, Layers, RefreshCw } from "lucide-react";
+import { Database, GitPullRequest } from "lucide-react";
 import { toast } from "sonner";
 import { Page } from "@/components/page";
 import { SourceBadge } from "@/components/source-badge";

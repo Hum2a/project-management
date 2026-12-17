@@ -1,7 +1,8 @@
+import { ArrowRight, CheckCheck, ChevronDown, ChevronUp, Link2, Search, Send } from "@/components/animate-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { BOARD_AGENTS, PING_KINDS, PING_PRIORITIES } from "@pm/core";
-import { ArrowRight, Ban, CheckCheck, ChevronDown, ChevronUp, Link2, Search, Send } from "lucide-react";
+import { Ban } from "lucide-react";
 import { toast } from "sonner";
 import { AgentMark } from "@/components/agent-mark";
 import { FilterChip } from "@/components/filter-chip";

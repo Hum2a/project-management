@@ -1,7 +1,7 @@
+import { ArrowRight } from "@/components/animate-ui";
 import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
 import { compareAgents, handoffsBetween } from "@pm/core";
-import { ArrowRight } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { Page } from "@/components/page";
 import { ToolbarCard } from "@/components/ui-kit";

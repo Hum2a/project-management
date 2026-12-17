@@ -1,5 +1,5 @@
+import { ArrowLeft, Calendar, ChevronRight, Sparkles } from "@/components/animate-ui";
 import { Link, useParams } from "react-router";
-import { ArrowLeft, Calendar, ChevronRight, Sparkles } from "lucide-react";
 import { NarrativeCard } from "@/components/narrative-card";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";

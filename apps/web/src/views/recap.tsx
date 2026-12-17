@@ -1,8 +1,8 @@
+import { ChevronLeft, ChevronRight, Download } from "@/components/animate-ui";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toPng } from "html-to-image";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
-import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { AnimatedNumber } from "@/components/animated-number";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";

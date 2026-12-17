@@ -1,6 +1,6 @@
+import { Search } from "@/components/animate-ui";
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Search } from "lucide-react";
 import { SearchSnippet } from "@/components/search-snippet";
 import { Page } from "@/components/page";
 import { ToolbarCard } from "@/components/ui-kit";

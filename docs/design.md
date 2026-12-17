@@ -1,8 +1,6 @@
 # Design standard
 
-The visual standard for projects.humza.website. shadcn components, Linear-like
-density. Every agent building UI here follows this; if reality needs to move,
-move this doc in the same PR. Tokens live in `apps/web/src/index.css`.
+Projects uses shadcn/ui for controls, Animate UI for interactive icons and React Bits for effects. Keep the layout compact. Every agent building UI should follow [the frontend rules](../apps/web/AGENTS.md) and update this guide when changing conventions. Tokens live in `apps/web/src/index.css`.
 
 ## Layout
 
@@ -70,6 +68,13 @@ only inside avatars/heatmaps where the box is fixed.
 - Radius ladder: cards/panels `rounded-xl`, controls `rounded-lg`, badges pill.
 - Icons: 16px (`size-4`) in nav and buttons, one distinct icon per nav
   destination, always with a text label in navigation.
+
+## Motion and interaction
+
+- Compose effects with existing shadcn controls. Keep the Radix trigger, accessible name, focus ring and hit area intact.
+- Import icons from `@/components/animate-ui`. Prefer the Animate UI Lucide registry. Use a static icon for unmatched symbols. Use `data-motion-target` on a non-interactive heading or stat when the whole area should trigger the icon.
+- Use the React Bits adaptations in `src/components/react-bits` for header waves, spotlights, accent text and selection feedback. Keep large canvases out of lists and pause work off screen.
+- Honour both the Page effects switch and reduced motion. Check both themes and verify that every action still works by keyboard and touch.
 
 ## States
 

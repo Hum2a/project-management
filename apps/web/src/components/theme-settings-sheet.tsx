@@ -1,3 +1,4 @@
+import { Sun, Moon, Sparkles, Palette } from "@/components/animate-ui";
 import { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import {
@@ -45,7 +46,7 @@ export function ThemeSettingsSheet({ open, onOpenChange }: { open: boolean; onOp
           <SheetTitle>Appearance</SheetTitle>
           <SheetDescription>Theme, density, and accent colour are saved in this browser.</SheetDescription>
         </SheetHeader>
-        <div className="flex flex-col gap-6 px-4 pb-6">
+        <div className="flex min-h-0 flex-col gap-6 overflow-y-auto px-4 pb-6">
           <div className="flex flex-col gap-2">
             <Label>Color mode</Label>
             <ToggleGroup
@@ -55,10 +56,10 @@ export function ThemeSettingsSheet({ open, onOpenChange }: { open: boolean; onOp
               onValueChange={(value) => value && setTheme(value)}
             >
               <ToggleGroupItem value="light" aria-label="Light theme">
-                Light
+                <Sun /> Light
               </ToggleGroupItem>
               <ToggleGroupItem value="dark" aria-label="Dark theme">
-                Dark
+                <Moon /> Dark
               </ToggleGroupItem>
               <ToggleGroupItem value="system" aria-label="System theme">
                 System
@@ -82,7 +83,7 @@ export function ThemeSettingsSheet({ open, onOpenChange }: { open: boolean; onOp
             </ToggleGroup>
           </div>
           <div className="flex flex-col gap-2">
-            <Label>Accent</Label>
+            <Label><Palette /> Accent</Label>
             <div className="flex flex-wrap gap-2">
               {ACCENT_OPTIONS.map((option) => (
                 <Button
@@ -143,7 +144,8 @@ export function ThemeSettingsSheet({ open, onOpenChange }: { open: boolean; onOp
             </p>
           </div>
           <div className="flex flex-col gap-2">
-            <Label>Page effects</Label>
+            <Label><Sparkles /> Page effects</Label>
+            <p className="text-xs text-muted-foreground">Animated icons, header waves, card highlights and click effects. Respects reduced motion.</p>
             <ToggleGroup
               type="single"
               variant="outline"
