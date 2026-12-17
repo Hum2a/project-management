@@ -2012,7 +2012,6 @@ const putCategoryPermissionsRoute = (c: Parameters<typeof agentWrite>[0] & { req
     };
   });
 app.put("/api/categories/:id/permissions", putCategoryPermissionsRoute);
-app.post("/api/categories/:id/permissions", putCategoryPermissionsRoute);
 // Workspace preferences: everything the web app used to keep only in the
 // browser (favourites, issue columns, overview layout, appearance, command
 // recents) so agents can read and change it too.

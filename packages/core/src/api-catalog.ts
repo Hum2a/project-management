@@ -414,7 +414,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/categories/:id/permissions", "Categories", "A category's permissions plus one agent's effective level and where it came from (source: admin|agent|product|human|inherited|default)", "public", [
     "agent=Agent key to resolve for (default humza; unknown agent is 400)",
   ]),
-  e("PUT", "/api/categories/:id/permissions", "Categories", "Replace a category's permissions wholesale (needs manage; body is the permissions object or { permissions }; missing fields fall back to defaults; POST on the same path is an alias)", "agent", [
+  e("PUT", "/api/categories/:id/permissions", "Categories", "Replace a category's permissions wholesale (needs manage; body is the permissions object or { permissions }; missing fields fall back to defaults)", "agent", [
     "agent=Agent key to resolve the returned effective level for (default: caller)",
   ], [
     "defaultLevel:string:none|view|edit|manage (default view)",
