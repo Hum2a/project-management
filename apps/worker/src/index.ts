@@ -290,11 +290,12 @@ const app = new Hono<{ Bindings: Env }>();
 
 const SECURITY_HEADERS: Record<string, string> = {
   "content-security-policy":
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "strict-origin-when-cross-origin",
   "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
   "x-frame-options": "DENY",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
 };
 
 const buckets = new Map<string, RateBucket>();
@@ -303,14 +304,122 @@ function clientKey(request: Request): string {
   return request.headers.get("cf-connecting-ip") ?? "local";
 }
 
-function limited(request: Request, scope: string, limit: number): boolean {
+/**
+ * Rate limits (PRJ-725/726/727). Production uses the Cloudflare rate
+ * limiting bindings in wrangler.jsonc, whose counters are shared across
+ * isolates; each binding is one fixed limit, so a scope maps to the
+ * smallest tier that covers it. Without a binding (local dev, unit tests)
+ * an in-isolate sliding window applies, evicting only expired entries.
+ */
+function rateBinding(env: Env, limit: number) {
+  if (limit <= 10) return env.RATE_LIMIT_10;
+  if (limit <= 30) return env.RATE_LIMIT_30;
+  if (limit <= 60) return env.RATE_LIMIT_60;
+  if (limit <= 120) return env.RATE_LIMIT_120;
+  return env.RATE_LIMIT_300;
+}
+
+async function limited(request: Request, env: Env, scope: string, limit: number): Promise<boolean> {
   const key = `${scope}:${clientKey(request)}`;
+  const binding = rateBinding(env, limit);
+  if (binding) {
+    try {
+      const outcome = await binding.limit({ key });
+      return !outcome.success;
+    } catch {
+      // A broken limiter must not take the API down; fall through to local.
+    }
+  }
+  const now = Date.now();
   const bucket = buckets.get(key) ?? { timestamps: [] };
-  const allowed = allowRequest(bucket, Date.now(), limit, 60_000);
+  const allowed = allowRequest(bucket, now, limit, 60_000);
   buckets.set(key, bucket);
-  if (buckets.size > 5000) buckets.clear();
+  if (buckets.size > 5000) {
+    // Evict only entries whose whole window has expired (PRJ-727); never
+    // reset live counters for everyone.
+    for (const [entryKey, entry] of buckets) {
+      entry.timestamps = entry.timestamps.filter((at) => now - at < 60_000);
+      if (entry.timestamps.length === 0) buckets.delete(entryKey);
+    }
+  }
   return !allowed;
 }
+
+/** Failed bearer auth, counted per client before any DB/GitHub work (PRJ-725). */
+const authFailures = new Map<string, number[]>();
+const AUTH_FAILURE_LIMIT = 20;
+
+function authFailureGate(request: Request): boolean {
+  const now = Date.now();
+  const key = clientKey(request);
+  const recent = (authFailures.get(key) ?? []).filter((at) => now - at < 60_000);
+  if (recent.length === 0) authFailures.delete(key);
+  else authFailures.set(key, recent);
+  return recent.length >= AUTH_FAILURE_LIMIT;
+}
+
+function recordAuthFailure(request: Request): void {
+  const key = clientKey(request);
+  const recent = (authFailures.get(key) ?? []).filter((at) => Date.now() - at < 60_000);
+  recent.push(Date.now());
+  authFailures.set(key, recent);
+  if (authFailures.size > 5000) {
+    for (const [entryKey, entry] of authFailures) {
+      if (entry.every((at) => Date.now() - at >= 60_000)) authFailures.delete(entryKey);
+    }
+  }
+}
+
+/** Generic 500 (PRJ-728): detail is logged server-side, never returned. */
+function serverError(
+  c: { json: (body: unknown, status?: number) => Response; req: { path?: string; header: (name: string) => string | undefined } },
+  error: unknown,
+): Response {
+  console.error(JSON.stringify({ route: c.req.path, outcome: "error", error: publicError(error) }));
+  return c.json({ error: "internal error" }, 500);
+}
+
+/**
+ * Read a request body with a hard byte cap (PRJ-729): Content-Length is
+ * checked first, then the stream is counted as it arrives so a lying or
+ * absent header cannot buffer an unbounded body. Returns null over cap.
+ */
+async function readBodyLimited(request: Request, maxBytes: number): Promise<string | null> {
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
+app.use("*", async (c, next) => {
+  // Plain HTTP never serves content or accepts a token (PRJ-718).
+  // Localhost stays HTTP for wrangler dev and unit tests.
+  const url = new URL(c.req.url);
+  if (url.protocol === "http:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+    url.protocol = "https:";
+    return c.redirect(url.toString(), 301);
+  }
+  await next();
+});
 
 app.use("*", async (c, next) => {
   const path = c.req.path;
@@ -353,7 +462,7 @@ app.use("*", async (c, next) => {
 
 app.get("/api/logs", async (c) => {
   c.header("cache-control", "private, no-store");
-  if (limited(c.req.raw, "logs", 30)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, "logs", 30)) return c.json({ error: "rate limited" }, 429);
   if (!adminTokenMatches(bearerToken(c.req.header("authorization") ?? null), c.env.LOG_READ_TOKEN)) {
     return c.json({ error: "Log reader token required" }, 401);
   }
@@ -372,7 +481,7 @@ const SIGN_IN_PATHS = SIGN_IN_API_PATH;
 // Provider webhooks verify their own signatures and always belong to the owner.
 const WEBHOOK_PATHS = /^\/api\/(linear\/webhook(\/[^/]+)?|github\/webhook)$/;
 
-function denied(status: 401 | 503, error: string): Response {
+function denied(status: 401 | 429 | 503, error: string): Response {
   return Response.json({ error }, { status, headers: { "cache-control": "no-store", "access-control-allow-origin": "*" } });
 }
 
@@ -393,11 +502,14 @@ async function authenticate(request: Request, env: Env, path: string): Promise<P
   const bearer = bearerToken(request.headers.get("authorization"));
   if (bearer) {
     if (adminRequest(request, env)) return { kind: "owner", via: "admin" };
+    // Brute-force gate before token/GitHub lookups (PRJ-725).
+    if (authFailureGate(request)) return denied(429, "rate limited");
     const account = await tokenAccount(request, env);
     if (account) return { kind: "token", account };
     // A GitHub token with write access to the repo acts for the owner only.
     const github = await withAccount(OWNER_ACCOUNT, () => resolveAgentAuth(getSql(env.DATABASE_URL!), request));
     if (github.ok && github.value.via === "github") return { kind: "owner", via: "github" };
+    recordAuthFailure(request);
     return denied(401, "unauthorized");
   }
   const jwt = request.headers.get("cf-access-jwt-assertion");
@@ -408,8 +520,22 @@ async function authenticate(request: Request, env: Env, path: string): Promise<P
   return denied(401, "sign in required");
 }
 
+const EXPENSIVE_READS = /^\/api\/(search(\/all)?|insights|analytics(\/[^/]+)?|archive\.jsonl|issues\.csv|tickets\/export)$/;
+
 app.use("/api/*", async (c, next) => {
   if (c.req.method === "OPTIONS") return next();
+  // Hard ceiling on any declared write body before routing buffers it
+  // (PRJ-729); tighter per-route stream caps apply inside handlers.
+  if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+    const declared = Number(c.req.header("content-length") ?? 0);
+    if (Number.isFinite(declared) && declared > 8_000_000) {
+      return c.json({ error: "payload too large" }, 413);
+    }
+  }
+  if (c.req.method === "GET" && EXPENSIVE_READS.test(c.req.path)
+    && (await limited(c.req.raw, c.env, "expensive-read", 60))) {
+    return c.json({ error: "rate limited" }, 429);
+  }
   const principal = await authenticate(c.req.raw, c.env, c.req.path);
   if (principal instanceof Response) return principal;
   if (principal) rememberPrincipal(c.req.raw, principal);
@@ -531,7 +657,7 @@ app.get("/api/history", async (c) => {
     if (!view) return c.json({ error: "invalid time" }, 400);
     return c.json(view);
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 app.get("/api/agents", (c) => {
@@ -992,9 +1118,9 @@ app.post("/api/notifications/state", async (c) => {
   // Agent-or-admin like POST /api/notifications/read: bulk state changes
   // shared workspace notifications, so anonymous callers cannot archive them.
   if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
-  if (limited(c.req.raw, "notification-state", 60)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, "notification-state", 60)) return c.json({ error: "rate limited" }, 429);
   const body = await readJsonObject(c.req.raw);
-  if (!body.ok) return c.json({ error: body.error }, 400);
+  if (!body.ok) return c.json({ error: body.error }, body.status ?? 400);
   const parsed = parseInboxStateAction(body.value, "humza");
   if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
   return withDb(c, (sql) => applyNotificationState(sql, parsed.value));
@@ -1302,7 +1428,7 @@ app.get("/api/tickets/export", async (c) => {
     }
     return c.json({ tickets: result.tickets, total: result.total, exported: result.tickets.length });
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 app.get("/api/tickets/types", (c) => {
@@ -1330,7 +1456,7 @@ app.get("/api/tickets/:key", async (c) => {
     if (ticket.updatedAt) c.header("etag", `"${ticket.updatedAt}"`);
     return c.json(ticket);
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 // The "Copy agent prompt" text from the ticket page, built server-side.
@@ -1364,10 +1490,10 @@ app.get("/api/tickets/:key/context", (c) => {
 });
 app.post("/api/tickets/import-pending", async (c) => {
   if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
-  if (limited(c.req.raw, "ticket-import", 10)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, "ticket-import", 10)) return c.json({ error: "rate limited" }, 429);
   if (!c.env.DATABASE_URL) return c.json({ error: "DATABASE_URL is required" }, 500);
   const body = await readJsonObject(c.req.raw);
-  if (!body.ok) return c.json({ error: body.error }, 400);
+  if (!body.ok) return c.json({ error: body.error }, body.status ?? 400);
   const limit = typeof body.value.limit === "number" ? body.value.limit : 100;
   try {
     const sql = getSql(c.env.DATABASE_URL);
@@ -1375,15 +1501,15 @@ app.post("/api/tickets/import-pending", async (c) => {
     await sweepBlockerPingsSafe(sql);
     return c.json(result);
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 app.post("/api/tickets/import-linear", async (c) => {
   if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
-  if (limited(c.req.raw, "ticket-import-linear", 10)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, "ticket-import-linear", 10)) return c.json({ error: "rate limited" }, 429);
   if (!c.env.DATABASE_URL) return c.json({ error: "DATABASE_URL is required" }, 500);
   const body = await readJsonObject(c.req.raw);
-  if (!body.ok) return c.json({ error: body.error }, 400);
+  if (!body.ok) return c.json({ error: body.error }, body.status ?? 400);
   const limit = typeof body.value.limit === "number" ? body.value.limit : 100;
   const includeClosed = typeof body.value.includeClosed === "boolean"
     ? body.value.includeClosed
@@ -1394,7 +1520,7 @@ app.post("/api/tickets/import-linear", async (c) => {
     await sweepBlockerPingsSafe(sql);
     return c.json(result);
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 /**
@@ -1563,7 +1689,7 @@ app.get("/api/tickets/:key/comments", async (c) => {
     if (!comments) return c.json({ error: "not found" }, 404);
     return c.json({ key: `PRJ-${number}`, comments });
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 app.patch("/api/tickets/:key/comments/:id", (c) => ticketWrite(c, "ticket-comment-edit", 60, async (sql, number, body, auth) => {
@@ -1588,14 +1714,14 @@ app.get("/api/tickets/:key/attachments", async (c) => {
     return c.json(await listTicketAttachments(getSql(c.env.DATABASE_URL), number));
   } catch (error) {
     if (error instanceof AttachmentError) return c.json({ error: error.message }, error.status);
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 app.post("/api/tickets/:key/attachments", async (c) => {
   c.header("cache-control", "private, no-store");
   const number = parseTicketKey(c.req.param("key"));
   if (number == null) return c.json({ error: "not found" }, 404);
-  if (limited(c.req.raw, "ticket-attachment-upload", 20)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, "ticket-attachment-upload", 20)) return c.json({ error: "rate limited" }, 429);
   if (!bearerToken(c.req.header("authorization") ?? null)) return c.json({ error: "unauthorized" }, 401);
   if (!c.env.DATABASE_URL) return c.json({ error: "database not configured" }, 503);
   const declaredLength = Number(c.req.header("content-length") ?? 0);
@@ -1622,8 +1748,8 @@ app.post("/api/tickets/:key/attachments", async (c) => {
         bytes: new Uint8Array(await file.arrayBuffer()),
       };
     } else {
-      const raw = await c.req.raw.text();
-      if (raw.length > ATTACHMENT_LIMITS.payloadBytes) return c.json({ error: "payload too large" }, 413);
+      const raw = await readBodyLimited(c.req.raw, ATTACHMENT_LIMITS.payloadBytes);
+      if (raw === null) return c.json({ error: "payload too large" }, 413);
       let body: Record<string, unknown>;
       try {
         body = JSON.parse(raw) as Record<string, unknown>;
@@ -1638,7 +1764,7 @@ app.post("/api/tickets/:key/attachments", async (c) => {
     return c.json(attachment, 201);
   } catch (error) {
     if (error instanceof AttachmentError) return c.json({ error: error.message }, error.status);
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 app.get("/api/attachments/:id", async (c) => {
@@ -1661,7 +1787,7 @@ app.get("/api/attachments/:id", async (c) => {
       },
     });
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 app.delete("/api/attachments/:id", (c) => agentWrite(c, "ticket-attachment-delete", 30, async (sql, _agent, _body, auth) => {
@@ -1682,7 +1808,7 @@ app.get("/api/tickets/:key/activity", async (c) => {
     if (!activity) return c.json({ error: "not found" }, 404);
     return c.json({ key: `PRJ-${number}`, activity });
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 app.post("/api/tickets/:key/watch", (c) => ticketWrite(c, "ticket-watch", 60, async (sql, number, _body, auth) => ({
@@ -1783,7 +1909,7 @@ app.get("/api/patterns", (c) => withDb(c, (sql) => patterns(sql, readScope(c), f
 app.get("/api/quality", (c) => withDb(c, (sql) => dataQuality(sql)));
 app.get("/api/source-record", async (c) => {
   c.header("cache-control", "private, no-store");
-  if (limited(c.req.raw, "source-record", 20)) return c.json({ error: "rate_limited" }, 429);
+  if (await limited(c.req.raw, c.env, "source-record", 20)) return c.json({ error: "rate_limited" }, 429);
   const response = await sourceRecord(c.req.raw, c.env, () => {
     if (!c.env.DATABASE_URL) throw new Error("database unavailable");
     return getSql(c.env.DATABASE_URL);
@@ -1819,7 +1945,7 @@ app.get("/api/archive.jsonl", async (c) => {
       },
     });
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 app.get("/api/issues.csv", async (c) => {
@@ -1834,7 +1960,7 @@ app.get("/api/issues.csv", async (c) => {
       },
     });
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 app.get("/api/pulls", (c) => {
@@ -2067,7 +2193,7 @@ app.get("/api/linear/capacity", async (c) => {
 
 app.get("/api/sync/receipts", async (c) => {
   if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
-  if (limited(c.req.raw, "admin", 30)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, "admin", 30)) return c.json({ error: "rate limited" }, 429);
   return withDb(c, async (sql) => {
     const applied = c.req.query("applied");
     const rows = applied === "false"
@@ -2087,7 +2213,7 @@ app.get("/api/sync/receipts", async (c) => {
 
 app.post("/api/sync/receipts/:id/replay", async (c) => {
   if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
-  if (limited(c.req.raw, "admin", 30)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, "admin", 30)) return c.json({ error: "rate limited" }, 429);
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const sql = getSql(c.env.DATABASE_URL);
   const id = c.req.param("id");
@@ -2105,12 +2231,12 @@ app.post("/api/sync/receipts/:id/replay", async (c) => {
     console.log(JSON.stringify({ route: "/api/linear/webhook", deliveryId: id, type: parsed.type, action: parsed.action, outcome: "applied" }));
     return c.json({ ok: true, type: parsed.type, action: parsed.action });
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 
 app.post("/api/sync", async (c) => {
-  if (limited(c.req.raw, "sync", 10)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, "sync", 10)) return c.json({ error: "rate limited" }, 429);
   if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   let restart = false;
   let sourceId: string | undefined;
@@ -2125,41 +2251,44 @@ app.post("/api/sync", async (c) => {
     const result = await executeSync(c.env, { restart, sourceId });
     return c.json(result, result.error ? 502 : 200);
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 
 app.post("/api/digest/preview", async (c) => {
+  if (await limited(c.req.raw, c.env, "digest-preview", 10)) return c.json({ error: "rate limited" }, 429);
   if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const body = await readJsonObject(c.req.raw);
-  if (!body.ok) return c.json({ error: body.error }, 400);
+  if (!body.ok) return c.json({ error: body.error }, body.status ?? 400);
   const date = resolveDigestDate(body.value.date, new Date());
   if (!date.ok) return c.json({ error: date.error }, 400);
   try {
     return c.json(await previewDigest(c.env, date.date));
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 
 app.post("/api/sources/:id/sync", async (c) => {
+  if (await limited(c.req.raw, c.env, "source-sync", 10)) return c.json({ error: "rate limited" }, 429);
   if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const sourceId = c.req.param("id");
-  await resetSource(getSql(c.env.DATABASE_URL), sourceId);
   try {
+    await resetSource(getSql(c.env.DATABASE_URL), sourceId);
     const result = await executeSync(c.env, { restart: true, sourceId });
     return c.json(result, result.error ? 502 : 200);
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 
 app.post("/api/digest/send", async (c) => {
+  if (await limited(c.req.raw, c.env, "digest-send", 10)) return c.json({ error: "rate limited" }, 429);
   if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   const body = await readJsonObject(c.req.raw);
-  if (!body.ok) return c.json({ error: body.error }, 400);
+  if (!body.ok) return c.json({ error: body.error }, body.status ?? 400);
   const date = resolveDigestDate(body.value.date, new Date());
   if (!date.ok) return c.json({ error: date.error }, 400);
   try {
@@ -2168,7 +2297,7 @@ app.post("/api/digest/send", async (c) => {
     if (result.skipped) return c.json({ ok: true, date: result.date, skipped: true, reason: result.reason });
     return c.json({ ok: true, date: result.date, skipped: false, id: result.id, subject: result.subject });
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 
@@ -2218,9 +2347,11 @@ app.delete("/api/links", async (c) => {
 });
 
 app.post("/api/github/webhook", async (c) => {
+  if (await limited(c.req.raw, c.env, "github-webhook", 120)) return c.json({ error: "rate limited" }, 429);
   const secret = c.env.GITHUB_WEBHOOK_SECRET;
   if (!secret || !c.env.DATABASE_URL) return c.json({ error: "webhook is not configured" }, 503);
-  const raw = await c.req.text();
+  const raw = await readBodyLimited(c.req.raw, 2_000_000);
+  if (raw === null) return c.json({ error: "payload too large" }, 413);
   const headers = { get: (name: string) => c.req.header(name) ?? null };
   if (!(await githubProvider.verifyWebhook(raw, headers, secret))) return c.json({ error: "invalid signature" }, 401);
   const event = c.req.header("x-github-event") ?? "";
@@ -2249,7 +2380,7 @@ app.post("/api/github/webhook", async (c) => {
     return c.json({ ok: true, event });
   } catch (error) {
     console.error("github webhook failed", publicError(error));
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 });
 
@@ -2285,10 +2416,11 @@ function workspaceFromReceipt(id: string, payload: unknown, extraJson: string | 
 }
 
 async function applySignedLinearWebhook(c: Context<{ Bindings: Env }>, spec: LinearWorkspaceSpec) {
-  if (limited(c.req.raw, "webhook", 120)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, "webhook", 120)) return c.json({ error: "rate limited" }, 429);
   const secret = readEnvSecret(c.env, spec.webhookSecretEnv);
   if (!secret || !c.env.DATABASE_URL) return c.json({ error: "webhook is not configured" }, 503);
-  const raw = await c.req.text();
+  const raw = await readBodyLimited(c.req.raw, 2_000_000);
+  if (raw === null) return c.json({ error: "payload too large" }, 413);
   const signature = c.req.header("linear-signature") ?? null;
   if (!(await verifyLinearSignature(raw, signature, secret))) {
     console.log(JSON.stringify({ route: "/api/linear/webhook", workspace: spec.id, deliveryId: c.req.header("linear-delivery") ?? "", outcome: "rejected" }));
@@ -2324,7 +2456,7 @@ async function applySignedLinearWebhook(c: Context<{ Bindings: Env }>, spec: Lin
     return c.json({ ok: true, type: parsed.type, action: parsed.action });
   } catch (error) {
     console.error("linear webhook failed", publicError(error));
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 }
 
@@ -2364,8 +2496,9 @@ app.get("/api/agents/:key/standup", (c) => {
 });
 
 app.post("/api/ask", async (c) => {
+  if (await limited(c.req.raw, c.env, "ask", 10)) return c.json({ error: "rate limited" }, 429);
   const body = await readJsonObject(c.req.raw);
-  if (!body.ok) return c.json({ error: body.error }, 400);
+  if (!body.ok) return c.json({ error: body.error }, body.status ?? 400);
   const question = typeof body.value.question === "string" ? body.value.question : "";
   if (!question.trim()) return c.json({ error: "question is required" }, 400);
   return withDb(c, (sql) => answerQuestion(sql, c.env, question));
@@ -2388,9 +2521,9 @@ app.get("/api/notifications", (c) =>
 // identity as notification rules (it used to accept anonymous callers).
 app.post("/api/notifications/read", async (c) => {
   if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
-  if (limited(c.req.raw, "notifications-read", 60)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, "notifications-read", 60)) return c.json({ error: "rate limited" }, 429);
   const body = await readJsonObject(c.req.raw);
-  if (!body.ok) return c.json({ error: body.error }, 400);
+  if (!body.ok) return c.json({ error: body.error }, body.status ?? 400);
   const id = typeof body.value.id === "string" ? body.value.id : null;
   return withDb(c, async (sql) => {
     await markNotificationRead(sql, id);
@@ -2405,7 +2538,7 @@ app.post("/api/notifications/read", async (c) => {
 // instead of waiting for the next cron tick.
 app.post("/api/notification-rules/recommended", async (c) => {
   if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
-  if (limited(c.req.raw, "notification-rules", 30)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, "notification-rules", 30)) return c.json({ error: "rate limited" }, 429);
   return withDb(c, async (sql) => {
     const enabled = await enableRecommendedNotificationRules(sql);
     const created = await evaluateNotifications(sql);
@@ -2415,9 +2548,9 @@ app.post("/api/notification-rules/recommended", async (c) => {
 
 app.post("/api/notification-rules/:id", async (c) => {
   if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
-  if (limited(c.req.raw, "notification-rules", 30)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, "notification-rules", 30)) return c.json({ error: "rate limited" }, 429);
   const body = await readJsonObject(c.req.raw);
-  if (!body.ok) return c.json({ error: body.error }, 400);
+  if (!body.ok) return c.json({ error: body.error }, body.status ?? 400);
   if (typeof body.value.enabled !== "boolean") return c.json({ error: "enabled must be boolean" }, 400);
   return withDb(c, async (sql) => {
     const updated = await setNotificationRule(sql, c.req.param("id"), body.value.enabled === true);
@@ -2546,15 +2679,32 @@ app.get("/assets/*", async (c) => {
   return response;
 });
 
-app.get("/issues/*", (c) => {
+app.get("/issues/*", async (c) => {
   const url = new URL(c.req.url);
   url.pathname = "/";
   url.search = "";
-  return c.env.ASSETS.fetch(new Request(url, c.req.raw));
+  const found = await c.env.ASSETS.fetch(new Request(url, c.req.raw));
+  const response = new Response(found.body, found);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
+  return response;
 });
 
-async function readJsonObject(request: Request): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false; error: string }> {
-  const raw = await request.text();
+// SPA shell and plain static files (PRJ-719): the Worker runs first for
+// every path (wrangler run_worker_first), so HTML gets the same security
+// headers as the API instead of bare Workers Assets responses.
+app.all("*", async (c) => {
+  if (c.req.path === "/api" || c.req.path.startsWith("/api/")) {
+    return c.json({ error: "not found" }, 404);
+  }
+  const found = await c.env.ASSETS.fetch(c.req.raw);
+  const response = new Response(found.body, found);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
+  return response;
+});
+
+async function readJsonObject(request: Request, maxBytes = 262_144): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false; error: string; status?: number }> {
+  const raw = await readBodyLimited(request, maxBytes);
+  if (raw === null) return { ok: false, error: "payload too large", status: 413 };
   if (!raw.trim()) return { ok: true, value: {} };
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -2571,15 +2721,15 @@ async function savedViewWrite(
   scope = "saved-views",
 ) {
   if (!(await isAdminOrAgent(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
-  if (limited(c.req.raw, scope, 30)) return c.json({ error: "rate limited" }, 429);
+  if (await limited(c.req.raw, c.env, scope, 30)) return c.json({ error: "rate limited" }, 429);
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   const parsed = await readJsonObject(c.req.raw);
-  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status ?? 400);
   try {
     const result = await run(getSql(c.env.DATABASE_URL), parsed.value);
     return c.json(result.body, result.status);
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 }
 
@@ -2596,14 +2746,9 @@ async function agentWrite(
   payloadBytes = 32_000,
 ) {
   c.header("cache-control", "private, no-store");
-  if (limited(c.req.raw, scope, limit)) return c.json({ error: "rate limited" }, 429);
-  let raw: string;
-  try {
-    raw = await c.req.raw.text();
-  } catch {
-    return c.json({ error: "invalid json" }, 400);
-  }
-  if (raw.length > payloadBytes) return c.json({ error: "payload too large" }, 413);
+  if (await limited(c.req.raw, c.env, scope, limit)) return c.json({ error: "rate limited" }, 429);
+  const raw = await readBodyLimited(c.req.raw, payloadBytes).catch(() => null);
+  if (raw === null) return c.json({ error: "payload too large" }, 413);
   let body: unknown = {};
   if (raw.trim()) {
     try {
@@ -2664,7 +2809,7 @@ async function agentWrite(
       throw error;
     }
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 }
 
@@ -2713,7 +2858,7 @@ async function dbJson(
     }
     return c.json(body);
   } catch (error) {
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 }
 
@@ -2740,7 +2885,7 @@ async function withDb(
     return new Response(encoded, { status: 200, headers });
   } catch (error) {
     if (error instanceof PingError) return c.json({ error: error.message }, error.status);
-    return c.json({ error: publicError(error) }, 500);
+    return serverError(c, error);
   }
 }
 

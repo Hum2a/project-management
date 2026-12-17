@@ -39,16 +39,26 @@ Limits are enforced in the Worker before database work, per client IP (`CF-Conne
 | `POST /api/pings/read` | 40 |
 | `POST /api/dialog` | 120 |
 | `POST /api/notification-rules/*` | 30 |
+| `POST /api/ask`, `POST /api/digest/preview`, `POST /api/digest/send`, `POST /api/sources/:id/sync` | 10 |
+| `POST /api/github/webhook` | 120 |
+| Expensive reads (`/api/search`, `/api/insights`, `/api/analytics/*`, exports) | 60 |
+| Failed bearer authentication | 20 failures, then 429 before any database or GitHub lookup |
 
 Board writes also reject a body larger than 32KB before the token is checked. Ping writes reject a body larger than 16KB. Dialog writes reject a body larger than 256KB. The dialog route's IP limit is a request throttle only; dialog posts do not use the ping circuit breaker.
 
-Over-limit requests get `429`. The counter lives in the isolate, so a burst spread across many isolates can exceed it. That is enough to blunt accidental loops without dropping a normal Linear delivery burst or a dashboard sync.
+Over-limit requests get `429` with `{ "error": "rate limited" }`; clients must back off. Counters live in the Cloudflare rate limiting bindings (`RATE_LIMIT_10/30/60/120/300` in `wrangler.jsonc`), shared across isolates, keyed by scope and client IP (PRJ-727). Local dev and unit tests without bindings fall back to an in-isolate sliding window that evicts only expired entries. Failed-auth counting is per isolate in front of the shared attempt tiers, so a brute-force burst is stopped before token or GitHub lookups (PRJ-725).
+
+Write bodies are capped in bytes, checked from `Content-Length` first and then counted while streaming: 8 MB hard ceiling on any write, 256 KB for generic JSON writes, per-route caps from the API catalog (board 32 KB, pings 16 KB, dialog 256 KB, tickets 64 KB, ticket import 256 KB, attachments 7.2 MB, webhooks 2 MB). Over-cap bodies get `413` (PRJ-729).
+
+`500` responses are generic — `{ "error": "internal error" }` plus the `x-request-id` header. The redacted detail is logged server-side only (PRJ-728).
 
 ## Headers
 
+Plain HTTP gets a `301` to HTTPS in the Worker (localhost exempt for dev), and every HTTPS response sends `Strict-Transport-Security: max-age=31536000; includeSubDomains` (PRJ-718; preload is an owner decision, not set). The Worker runs first for every path, so SPA HTML and static files carry the same headers as the API (PRJ-719); `apps/web/public/_headers` mirrors them as a fallback. The theme bootstrap is an external file (`/theme-bootstrap.js`), so `script-src` needs no `'unsafe-inline'` (PRJ-720); `style-src` still allows inline styles for shadcn.
+
 Every response sets:
 
-- `Content-Security-Policy` allowing same-origin assets, plus inline script/style for the theme bootstrap and shadcn styles
+- `Content-Security-Policy` allowing same-origin assets and inline styles only
 - `X-Content-Type-Options: nosniff`
 - `Referrer-Policy: strict-origin-when-cross-origin`
 - `X-Frame-Options: DENY` and CSP `frame-ancestors 'none'`
