@@ -110,7 +110,7 @@ async function checkAgent(
   // A signed-in person writes from the web app as the human seat of their account.
   const principal = principalOf(request);
   if (principal?.kind === "session") {
-    return { ok: true, value: { agent: SESSION_AGENT, via: "session", login: principal.email } };
+    return { ok: true, value: { agent: SESSION_AGENT, via: "session", login: principal.email, person: { id: principal.userId, email: principal.email, name: principal.name } } };
   }
   const presented = bearerToken(request.headers.get("authorization"));
   if (!presented || presented.length > 500) return { ok: false, status: 401, error: "unauthorized" };

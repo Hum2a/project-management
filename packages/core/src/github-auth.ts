@@ -29,6 +29,8 @@ export interface AgentAuth {
   via: AgentAuthVia;
   /** GitHub login when `via` is `github`, otherwise null. */
   login: string | null;
+  /** The signed-in person when `via` is `session` (PRJ-771); agent seat stays `humza` for routing. */
+  person?: { id: string; email: string; name: string } | null;
 }
 
 export type AgentAuthResult =
