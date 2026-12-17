@@ -74,6 +74,14 @@ await sql`CREATE TABLE IF NOT EXISTS schema_migrations (
 
 const directory = path.join(root, "apps/worker/migrations");
 const files = (await readdir(directory)).filter((name) => name.endsWith(".sql")).sort();
+
+// Atomic + concurrency-safe (PRJ-749): each migration and its
+// schema_migrations marker commit in ONE transaction, guarded by a
+// transaction-scoped advisory lock, so two runners cannot interleave
+// and a crash never leaves a half-applied migration marked done.
+// Local Postgres uses a single client with a real BEGIN/COMMIT (the old
+// path ran statements one by one, so CI did not test production shape).
+const LOCK_KEY = 727_001;
 for (const file of files) {
   const applied = await sql`SELECT id FROM schema_migrations WHERE id = ${file}`;
   if (applied.length > 0) {
@@ -82,7 +90,30 @@ for (const file of files) {
   }
   const source = await readFile(path.join(directory, file), "utf8");
   const statements = splitSql(source);
-  await sql.transaction(statements.map((statement) => sql.query(statement)));
-  await sql`INSERT INTO schema_migrations (id) VALUES (${file})`;
+  if (local) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock($1)", [LOCK_KEY]);
+      const again = await client.query("SELECT id FROM schema_migrations WHERE id = $1", [file]);
+      if (again.rows.length === 0) {
+        for (const statement of statements) await client.query(statement);
+        await client.query("INSERT INTO schema_migrations (id) VALUES ($1)", [file]);
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  } else {
+    await sql.transaction([
+      sql.query("SELECT pg_advisory_xact_lock($1)", [LOCK_KEY]),
+      ...statements.map((statement) => sql.query(statement)),
+      sql.query("INSERT INTO schema_migrations (id) VALUES ($1) ON CONFLICT (id) DO NOTHING", [file]),
+    ]);
+  }
   console.log(`applied ${file}`);
 }
+if (pool) await pool.end();

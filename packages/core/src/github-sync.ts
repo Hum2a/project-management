@@ -562,7 +562,7 @@ export async function runGithubSlice(options: {
 
   async function call(url: string, etag: string | null, init: RequestInit = {}): Promise<{ status: number; headers: Headers; body: unknown; text: string; etag: string | null } | { pauseMs: number }> {
     requests += 1;
-    const response = await fetchImpl(url, { ...init, headers: { ...githubHeaders(token, etag), ...(init.headers ?? {}) } });
+    const response = await fetchImpl(url, { ...init, signal: init.signal ?? AbortSignal.timeout(15_000), headers: { ...githubHeaders(token, etag), ...(init.headers ?? {}) } });
     if (response.status === 304) return { status: 304, headers: response.headers, body: null, text: "", etag: response.headers.get("etag") };
     const text = await response.text();
     const pauseMs = githubPauseMs(response.status, response.headers, text, now());

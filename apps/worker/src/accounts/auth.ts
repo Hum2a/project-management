@@ -5,6 +5,8 @@ import type pg from "pg";
 import { OWNER_ACCOUNT } from "../account-scope.ts";
 import type { Env } from "../env.ts";
 import { linkMail } from "./mail.ts";
+import { alertHumza } from "../alerts.ts";
+import { publicError } from "../env.ts";
 
 type Queryable = Pick<pg.Pool, "query"> | Pick<pg.ClientBase, "query">;
 
@@ -178,7 +180,13 @@ export function makeAuth(env: Env, pool: pg.Pool) {
           const mail = linkMail(env);
           if (!mail) throw new Error("mail unavailable");
           const next = metadata && typeof metadata.next === "string" ? safeNext(metadata.next) : undefined;
-          await mail.link(email, magicLinkUrl(origin, token, next));
+          try {
+            await mail.link(email, magicLinkUrl(origin, token, next));
+          } catch (error) {
+            // Never log the recipient or link; alert on the failure only.
+            await alertHumza(env, "signin-mail", publicError(error));
+            throw error;
+          }
         },
       }),
     ],

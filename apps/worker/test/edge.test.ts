@@ -4,6 +4,7 @@ import worker from "../src/index.ts";
 
 const env = (extra: Record<string, unknown> = {}) =>
   ({
+    SITE_ORIGIN: "https://projects.humza.website",
     ASSETS: {
       fetch: async () =>
         new Response("<html>shell</html>", { headers: { "content-type": "text/html" } }),

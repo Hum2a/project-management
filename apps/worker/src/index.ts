@@ -147,7 +147,7 @@ import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
 import { patchPreferences, readPreferences, setProjectFavourite } from "./preferences.ts";
 import { createSavedView, deleteSavedView, listSavedViews, readReorderBody, readSavedViewBody, reorderSavedViews, seedStarterViews, updateSavedView } from "./saved-views.ts";
-import { exportArchive } from "./archive.ts";
+import { exportArchiveStream } from "./archive.ts";
 import { boardInbox, boardUnreadCount, createBoardPost, getBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
 import { listChanges } from "./changes.ts";
 import { desk } from "./desk.ts";
@@ -372,7 +372,7 @@ function recordAuthFailure(request: Request): void {
 
 /** Generic 500 (PRJ-728): detail is logged server-side, never returned. */
 function serverError(
-  c: { json: (body: unknown, status?: number) => Response; req: { path?: string; header: (name: string) => string | undefined } },
+  c: { json: (body: unknown, status?: number) => Response; req: { path: string } },
   error: unknown,
 ): Response {
   console.error(JSON.stringify({ route: c.req.path, outcome: "error", error: publicError(error) }));
@@ -412,9 +412,11 @@ async function readBodyLimited(request: Request, maxBytes: number): Promise<stri
 
 app.use("*", async (c, next) => {
   // Plain HTTP never serves content or accepts a token (PRJ-718).
-  // Localhost stays HTTP for wrangler dev and unit tests.
+  // Scoped to the site host / Cloudflare-fronted requests so local dev
+  // and unit tests (http://example.test) stay HTTP.
   const url = new URL(c.req.url);
-  if (url.protocol === "http:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+  const siteHost = c.env.SITE_ORIGIN ? new URL(c.env.SITE_ORIGIN).hostname : null;
+  if (url.protocol === "http:" && (url.hostname === siteHost || c.req.header("cf-ray"))) {
     url.protocol = "https:";
     return c.redirect(url.toString(), 301);
   }
@@ -672,7 +674,7 @@ app.get("/api/agents", (c) => {
 app.get("/api/agents/:key", (c) => withDb(c, (sql) => agentProfile(sql, c.req.param("key"), readScope(c), filterOf(c))));
 const agentKeyOf = (c: { req: { param: (name: string) => string } }) => boardAgentKey(c.req.param("key"));
 const withAgent = (
-  c: { req: { param: (name: string) => string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
+  c: { req: { path: string; param: (name: string) => string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
   load: (sql: ReturnType<typeof getSql>, agent: string) => Promise<unknown>,
 ) => {
   const agent = agentKeyOf(c);
@@ -811,7 +813,7 @@ app.get("/api/projects/:id/brief", (c) =>
   }),
 );
 const withProject = (
-  c: { req: { param: (name: string) => string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
+  c: { req: { path: string; param: (name: string) => string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
   load: (sql: ReturnType<typeof getSql>, project: Record<string, unknown>) => Promise<unknown>,
 ) =>
   dbJson(c, async (sql) => {
@@ -1760,7 +1762,7 @@ app.post("/api/tickets/:key/attachments", async (c) => {
       if (!bytes) return c.json({ error: "dataBase64 must be base64 file contents (max 5 MB)" }, 400);
       upload = { filename: body.filename, contentType: body.contentType, commentId: body.commentId, bytes };
     }
-    const attachment = await createTicketAttachment(sql, number, upload, auth.value);
+    const attachment = await createTicketAttachment(sql, number, upload, auth.value, c.env.ARCHIVE);
     return c.json(attachment, 201);
   } catch (error) {
     if (error instanceof AttachmentError) return c.json({ error: error.message }, error.status);
@@ -1770,7 +1772,7 @@ app.post("/api/tickets/:key/attachments", async (c) => {
 app.get("/api/attachments/:id", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database not configured" }, 503);
   try {
-    const file = await readAttachment(getSql(c.env.DATABASE_URL), c.req.param("id"));
+    const file = await readAttachment(getSql(c.env.DATABASE_URL), c.req.param("id"), c.env.ARCHIVE);
     if (!file) return c.json({ error: "not found" }, 404);
     const inline = c.req.query("download") !== "1";
     return new Response(file.bytes as BodyInit, {
@@ -1792,7 +1794,7 @@ app.get("/api/attachments/:id", async (c) => {
 });
 app.delete("/api/attachments/:id", (c) => agentWrite(c, "ticket-attachment-delete", 30, async (sql, _agent, _body, auth) => {
   try {
-    return { status: 200, body: await deleteAttachment(sql, c.req.param("id"), auth) };
+    return { status: 200, body: await deleteAttachment(sql, c.req.param("id"), auth, c.env.ARCHIVE) };
   } catch (error) {
     if (error instanceof AttachmentError) return { status: error.status, body: { error: error.message } };
     throw error;
@@ -1820,7 +1822,7 @@ app.delete("/api/tickets/:key/watch", (c) => ticketWrite(c, "ticket-watch", 60, 
   body: await setTicketWatch(sql, number, auth, false),
 })));
 const ticketSlice = (
-  c: { req: { param: (name: string) => string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
+  c: { req: { path: string; param: (name: string) => string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
   slice: (ticket: NonNullable<Awaited<ReturnType<typeof getTicket>>>) => unknown,
 ) => {
   const number = parseTicketKey(c.req.param("key"));
@@ -1936,7 +1938,7 @@ app.get("/api/archive.jsonl", async (c) => {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
   if (!(await isAdmin(c.req.raw, c.env))) return c.json({ error: "unauthorized" }, 401);
   try {
-    const body = await exportArchive(getSql(c.env.DATABASE_URL));
+    const body = exportArchiveStream(getSql(c.env.DATABASE_URL));
     return new Response(body, {
       headers: {
         "content-type": "application/x-ndjson; charset=utf-8",
@@ -2702,7 +2704,7 @@ app.all("*", async (c) => {
   return response;
 });
 
-async function readJsonObject(request: Request, maxBytes = 262_144): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false; error: string; status?: number }> {
+async function readJsonObject(request: Request, maxBytes = 262_144): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false; error: string; status?: 400 | 413 }> {
   const raw = await readBodyLimited(request, maxBytes);
   if (raw === null) return { ok: false, error: "payload too large", status: 413 };
   if (!raw.trim()) return { ok: true, value: {} };
@@ -2716,7 +2718,7 @@ async function readJsonObject(request: Request, maxBytes = 262_144): Promise<{ o
 }
 
 async function savedViewWrite(
-  c: { req: { raw: Request; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
+  c: { req: { raw: Request; path: string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
   run: (sql: ReturnType<typeof getSql>, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>,
   scope = "saved-views",
 ) {
@@ -2739,7 +2741,7 @@ async function savedViewWrite(
  * plus an X-Agent header. See docs/agent-board.md.
  */
 async function agentWrite(
-  c: { req: { raw: Request }; env: Env; json: (body: unknown, status?: number) => Response; header: (name: string, value: string) => void },
+  c: { req: { raw: Request; path: string }; env: Env; json: (body: unknown, status?: number) => Response; header: (name: string, value: string) => void },
   scope: string,
   limit: number,
   run: (sql: ReturnType<typeof getSql>, agent: string, body: unknown, auth: AgentAuth) => Promise<{ status: number; body: unknown }>,
@@ -2846,7 +2848,7 @@ function readScope(c: { req: { query: (key: string) => string | undefined } }) {
 
 /** withDb for new bot endpoints: a lone { error } body is a real 404 (or 400). */
 async function dbJson(
-  c: { req: { header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
+  c: { req: { path: string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
   load: (sql: ReturnType<typeof getSql>) => Promise<unknown>,
 ) {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);
@@ -2863,7 +2865,7 @@ async function dbJson(
 }
 
 async function withDb(
-  c: { req: { header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
+  c: { req: { path: string; header: (name: string) => string | undefined }; env: Env; json: (body: unknown, status?: number) => Response },
   load: (sql: ReturnType<typeof getSql>) => Promise<unknown>,
 ) {
   if (!c.env.DATABASE_URL) return c.json({ error: "database is not configured" }, 503);

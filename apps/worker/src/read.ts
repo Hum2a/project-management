@@ -2267,6 +2267,25 @@ export async function syncHealth(sql: Sql) {
     const message = text(item.last_error);
     if (id && message) alerts.push({ level: "red", message: `${id}: ${message}` });
   }
+  let failingReceipts: { id: string; type: string | null; attempts: number; lastError: string | null }[] = [];
+  try {
+    const failing = await sql`SELECT id, type, attempt_count, last_error FROM webhook_receipts
+      WHERE applied = false AND attempt_count >= 5 ORDER BY received_at ASC LIMIT 10`;
+    failingReceipts = failing.map((item) => ({
+      id: String(item.id),
+      type: text(item.type),
+      attempts: num(item.attempt_count),
+      lastError: text(item.last_error),
+    }));
+    for (const receipt of failingReceipts) {
+      alerts.push({
+        level: "red",
+        message: `Webhook receipt ${receipt.id} (${receipt.type ?? "unknown"}) failed ${receipt.attempts} replay attempts: ${receipt.lastError ?? "unknown error"}`,
+      });
+    }
+  } catch {
+    failingReceipts = [];
+  }
   const webhookMs = lastWebhook ? Date.now() - Date.parse(lastWebhook) : Number.POSITIVE_INFINITY;
   const issueMs = issueUpdated ? Date.now() - Date.parse(issueUpdated) : Number.POSITIVE_INFINITY;
   if (webhookMs > 48 * 3_600_000 && issueMs <= 48 * 3_600_000) {
@@ -2291,6 +2310,7 @@ export async function syncHealth(sql: Sql) {
     lastWebhookAt: lastWebhook,
     webhooksLast24h: num(hook.last_day),
     unappliedReceipts: num(hook.unapplied),
+    failingReceipts,
     freshness: level,
     runs,
     reconciliation,

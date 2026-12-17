@@ -15,6 +15,10 @@ import {
   pruneGithubPending,
   readEnvSecret,
   linearWorkspaceSpecs,
+  linearWorkspaceBySlug,
+  linearWorkspaceFromPayload,
+  parseWebhook,
+  PRIMARY_LINEAR_WORKSPACE,
   type ChangeSet,
   type LabelRef,
   type SyncCursor,
@@ -28,6 +32,8 @@ import type { Env } from "./env.ts";
 import { publicError } from "./env.ts";
 import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { importLinear, importPending, recomputeNativeBlocked } from "./tickets.ts";
+import { alertHumza } from "./alerts.ts";
+import { runRetention } from "./retention.ts";
 
 const NIGHTLY = "0 3 * * *";
 
@@ -338,7 +344,8 @@ export async function executeSync(
             excludeRepos,
           });
     } catch (caught) {
-      const message = publicError(caught);
+      const raw = publicError(caught);
+      const message = /timeout|aborted/i.test(raw) ? `retryable provider timeout: ${raw}` : raw;
       await sql`UPDATE sources SET last_error = ${message}, last_sync_at = now() WHERE id = ${source.id}`;
       noteError(source.id, message);
       continue;
@@ -397,19 +404,43 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
     await runDigestCron(controller.cron, env);
   } catch (error) {
     console.error("digest cron failed", publicError(error));
+    await alertHumza(env, "cron", `digest cron: ${publicError(error)}`);
   }
   if (controller.cron === NIGHTLY) {
     try {
       const { writeNightlyArchive } = await import("./archive.ts");
-      await writeNightlyArchive(env);
+      const wrote = await writeNightlyArchive(env);
+      if (!wrote) {
+        console.log(JSON.stringify({ route: "archive", outcome: "skipped", reason: "no ARCHIVE R2 binding" }));
+      }
+      // Backfill attachment bytes into R2 a slice at a time (PRJ-747).
+      if (env.ARCHIVE && env.DATABASE_URL) {
+        const { migrateAttachmentToR2 } = await import("./attachments.ts");
+        const sql = getSql(env.DATABASE_URL);
+        const pending = await sql`SELECT id FROM ticket_attachments
+          WHERE data IS NOT NULL AND object_key IS NULL ORDER BY created_at LIMIT 20`;
+        for (const row of pending) {
+          await migrateAttachmentToR2(sql, env.ARCHIVE, String(row.id)).catch(() => false);
+        }
+      }
     } catch (error) {
       console.error("archive cron failed", publicError(error));
+      await alertHumza(env, "archive", publicError(error));
+    }
+    if (env.DATABASE_URL) {
+      try {
+        await runRetention(getSql(env.DATABASE_URL));
+      } catch (error) {
+        console.error("retention failed", publicError(error));
+        await alertHumza(env, "retention", publicError(error));
+      }
     }
   }
   try {
     await runInsightCron(controller.cron, env);
   } catch (error) {
     console.error("insight cron failed", publicError(error));
+    await alertHumza(env, "cron", `insight cron: ${publicError(error)}`);
   }
   if (!env.DATABASE_URL) return;
   const sql = getSql(env.DATABASE_URL);
@@ -445,9 +476,11 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
     }
   }
   try {
-    await executeSync(env, { nightly });
+    const result = await executeSync(env, { nightly });
+    if (result.error) await alertHumza(env, "sync", result.error);
   } catch (error) {
     console.error("sync failed", publicError(error));
+    await alertHumza(env, "sync", publicError(error));
   }
   await reapplyUnappliedReceipts(sql, env);
 }
@@ -491,7 +524,7 @@ async function reconcileSlice(env: Env, sql: Sql): Promise<void> {
     let finished = false;
     for (let page = 0; page < 3; page += 1) {
       const response = await fetch(LINEAR_GRAPHQL_URL, {
-        method: "POST",
+        method: "POST", signal: AbortSignal.timeout(15_000),
         headers: { authorization: linearApiKey(env.LINEAR_API_KEY), "content-type": "application/json" },
         body: JSON.stringify({ query: RECONCILE_QUERY, variables: { after } }),
       });
@@ -551,32 +584,85 @@ export async function releaseStaleSyncRuns(sql: Sql, now = Date.now()): Promise<
 
 const GITHUB_RECEIPT_TYPE_LIST = GITHUB_RECEIPT_TYPES.join(",");
 
+export const RECEIPT_ATTEMPT_CAP = 5;
+
 /**
- * Re-apply stored GitHub deliveries that never committed.
- * Linear receipts are left for their own webhook path.
+ * Re-apply stored webhook deliveries that never committed, for every
+ * provider (PRJ-752). Attempts are capped; a receipt that exhausts them
+ * stays unapplied with last_error set, surfaces in Sync health, and
+ * alerts Humza once.
  */
-export async function reapplyUnappliedReceipts(sql: Sql, env: Env, limit = 40): Promise<{ applied: number; failed: number }> {
-  const rows = await sql`SELECT id, type, payload FROM webhook_receipts
-    WHERE applied = false AND type = ANY(string_to_array(${GITHUB_RECEIPT_TYPE_LIST}, ','))
-    ORDER BY received_at ASC
-    LIMIT ${limit}`;
+export async function reapplyUnappliedReceipts(
+  sql: Sql,
+  env: Env,
+  limit = 40,
+): Promise<{ applied: number; failed: number; exhausted: number }> {
+  let rows;
+  try {
+    rows = await sql`SELECT id, type, payload, attempt_count FROM webhook_receipts
+      WHERE applied = false AND attempt_count < ${RECEIPT_ATTEMPT_CAP}
+      ORDER BY received_at ASC
+      LIMIT ${limit}`;
+  } catch (error) {
+    if (!missingRelation(error) && !/attempt_count/.test(String(error))) throw error;
+    rows = await sql`SELECT id, type, payload, 0 AS attempt_count FROM webhook_receipts
+      WHERE applied = false ORDER BY received_at ASC LIMIT ${limit}`;
+  }
   const agentMap = parseAgentMap(env.GITHUB_AGENT_MAP);
   let applied = 0;
   let failed = 0;
+  let exhausted = 0;
   for (const row of rows) {
+    const id = String(row.id);
     const type = text(row.type) ?? "";
     try {
-      const payload = typeof row.payload === "string" ? JSON.parse(row.payload) as Record<string, unknown> : row.payload;
-      const change = githubWebhookChange(type, payload, agentMap);
-      await applyChangeSet(sql, change);
-      await sql`UPDATE webhook_receipts SET applied = true WHERE id = ${String(row.id)} AND applied = false`;
+      const payload = typeof row.payload === "string"
+        ? JSON.parse(row.payload) as Record<string, unknown>
+        : row.payload as Record<string, unknown>;
+      const isGithub = (GITHUB_RECEIPT_TYPES as readonly string[]).includes(type)
+        || id.startsWith("github:");
+      if (isGithub) {
+        await applyChangeSet(sql, githubWebhookChange(type, payload, agentMap));
+      } else {
+        const prefixed = /^linear:([a-z0-9][a-z0-9-]*):/.exec(id);
+        const spec = (prefixed?.[1] ? linearWorkspaceBySlug(prefixed[1], env.LINEAR_WORKSPACES) : null)
+          ?? linearWorkspaceFromPayload(payload, env.LINEAR_WORKSPACES)
+          ?? PRIMARY_LINEAR_WORKSPACE;
+        const labelRows = await sql`SELECT id, name, parent_id, is_group, source_id FROM labels`;
+        const catalog = labelRows
+          .filter((label) => text(label.source_id) == null || text(label.source_id) === spec.id)
+          .map((label) => ({
+            id: String(label.id),
+            name: text(label.name) ?? "",
+            parentId: text(label.parent_id),
+            isGroup: label.is_group === true,
+          }));
+        const parsed = parseWebhook(payload, catalog, spec.slug
+          ? { sourceId: spec.id, slug: spec.slug }
+          : undefined);
+        await applyChangeSet(sql, parsed.change);
+      }
+      await sql`UPDATE webhook_receipts
+        SET applied = true, attempt_count = attempt_count + 1, last_attempt_at = now(), last_error = NULL
+        WHERE id = ${id} AND applied = false`.catch(async () => {
+        await sql`UPDATE webhook_receipts SET applied = true WHERE id = ${id} AND applied = false`;
+      });
       applied += 1;
     } catch (caught) {
       failed += 1;
-      console.error("webhook reapply failed", publicError(caught));
+      const message = publicError(caught);
+      console.error("webhook reapply failed", message);
+      const attempts = Number(row.attempt_count ?? 0) + 1;
+      await sql`UPDATE webhook_receipts
+        SET attempt_count = ${attempts}, last_attempt_at = now(), last_error = ${message}
+        WHERE id = ${id}`.catch(() => undefined);
+      if (attempts >= RECEIPT_ATTEMPT_CAP) {
+        exhausted += 1;
+        await alertHumza(env, "webhook", `receipt ${id} (${type}) failed ${attempts} times: ${message}`, sql);
+      }
     }
   }
-  return { applied, failed };
+  return { applied, failed, exhausted };
 }
 
 async function startSyncRun(sql: Sql, trigger: string, phase: string): Promise<string | null> {
