@@ -1,3 +1,15 @@
+import {
+  agentDisplayName,
+  agentIdentity,
+  agentMatchesSearch,
+  groupAgentsByProduct,
+  type AgentIdentity,
+  type AgentProductGroup,
+} from "@pm/core";
+
+export { agentMatchesSearch, groupAgentsByProduct };
+export type { AgentIdentity, AgentProductGroup };
+
 const KNOWN: Record<string, string> = {
   grok: "oklch(0.72 0.14 255)",
   muse: "oklch(0.74 0.14 320)",
@@ -14,13 +26,25 @@ const KNOWN: Record<string, string> = {
   "persona-bot": "oklch(0.72 0.15 350)",
 };
 
+/**
+ * Display label everywhere an agent is named: `Nickname (Product)`
+ * (e.g. `Turtwig (Muse)`, `Mudkip (Grokbot)`), or just the nickname when
+ * product == nickname (`Claude`). The stable key is unchanged underneath.
+ */
 export function agentLabel(key: string | null | undefined): string {
-  if (!key) return "Unassigned";
-  return key.replace(/^agent:/, "");
+  return agentDisplayName(key);
+}
+
+export function agentNicknameLabel(key: string | null | undefined): string {
+  return agentIdentity(key)?.nickname ?? "Unassigned";
+}
+
+export function agentProductLabel(key: string | null | undefined): string | null {
+  return agentIdentity(key)?.product ?? null;
 }
 
 export function agentColor(key: string | null | undefined): string {
-  const name = agentLabel(key).toLowerCase();
+  const name = (agentIdentity(key)?.key ?? "").toLowerCase();
   const known = KNOWN[name];
   if (known) return known;
   let hash = 0;
@@ -29,6 +53,15 @@ export function agentColor(key: string | null | undefined): string {
 }
 
 export function agentInitials(key: string | null | undefined): string {
-  const name = agentLabel(key);
-  return name.slice(0, 2).toUpperCase();
+  return agentNicknameLabel(key).slice(0, 2).toUpperCase();
+}
+
+/** `<optgroup>`-ready options: product headings, nickname labels, key values. */
+export function groupedAgentOptions(
+  keys: readonly string[],
+): { product: string; options: { value: string; label: string }[] }[] {
+  return groupAgentsByProduct([...new Set(keys)], (key) => key).map((group) => ({
+    product: group.product,
+    options: group.agents.map((key) => ({ value: key, label: agentLabel(key) })),
+  }));
 }

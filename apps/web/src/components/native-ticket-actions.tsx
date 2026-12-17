@@ -1,3 +1,4 @@
+import { AgentSelectItems } from "@/components/agent-options";
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -185,11 +186,7 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {TICKET_AGENTS.map((key) => (
-                  <SelectItem key={key} value={key}>
-                    {key}
-                  </SelectItem>
-                ))}
+                <AgentSelectItems agents={TICKET_AGENTS} />
               </SelectContent>
             </Select>
           </div>

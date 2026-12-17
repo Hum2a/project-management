@@ -9,7 +9,7 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: /Read-only/ }).first().click();
   await page.getByLabel("Board or GitHub token").fill("fixture-token");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Acting as muse/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Acting as Turtwig \(Muse\)/ })).toBeVisible();
 }
 
 async function expectNoOverflow(page: Page) {

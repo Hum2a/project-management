@@ -18,6 +18,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api, useApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
+import { AgentOptions } from "@/components/agent-options";
 import type { DeskResponse } from "@/lib/desk";
 import { formatWhenTime } from "@/lib/format";
 import {
@@ -309,9 +310,7 @@ export function InboxPage() {
               From
               <select aria-label="From" value={filters.agent} onChange={(event) => setFilters({ ...filters, agent: event.target.value })}>
                 <option value="all">All senders</option>
-                {senders.map((sender) => (
-                  <option key={sender} value={sender}>{agentLabel(sender)}</option>
-                ))}
+                <AgentOptions agents={senders} />
               </select>
             </label>
             <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">

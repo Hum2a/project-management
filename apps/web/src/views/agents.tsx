@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { agentColor, agentLabel } from "@/lib/agents";
+import { agentColor, agentLabel, agentMatchesSearch, groupAgentsByProduct } from "@/lib/agents";
 import { useSourcedApi } from "@/lib/api";
 import { withScope } from "@/lib/scope";
 import { delta, formatDuration } from "@/lib/format";
@@ -27,6 +27,7 @@ export function AgentsPage() {
   const at = params.get("at");
   const mode = useLayoutMode();
   const [search, setSearch] = useState("");
+  const [product, setProduct] = useState("all");
   const [sortBy, setSortBy] = useState<"done" | "wip" | "thisWeek" | "cycle">("done");
   const { data, error, loading } = useSourcedApi<{ agents: AgentRow[]; bySource?: { sourceKind: string; done: number; active: number }[] }>(at ? null : "/api/agents");
 
@@ -35,14 +36,15 @@ export function AgentsPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return [...agents]
-      .filter((agent) => !q || agentLabel(agent.agentKey).toLowerCase().includes(q) || agent.agentKey.toLowerCase().includes(q))
+      .filter((agent) => agentMatchesSearch(agent.agentKey, q))
+      .filter((agent) => product === "all" || groupAgentsByProduct([agent], (row) => row.agentKey)[0]?.product === product)
       .sort((a, b) => {
         if (sortBy === "wip") return b.wip - a.wip;
         if (sortBy === "thisWeek") return b.thisWeek - a.thisWeek;
         if (sortBy === "cycle") return (a.medianCycleMs ?? Number.MAX_SAFE_INTEGER) - (b.medianCycleMs ?? Number.MAX_SAFE_INTEGER);
         return b.done - a.done;
       });
-  }, [agents, search, sortBy]);
+  }, [agents, search, sortBy, product]);
 
   if (at) return <HistoricalAgents />;
   if (loading) return <PageSkeleton />;
@@ -51,6 +53,8 @@ export function AgentsPage() {
     return <MobileAgents agents={data.agents} top={<TimeTravelBar />} />;
   }
 
+  const products = groupAgentsByProduct(agents, (agent) => agent.agentKey).map((group) => group.product);
+  const grouped = groupAgentsByProduct(filtered, (agent) => agent.agentKey);
   const totalDone = agents.reduce((sum, a) => sum + a.done, 0);
   const totalWip = agents.reduce((sum, a) => sum + a.wip, 0);
   const totalPrsMerged = agents.reduce((sum, a) => sum + (a.prsMerged ?? 0), 0);
@@ -99,11 +103,21 @@ export function AgentsPage() {
               <Input
                 className="pl-8"
                 aria-label="Filter agents"
-                placeholder="Filter agents…"
+                placeholder="Filter by nickname, product or key…"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
             </div>
+            <select
+              aria-label="Filter by product"
+              value={product}
+              onChange={(event) => setProduct(event.target.value)}
+            >
+              <option value="all">All products</option>
+              {products.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
             <select
               aria-label="Sort agents"
               className="sm:ml-auto"
@@ -136,7 +150,13 @@ export function AgentsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((agent) => {
+              {grouped.flatMap((group) => [
+                <TableRow key={`product-${group.product}`} className="bg-muted/40 hover:bg-muted/40">
+                  <TableCell colSpan={7} className="py-1.5 text-xs font-semibold tracking-wide uppercase text-muted-foreground">
+                    {group.product} · {group.agents.length} {group.agents.length === 1 ? "agent" : "agents"}
+                  </TableCell>
+                </TableRow>,
+                ...group.agents.map((agent) => {
                 const share = Math.max(4, Math.round((agent.done / maxDone) * 100));
                 const weekDelta = delta(agent.thisWeek, agent.lastWeek);
                 return (
@@ -178,7 +198,8 @@ export function AgentsPage() {
                     </TableCell>
                   </TableRow>
                 );
-              })}
+                }),
+              ])}
             </TableBody>
           </Table>
         </div>

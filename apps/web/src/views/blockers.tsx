@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useApi } from "@/lib/api";
-import { agentLabel } from "@/lib/agents";
+import { agentLabel, groupAgentsByProduct } from "@/lib/agents";
 import { filterRootsByAgent } from "@/lib/blocker-graph-layout";
 
 interface BlockerStatus {
@@ -283,15 +283,20 @@ export function BlockersPage() {
             >
               All agents
             </FilterChip>
-            {agents.map((key) => {
-              const next = new URLSearchParams(params);
-              next.set("agent", key);
-              return (
-                <FilterChip key={key} to={`/blockers?${next}`} active={agent === key}>
-                  {agentLabel(key === "unassigned" ? null : key)}
-                </FilterChip>
-              );
-            })}
+            {groupAgentsByProduct(agents, (key) => (key === "unassigned" ? null : key)).flatMap((group) => [
+              <span key={`product-${group.product}`} className="w-full text-[11px] font-semibold tracking-wide uppercase text-muted-foreground">
+                {group.product}
+              </span>,
+              ...group.agents.map((key) => {
+                const next = new URLSearchParams(params);
+                next.set("agent", key);
+                return (
+                  <FilterChip key={key} to={`/blockers?${next}`} active={agent === key}>
+                    {agentLabel(key === "unassigned" ? null : key)}
+                  </FilterChip>
+                );
+              }),
+            ])}
           </nav>
           <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
             <div className="inline-flex items-center rounded-lg border bg-muted/40 p-0.5" role="group" aria-label="View mode">

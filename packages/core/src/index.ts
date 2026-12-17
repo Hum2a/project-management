@@ -2,7 +2,19 @@ export { APP_VERSION } from "./version.ts";
 export { adminTokenMatches, bearerToken, timingSafeEqualString, verifyAccessJwt } from "./access.ts";
 export {
   AGENT_ALIASES,
+  AGENT_IDENTITIES,
+  AGENT_PRODUCTS,
   KNOWN_AGENTS,
+  agentDisplayName,
+  agentIdentity,
+  agentIdentityGroups,
+  agentInProduct,
+  agentKeysForProduct,
+  agentMatchesSearch,
+  agentNickname,
+  agentProduct,
+  groupAgentsByProduct,
+  normalizeAgentProduct,
   agentKeyFromName,
   agentKeysMatching,
   attributeAgent,
@@ -18,7 +30,7 @@ export {
   pickupsFromComment,
   resolveIssueAgent,
 } from "./agents.ts";
-export type { StateChangePoint } from "./agents.ts";
+export type { AgentIdentity, AgentProductGroup, StateChangePoint } from "./agents.ts";
 export { historyNodeToEvents, historyPickupAt, labelsFromUnknown } from "./events.ts";
 export {
   CI_FIELDSET,
