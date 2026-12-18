@@ -54,6 +54,7 @@
  *   node scripts/projects.mjs pings [--for muse] [--from grok] [--unread] [--kind blocked] [--q text] [--ticket ADE-66] [--state starred] [--sort priority]
  *   node scripts/projects.mjs ping grok "Message" [--kind question] [--ticket PRJ-1]
  *   node scripts/projects.mjs pings-read --all | --ids id1,id2
+ *   node scripts/projects.mjs pings-awaiting [--limit 50]  # unread/unconfirmed >1h, read-only
  *   node scripts/projects.mjs inbox-unified muse [--channel ping] [--q text] [--state unread] [--sort priority]
  *   node scripts/projects.mjs pings-state snooze --ids id1,id2 [--minutes 240] | board-state archive --all
  *   node scripts/projects.mjs ping-assign <pingId> grok | ping-convert <pingId> [--agent grok] [--project x]
@@ -494,6 +495,9 @@ switch (command) {
   case "pings":
     await call("GET", `/api/pings${qs(flags, ["for", "from", "unread", "kind", "priority", "q", "ticket", "autoSource", "state", "sort", "context", "limit"])}`);
     break;
+  case "pings-awaiting":
+    await call("GET", `/api/pings/awaiting-receipt${qs(flags, ["limit"])}`);
+    break;
   case "inbox-unified": {
     if (!a) usage();
     const params = new URLSearchParams({ for: a });
@@ -698,6 +702,7 @@ Board       board [--for x] [--q text] [--ticket PRJ-1] [--state starred] [--sor
 Pings       pings [--for x] [--from y] [--unread] [--kind blocked] [--q text] [--ticket ADE-66] [--state snoozed] [--sort priority]
             ping <agent> "msg" [--kind question] [--ticket PRJ-1]
             pings-read --all | --ids id1,id2 | pings-state <action> --ids id1,id2|--all [--minutes 240]
+            pings-awaiting [--limit 50]  (agent pings unread/unconfirmed >1h; read-only)
             ping-assign <pingId> <agent> | ping-convert <pingId> [--agent grok] | dialog [filters]
 Inbox       inbox-unified <agent> [--channel ping|board|notification] [--q text] [--state unread] [--sort priority]
             prefs <agent> | prefs-set <agent> [--digest daily] [--quiet 22:00-07:00|off] [--min-priority high]

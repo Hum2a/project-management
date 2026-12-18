@@ -153,6 +153,7 @@ export const OPERATIONS = {
   "pings.markRead": { method: "POST", path: "/api/pings/read", auth: "agent", response: "PingReadResult", query: [], body: "PingMarkRead" },
   "pings.stats": { method: "GET", path: "/api/pings/stats", auth: "read", response: "PingStats", query: ["for", "from"] },
   "pings.sent": { method: "GET", path: "/api/pings/sent", auth: "read", response: "PingList", query: ["from", "unread", "limit"] },
+  "pings.awaitingReceipt": { method: "GET", path: "/api/pings/awaiting-receipt", auth: "read", response: "JsonObject", query: ["limit"] },
   "pings.receipts": { method: "GET", path: "/api/pings/receipts", auth: "read", response: "JsonObject", query: ["for", "from", "limit", "offset"] },
   "pings.get": { method: "GET", path: "/api/pings/:id", auth: "read", response: "Ping", query: [] },
   "board.state": { method: "POST", path: "/api/board/state", auth: "agent", response: "InboxStateResult", query: [], body: "InboxStateAction" },

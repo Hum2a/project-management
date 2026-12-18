@@ -360,6 +360,72 @@ export function shouldConfirmPingReceipt(ping: Pick<PingReceiptInput, "from" | "
   return ping.from !== "humza" && ping.to !== "humza" && ping.from !== ping.to;
 }
 
+/**
+ * Awaiting-receipt ageing (PRJ-987): agent-to-agent pings still unread and
+ * unconfirmed after the threshold, oldest first. Pure and read-only —
+ * listing them must never create a ping or a receipt confirmation, so a
+ * missing receipt becomes visible without starting a loop. Humza's own
+ * pings (sent or received) never appear; an entry clears as soon as the
+ * ping is read or its receipt is confirmed.
+ */
+export const AWAITING_RECEIPT_THRESHOLD_MS = 60 * 60_000;
+
+export interface AwaitingReceiptInput extends PingReceiptInput {
+  receiptConfirmedAt?: string | null;
+  expiresAt?: string | null;
+  archivedAt?: string | null;
+}
+
+export interface AwaitingReceipt {
+  id: string;
+  from: string;
+  to: string;
+  /** Agent who owes the confirmation (the recipient). */
+  owedBy: string;
+  kind: string;
+  message: string;
+  ticket: string | null;
+  createdAt: string;
+  ageMs: number;
+  waitingMinutes: number;
+}
+
+export function awaitingReceipts(
+  pings: readonly AwaitingReceiptInput[],
+  nowMs = Date.now(),
+  thresholdMs = AWAITING_RECEIPT_THRESHOLD_MS,
+): AwaitingReceipt[] {
+  return pings
+    .filter((ping) => shouldConfirmPingReceipt(ping))
+    .filter((ping) => ping.readAt == null && ping.receiptConfirmedAt == null && ping.archivedAt == null)
+    .filter((ping) => ping.expiresAt == null || Date.parse(ping.expiresAt) > nowMs)
+    .map((ping) => ({ ping, ageMs: nowMs - Date.parse(ping.createdAt) }))
+    .filter(({ ageMs }) => Number.isFinite(ageMs) && ageMs > thresholdMs)
+    .sort((a, b) => Date.parse(a.ping.createdAt) - Date.parse(b.ping.createdAt))
+    .map(({ ping, ageMs }) => ({
+      id: ping.id,
+      from: ping.from,
+      to: ping.to,
+      owedBy: ping.to,
+      kind: ping.kind ?? "heads-up",
+      message: ping.message,
+      ticket: ping.ticket ?? null,
+      createdAt: ping.createdAt,
+      ageMs,
+      waitingMinutes: Math.floor(ageMs / 60_000),
+    }));
+}
+
+/** Human waiting label, e.g. "1h 5m", "3d 2h". */
+export function waitingLabel(ageMs: number): string {
+  const minutes = Math.max(0, Math.floor(ageMs / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${days}d ${hours % 24}h` : `${days}d`;
+}
+
 export interface PingReceiptDraft {
   author: string;
   kind: "update";

@@ -186,6 +186,7 @@ export {
 } from "./board.ts";
 export type { BoardAudience, BoardKind, BoardListQuery, BoardPostDraft, BoardPostView, BoardResult, MarkReadRequest } from "./board.ts";
 export {
+  AWAITING_RECEIPT_THRESHOLD_MS,
   BLOCKER_PING_COOLDOWN_MS,
   BLOCKER_PING_MAX_LISTED,
   PING_KINDS,
@@ -201,11 +202,15 @@ export {
   parsePingListQuery,
   parsePingMarkRead,
   pingDedupeKey,
+  awaitingReceipts,
   pingReceiptDraft,
   planBlockerPings,
   shouldConfirmPingReceipt,
+  waitingLabel,
 } from "./pings.ts";
 export type {
+  AwaitingReceipt,
+  AwaitingReceiptInput,
   BlockerPingBlocked,
   BlockerPingPlan,
   BlockerPingState,

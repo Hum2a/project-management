@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Keyboard } from "lucide-react";
 import { AccountMenu } from "@/components/account-menu";
+import { AwaitingReceipt } from "@/components/awaiting-receipt";
 import { NotificationBell } from "@/components/notification-bell";
 import { NavBadge, useUnreadCounts } from "@/components/unread-badges";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
@@ -403,6 +404,7 @@ function DesktopShell() {
             <div className="ml-auto flex items-center gap-1.5">
               <IdentityChip />
               <LinearCapacityIndicator />
+              <AwaitingReceipt />
               <NotificationBell />
               <Tooltip>
                 <TooltipTrigger asChild>

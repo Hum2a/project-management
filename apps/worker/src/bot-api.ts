@@ -5,7 +5,7 @@ import { draftColumn } from "./draft.ts";
  * the UI shows reachable in one or two calls. Additive only; existing
  * endpoints keep their shapes. Catalog: packages/core/src/api-catalog.ts.
  */
-import { NOTIFICATION_RULES, canonicalAgentKey } from "@pm/core";
+import { AWAITING_RECEIPT_THRESHOLD_MS, NOTIFICATION_RULES, awaitingReceipts, canonicalAgentKey } from "@pm/core";
 import type { Sql } from "./db.ts";
 import { num, text } from "./db.ts";
 import { boardInbox, getBoardPost } from "./board.ts";
@@ -423,6 +423,36 @@ export async function pingReceipts(sql: Sql, filter: { forAgent: string | null; 
     [filter.forAgent, filter.fromAgent, page.limit, page.offset],
   );
   return { receipts: (found as Row[]).map((row) => mapPing(row as never)), ...page };
+}
+
+/**
+ * Awaiting-receipt ageing (PRJ-987): agent-to-agent pings unread and
+ * unconfirmed past the threshold, oldest first. Read-only by design —
+ * this SELECT creates no ping and no receipt confirmation.
+ */
+export async function pingAwaitingReceipt(sql: Sql, limit: number, nowMs = Date.now()) {
+  const cutoff = new Date(nowMs - AWAITING_RECEIPT_THRESHOLD_MS).toISOString();
+  const found = await sql.query(
+    `SELECT ${PING_COLUMNS} FROM agent_pings
+     WHERE record = 'ping' AND read_at IS NULL AND receipt_confirmed_at IS NULL
+       AND archived_at IS NULL AND sender <> 'humza' AND recipient <> 'humza'
+       AND sender <> recipient AND created_at < $1 AND expires_at > now()
+     ORDER BY created_at ASC LIMIT $2`,
+    [cutoff, limit],
+  );
+  const awaiting = awaitingReceipts(
+    (found as Row[]).map((row) => {
+      const ping = mapPing(row as never);
+      return { ...ping, archivedAt: ping.archivedAt };
+    }),
+    nowMs,
+  );
+  return {
+    awaiting,
+    count: awaiting.length,
+    thresholdMinutes: AWAITING_RECEIPT_THRESHOLD_MS / 60_000,
+    generatedAt: new Date(nowMs).toISOString(),
+  };
 }
 
 export async function dialogStats(sql: Sql) {

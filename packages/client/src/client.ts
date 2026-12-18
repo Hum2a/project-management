@@ -383,6 +383,8 @@ export function createClient(options: ClientOptions = {}) {
       stats: (query?: QueryOf<"pings.stats">, opts?: RequestOptions) => call("pings.stats", { query, options: opts }),
       sent: (query: QueryOf<"pings.sent"> & { from: string }, opts?: RequestOptions) => call("pings.sent", { query, options: opts }),
       receipts: (query?: QueryOf<"pings.receipts">, opts?: RequestOptions) => call("pings.receipts", { query, options: opts }),
+      /** GET /api/pings/awaiting-receipt: unread/unconfirmed >1h, oldest first; read-only (PRJ-987). */
+      awaitingReceipt: (query?: QueryOf<"pings.awaitingReceipt">, opts?: RequestOptions) => call("pings.awaitingReceipt", { query, options: opts }),
       get: (id: string, opts?: RequestOptions) => call("pings.get", { path: [id], options: opts }),
       /** POST /api/pings/state: bulk snooze/archive/star/pin/read state for yourself. */
       state: (body: SchemaMap["InboxStateAction"], opts?: RequestOptions) => call("pings.state", { body, options: opts }),
