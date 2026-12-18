@@ -44,21 +44,48 @@ jobs:
       - run: npm run build
       - name: Snapshot the database before migrating (PRJ-734)
         # Creates a Neon branch when NEON_API_KEY + NEON_PROJECT_ID secrets
-        # exist. Without them this warns and continues: migrations are
-        # atomic (PRJ-749) and the nightly R2 archive is the fallback.
-        # Owner setup: docs/runbook.md "Backups and rollback".
+        # exist. Otherwise dumps DATABASE_URL with pg_dump and uploads a
+        # compressed pre-migration snapshot to R2 (project-management-archive)
+        # using the already-configured Cloudflare credentials.
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -z "$NEON_API_KEY" ] || [ -z "$NEON_PROJECT_ID" ]; then
-            echo "::warning::NEON_API_KEY/NEON_PROJECT_ID not set; skipping pre-migration Neon branch (PRJ-734 owner setup in docs/runbook.md)"
+          name="pre-deploy-$(date -u +%Y%m%d-%H%M%S)"
+          if [ -n "$NEON_API_KEY" ] && [ -n "$NEON_PROJECT_ID" ]; then
+            code=$(curl -sS -o /tmp/neon-branch.json -w '%{http_code}' -X POST \
+              "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches" \
+              -H "Authorization: Bearer $NEON_API_KEY" -H 'Content-Type: application/json' \
+              -d "{\"branch\":{\"name\":\"$name\"}}")
+            echo "Neon branch $name -> HTTP $code"
+            [ "$code" = "201" ] || { cat /tmp/neon-branch.json; exit 1; }
             exit 0
           fi
-          name="pre-deploy-$(date -u +%Y%m%d-%H%M%S)"
-          code=$(curl -sS -o /tmp/neon-branch.json -w '%{http_code}' -X POST             "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches"             -H "Authorization: Bearer $NEON_API_KEY" -H 'Content-Type: application/json'             -d "{\"branch\":{\"name\":\"$name\"}}")
-          echo "Neon branch $name -> HTTP $code"
-          [ "$code" = "201" ] || { cat /tmp/neon-branch.json; exit 1; }
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning::DATABASE_URL not set; skipping pre-migration snapshot"
+            exit 0
+          fi
+          if ! command -v pg_dump >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client >/dev/null
+          fi
+          dump="/tmp/${name}.dump"
+          if pg_dump --format=custom --no-owner --no-acl "$DATABASE_URL" -f "$dump"; then
+            size=$(wc -c < "$dump")
+            echo "Pre-migration pg_dump created: $dump ($size bytes)"
+            bucket=project-management-archive
+            key="pre-migration/${name}-${GITHUB_SHA:0:7}.dump"
+            if npx wrangler r2 object put "${bucket}/${key}" --file "$dump" --remote 2>/dev/null; then
+              echo "Uploaded pre-migration snapshot to R2: ${bucket}/${key}"
+            else
+              echo "::warning::Could not upload ${key} to R2; continuing with atomic migrations (PRJ-749)"
+            fi
+            rm -f "$dump"
+          else
+            echo "::warning::pg_dump failed; continuing with atomic migrations (PRJ-749)"
+          fi
       - name: Apply database migrations
         run: npm run db:migrate
         env:
@@ -118,4 +145,22 @@ jobs:
           printf '%s' "$headers" | grep -qi '^strict-transport-security: max-age=31536000' || fail "no HSTS on /login"
           printf '%s' "$headers" | grep -qi "^content-security-policy:.*script-src 'self';" || fail "no strict script-src CSP on /login"
           printf '%s' "$headers" | grep -qi '^x-frame-options: DENY' || fail "no X-Frame-Options on /login"
+      - name: Verify nightly R2 archive object (PRJ-745)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          bucket=project-management-archive
+          today="archive/$(date -u +%Y-%m-%d).jsonl"
+          yesterday="archive/$(date -u -d 'yesterday' +%Y-%m-%d).jsonl"
+          for key in "$today" "$yesterday"; do
+            if npx wrangler r2 object get "${bucket}/${key}" --file /tmp/r2-archive-check.jsonl --remote 2>/dev/null; then
+              bytes=$(wc -c < /tmp/r2-archive-check.jsonl)
+              lines=$(wc -l < /tmp/r2-archive-check.jsonl)
+              echo "Verified R2 nightly archive: ${bucket}/${key} ($bytes bytes, $lines lines)"
+              rm -f /tmp/r2-archive-check.jsonl
+              exit 0
+            fi
+          done
+          echo "::warning::No nightly R2 archive object found for $today or $yesterday yet (03:00 UTC cron)"
           echo "smoke ok: deep health (DB), HTML shell, $asset, HTTPS redirect and security headers all live"

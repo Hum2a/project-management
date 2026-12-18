@@ -89,20 +89,29 @@ What to do per alert:
   on the Cloudflare account (dashboard → R2 → enable, free tier) and give
   the deploy token Workers R2 Storage edit permission, then redeploy.
 - Before migrations, the deploy workflow creates a Neon branch
-  `pre-deploy-<timestamp>` when the `NEON_API_KEY` and `NEON_PROJECT_ID`
-  GitHub secrets exist. Owner setup (one time): Neon console → Account
-  settings → API keys → create key; project id is on the project
-  dashboard. Add both as GitHub Actions secrets. Without them the step
-  warns and migrations still run atomically (PRJ-749).
+  `pre-deploy-<timestamp>` when `NEON_API_KEY` and `NEON_PROJECT_ID`
+  GitHub secrets exist. When those Neon secrets are not set, the deploy
+  workflow automatically falls back to `pg_dump --format=custom` of
+  `DATABASE_URL` and uploads the compressed snapshot to R2 at
+  `project-management-archive/pre-migration/pre-deploy-<timestamp>-<sha>.dump`
+  using the existing Cloudflare credentials, and migrations still run
+  atomically (PRJ-749).
 - **Code rollback**: `npx wrangler deployments list -c apps/worker/wrangler.jsonc`
   then `npx wrangler rollback -c apps/worker/wrangler.jsonc` (or deploy
   the previous green commit). The deploy log prints recent deployments
   before each deploy.
 - **Schema rollback**: migrations are additive; prefer rolling code back
-  and leaving schema. If a migration itself is bad, restore the
-  pre-deploy Neon branch (Neon console → Branches → restore) or replay
-  the R2 archive onto a branch with `apps/worker/scripts/restore-archive.ts`
-  (docs/archive.md). Rehearse on a branch, never production.
+  and leaving schema. If a migration itself is bad:
+  - **From R2 pre-migration dump**: download with
+    `npx wrangler r2 object get project-management-archive/pre-migration/<file>.dump --file restore.dump --remote`,
+    then restore onto a fresh Neon branch with
+    `pg_restore --clean --if-exists --no-owner --no-acl -d "$BRANCH_DATABASE_URL" restore.dump`.
+  - **From Neon branch**: Neon console → Branches → restore `pre-deploy-<timestamp>`.
+  - **From nightly JSONL archive**: replay onto a non-production branch with
+    `RESTORE_TARGET=neon-branch PRODUCTION_DATABASE_HOST=<prod-host> DATABASE_URL="$BRANCH_DATABASE_URL" node --experimental-strip-types apps/worker/scripts/restore-archive.ts archive.jsonl`
+    (docs/archive.md). Automated restore rehearsals run on every CI check
+    in `apps/worker/test/restore-archive.test.ts`. Rehearse on a branch,
+    never production.
 
 ## Retention (PRJ-748)
 
