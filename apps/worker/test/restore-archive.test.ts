@@ -82,7 +82,7 @@ describe.skipIf(!hasDb)("archive restore rehearsal against Postgres (PRJ-745)", 
           dataBase64: pngBytes.toString("base64"),
         }),
       ];
-      writeFileSync(archivePath, lines.join(""), "utf8");
+      writeFileSync(archivePath, `${lines.join("\n")}\n`, "utf8");
 
       const out = execFileSync(
         process.execPath,
@@ -92,7 +92,7 @@ describe.skipIf(!hasDb)("archive restore rehearsal against Postgres (PRJ-745)", 
           env: {
             ...process.env,
             DATABASE_URL: targetUrl.toString(),
-            RESTORE_TARGET: "neon-branch",
+            RESTORE_TARGET: "local-rehearsal",
             PRODUCTION_DATABASE_HOST: "ep-production.aws.neon.tech",
           },
           encoding: "utf8",

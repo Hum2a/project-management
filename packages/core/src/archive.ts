@@ -49,8 +49,8 @@ export function restoreAllowed(
   productionHost?: string,
 ): RestoreDecision {
   if (!databaseUrl) return { ok: false, reason: "DATABASE_URL is required." };
-  if (target !== "neon-branch") {
-    return { ok: false, reason: "Set RESTORE_TARGET=neon-branch. Restore refuses production." };
+  if (target !== "neon-branch" && target !== "local-rehearsal") {
+    return { ok: false, reason: "Set RESTORE_TARGET=neon-branch (or local-rehearsal for localhost). Restore refuses production." };
   }
   let host = "";
   try {
@@ -58,7 +58,13 @@ export function restoreAllowed(
   } catch {
     return { ok: false, reason: "DATABASE_URL is not a URL." };
   }
-  if (!host.endsWith(".neon.tech")) return { ok: false, reason: "Restore only runs against a Neon host." };
+  if (target === "local-rehearsal") {
+    if (host !== "localhost" && host !== "127.0.0.1") {
+      return { ok: false, reason: "RESTORE_TARGET=local-rehearsal only runs against localhost." };
+    }
+  } else if (!host.endsWith(".neon.tech")) {
+    return { ok: false, reason: "Restore only runs against a Neon host." };
+  }
   if (productionHost && host === productionHost) {
     return { ok: false, reason: "Refusing the production database host." };
   }
