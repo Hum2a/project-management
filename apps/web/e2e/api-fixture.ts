@@ -621,6 +621,17 @@ export async function fulfillApi(route: Route) {
       }],
     });
   }
+  if (path === "/api/pings/awaiting-receipt") {
+    return json(route, {
+      awaiting: [{
+        id: "ping-awaiting-1", from: "grok", to: "muse", owedBy: "muse",
+        kind: "question", message: "Fixture awaiting ping: please confirm",
+        ticket: "PRJ-987", createdAt: "2026-12-14T06:00:00.000Z",
+        ageMs: 3 * 3_600_000, waitingMinutes: 180,
+      }],
+      count: 1, thresholdMinutes: 60, generatedAt: "2026-12-14T09:00:00.000Z",
+    });
+  }
   if (path === "/api/pings") {
     return json(route, {
       unreadCount: 1,

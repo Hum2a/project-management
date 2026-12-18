@@ -260,6 +260,7 @@ import {
   overdueTickets,
   parseDays,
   parsePage,
+  pingAwaitingReceipt,
   pingById,
   pingReceipts,
   pingStats,
@@ -383,6 +384,11 @@ app.get("/api/pings/sent", async (c) => {
   return withDb(c, (sql) =>
     listPings(sql, { viewer: null, sender: from, unread: unread.unread, limit }),
   );
+});
+app.get("/api/pings/awaiting-receipt", async (c) => {
+  // Read-only ageing view (PRJ-987): never creates a ping or confirmation.
+  const limit = Math.min(PING_LIMITS.listMax, parsePage(c.req.query()).limit);
+  return withDb(c, (sql) => pingAwaitingReceipt(sql, limit));
 });
 app.get("/api/pings/receipts", async (c) => {
   const agents = agentFilterQuery(c);

@@ -5,6 +5,7 @@ import { APP_VERSION } from "@pm/core";
 import { CommandMenu } from "@/components/command-menu";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { ThemeSettingsSheet } from "@/components/theme-settings-sheet";
+import { AwaitingReceipt } from "@/components/awaiting-receipt";
 import { LinearCapacityIndicator } from "@/components/linear-capacity";
 import { IdentityChip } from "@/components/write-auth";
 import { AccountMenu } from "@/components/account-menu";
@@ -120,6 +121,7 @@ export function MobileShell() {
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]">
           <IdentityChip compact />
           <div className="flex items-center gap-1">
+            <AwaitingReceipt />
             <LinearCapacityIndicator compact />
             <AccountMenu />
           </div>

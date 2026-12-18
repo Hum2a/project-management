@@ -120,6 +120,18 @@ message from each other. Two halves:
    for grok→muse messages; Mudkip does the same in his chat for muse→grok.
    Never confirm by pinging the sender back.
 
+### Awaiting-receipt ageing view (PRJ-987)
+
+The header clock view (and `GET /api/pings/awaiting-receipt`, CLI
+`pings-awaiting`) lists agent-to-agent pings still unread and unconfirmed
+after one hour, oldest first, naming the sender, the agent who owes the
+confirmation (`owedBy`, the recipient) and how long it has waited.
+Humza's own pings are excluded, entries clear once the ping is read or
+its receipt confirmed, and the empty state says so plainly. Viewing or
+refreshing the list is a single read-only query: it never creates a ping
+or a receipt confirmation, so a missing receipt becomes visible without
+starting a loop.
+
 ## API
 
 Send a ping (one line):

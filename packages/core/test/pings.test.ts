@@ -348,3 +348,47 @@ describe("automatic blocker pings", () => {
     expect(plan.send[0]?.agent).toBe("grok");
   });
 });
+
+describe("awaiting-receipt ageing (PRJ-987)", () => {
+  const now = Date.parse("2026-12-18T12:00:00.000Z");
+  const ping = (overrides: Record<string, unknown> = {}) => ({
+    id: "ping-old",
+    from: "grok",
+    to: "muse",
+    kind: "question",
+    message: "still waiting?",
+    ticket: "PRJ-9",
+    createdAt: "2026-12-18T09:30:00.000Z",
+    readAt: null,
+    receiptConfirmedAt: null,
+    record: "ping",
+    ...overrides,
+  });
+
+  it("lists unread unconfirmed agent pings over an hour old, oldest first, naming who owes", async () => {
+    const { awaitingReceipts, waitingLabel } = await import("../src/pings.ts");
+    const result = awaitingReceipts([
+      ping({ id: "newer", createdAt: "2026-12-18T10:30:00.000Z" }),
+      ping(),
+      ping({ id: "fresh", createdAt: "2026-12-18T11:30:00.000Z" }),
+      ping({ id: "exactly-hour", createdAt: "2026-12-18T11:00:00.000Z" }),
+    ], now);
+    expect(result.map((item) => item.id)).toEqual(["ping-old", "newer"]);
+    expect(result[0]).toMatchObject({ from: "grok", to: "muse", owedBy: "muse", waitingMinutes: 150 });
+    expect(waitingLabel(result[0]?.ageMs ?? 0)).toBe("2h 30m");
+    expect(waitingLabel(26 * 3_600_000)).toBe("1d 2h");
+  });
+
+  it("excludes Humza pings and clears once read or receipt-confirmed", async () => {
+    const { awaitingReceipts } = await import("../src/pings.ts");
+    expect(awaitingReceipts([
+      ping({ id: "from-humza", from: "humza" }),
+      ping({ id: "to-humza", to: "humza" }),
+      ping({ id: "read", readAt: "2026-12-18T10:00:00.000Z" }),
+      ping({ id: "confirmed", receiptConfirmedAt: "2026-12-18T10:00:01.000Z" }),
+      ping({ id: "log", record: "log" }),
+      ping({ id: "expired", expiresAt: "2026-12-18T11:00:00.000Z" }),
+      ping({ id: "archived", archivedAt: "2026-12-18T10:00:00.000Z" }),
+    ], now)).toEqual([]);
+  });
+});
