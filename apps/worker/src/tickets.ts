@@ -40,6 +40,11 @@ import { nativeIdPrefix, allocateTicketNumbers, TICKET_SITE, TicketError, TICKET
 export * from "./tickets-shared.ts";
 export * from "./tickets-import.ts";
 export * from "./tickets-comments.ts";
+import {
+  assertProjectWriteAllowed,
+  projectSlugOfTicket,
+  resolveProjectSlugForDraft,
+} from "./project-restrictions.ts";
 import { getTicket } from "./tickets-comments.ts";
 
 export async function listTickets(sql: Sql, query: TicketListQuery, fieldset?: ParsedFieldset) {
@@ -135,6 +140,14 @@ export async function createTicket(sql: Sql, draft: TicketDraft, auth: AgentAuth
   const [blockedBy, blocks, related, parentRefs, duplicateRefs] = await resolveDraftRefs(sql, draft);
   const parentId = parentRefs[0]?.id ?? null;
   const duplicateOfId = duplicateRefs[0]?.id ?? null;
+  const targetProjectSlug = await resolveProjectSlugForDraft(sql, draft.project, draft.repo);
+  await assertProjectWriteAllowed(sql, {
+    projectSlug: targetProjectSlug,
+    agent: auth.agent,
+    action: "ticket.create",
+    route: "POST /api/tickets",
+    ticketKey: null,
+  });
   const projectId = await resolveProject(sql, draft.project, draft.repo);
   const number = (await allocateTicketNumbers(sql, 1))[0]!;
   const key = ticketKey(number);
@@ -237,9 +250,32 @@ export async function patchTicket(
   patch: TicketPatch,
   auth: AgentAuth,
   precondition: string | null = null,
+  audit: { action?: string; route?: string } = {},
 ): Promise<TicketJson> {
   const existing = await getTicket(sql, number);
   if (!existing) throw new TicketError(404, "not found");
+  const action = audit.action ?? "ticket.update";
+  const route = audit.route ?? "PATCH /api/tickets/:key";
+  const existingProjectSlug = projectSlugOfTicket(existing.project);
+  await assertProjectWriteAllowed(sql, {
+    projectSlug: existingProjectSlug,
+    agent: auth.agent,
+    action,
+    route,
+    ticketKey: existing.key,
+  });
+  if (patch.project) {
+    const nextProjectSlug = await resolveProjectSlugForDraft(sql, patch.project, null);
+    if (nextProjectSlug && nextProjectSlug !== existingProjectSlug) {
+      await assertProjectWriteAllowed(sql, {
+        projectSlug: nextProjectSlug,
+        agent: auth.agent,
+        action,
+        route,
+        ticketKey: existing.key,
+      });
+    }
+  }
   // Optimistic concurrency (PRJ-628): an If-Match header wins over the
   // body's expectedUpdatedAt. A stale precondition changes nothing and
   // returns the current ticket so the client can re-read and retry.
@@ -454,6 +490,13 @@ export async function patchTicket(
 export async function deleteTicket(sql: Sql, number: number, auth: AgentAuth) {
   const existing = await getTicket(sql, number);
   if (!existing) throw new TicketError(404, "not found");
+  await assertProjectWriteAllowed(sql, {
+    projectSlug: projectSlugOfTicket(existing.project),
+    agent: auth.agent,
+    action: "ticket.delete",
+    route: "DELETE /api/tickets/:key",
+    ticketKey: existing.key,
+  });
   const now = new Date().toISOString();
   await runStatements(sql, [
     { text: `UPDATE issues SET deleted_at = $2::timestamptz, updated_at = $2::timestamptz WHERE id = $1`, params: [existing.id, now] },
@@ -585,7 +628,10 @@ export async function bulkPatchTickets(
         }
         effective = { ...patch, labels: labels.slice(0, 12) };
       }
-      const ticket = await patchTicket(sql, number, effective, auth);
+      const ticket = await patchTicket(sql, number, effective, auth, null, {
+        action: "ticket.bulk",
+        route: "POST /api/tickets/bulk",
+      });
       updated.push(ticket.key);
     } catch (error) {
       failed.push({ key, error: error instanceof TicketError ? error.message : "update failed" });

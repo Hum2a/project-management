@@ -1529,6 +1529,26 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     secret: str("Present only when rotateSecret: true"),
   }, ["secret"]),
   OutboundWebhookDeleted: obj({ ok: bool(), id: str() }),
+  ProjectRestrictionDenial: obj({
+    id: str("Denial audit row id"),
+    projectSlug: str("Canonical project slug"),
+    agent: str("Denied agent key"),
+    action: str("Attempted write action (e.g. ticket.create, ticket.update, ticket.comment)"),
+    route: str("HTTP route where the write was denied"),
+    ticketKey: nul(str("Target ticket key when applicable")),
+    createdAt: str("ISO timestamp"),
+  }),
+  ProjectRestriction: obj({
+    projectSlug: str("Canonical project slug"),
+    restricted: bool("True when allowedAgents is non-empty"),
+    allowedAgents: arr(str(), "Canonical agent keys allowed to write (humza is always allowed)"),
+    updatedBy: nul(str("Agent who last updated the restriction")),
+    updatedAt: nul(str("ISO timestamp of the last update")),
+    recentDenials: arr(ref("ProjectRestrictionDenial"), "Most recent denied write attempts (up to 20)"),
+  }),
+  ProjectRestrictionUpdate: obj({
+    allowedAgents: arr(str(), "Canonical agent keys allowed to mutate tickets/comments (empty array clears restriction)"),
+  }),
   OutboundWebhookDelivery: obj({
     id: str("Delivery id (sent in X-Projects-Delivery)"),
     webhookId: str(),
@@ -2082,6 +2102,25 @@ export const API_EXAMPLES: Record<string, unknown> = {
     events: ["ticket.created", "ticket.updated"],
     rateLimitPerMin: 60,
   },
+  ProjectRestriction: {
+    projectSlug: "lifesmart",
+    restricted: true,
+    allowedAgents: ["muse", "grok"],
+    updatedBy: "humza",
+    updatedAt: AT,
+    recentDenials: [{
+      id: "denial_0123456789abcdef",
+      projectSlug: "lifesmart",
+      agent: "claude",
+      action: "ticket.update",
+      route: "PATCH /api/tickets/:key",
+      ticketKey: "PRJ-598",
+      createdAt: AT,
+    }],
+  },
+  ProjectRestrictionUpdate: {
+    allowedAgents: ["muse", "grok"],
+  },
   OutboundWebhookCreated: {
     webhook: {
       id: "whk_0123456789abcdef0123",
@@ -2308,6 +2347,18 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
     ...etagged("ProjectInsights", "Compact project-scoped chart slice"),
     errors: { "404": "Project not found" },
   },
+  "GET /api/projects/:slug/restrictions": {
+    ...etagged("ProjectRestriction", "Per-project agent write restriction status and recent denial audit entries"),
+    errors: { "400": "Invalid project slug" },
+  },
+  "PUT /api/projects/:slug/restrictions": {
+    ...ok("ProjectRestriction", "Updated per-project write restriction (empty allowedAgents clears it)"),
+    errors: { "400": "Invalid project slug or agent key", "403": "Maintainers (humza/muse/grok) or account owner only" },
+  },
+  "DELETE /api/projects/:slug/restrictions": {
+    ...ok("ProjectRestriction", "Cleared per-project write restriction"),
+    errors: { "400": "Invalid project slug", "403": "Maintainers (humza/muse/grok) or account owner only" },
+  },
   "GET /api/heatmap": etagged("Heatmap", "Overview completion heatmap and streaks"),
 
   "GET /api/board": etagged("BoardList", "Live (unexpired) posts, newest first"),
@@ -2426,6 +2477,7 @@ export const API_REQUEST_BODIES: Record<string, { schema: string; example?: stri
   "POST /api/categories/migrate": { schema: "CategoryMigrateRequest", example: "CategoryMigrateRequest" },
   "POST /api/webhooks/outbound": { schema: "OutboundWebhookCreate", example: "OutboundWebhookCreate" },
   "PATCH /api/webhooks/outbound/:id": { schema: "OutboundWebhookPatch", example: "OutboundWebhookPatch" },
+  "PUT /api/projects/:slug/restrictions": { schema: "ProjectRestrictionUpdate", example: "ProjectRestrictionUpdate" },
 };
 
 /** Endpoints that need no database, so they never answer 503. */

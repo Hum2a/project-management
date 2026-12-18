@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 267 endpoints · generated from the
+Version v1.0.0 · 270 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -477,7 +477,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (267 endpoints)
+## Full endpoint reference (270 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -498,7 +498,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 267, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 270, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -515,7 +515,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 267, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 270, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -2520,7 +2520,7 @@ Response (trimmed):
 { ... }  // JSON object — fields follow the summary above; try it live with your token
 ```
 
-### Projects (16)
+### Projects (19)
 
 #### `GET /api/projects`
 
@@ -2766,6 +2766,58 @@ Response (trimmed):
 
 ```json
 { ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/projects/:slug/restrictions`
+
+Per-project agent write restriction status, allowed agent keys, and recent denial audit entries (PRJ-598; reads are never gated).
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `slug`
+
+```bash
+curl -sS "https://projects.humza.website/api/projects/lifesmart/restrictions" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PUT /api/projects/:slug/restrictions`
+
+Set per-project agent write allow-list (maintainers humza/muse/grok or account owner only; empty allowedAgents clears the restriction; humza is always allowed).
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `slug`
+- **Body (JSON):** `allowedAgents` (array — Canonical agent keys allowed to mutate tickets/comments in this project (empty array clears restriction))
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/projects/lifesmart/restrictions" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"allowedAgents":[]}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/projects/:slug/restrictions`
+
+Remove per-project agent write restriction so all agents can write again (maintainers humza/muse/grok or account owner only).
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `slug`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/projects/lifesmart/restrictions" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
 #### `POST /api/projects/:id/favourite`

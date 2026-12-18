@@ -751,3 +751,15 @@ export type {
   OutboundWebhookPatchDraft,
   OutboundWebhookPayload,
 } from "./outbound-webhooks.ts";
+export {
+  PROJECT_RESTRICTION_LIMITS,
+  PROJECT_RESTRICTION_MANAGERS,
+  canManageProjectRestrictions,
+  isAgentAllowedForProject,
+  normalizeProjectRestrictionSlug,
+  parseProjectRestrictionBody,
+} from "./project-restrictions.ts";
+export type {
+  ProjectRestrictionDraft,
+  ProjectRestrictionParseResult,
+} from "./project-restrictions.ts";
