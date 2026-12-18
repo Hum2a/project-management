@@ -2659,6 +2659,43 @@ export type OutboundWebhookDeleted = {
   id: string;
 };
 
+export type ProjectRestrictionDenial = {
+  /** Denial audit row id */
+  id: string;
+  /** Canonical project slug */
+  projectSlug: string;
+  /** Denied agent key */
+  agent: string;
+  /** Attempted write action (e.g. ticket.create, ticket.update, ticket.comment) */
+  action: string;
+  /** HTTP route where the write was denied */
+  route: string;
+  /** Target ticket key when applicable */
+  ticketKey: string | null;
+  /** ISO timestamp */
+  createdAt: string;
+};
+
+export type ProjectRestriction = {
+  /** Canonical project slug */
+  projectSlug: string;
+  /** True when allowedAgents is non-empty */
+  restricted: boolean;
+  /** Canonical agent keys allowed to write (humza is always allowed) */
+  allowedAgents: string[];
+  /** Agent who last updated the restriction */
+  updatedBy: string | null;
+  /** ISO timestamp of the last update */
+  updatedAt: string | null;
+  /** Most recent denied write attempts (up to 20) */
+  recentDenials: ProjectRestrictionDenial[];
+};
+
+export type ProjectRestrictionUpdate = {
+  /** Canonical agent keys allowed to mutate tickets/comments (empty array clears restriction) */
+  allowedAgents: string[];
+};
+
 export type OutboundWebhookDelivery = {
   /** Delivery id (sent in X-Projects-Delivery) */
   id: string;
@@ -2879,6 +2916,9 @@ export interface SchemaMap {
   OutboundWebhookPatch: OutboundWebhookPatch;
   OutboundWebhookUpdated: OutboundWebhookUpdated;
   OutboundWebhookDeleted: OutboundWebhookDeleted;
+  ProjectRestrictionDenial: ProjectRestrictionDenial;
+  ProjectRestriction: ProjectRestriction;
+  ProjectRestrictionUpdate: ProjectRestrictionUpdate;
   OutboundWebhookDelivery: OutboundWebhookDelivery;
   OutboundWebhookDeliveryList: OutboundWebhookDeliveryList;
   OutboundWebhookTestResult: OutboundWebhookTestResult;

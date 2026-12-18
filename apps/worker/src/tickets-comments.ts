@@ -36,6 +36,7 @@ import { nullableNum, num, runStatements, text, type Sql } from "./db.ts";
  * account can have its own PRJ-1. Lookups go by number/display_id, which
  * row-level security already limits to the current account.
  */
+import { assertProjectWriteAllowed, projectSlugOfTicket } from "./project-restrictions.ts";
 import { attachFamily, attachLinks, attachParents, attachRelations, eventStatement, mapTicket, notifyWatchers, TICKET_SELECT, TicketError, TICKET_SITE, type TicketActivityJson, type TicketCommentJson, type TicketJson } from "./tickets-shared.ts";
 
 /** Ticket comments/activity (PRJ-755). */
@@ -108,6 +109,13 @@ export async function addTicketComment(
 ): Promise<TicketCommentJson> {
   const existing = await getTicket(sql, number);
   if (!existing) throw new TicketError(404, "not found");
+  await assertProjectWriteAllowed(sql, {
+    projectSlug: projectSlugOfTicket(existing.project),
+    agent: auth.agent,
+    action: "ticket.comment",
+    route: "POST /api/tickets/:key/comments",
+    ticketKey: existing.key,
+  });
   const id = `projects:comment:${crypto.randomUUID()}`;
   const now = new Date().toISOString();
   const mentions = ticketMentions(body);
@@ -239,6 +247,13 @@ export async function editTicketComment(
   auth: AgentAuth,
 ): Promise<TicketCommentJson> {
   const { ticket, row } = await nativeComment(sql, number, commentId);
+  await assertProjectWriteAllowed(sql, {
+    projectSlug: projectSlugOfTicket(ticket.project),
+    agent: auth.agent,
+    action: "ticket.comment.edit",
+    route: "PATCH /api/tickets/:key/comments/:id",
+    ticketKey: ticket.key,
+  });
   const now = new Date().toISOString();
   await runStatements(sql, [
     {
@@ -261,6 +276,13 @@ export async function deleteTicketComment(
   auth: AgentAuth,
 ) {
   const { ticket, row } = await nativeComment(sql, number, commentId);
+  await assertProjectWriteAllowed(sql, {
+    projectSlug: projectSlugOfTicket(ticket.project),
+    agent: auth.agent,
+    action: "ticket.comment.delete",
+    route: "DELETE /api/tickets/:key/comments/:id",
+    ticketKey: ticket.key,
+  });
   const now = new Date().toISOString();
   await runStatements(sql, [
     {

@@ -20,7 +20,7 @@ export const ARCHIVE_TABLES = [
   "github_pending_issues", "github_pull_requests", "issue_events",
   "issue_relations", "issues", "labels", "milestones", "native_tickets",
   "notification_preferences", "notification_rules", "notifications",
-  "preferences", "project_categories", "project_updates", "projects",
+  "preferences", "project_agent_restrictions", "project_categories", "project_restriction_denials", "project_updates", "projects",
   "reconcile_state", "reconciliations", "repo_ci_checks", "repo_commit_days",
   "repo_project_map", "saved_views", "sources", "sync_runs", "sync_state",
   "teams", "ticket_attachments", "ticket_links", "users",

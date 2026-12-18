@@ -5,6 +5,16 @@ import { registerAccountRoutes } from "./accounts/routes.ts";
 import { registerMetaRoutes } from "./routes-meta.ts";
 import { registerCommsRoutes, ticketListQueryOf } from "./routes-comms.ts";
 import { labelCatalog, receiptStorageId, registerCategoryRoutes, stampForWorkspace } from "./routes-categories.ts";
+import {
+  parseProjectRestrictionBody,
+} from "@pm/core";
+import {
+  canManageProjectRestrictionsRequest,
+  deleteProjectRestriction,
+  getProjectRestriction,
+  resolveCanonicalProjectSlug,
+  setProjectRestriction,
+} from "./project-restrictions.ts";
 import { registerWebhookRoutes } from "./routes-webhooks.ts";
 import { scheduleOutboundEvent } from "./outbound-webhooks.ts";
 import {
@@ -735,6 +745,43 @@ app.get("/api/projects/:id/agents", (c) =>
 app.get("/api/projects/:id/activity", (c) =>
   withProject(c, (sql, project) => projectActivity(sql, String(project.id), parsePage(c.req.query()))),
 );
+app.get("/api/projects/:slug/restrictions", (c) =>
+  withDb(c, async (sql) => {
+    const slug = await resolveCanonicalProjectSlug(sql, c.req.param("slug"));
+    if (!slug) return { error: "invalid project slug" };
+    return getProjectRestriction(sql, slug);
+  }),
+);
+app.put("/api/projects/:slug/restrictions", (c) =>
+  agentWrite(c, "project-restrictions", 30, async (sql, _agent, body, auth) => {
+    if (!canManageProjectRestrictionsRequest(c.req.raw, auth)) {
+      return {
+        status: 403,
+        body: { error: "only humza, a Projects maintainer (muse, grok), or the account owner can manage project restrictions" },
+      };
+    }
+    const slug = await resolveCanonicalProjectSlug(sql, c.req.param("slug"));
+    if (!slug) return { status: 400, body: { error: "invalid project slug" } };
+    const parsed = parseProjectRestrictionBody(body);
+    if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+    const result = await setProjectRestriction(sql, slug, parsed.value.allowedAgents, auth.agent);
+    return { status: 200, body: result };
+  }),
+);
+app.delete("/api/projects/:slug/restrictions", (c) =>
+  agentWrite(c, "project-restrictions", 30, async (sql, _agent, _body, auth) => {
+    if (!canManageProjectRestrictionsRequest(c.req.raw, auth)) {
+      return {
+        status: 403,
+        body: { error: "only humza, a Projects maintainer (muse, grok), or the account owner can manage project restrictions" },
+      };
+    }
+    const slug = await resolveCanonicalProjectSlug(sql, c.req.param("slug"));
+    if (!slug) return { status: 400, body: { error: "invalid project slug" } };
+    const result = await deleteProjectRestriction(sql, slug);
+    return { status: 200, body: result };
+  }),
+);
 app.get("/api/heatmap", (c) => withDb(c, (sql) => heatmap(sql, filterOf(c))));
 app.get("/api/insights", (c) => withDb(c, (sql) => insights(sql, filterOf(c))));
 // Every Analytics tab and Compare, computed server-side with the same
@@ -1257,6 +1304,7 @@ const ticketShortcut = (
   c: Parameters<typeof agentWrite>[0] & { req: { param: (name: string) => string } },
   scope: string,
   patchOf: (agent: string, body: unknown) => Record<string, unknown>,
+  audit: { action: string; route: string },
 ) =>
   agentWrite(c, scope, 60, async (sql, agent, body, auth) => {
     const number = parseTicketKey(c.req.param("key"));
@@ -1264,7 +1312,7 @@ const ticketShortcut = (
     const parsed = parseTicketPatch(patchOf(agent, body), agent);
     if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
     try {
-      const ticket = await patchTicket(sql, number, parsed.value, auth);
+      const ticket = await patchTicket(sql, number, parsed.value, auth, null, audit);
       if (!isWebhookOriginated(c.req.raw.headers)) {
         await sweepBlockerPingsSafe(sql);
         scheduleOutboundEvent(c, { eventType: "ticket.updated", eventId: ticket.key, data: ticket });
@@ -1279,19 +1327,19 @@ app.post("/api/tickets/:key/claim", (c) =>
   ticketShortcut(c, "ticket-claim", (agent, body) => ({
     agent,
     status: (body as { status?: unknown } | null)?.status ?? "in_progress",
-  })),
+  }), { action: "ticket.claim", route: "POST /api/tickets/:key/claim" }),
 );
 app.post("/api/tickets/:key/release", (c) =>
   ticketShortcut(c, "ticket-release", (_agent, body) => ({
     agent: null,
     status: (body as { status?: unknown } | null)?.status ?? "todo",
-  })),
+  }), { action: "ticket.release", route: "POST /api/tickets/:key/release" }),
 );
 app.use("/api/tickets/:key/status", async (c, next) => { await next(); c.header("deprecation", "true"); c.header("link", '</api/tickets/:key>; rel="successor-version"'); }); // PRJ-760
 app.post("/api/tickets/:key/status", (c) =>
   ticketShortcut(c, "ticket-status", (_agent, body) => ({
     status: (body as { status?: unknown } | null)?.status,
-  })),
+  }), { action: "ticket.status", route: "POST /api/tickets/:key/status" }),
 );
 app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, readScope(c), filterOf(c))));
 app.get("/api/activity", (c) =>

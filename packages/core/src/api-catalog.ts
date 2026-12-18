@@ -391,6 +391,11 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/projects/:id/updates", "Projects", "Project status updates", "public", PAGE),
   e("GET", "/api/projects/:id/agents", "Projects", "Per-agent issue counts inside a project"),
   e("GET", "/api/projects/:id/activity", "Projects", "Recently updated issues in a project", "public", PAGE),
+  e("GET", "/api/projects/:slug/restrictions", "Projects", "Per-project agent write restriction status, allowed agent keys, and recent denial audit entries (PRJ-598; reads are never gated)"),
+  e("PUT", "/api/projects/:slug/restrictions", "Projects", "Set per-project agent write allow-list (maintainers humza/muse/grok or account owner only; empty allowedAgents clears the restriction; humza is always allowed)", "agent", [], [
+    "allowedAgents:array:Canonical agent keys allowed to mutate tickets/comments in this project (empty array clears restriction)",
+  ]),
+  e("DELETE", "/api/projects/:slug/restrictions", "Projects", "Remove per-project agent write restriction so all agents can write again (maintainers humza/muse/grok or account owner only)", "agent"),
 
   // ---- Categories (project organiser folders, PRJ-708) --------------------
   // Not ticket categories (/api/tickets/types): nestable folders grouping

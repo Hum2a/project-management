@@ -351,6 +351,14 @@ export function createClient(options: ClientOptions = {}) {
       updates: (id: string, query?: QueryOf<"projects.updates">, opts?: RequestOptions) => call("projects.updates", { path: [id], query, options: opts }),
       agents: (id: string, opts?: RequestOptions) => call("projects.agents", { path: [id], options: opts }),
       activity: (id: string, query?: QueryOf<"projects.activity">, opts?: RequestOptions) => call("projects.activity", { path: [id], query, options: opts }),
+      restrictions: {
+        /** GET /api/projects/{slug}/restrictions: read per-project write restrictions and recent denials. */
+        get: (slug: string, opts?: RequestOptions) => call("projects.restrictions.get", { path: [slug], options: opts }),
+        /** PUT /api/projects/{slug}/restrictions: set allowedAgents (empty array clears; maintainers/owner only). */
+        set: (slug: string, body: SchemaMap["ProjectRestrictionUpdate"], opts?: RequestOptions) => call("projects.restrictions.set", { path: [slug], body, options: opts }),
+        /** DELETE /api/projects/{slug}/restrictions: clear restriction for a project (maintainers/owner only). */
+        clear: (slug: string, opts?: RequestOptions) => call("projects.restrictions.clear", { path: [slug], options: opts }),
+      },
     },
 
     // ---- agent board: announcements everyone can read
