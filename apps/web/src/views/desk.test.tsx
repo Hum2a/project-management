@@ -383,7 +383,7 @@ describe("DeskPage", () => {
 
     renderDesk();
 
-    const titleInput = await screen.findByLabelText("Quick submit title");
+    const titleInput = await screen.findByLabelText("Quick submit task");
     fireEvent.change(titleInput, { target: { value: "Tidy desk spacing" } });
     fireEvent.click(screen.getByRole("button", { name: "Quick submit priority High" }));
     fireEvent.click(screen.getByRole("button", { name: "Note / all agents" }));
@@ -506,7 +506,7 @@ describe("DeskPage", () => {
     // Shortcuts help panel, then d = Done on the selected card (not while typing).
     fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts help" }));
     expect(screen.getByText("Desk shortcuts")).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByLabelText("Quick submit title"), { key: "d" });
+    fireEvent.keyDown(screen.getByLabelText("Quick submit task"), { key: "d" });
     expect(calls).toEqual([]);
     fireEvent.keyDown(window, { key: "d" });
     await waitFor(() => expect(calls).toHaveLength(1));

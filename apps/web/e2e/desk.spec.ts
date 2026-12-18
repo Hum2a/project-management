@@ -25,7 +25,7 @@ test("your desk groups decisions, inbox, PRs, blockers and CI (PRJ-615)", async 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/desk");
   await expect(page.getByRole("heading", { name: "Your desk" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Needs your call" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Needs your decision" })).toBeVisible();
   await expect(page.getByText("Decide the desk layout").first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Quick submit" })).toBeVisible();
   await expect(page.getByText("Recent updates", { exact: true })).toBeVisible();
@@ -37,7 +37,7 @@ test("your desk groups decisions, inbox, PRs, blockers and CI (PRJ-615)", async 
   await page.getByLabel("Search desk").fill("no-such-card");
   await expect(page.getByText("Nothing matches")).toBeVisible();
   await page.getByLabel("Search desk").fill("");
-  await page.getByRole("heading", { name: "Needs your call" }).click();
+  await page.getByRole("heading", { name: "Needs your decision" }).click();
   await page.keyboard.press("?");
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
   await expect(page.getByText("Done (selected card)")).toBeVisible();
