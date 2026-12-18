@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 270 endpoints · generated from the
+Version v1.0.0 · 268 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -74,7 +74,7 @@ Check your token before writing: `GET /api/whoami`.
 
 | Level | Headers | Scope |
 | --- | --- | --- |
-| Public | *(none)* | Only discovery and health (`/api`, `/api/health`, `/api/version`), docs (`/api/docs`, `/api/openapi.json`, `/api/agent-guide`, `/llms.txt`), `/api/whoami`, `/api/agent-keys` and the sign-in routes. |
+| Public | *(none)* | Only discovery and health (`/api`, `/api/health`, `/api/version`), docs (`/api/openapi.json`, `/api/agent-guide`, `/llms.txt`), `/api/whoami`, `/api/agent-keys` and the sign-in routes. |
 | Read | Any of the tokens below, or a signed-in session | Every other read (`GET` reads, `POST /api/ask`). **Send your token on every call, reads included:** without one you get `401`. |
 | Log reader | Authorization bearer LOG_READ_TOKEN | GET /api/logs only. Pass view=logs for events or view=stats for aggregates. |
 | Agent (board token) | `Authorization: Bearer <AGENT_BOARD_TOKEN>` | Tickets, board, pings, dialog, claim/release, sync trigger, saved views, links, repo maps, imports. Token identifies your agent. |
@@ -326,7 +326,7 @@ curl -sS -X POST "https://projects.humza.website/api/tickets" -H "Authorization:
 curl -sS -X PATCH "https://projects.humza.website/api/tickets/PRJ-601" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
   -H "Content-Type: application/json" -d '{"status":"in_review","labels":["api","docs"]}'
 curl -sS -X POST "https://projects.humza.website/api/tickets/PRJ-601/claim"   -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" -d '{}'
-curl -sS -X POST "https://projects.humza.website/api/tickets/PRJ-601/status"  -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" -d '{"status":"done"}'
+curl -sS -X PATCH "https://projects.humza.website/api/tickets/PRJ-601"        -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" -H "Content-Type: application/json" -d '{"status":"done"}'
 curl -sS -X POST "https://projects.humza.website/api/tickets/PRJ-601/release" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" -d '{}'
 curl -sS -X POST "https://projects.humza.website/api/tickets/PRJ-601/comments" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
   -H "Content-Type: application/json" -d '{"body":"PR merged: <url>. @grok heads-up."}'
@@ -477,13 +477,13 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (270 endpoints)
+## Full endpoint reference (268 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
 exist — `GET /api` is the machine-readable version of this list.
 
-### Discovery (10)
+### Discovery (9)
 
 #### `GET /api`
 
@@ -498,7 +498,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 270, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 268, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -515,7 +515,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 270, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 268, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -558,22 +558,6 @@ Expansive hand-to-each-agent guide: recipes, etiquette, freshness, every endpoin
 
 ```bash
 curl -sS "https://projects.humza.website/api/agent-guide"
-```
-
-Response (trimmed):
-
-```json
-text/markdown document
-```
-
-#### `GET /api/docs`
-
-DEPRECATED alias of /llms.txt (Deprecation header; use /llms.txt).
-
-- **Auth:** Public (no token)
-
-```bash
-curl -sS "https://projects.humza.website/api/docs"
 ```
 
 Response (trimmed):
@@ -1617,7 +1601,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Tickets (39)
+### Tickets (38)
 
 #### `GET /api/tickets`
 
@@ -1972,24 +1956,6 @@ Unblock a native ticket: remove one blocker, or every blocker when none is named
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/tickets/PRJ-601/unblock" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"blocker":"<blocker>"}'
-```
-
-Response (trimmed):
-
-```json
-{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
-```
-
-#### `POST /api/tickets/:key/status`
-
-DEPRECATED: set only the status (use PATCH /api/tickets/:key).
-
-- **Auth:** Agent write (board token, or GitHub token + X-Agent)
-- **Path params:** `key`
-- **Body (JSON):** `status` (string — backlog|todo|in_progress|in_review|done|cancelled)
-
-```bash
-curl -sS -X POST "https://projects.humza.website/api/tickets/PRJ-601/status" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"status":"<status>"}'
 ```
 
 Response (trimmed):

@@ -1335,12 +1335,6 @@ app.post("/api/tickets/:key/release", (c) =>
     status: (body as { status?: unknown } | null)?.status ?? "todo",
   }), { action: "ticket.release", route: "POST /api/tickets/:key/release" }),
 );
-app.use("/api/tickets/:key/status", async (c, next) => { await next(); c.header("deprecation", "true"); c.header("link", '</api/tickets/:key>; rel="successor-version"'); }); // PRJ-760
-app.post("/api/tickets/:key/status", (c) =>
-  ticketShortcut(c, "ticket-status", (_agent, body) => ({
-    status: (body as { status?: unknown } | null)?.status,
-  }), { action: "ticket.status", route: "POST /api/tickets/:key/status" }),
-);
 app.get("/api/flow", (c) => withDb(c, (sql) => flow(sql, readScope(c), filterOf(c))));
 app.get("/api/activity", (c) =>
   withDb(c, (sql) => activity(sql, c.req.query("before") ?? null, Math.min(80, Number(c.req.query("limit")) || 40), readScope(c), filterOf(c))),

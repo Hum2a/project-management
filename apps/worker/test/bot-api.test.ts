@@ -427,8 +427,8 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       const claimed = await dbCall(`/api/tickets/${ticket.key}/claim`, { method: "POST", headers, body: "{}" });
       expect(claimed.status).toBe(200);
       expect(((await claimed.json()) as { status: string; agent: string }).status).toBe("in_progress");
-      const status = await dbCall(`/api/tickets/${ticket.key}/status`, {
-        method: "POST",
+      const status = await dbCall(`/api/tickets/${ticket.key}`, {
+        method: "PATCH",
         headers,
         body: JSON.stringify({ status: "in_review" }),
       });
@@ -437,8 +437,8 @@ describe.skipIf(!dbEnabled)("bot API against Postgres (seeded)", () => {
       const releasedBody = (await released.json()) as { status: string; agent: string | null };
       expect(releasedBody.status).toBe("todo");
       expect(releasedBody.agent).toBeNull();
-      const badStatus = await dbCall(`/api/tickets/${ticket.key}/status`, {
-        method: "POST",
+      const badStatus = await dbCall(`/api/tickets/${ticket.key}`, {
+        method: "PATCH",
         headers,
         body: JSON.stringify({ status: "banana" }),
       });

@@ -86,7 +86,7 @@ describe("createClient requests", () => {
     await client.board.inbox("muse");
     expect(calls.map((call) => `${call.method} ${new URL(call.url).pathname}`)).toEqual([
       "POST /api/tickets/PRJ-2/claim",
-      "POST /api/tickets/PRJ-2/status",
+      "PATCH /api/tickets/PRJ-2",
       "POST /api/tickets/PRJ-2/comments",
       "POST /api/tickets/PRJ-2/purge",
       "POST /api/board/read",
@@ -213,7 +213,7 @@ describe("agent pickup workflow from the guide", () => {
       "GET /api/agents/muse/inbox",
       "POST /api/tickets/PRJ-5/claim",
       "POST /api/tickets/PRJ-5/comments",
-      "POST /api/tickets/PRJ-5/status",
+      "PATCH /api/tickets/PRJ-5",
       "POST /api/board",
       "POST /api/pings",
     ]);

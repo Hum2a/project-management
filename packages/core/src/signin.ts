@@ -117,7 +117,6 @@ export const OPEN_API_PATHS: ReadonlySet<string> = new Set([
   "/api",
   "/api/health",
   "/api/version",
-  "/api/docs",
   "/api/openapi.json",
   "/api/agent-guide",
   "/api/agent-keys",
