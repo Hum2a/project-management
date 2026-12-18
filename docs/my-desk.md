@@ -113,7 +113,19 @@ timezone-aware), `scope=workspace|mine`, `tz` (Europe/London). Built on
 the changes feed, so it covers tickets, issues, comments, board and
 pings; project names are enriched server-side.
 
-## Frontend batch (PRJ-984) should consume
+## Frontend batch (PRJ-984) — shipped
+
+`/desk` is human-first: quick-submit (title + agent/priority tap chips,
+Enter to file) at the top, decision cards first with full context,
+recommended action and huge (≥48px) one-tap Done/Approve/Reject/
+Unblock/Submit buttons, optimistic removal with Undo/Redo toasts,
+search + kind filter across cards and updates, grouped recent updates
+(day/project/agent), keyboard shortcuts (`j`/`k` move, `d` Done,
+`a` Approve, `u` Unblock, `/` search, `?` help), calm empty states,
+and the classic KPI/PR/blocked/CI/watching sections below the fold.
+Categories tap chips (`/categories`, PRJ-985) are ≥44px targets.
+
+### Contract it consumes
 
 1. `GET /api/desk` → render `decisionCards` first (title, summary, why,
    fromLabel, ticket blockers/PRs), primary action button from

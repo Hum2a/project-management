@@ -709,7 +709,7 @@ export function CategoriesPage() {
                   type="button"
                   disabled={busy !== null || fileSelected.size === 0}
                   onClick={() => void tapAssign([...fileSelected], category)}
-                  className="min-h-9 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+                  className="min-h-11 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
                   style={{ borderColor: category.colour ?? undefined }}
                 >
                   {category.icon ? `${category.icon} ` : ""}
@@ -760,7 +760,7 @@ export function CategoriesPage() {
                             }
                             onClick={() => void tapAssign([project.id], category)}
                             className={cn(
-                              "min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              "min-h-11 rounded-full border px-3 py-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                               isCurrent ? "border-transparent text-white" : "hover:border-primary disabled:opacity-50",
                             )}
                             style={
