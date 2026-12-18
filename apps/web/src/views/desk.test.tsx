@@ -383,7 +383,7 @@ describe("DeskPage", () => {
 
     renderDesk();
 
-    const titleInput = await screen.findByLabelText("Quick submit title");
+    const titleInput = await screen.findByLabelText("Quick submit task");
     fireEvent.change(titleInput, { target: { value: "Tidy desk spacing" } });
     fireEvent.click(screen.getByRole("button", { name: "Options" }));
     fireEvent.change(screen.getByLabelText("Quick submit priority"), { target: { value: "2" } });

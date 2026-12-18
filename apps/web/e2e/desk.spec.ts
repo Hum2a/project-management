@@ -24,7 +24,8 @@ test("your desk groups decisions, inbox, PRs, blockers and CI (PRJ-615)", async 
   await expect(page.getByRole("heading", { name: "Your desk" })).toBeVisible();
   await expect(page.getByText("Needs your decision")).toBeVisible();
   await expect(page.getByText("Decide the desk layout").first()).toBeVisible();
-  await expect(page.getByText("Needs Humza inbox")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();
+  await expect(page.getByText("Recent updates")).toBeVisible();
   await expect(page.getByText("Desk PR")).toBeVisible();
   await expect(page.getByText("Blocked follow-up")).toBeVisible();
   await expect(page.getByText("Hum2a/example")).toBeVisible();

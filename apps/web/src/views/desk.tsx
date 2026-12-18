@@ -506,7 +506,7 @@ export function DeskPage() {
           <form onSubmit={(event) => void handleQuickSubmit(event)} className="flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <Input
-                aria-label="Quick submit title"
+                aria-label="Quick submit task"
                 placeholder="Quick submit — type a task and press Enter…"
                 value={quickTitle}
                 onChange={(event) => setQuickTitle(event.target.value)}
@@ -590,7 +590,7 @@ export function DeskPage() {
           <div data-motion-target="" className="flex flex-wrap items-center gap-2">
             <ListTodo className="size-4 text-primary" />
             <h2 id="desk-decisions-heading" className="text-base font-semibold tracking-tight">
-              Needs your call
+              Needs your decision
             </h2>
             <Badge variant={visibleCards.length > 0 ? "default" : "outline"} className="tabular-nums">
               {visibleCards.length}
