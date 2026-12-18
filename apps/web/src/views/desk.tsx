@@ -10,9 +10,9 @@ import {
   SlidersHorizontal,
   TriangleAlert,
 } from "@/components/animate-ui";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Ban, GitPullRequest } from "lucide-react";
+import { Ban, Check, GitPullRequest, LockOpen, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { AgentMark } from "@/components/agent-mark";
 import { AgentOptions } from "@/components/agent-options";
@@ -27,11 +27,15 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useWriteAuth } from "@/components/write-auth-context";
 import { TICKET_AGENTS, TICKET_PRIORITIES, writeAuthError } from "@/lib/agent-auth";
-import { agentLabel } from "@/lib/agents";
+import { agentLabel, agentNicknameLabel } from "@/lib/agents";
 import { ApiError, api, useApi } from "@/lib/api";
 import {
   DESK_CARD_KIND_META,
   deskPriorityLabel,
+  deskShortcutAction,
+  filterDecisionCards,
+  filterDeskUpdateGroups,
+  type DeskCardKindFilter,
   makeDeskIdempotencyKey,
   type DecisionCard,
   type DeskActionApiResponse,
@@ -46,6 +50,7 @@ import {
   type DeskUpdatesResponse,
 } from "@/lib/desk";
 import { formatWhen, formatWhenTime } from "@/lib/format";
+import { isShortcutSuppressed, isTypingTarget } from "@/lib/keyboard";
 import { routeIcon } from "@/lib/nav-config";
 import { useRefresh } from "@/lib/refresh";
 
@@ -56,6 +61,25 @@ const UPDATE_GROUP_OPTIONS: { value: DeskUpdatesGroupBy; label: string }[] = [
   { value: "project", label: "Project" },
   { value: "agent", label: "Agent" },
 ];
+
+const KIND_FILTERS: { value: DeskCardKindFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "decision", label: "Decisions" },
+  { value: "blocked", label: "Blocked" },
+  { value: "review", label: "Reviews" },
+  { value: "mention", label: "Mentions" },
+  { value: "message", label: "Messages" },
+];
+
+const QUICK_AGENT_CHIPS = ["", "muse", "grok", "dot", "antigravity", "claude"] as const;
+
+const ACTION_ICONS: Record<string, ComponentType<{ className?: string }>> = {
+  done: Check,
+  approve: Check,
+  reject: X,
+  unblock: LockOpen,
+  submit: Send,
+};
 
 function isExternalHref(href: string): boolean {
   return /^https?:\/\//i.test(href);
@@ -138,15 +162,11 @@ function IssueRow({ issue, stamp }: { issue: DeskIssue; stamp?: string | null })
   return (
     <li className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 first:pt-0 last:pb-0">
       <Link to={issue.href} className="flex min-w-48 flex-1 items-baseline gap-2 hover:underline">
-        <span className="shrink-0 font-mono text-xs font-medium text-muted-foreground">
-          {issue.displayId ?? issue.identifier}
-        </span>
+        <span className="shrink-0 font-mono text-xs font-medium text-muted-foreground">{issue.displayId ?? issue.identifier}</span>
         <span className="min-w-0 truncate text-sm">{issue.title}</span>
       </Link>
       {issue.priority ? (
-        <Badge variant={issue.priority === 1 ? "destructive" : "secondary"}>
-          {PRIORITY_LABELS[issue.priority] ?? issue.priority}
-        </Badge>
+        <Badge variant={issue.priority === 1 ? "destructive" : "secondary"}>{PRIORITY_LABELS[issue.priority] ?? issue.priority}</Badge>
       ) : null}
       {issue.blocked ? <Badge variant="destructive">Blocked</Badge> : null}
       {issue.stateName ? <Badge variant="outline">{issue.stateName}</Badge> : null}
@@ -172,9 +192,7 @@ function PullRow({ pull }: { pull: DeskPull }) {
         <span className="max-w-36 shrink-0 truncate font-mono text-xs font-medium text-muted-foreground">{pull.identifier}</span>
         <span className="min-w-0 truncate text-sm">{pull.title}</span>
       </a>
-      <Badge variant={pull.bucket === "ready" ? "default" : pull.bucket === "failing" ? "destructive" : "outline"}>
-        {bucketLabel}
-      </Badge>
+      <Badge variant={pull.bucket === "ready" ? "default" : pull.bucket === "failing" ? "destructive" : "outline"}>{bucketLabel}</Badge>
       {pull.ticket ? (
         <Link to={pull.ticket.href} className="rounded-full border bg-muted/40 px-2 py-0.5 font-mono text-xs hover:bg-accent">
           {pull.ticket.ref}
@@ -189,26 +207,31 @@ function PullRow({ pull }: { pull: DeskPull }) {
 function DecisionCardItem({
   card,
   busy,
+  selected,
+  onSelect,
   onAction,
 }: {
   card: DecisionCard;
   busy: boolean;
+  selected: boolean;
+  onSelect: () => void;
   onAction: (card: DecisionCard, entry: DeskCardAction) => void;
 }) {
   const kindMeta = DESK_CARD_KIND_META[card.kind];
   const priorityLabel = deskPriorityLabel(card.priority);
   const showSummary = Boolean(card.summary && card.summary.trim() !== card.title.trim());
   const ticket = card.ticket;
-  const hasContext = Boolean(
-    ticket && (ticket.blockedBy.length > 0 || ticket.blocks.length > 0 || ticket.pullRequests.length > 0),
-  );
-  const stamp = card.dueDate
-    ? `due ${formatWhen(card.dueDate)}`
-    : formatWhen(card.updatedAt ?? card.createdAt);
+  const hasContext = Boolean(ticket && (ticket.blockedBy.length > 0 || ticket.blocks.length > 0 || ticket.pullRequests.length > 0));
+  const stamp = card.dueDate ? `due ${formatWhen(card.dueDate)}` : formatWhen(card.updatedAt ?? card.createdAt);
 
   return (
     <article
-      className="flex min-w-0 flex-col gap-2.5 rounded-xl border bg-card p-4 transition-colors"
+      id={`desk-card-${card.id}`}
+      data-selected={selected || undefined}
+      onClick={onSelect}
+      className={`flex min-w-0 scroll-mt-24 flex-col gap-3 rounded-2xl border bg-card p-4 shadow-xs transition sm:p-5 ${
+        selected ? "border-primary ring-2 ring-primary/40" : ""
+      }`}
       aria-label={card.title}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -221,12 +244,8 @@ function DecisionCardItem({
             {ticket.ref}
           </CardHref>
         ) : null}
-        {priorityLabel ? (
-          <Badge variant={priorityLabel === "Urgent" ? "destructive" : "secondary"}>{priorityLabel}</Badge>
-        ) : null}
-        {card.projectName ? (
-          <span className="max-w-40 truncate text-xs text-muted-foreground">{card.projectName}</span>
-        ) : null}
+        {priorityLabel ? <Badge variant={priorityLabel === "Urgent" ? "destructive" : "secondary"}>{priorityLabel}</Badge> : null}
+        {card.projectName ? <span className="max-w-40 truncate text-xs text-muted-foreground">{card.projectName}</span> : null}
         {card.from ? (
           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <AgentMark agentKey={card.from} className="size-4 text-[8px]" />
@@ -237,11 +256,17 @@ function DecisionCardItem({
       </div>
 
       <div className="flex min-w-0 flex-col gap-1">
-        <CardHref href={card.href} className="text-sm leading-5 font-semibold tracking-tight hover:underline">
+        <CardHref href={card.href} className="text-base leading-6 font-semibold tracking-tight hover:underline sm:text-lg">
           {card.title}
         </CardHref>
-        {showSummary ? <p className="text-sm leading-5 text-foreground/90">{card.summary}</p> : null}
-        <p className="text-xs text-muted-foreground">{card.why}</p>
+        {showSummary ? <p className="text-[15px] leading-6 text-foreground/90">{card.summary}</p> : null}
+        <p className="text-sm text-muted-foreground">{card.why}</p>
+        {card.recommendedAction ? (
+          <p className="text-sm font-medium text-primary">
+            Recommended: {card.actions.find((entry) => entry.action === card.recommendedAction)?.label ?? card.recommendedAction}
+            {" — one tap below, undoable."}
+          </p>
+        ) : null}
       </div>
 
       {hasContext && ticket ? (
@@ -309,19 +334,26 @@ function DecisionCardItem({
       ) : null}
 
       {card.actions.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-          {card.actions.map((entry) => (
-            <Button
-              key={`${card.id}:${entry.action}`}
-              type="button"
-              size="sm"
-              variant={entry.primary ? "default" : "outline"}
-              disabled={busy}
-              onClick={() => onAction(card, entry)}
-            >
-              {entry.label}
-            </Button>
-          ))}
+        <div className="flex flex-wrap items-stretch gap-2 pt-1">
+          {card.actions.map((entry) => {
+            const Icon = ACTION_ICONS[entry.action] ?? Check;
+            return (
+              <Button
+                key={`${card.id}:${entry.action}`}
+                type="button"
+                variant={entry.primary ? "default" : "outline"}
+                disabled={busy}
+                aria-keyshortcuts={
+                  entry.action === "done" ? "d" : entry.action === "approve" ? "a" : entry.action === "unblock" ? "u" : undefined
+                }
+                className={`min-h-12 min-w-28 flex-1 px-5 text-base font-semibold ${entry.primary ? "flex-[1.4] shadow-sm" : ""}`}
+                onClick={() => onAction(card, entry)}
+              >
+                <Icon className="size-5" />
+                {busy ? "Working…" : entry.label}
+              </Button>
+            );
+          })}
         </div>
       ) : null}
     </article>
@@ -345,6 +377,14 @@ export function DeskPage() {
   const [quickOptionsOpen, setQuickOptionsOpen] = useState(false);
   const [quickSubmitting, setQuickSubmitting] = useState(false);
   const [lastSubmitted, setLastSubmitted] = useState<{ key: string; message: string } | null>(null);
+
+  // Search / filter + keyboard selection (j/k move, d/a/u act, ? help).
+  const [query, setQuery] = useState("");
+  const [kindFilter, setKindFilter] = useState<DeskCardKindFilter>("all");
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const lastGRef = useRef(0);
 
   // Recent updates grouping state.
   const [groupBy, setGroupBy] = useState<DeskUpdatesGroupBy>("day");
@@ -461,6 +501,53 @@ export function DeskPage() {
     }
   }
 
+  const allCards = data?.decisionCards ?? [];
+  const unfilteredCards = allCards.filter((card) => !dismissedIds.includes(card.id));
+  const visibleCards = filterDecisionCards(unfilteredCards, query, kindFilter);
+  const selectedCard = visibleCards[Math.min(selectedIndex, Math.max(visibleCards.length - 1, 0))];
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target) || isShortcutSuppressed()) return;
+      // "g a" is the global go-to-Agents sequence; don't also Approve.
+      if (event.key === "g") {
+        lastGRef.current = Date.now();
+        return;
+      }
+      if (event.key === "a" && Date.now() - lastGRef.current < 1200) return;
+      if (event.key === "/") {
+        event.preventDefault();
+        searchRef.current?.focus();
+        return;
+      }
+      if (event.key === "j" || event.key === "k") {
+        event.preventDefault();
+        setSelectedIndex((current) => {
+          const next = event.key === "j" ? Math.min(current + 1, Math.max(visibleCards.length - 1, 0)) : Math.max(current - 1, 0);
+          const card = visibleCards[next];
+          if (card) {
+            document.getElementById(`desk-card-${card.id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          }
+          return next;
+        });
+        return;
+      }
+      const action = deskShortcutAction(event.key);
+      if (action && selectedCard && !busyCardIds.includes(selectedCard.id)) {
+        const entry = selectedCard.actions.find((candidate) => candidate.action === action);
+        if (entry) {
+          event.preventDefault();
+          void handleCardAction(selectedCard, entry);
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // handleCardAction is recreated each render; visibleCards/busy drive re-binding.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleCards, selectedCard, busyCardIds, auth.signedIn]);
+
   if (loading && !data) return <PageSkeleton />;
   if (error || !data) {
     return (
@@ -471,9 +558,8 @@ export function DeskPage() {
   }
 
   const counts = data.counts;
-  const allDecisionCards = data.decisionCards ?? [];
-  const visibleCards = allDecisionCards.filter((card) => !dismissedIds.includes(card.id));
   const activeUpdates = groupBy === "day" && data.updates ? data.updates : updatesQuery.data;
+  const visibleUpdateGroups = activeUpdates ? filterDeskUpdateGroups(activeUpdates.groups, query) : [];
   const reviewPulls = [...data.review.ready, ...data.review.failing, ...data.review.draft, ...data.review.pending];
   const blocked = [
     ...data.blocked.waitingOnYou,
@@ -500,77 +586,104 @@ export function DeskPage() {
         </>
       }
     >
-      {/* Quick submit bar */}
-      <Card>
+      {/* Quick submit — prominent, one line, Enter to file */}
+      <Card className="border-primary/30 shadow-sm">
         <CardContent className="p-3 sm:p-4">
-          <form onSubmit={(event) => void handleQuickSubmit(event)} className="flex flex-col gap-2.5">
+          <form onSubmit={(event) => void handleQuickSubmit(event)} className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold tracking-tight">Quick submit</h2>
+              <span className="text-sm text-muted-foreground">Type it, press Enter — filed and assigned.</span>
+            </div>
+            <div className="flex flex-wrap items-stretch gap-2">
               <Input
                 aria-label="Quick submit title"
-                placeholder="Quick submit — type a task and press Enter…"
+                placeholder="What needs doing?"
                 value={quickTitle}
                 onChange={(event) => setQuickTitle(event.target.value)}
                 disabled={quickSubmitting}
-                className="min-w-48 flex-1"
+                className="min-h-12 min-w-48 flex-1 text-base"
               />
+              <Button type="submit" disabled={quickSubmitting || !quickTitle.trim()} className="min-h-12 px-6 text-base font-semibold">
+                <Send className="size-5" />
+                {quickSubmitting ? "Submitting…" : "Submit"}
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick submit assignee">
+              <span className="text-xs font-medium text-muted-foreground">For</span>
+              {QUICK_AGENT_CHIPS.map((agent) => (
+                <button
+                  key={agent || "default"}
+                  type="button"
+                  aria-pressed={quickAgent === agent}
+                  aria-label={`Quick submit assignee ${agent ? agentNicknameLabel(agent) : "Default"}`}
+                  disabled={quickSubmitting}
+                  onClick={() => setQuickAgent(agent)}
+                  className={`min-h-11 rounded-full border px-3.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    quickAgent === agent ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary"
+                  }`}
+                >
+                  {agent ? agentNicknameLabel(agent) : "Default (Turtwig)"}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick submit priority">
+              <span className="text-xs font-medium text-muted-foreground">Priority</span>
+              {TICKET_PRIORITIES.map((entry) => {
+                const value = entry.value === "0" ? "" : entry.value;
+                return (
+                  <button
+                    key={entry.value}
+                    type="button"
+                    aria-pressed={quickPriority === value}
+                    aria-label={`Quick submit priority ${entry.label}`}
+                    disabled={quickSubmitting}
+                    onClick={() => setQuickPriority(value)}
+                    className={`min-h-11 rounded-full border px-3.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      quickPriority === value ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary"
+                    }`}
+                  >
+                    {entry.label}
+                  </button>
+                );
+              })}
               <Button
                 type="button"
-                size="sm"
                 variant="ghost"
                 aria-expanded={quickOptionsOpen}
                 onClick={() => setQuickOptionsOpen((open) => !open)}
+                className="ml-auto min-h-11"
               >
-                <SlidersHorizontal className="size-3.5" />
-                Options
-              </Button>
-              <Button type="submit" size="sm" disabled={quickSubmitting || !quickTitle.trim()}>
-                <Send className="size-3.5" />
-                {quickSubmitting ? "Submitting…" : "Submit"}
+                <SlidersHorizontal className="size-4" />
+                Note / all agents
               </Button>
             </div>
             {quickOptionsOpen ? (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                  Assignee (defaults to Muse)
+                  Assignee (all agents)
                   <select
-                    aria-label="Quick submit assignee"
+                    aria-label="Quick submit assignee (all agents)"
                     value={quickAgent}
                     onChange={(event) => setQuickAgent(event.target.value)}
                     disabled={quickSubmitting}
+                    className="min-h-11"
                   >
-                    <option value="">Default (Muse)</option>
+                    <option value="">Default (Turtwig)</option>
                     <AgentOptions agents={TICKET_AGENTS} />
                   </select>
                 </label>
-                <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                  Priority
-                  <select
-                    aria-label="Quick submit priority"
-                    value={quickPriority}
-                    onChange={(event) => setQuickPriority(event.target.value)}
-                    disabled={quickSubmitting}
-                  >
-                    {TICKET_PRIORITIES.map((entry) => (
-                      <option key={entry.value} value={entry.value}>
-                        {entry.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="sm:col-span-2">
-                  <Textarea
-                    aria-label="Quick submit note"
-                    placeholder="Optional note or context…"
-                    value={quickNote}
-                    onChange={(event) => setQuickNote(event.target.value)}
-                    disabled={quickSubmitting}
-                    rows={2}
-                  />
-                </div>
+                <Textarea
+                  aria-label="Quick submit note"
+                  placeholder="Optional note or context…"
+                  value={quickNote}
+                  onChange={(event) => setQuickNote(event.target.value)}
+                  disabled={quickSubmitting}
+                  rows={2}
+                />
               </div>
             ) : null}
             {lastSubmitted ? (
-              <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                 <span>{lastSubmitted.message}</span>
                 <Link
                   to={`/issues/${encodeURIComponent(lastSubmitted.key)}`}
@@ -595,7 +708,18 @@ export function DeskPage() {
             <Badge variant={visibleCards.length > 0 ? "default" : "outline"} className="tabular-nums">
               {visibleCards.length}
             </Badge>
-            <Button size="sm" variant="ghost" className="ml-auto" asChild>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="ml-auto min-h-11"
+              aria-expanded={helpOpen}
+              aria-label="Keyboard shortcuts help"
+              onClick={() => setHelpOpen((open) => !open)}
+            >
+              ? Shortcuts
+            </Button>
+            <Button size="sm" variant="ghost" className="min-h-11" asChild>
               <Link to="/inbox">
                 Open inbox
                 <ArrowRight />
@@ -603,22 +727,91 @@ export function DeskPage() {
             </Button>
           </div>
 
+          {helpOpen ? (
+            <div className="rounded-xl border bg-muted/40 p-3 text-sm" role="note" aria-label="Desk shortcuts">
+              <p className="font-medium">Desk shortcuts</p>
+              <ul className="mt-1 grid grid-cols-1 gap-1 text-muted-foreground sm:grid-cols-2">
+                <li>
+                  <kbd>j</kbd> / <kbd>k</kbd> — next / previous card
+                </li>
+                <li>
+                  <kbd>d</kbd> Done · <kbd>a</kbd> Approve · <kbd>u</kbd> Unblock (selected card)
+                </li>
+                <li>
+                  <kbd>/</kbd> — search
+                </li>
+                <li>
+                  <kbd>?</kbd> — all shortcuts
+                </li>
+              </ul>
+              <p className="mt-1 text-muted-foreground">Every tap is undoable from its toast.</p>
+            </div>
+          ) : null}
+
+          <div className="flex flex-col gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                ref={searchRef}
+                aria-label="Search desk"
+                placeholder="Search decisions and updates…"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setSelectedIndex(0);
+                }}
+                className="min-h-12 pl-9 text-base"
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter decisions by kind">
+              {KIND_FILTERS.map((filter) => {
+                const count =
+                  filter.value === "all" ? unfilteredCards.length : unfilteredCards.filter((card) => card.kind === filter.value).length;
+                return (
+                  <button
+                    key={filter.value}
+                    type="button"
+                    aria-pressed={kindFilter === filter.value}
+                    onClick={() => {
+                      setKindFilter(filter.value);
+                      setSelectedIndex(0);
+                    }}
+                    className={`min-h-11 rounded-full border px-3.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      kindFilter === filter.value ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary"
+                    }`}
+                  >
+                    {filter.label} <span className="tabular-nums opacity-80">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {visibleCards.length === 0 ? (
             <Card>
               <CardContent className="p-4">
-                <EmptyState
-                  title="All clear"
-                  description="Nothing needs your decision right now. Approvals, blockers and review requests will land here."
-                />
+                {unfilteredCards.length > 0 ? (
+                  <EmptyState
+                    title="Nothing matches"
+                    description="No decision cards match that search or filter. Clear it to see everything waiting on you."
+                  />
+                ) : (
+                  <EmptyState
+                    title="All clear"
+                    description="Nothing needs your decision right now. Approvals, blockers and review requests will land here."
+                  />
+                )}
               </CardContent>
             </Card>
           ) : (
             <div className="flex flex-col gap-3">
-              {visibleCards.map((card) => (
+              {visibleCards.map((card, index) => (
                 <DecisionCardItem
                   key={card.id}
                   card={card}
                   busy={busyCardIds.includes(card.id)}
+                  selected={selectedCard?.id === card.id}
+                  onSelect={() => setSelectedIndex(index)}
                   onAction={(targetCard, entry) => void handleCardAction(targetCard, entry)}
                 />
               ))}
@@ -644,6 +837,7 @@ export function DeskPage() {
                     size="sm"
                     variant={groupBy === option.value ? "default" : "ghost"}
                     aria-pressed={groupBy === option.value}
+                    className="min-h-11 px-3.5"
                     onClick={() => setGroupBy(option.value)}
                   >
                     {option.label}
@@ -657,19 +851,21 @@ export function DeskPage() {
               <p className="py-6 text-center text-sm text-muted-foreground">Loading updates…</p>
             ) : updatesQuery.error && !activeUpdates ? (
               <p className="py-4 text-sm text-muted-foreground">Recent updates are temporarily unavailable.</p>
-            ) : !activeUpdates || activeUpdates.groups.length === 0 ? (
+            ) : !activeUpdates || visibleUpdateGroups.length === 0 ? (
               <EmptyState
-                title="Quiet week"
-                description="Recent ticket moves, comments, board posts and pings will group here as work happens."
+                title={query.trim() ? "No matching updates" : "Quiet week"}
+                description={
+                  query.trim()
+                    ? "No recent updates match that search."
+                    : "Recent ticket moves, comments, board posts and pings will group here as work happens."
+                }
               />
             ) : (
               <div className="flex flex-col gap-4">
-                {activeUpdates.groups.map((group) => (
+                {visibleUpdateGroups.map((group) => (
                   <div key={group.key} className="flex min-w-0 flex-col gap-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="truncate text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                        {group.label}
-                      </h3>
+                      <h3 className="truncate text-xs font-medium tracking-wide text-muted-foreground uppercase">{group.label}</h3>
                       <span className="text-xs text-muted-foreground tabular-nums">{group.count}</span>
                     </div>
                     <ul className="flex flex-col divide-y divide-border/60">
@@ -689,9 +885,7 @@ export function DeskPage() {
                               </span>
                             ) : null}
                           </div>
-                          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                            {formatWhen(update.changedAt)}
-                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatWhen(update.changedAt)}</span>
                         </li>
                       ))}
                     </ul>
@@ -805,9 +999,7 @@ export function DeskPage() {
             <li key={`done-${issue.id}`} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 first:pt-0 last:pb-0">
               <CircleCheck className="size-4 shrink-0 text-muted-foreground" />
               <Link to={issue.href} className="flex min-w-48 flex-1 items-baseline gap-2 hover:underline">
-                <span className="shrink-0 font-mono text-xs font-medium text-muted-foreground">
-                  {issue.displayId ?? issue.identifier}
-                </span>
+                <span className="shrink-0 font-mono text-xs font-medium text-muted-foreground">{issue.displayId ?? issue.identifier}</span>
                 <span className="min-w-0 truncate text-sm">{issue.title}</span>
               </Link>
               <span className="text-xs text-muted-foreground tabular-nums">{formatWhen(issue.completedAt)}</span>

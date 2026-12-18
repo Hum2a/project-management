@@ -6,7 +6,10 @@ async function installApi(page: Page) {
 }
 
 async function signIn(page: Page) {
-  await page.getByRole("button", { name: /Read-only/ }).first().click();
+  await page
+    .getByRole("button", { name: /Read-only/ })
+    .first()
+    .click();
   await page.getByLabel("Board or GitHub token").fill("fixture-token");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("button", { name: /Acting as Turtwig \(Muse\)/ })).toBeVisible();
@@ -22,9 +25,23 @@ test("your desk groups decisions, inbox, PRs, blockers and CI (PRJ-615)", async 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/desk");
   await expect(page.getByRole("heading", { name: "Your desk" })).toBeVisible();
-  await expect(page.getByText("Needs your decision")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Needs your call" })).toBeVisible();
   await expect(page.getByText("Decide the desk layout").first()).toBeVisible();
-  await expect(page.getByText("Needs Humza inbox")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Quick submit" })).toBeVisible();
+  await expect(page.getByText("Recent updates", { exact: true })).toBeVisible();
+  // Huge one-tap action buttons (min 48px) on the decision card.
+  const approve = page.getByRole("button", { name: "Approve" }).first();
+  await expect(approve).toBeVisible();
+  expect((await approve.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(48);
+  // Search + kind filter + shortcut help.
+  await page.getByLabel("Search desk").fill("no-such-card");
+  await expect(page.getByText("Nothing matches")).toBeVisible();
+  await page.getByLabel("Search desk").fill("");
+  await page.getByRole("heading", { name: "Needs your call" }).click();
+  await page.keyboard.press("?");
+  await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
+  await expect(page.getByText("Done (selected card)")).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.getByText("Desk PR")).toBeVisible();
   await expect(page.getByText("Blocked follow-up")).toBeVisible();
   await expect(page.getByText("Hum2a/example")).toBeVisible();
@@ -61,10 +78,7 @@ test("needs humza inbox replies on the ticket and marks the ping read (PRJ-616)"
   await page.getByLabel(/Reply to question from muse/).fill("The two-column one, please.");
   await page.getByRole("button", { name: "Send reply" }).click();
 
-  await expect.poll(() => calls.map((call) => call.path)).toEqual([
-    "/api/tickets/PRJ-615/comments",
-    "/api/pings/read",
-  ]);
+  await expect.poll(() => calls.map((call) => call.path)).toEqual(["/api/tickets/PRJ-615/comments", "/api/pings/read"]);
   expect(calls[0]?.body).toEqual({ body: "The two-column one, please." });
   expect(calls[1]?.body).toEqual({ ping_ids: ["ping-1"] });
 

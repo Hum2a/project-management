@@ -25,6 +25,16 @@ export const SHORTCUT_GROUPS = [
     ],
   },
   {
+    title: "Your desk",
+    rows: [
+      { keys: ["j", "k"], label: "Next / previous decision card" },
+      { keys: ["d"], label: "Done (selected card)" },
+      { keys: ["a"], label: "Approve (selected card)" },
+      { keys: ["u"], label: "Unblock (selected card)" },
+      { keys: ["/"], label: "Search decisions and updates" },
+    ],
+  },
+  {
     title: "Go to",
     rows: [
       { keys: ["g", "o"], label: "Overview" },

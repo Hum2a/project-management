@@ -275,7 +275,11 @@ export function bulkPatchBody(
   if (input.priority) patch.priority = input.priority;
   if (input.dueDate) patch.dueDate = input.dueDate;
   if (input.archived != null) patch.archived = input.archived;
-  const split = (value?: string) => (value ?? "").split(",").map((label) => label.trim()).filter(Boolean);
+  const split = (value?: string) =>
+    (value ?? "")
+      .split(",")
+      .map((label) => label.trim())
+      .filter(Boolean);
   const addLabels = split(input.addLabels);
   const removeLabels = split(input.removeLabels);
   return {
@@ -284,4 +288,66 @@ export function bulkPatchBody(
     ...(addLabels.length ? { addLabels } : {}),
     ...(removeLabels.length ? { removeLabels } : {}),
   };
+}
+
+// ---- Human-first desk search / shortcuts (PRJ-984) --------------------------
+
+export type DeskCardKindFilter = "all" | DecisionCard["kind"];
+
+/** Case-insensitive search across everything a decision card shows. */
+export function filterDecisionCards(cards: readonly DecisionCard[], query: string, kind: DeskCardKindFilter = "all"): DecisionCard[] {
+  const needle = query.trim().toLowerCase();
+  return cards.filter((card) => {
+    if (kind !== "all" && card.kind !== kind) return false;
+    if (!needle) return true;
+    const haystack = [
+      card.title,
+      card.summary,
+      card.why,
+      card.fromLabel ?? "",
+      card.from ?? "",
+      card.projectName ?? "",
+      card.ticket?.ref ?? "",
+      card.ticket?.title ?? "",
+      ...(card.ticket?.blockedBy.map((ref) => `${ref.key} ${ref.title ?? ""}`) ?? []),
+      ...(card.ticket?.blocks.map((ref) => `${ref.key} ${ref.title ?? ""}`) ?? []),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return needle.split(/\s+/).every((word) => haystack.includes(word));
+  });
+}
+
+/** Filter grouped recent updates by the same search box; empty groups drop out. */
+export function filterDeskUpdateGroups(groups: readonly DeskUpdateGroup[], query: string): DeskUpdateGroup[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [...groups];
+  return groups
+    .map((group) => {
+      const updates = group.updates.filter((update) =>
+        needle
+          .split(/\s+/)
+          .every((word) =>
+            `${update.text} ${update.key ?? ""} ${update.title ?? ""} ${update.agent ?? ""} ${update.agentLabel ?? ""} ${update.projectName ?? ""} ${group.label}`
+              .toLowerCase()
+              .includes(word),
+          ),
+      );
+      return { ...group, updates, count: updates.length };
+    })
+    .filter((group) => group.updates.length > 0);
+}
+
+/** Keyboard shortcuts on /desk: d Done, a Approve, u Unblock (j/k move, ? help). */
+export function deskShortcutAction(key: string): DeskAction | null {
+  switch (key.toLowerCase()) {
+    case "d":
+      return "done";
+    case "a":
+      return "approve";
+    case "u":
+      return "unblock";
+    default:
+      return null;
+  }
 }

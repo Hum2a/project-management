@@ -385,8 +385,8 @@ describe("DeskPage", () => {
 
     const titleInput = await screen.findByLabelText("Quick submit title");
     fireEvent.change(titleInput, { target: { value: "Tidy desk spacing" } });
-    fireEvent.click(screen.getByRole("button", { name: "Options" }));
-    fireEvent.change(screen.getByLabelText("Quick submit priority"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Quick submit priority High" }));
+    fireEvent.click(screen.getByRole("button", { name: "Note / all agents" }));
     fireEvent.change(screen.getByLabelText("Quick submit note"), { target: { value: "Check mobile 390px" } });
     fireEvent.click(screen.getByRole("button", { name: "Submit" }));
 
@@ -463,5 +463,53 @@ describe("DeskPage", () => {
     expect(auth.openSignIn).toHaveBeenCalledTimes(1);
     expect(toastMocks.error).toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalledWith("/api/desk/actions", expect.anything());
+  });
+
+  it("searches/filters cards and updates, and acts via keyboard shortcuts", async () => {
+    const calls: unknown[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/desk?agent=humza")) return jsonResponse(makeDeskResponse());
+      if (url === "/api/desk/actions" && init?.method === "POST") {
+        calls.push(JSON.parse(String(init.body)));
+        return jsonResponse({
+          ok: true,
+          action: "done",
+          message: "PRJ-984 done",
+          route: "ticket-status",
+          recordedOnly: false,
+          ticket: null,
+          undo: sampleUndo,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderDesk();
+    expect(await screen.findByText("PRJ-984: Ship human-first My Desk")).toBeInTheDocument();
+    // Huge one-tap target.
+    expect(screen.getByRole("button", { name: "Done" }).className).toContain("min-h-12");
+    expect(screen.getByText(/Recommended: Approve/)).toBeInTheDocument();
+
+    // Search filters both cards and updates.
+    fireEvent.change(screen.getByLabelText("Search desk"), { target: { value: "no-such-thing" } });
+    expect(screen.getByText("Nothing matches")).toBeInTheDocument();
+    expect(screen.getByText("No matching updates")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search desk"), { target: { value: "" } });
+    expect(screen.getByText("PRJ-984: Ship human-first My Desk")).toBeInTheDocument();
+
+    // Kind filter.
+    fireEvent.click(screen.getByRole("button", { name: /Blocked 0/ }));
+    expect(screen.getByText("Nothing matches")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /All 1/ }));
+
+    // Shortcuts help panel, then d = Done on the selected card (not while typing).
+    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts help" }));
+    expect(screen.getByText("Desk shortcuts")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByLabelText("Quick submit title"), { key: "d" });
+    expect(calls).toEqual([]);
+    fireEvent.keyDown(window, { key: "d" });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ action: "done" });
   });
 });

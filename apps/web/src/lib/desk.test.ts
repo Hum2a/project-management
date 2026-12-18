@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   bulkPatchBody,
+  deskShortcutAction,
+  filterDecisionCards,
+  filterDeskUpdateGroups,
+  type DecisionCard,
   filterInbox,
   filterProjects,
   readFavourites,
@@ -147,5 +151,61 @@ describe("bulk selection", () => {
       addLabels: ["bug", "ui"],
       removeLabels: ["stale"],
     });
+  });
+});
+
+describe("human-first desk helpers (PRJ-984)", () => {
+  const card = (partial: Partial<DecisionCard>): DecisionCard =>
+    ({
+      id: "c1",
+      kind: "decision",
+      title: "Ship the desk",
+      summary: "Layout call",
+      why: "Assigned to you",
+      from: "muse",
+      fromLabel: "Turtwig",
+      projectName: "Projects",
+      priority: 2,
+      createdAt: null,
+      updatedAt: null,
+      dueDate: null,
+      href: "/issues/PRJ-984",
+      ticket: null,
+      recommendedAction: "approve",
+      actions: [],
+      sources: [],
+      ...partial,
+    }) as DecisionCard;
+
+  it("filters cards by kind and multi-word search", () => {
+    const cards = [card({}), card({ id: "c2", kind: "blocked", title: "Kart cache" })];
+    expect(filterDecisionCards(cards, "turtwig desk")).toHaveLength(1);
+    expect(filterDecisionCards(cards, "", "blocked").map((c) => c.id)).toEqual(["c2"]);
+    expect(filterDecisionCards(cards, "missing")).toEqual([]);
+  });
+
+  it("filters update groups and drops empty ones", () => {
+    const groups = [
+      {
+        key: "today",
+        label: "Today",
+        count: 2,
+        updates: [
+          { id: "1", text: "Turtwig moved PRJ-983", key: "PRJ-983" },
+          { id: "2", text: "Dot commented", key: "PRJ-984" },
+        ],
+      },
+    ] as never[];
+    const filtered = filterDeskUpdateGroups(groups, "prj-983");
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]?.count).toBe(1);
+    expect(filterDeskUpdateGroups(groups, "zzz")).toEqual([]);
+  });
+
+  it("maps d/a/u shortcuts only", () => {
+    expect(deskShortcutAction("d")).toBe("done");
+    expect(deskShortcutAction("A")).toBe("approve");
+    expect(deskShortcutAction("u")).toBe("unblock");
+    expect(deskShortcutAction("x")).toBeNull();
   });
 });
