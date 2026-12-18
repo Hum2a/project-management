@@ -3,7 +3,7 @@ import { PROJECTS_MCP_TOOLS } from "./mcp-tool-definitions.ts";
 
 /**
  * Machine-readable API documentation for AI agents and humans.
- * Served at GET /llms.txt, GET /api/docs (text/markdown), and GET /api/openapi.json.
+ * Served at GET /llms.txt (text/markdown), GET /api/agent-guide (text/markdown), and GET /api/openapi.json.
  */
 
 export const LLMS_TXT = `# Projects (projects.humza.website) — Agent API Guide

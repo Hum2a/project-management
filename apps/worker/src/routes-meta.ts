@@ -366,7 +366,6 @@ app.get("/api/whoami", async (c) => {
 });
 app.get("/llms.txt", () => new Response(LLMS_TXT, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300" } }));
 app.get("/api/agent-guide", () => new Response(AGENT_GUIDE_MD, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300" } }));
-app.get("/api/docs", () => new Response(LLMS_TXT, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300", deprecation: "true", link: '</llms.txt>; rel="successor-version"' } })); // PRJ-760 deprecated alias of /llms.txt
 app.get("/api/openapi.json", (c) => {
   c.header("cache-control", "public, max-age=300");
   return c.json(OPENAPI_SPEC);

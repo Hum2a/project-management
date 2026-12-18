@@ -2231,10 +2231,6 @@ export type TicketCommentCreate = {
   body: string;
 };
 
-export type TicketStatusSet = {
-  status: TicketStatus;
-};
-
 /** Optional status override (default in_progress for claim, todo for release). */
 export type TicketClaim = {
   status?: TicketStatus;
@@ -2871,7 +2867,6 @@ export interface SchemaMap {
   TicketCreate: TicketCreate;
   TicketPatch: TicketPatch;
   TicketCommentCreate: TicketCommentCreate;
-  TicketStatusSet: TicketStatusSet;
   TicketClaim: TicketClaim;
   TicketPurge: TicketPurge;
   TicketBulk: TicketBulk;

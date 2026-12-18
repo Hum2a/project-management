@@ -438,7 +438,7 @@ switch (command) {
     break;
   case "ticket-status":
     if (!a || !b) usage();
-    await call("POST", `/api/tickets/${encodeURIComponent(a)}/status`, { status: b });
+    await call("PATCH", `/api/tickets/${encodeURIComponent(a)}`, { status: b });
     break;
   case "attach": {
     if (!a || !b) usage();

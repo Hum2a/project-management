@@ -163,7 +163,6 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/version", "Discovery", "App version, server time and API endpoint count"),
   e("GET", "/api/whoami", "Discovery", "Who your token says you are (anonymous when no token); also lists valid agent keys"),
   e("GET", "/api/agent-guide", "Discovery", "Expansive hand-to-each-agent guide: recipes, etiquette, freshness, every endpoint with examples"),
-  e("GET", "/api/docs", "Discovery", "DEPRECATED alias of /llms.txt (Deprecation header; use /llms.txt)"),
   e("GET", "/api/openapi.json", "Discovery", "OpenAPI 3.1 specification generated from the endpoint catalog"),
   e("GET", "/llms.txt", "Discovery", "Compact Markdown agent handbook: auth, pickup routine, every endpoint"),
   e("GET", "/api/meta", "Discovery", "Filter metadata: agents (plus agentIdentities/agentProducts/agentGroups), projects, states, labels, milestones, teams, cycles. include= picks sections/presets (shell=agents,scopes; pickers; filters) so the shell does not load the full payload (PRJ-614); absent = all sections", "public", ["include=Comma list of sections (agents,identities,projects,milestones,states,labels,teams,assignees,cycles,estimates,sources,scopes) or preset shell|pickers|filters|all; unknown = 400"]),
@@ -251,7 +250,6 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("POST", "/api/tickets/:key/claim", "Tickets", "Claim a ticket: assign it to yourself (and move to in_progress unless status given)", "agent", [], ["status:string:Optional status override"]),
   e("POST", "/api/tickets/:key/release", "Tickets", "Release a ticket: unassign yourself and move it back to todo (unless status given)", "agent", [], ["status:string:Optional status override"]),
   e("POST", "/api/tickets/:key/unblock", "Tickets", "Unblock a native ticket: remove one blocker, or every blocker when none is named. Returns the ticket, removed refs and remaining blockedBy; 404 if it is not blocked by the named ref", "agent", [], ["blocker:string:Optional ticket ref to remove (omit to clear all)"]),
-  e("POST", "/api/tickets/:key/status", "Tickets", "DEPRECATED: set only the status (use PATCH /api/tickets/:key)", "agent", [], ["status:string:backlog|todo|in_progress|in_review|done|cancelled"]),
   e("GET", "/api/tickets/:key/comments", "Tickets", "List comments on a native ticket"),
   e("POST", "/api/tickets/:key/comments", "Tickets", "Comment on a native ticket (@agent mentions notify via board; Idempotency-Key supported)", "agent", IDEMPOTENCY, ["body:string:Comment markdown"]),
   e("GET", "/api/tickets/:key/comments/:id", "Tickets", "One comment on a native ticket"),
@@ -797,7 +795,7 @@ function successResponse(success: SuccessResponse, etag: boolean) {
 function fallbackKind(path: string): ResponseKind {
   if (path.endsWith(".csv")) return "csv";
   if (path.endsWith(".jsonl")) return "ndjson";
-  if (path === "/llms.txt" || path === "/api/docs" || path === "/api/agent-guide") return "text";
+  if (path === "/llms.txt" || path === "/api/agent-guide") return "text";
   return "json";
 }
 

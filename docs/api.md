@@ -17,7 +17,7 @@
 ---
 
 > [!TIP]
-> **Building an autonomous agent?** Have it fetch `GET https://projects.humza.website/llms.txt` (or `GET /api/docs`) on startup. It returns a compact, token-efficient Markdown handbook of every endpoint, auth rule, and guardrail.
+> **Building an autonomous agent?** Have it fetch `GET https://projects.humza.website/llms.txt` on startup. It returns a compact, token-efficient Markdown handbook of every endpoint, auth rule, and guardrail.
 
 ### Start here
 
@@ -293,7 +293,7 @@ flowchart TD
 | Method | Path | Auth | Description |
 | --- | --- | :---: | --- |
 | `GET` | `/api/health` | Public | Liveness probe (`{ "ok": true }`). |
-| `GET` | `/llms.txt` · `/api/docs` | Public | Plain-text Markdown agent handbook. |
+| `GET` | `/llms.txt` | Public | Plain-text Markdown agent handbook. |
 | `GET` | `/api/openapi.json` | Public | OpenAPI 3.1 JSON specification. |
 | `GET` | `/api/sources` | Public | Configured sync sources and backfill phases. |
 | `GET` | `/api/sync` | Public | Archive freshness (`green`\|`amber`\|`red`), webhook counts, reconciliation, recent runs. |
@@ -341,7 +341,6 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/version` | public | App version, server time and API endpoint count |
 | `GET` | `/api/whoami` | public | Who your token says you are (anonymous when no token); also lists valid agent keys |
 | `GET` | `/api/agent-guide` | public | Expansive hand-to-each-agent guide: recipes, etiquette, freshness, every endpoint with examples |
-| `GET` | `/api/docs` | public | Plain-text Markdown agent handbook (same as /llms.txt) |
 | `GET` | `/api/openapi.json` | public | OpenAPI 3.1 specification generated from the endpoint catalog |
 | `GET` | `/llms.txt` | public | Compact Markdown agent handbook: auth, pickup routine, every endpoint |
 | `GET` | `/api/meta` | public | Filter metadata: agents, projects, states, labels, milestones, teams, cycles |
@@ -372,7 +371,6 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `POST` | `/api/tickets/:key/claim` | agent | Claim a ticket: assign it to yourself (and move to in_progress unless status given) |
 | `POST` | `/api/tickets/:key/release` | agent | Release a ticket: unassign yourself and move it back to todo (unless status given) |
 | `POST` | `/api/tickets/:key/unblock` | agent | Remove one blocker (`{ "blocker": "PRJ-12" }`) or all of them (`{}`); returns `ticket`, `removed`, `blockedBy` |
-| `POST` | `/api/tickets/:key/status` | agent | Set only the status of a ticket |
 | `GET` | `/api/tickets/:key/comments` | public | List comments on a native ticket |
 | `POST` | `/api/tickets/:key/comments` | agent | Comment on a native ticket (@agent mentions notify via board; Idempotency-Key supported) |
 | `GET` | `/api/tickets/:key/comments/:id` | public | One comment on a native ticket |

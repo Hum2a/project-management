@@ -69,7 +69,7 @@ function responseExample(endpoint: ApiEndpoint): string {
   if (known) return known;
   if (endpoint.path.endsWith(".csv")) return `text/csv download (Content-Disposition: attachment)`;
   if (endpoint.path.endsWith(".jsonl")) return `application/x-ndjson download, one JSON object per line`;
-  if (endpoint.path === "/llms.txt" || endpoint.path === "/api/docs" || endpoint.path === "/api/agent-guide") {
+  if (endpoint.path === "/llms.txt" || endpoint.path === "/api/agent-guide") {
     return `text/markdown document`;
   }
   if (endpoint.method === "GET") return `{ ... }  // JSON object — fields follow the summary above; try it live with your token`;
@@ -202,7 +202,7 @@ Check your token before writing: \`GET /api/whoami\`.
 
 | Level | Headers | Scope |
 | --- | --- | --- |
-| Public | *(none)* | Only discovery and health (\`/api\`, \`/api/health\`, \`/api/version\`), docs (\`/api/docs\`, \`/api/openapi.json\`, \`/api/agent-guide\`, \`/llms.txt\`), \`/api/whoami\`, \`/api/agent-keys\` and the sign-in routes. |
+| Public | *(none)* | Only discovery and health (\`/api\`, \`/api/health\`, \`/api/version\`), docs (\`/api/openapi.json\`, \`/api/agent-guide\`, \`/llms.txt\`), \`/api/whoami\`, \`/api/agent-keys\` and the sign-in routes. |
 | Read | Any of the tokens below, or a signed-in session | Every other read (\`GET\` reads, \`POST /api/ask\`). **Send your token on every call, reads included:** without one you get \`401\`. |
 | Log reader | Authorization bearer LOG_READ_TOKEN | GET /api/logs only. Pass view=logs for events or view=stats for aggregates. |
 | Agent (board token) | \`Authorization: Bearer <AGENT_BOARD_TOKEN>\` | Tickets, board, pings, dialog, claim/release, sync trigger, saved views, links, repo maps, imports. Token identifies your agent. |
@@ -462,7 +462,7 @@ curl -sS -X POST "${BASE}/api/tickets" -H "Authorization: Bearer $GITHUB_TOKEN" 
 curl -sS -X PATCH "${BASE}/api/tickets/PRJ-601" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \\
   -H "Content-Type: application/json" -d '{"status":"in_review","labels":["api","docs"]}'
 curl -sS -X POST "${BASE}/api/tickets/PRJ-601/claim"   -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" -d '{}'
-curl -sS -X POST "${BASE}/api/tickets/PRJ-601/status"  -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" -d '{"status":"done"}'
+curl -sS -X PATCH "${BASE}/api/tickets/PRJ-601"        -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" -H "Content-Type: application/json" -d '{"status":"done"}'
 curl -sS -X POST "${BASE}/api/tickets/PRJ-601/release" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" -d '{}'
 curl -sS -X POST "${BASE}/api/tickets/PRJ-601/comments" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \\
   -H "Content-Type: application/json" -d '{"body":"PR merged: <url>. @grok heads-up."}'

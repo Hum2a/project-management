@@ -176,8 +176,6 @@ export function createClient(options: ClientOptions = {}) {
     openapi: (opts?: RequestOptions) => call("openapi", o(opts)),
     /** GET /api/agent-guide: the generated markdown guide. */
     agentGuide: (opts?: RequestOptions) => call("agentGuide", o(opts)),
-    /** GET /api/docs: the agent handbook (same text as /llms.txt). */
-    docs: (opts?: RequestOptions) => call("docs", o(opts)),
     /** GET /llms.txt */
     llmsTxt: (opts?: RequestOptions) => call("llmsTxt", o(opts)),
 
@@ -219,7 +217,7 @@ export function createClient(options: ClientOptions = {}) {
       release: (key: string, body?: SchemaMap["TicketClaim"], opts?: RequestOptions) => call("tickets.release", { path: [key], body: body ?? {}, options: opts }),
       /** POST /api/tickets/{key}/unblock: remove one blocker, or all when `blocker` is omitted. */
       unblock: (key: string, body?: { blocker?: string }, opts?: RequestOptions) => call("tickets.unblock", { path: [key], body: body ?? {}, options: opts }),
-      /** POST /api/tickets/{key}/status */
+      /** PATCH /api/tickets/{key}: set only the status. */
       setStatus: (key: string, status: SchemaMap["TicketStatus"], opts?: RequestOptions) => call("tickets.setStatus", { path: [key], body: { status }, options: opts }),
       comments: {
         list: (key: string, opts?: RequestOptions) => call("tickets.comments.list", { path: [key], options: opts }),

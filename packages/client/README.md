@@ -72,7 +72,7 @@ After review, submit with `pm.tickets.import(batch, { headers: { "Idempotency-Ke
 
 | Namespace | Methods |
 | --- | --- |
-| top level | `index`, `health`, `version`, `whoami`, `agentKeys`, `meta`, `openapi`, `agentGuide`, `docs`, `llmsTxt` |
+| top level | `index`, `health`, `version`, `whoami`, `agentKeys`, `meta`, `openapi`, `agentGuide`, `llmsTxt` |
 | `tickets` | `types`, `list`, `create`, `export`, `exportCsv`, `stats`, `labels`, `stale`, `overdue`, `bulk`, `import`, `get`, `update`, `delete`, `restore`, `purge`, `claim`, `release`, `setStatus`, `activity`, `relations`, `watchers`, `links`, `children`, `watch`, `unwatch` |
 | `tickets.comments` | `list`, `add`, `get`, `edit`, `delete` |
 | `issues` | `list`, `csv`, `stats`, `stale`, `overdue`, `get`, `export`, `comments`, `relations`, `links`, `activity` |

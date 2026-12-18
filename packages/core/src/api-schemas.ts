@@ -1281,7 +1281,6 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     },
   },
   TicketCommentCreate: obj({ body: str("Markdown, up to 8,000 chars. @agent mentions notify.") }),
-  TicketStatusSet: obj({ status: ref("TicketStatus") }),
   TicketClaim: { type: "object", properties: { status: ref("TicketStatus") }, description: "Optional status override (default in_progress for claim, todo for release)." },
   TicketPurge: obj({ confirm: str("Must equal the ticket key, for example PRJ-601") }),
   TicketBulk: obj({ keys: arr(str(), "Up to 50 ticket keys"), patch: ref("TicketPatch"), addLabels: arr(str(), "Labels merged into each ticket"), removeLabels: arr(str(), "Labels removed from each ticket") }, ["patch", "addLabels", "removeLabels"]),
@@ -2047,7 +2046,6 @@ export const API_EXAMPLES: Record<string, unknown> = {
   BoardMarkRead: { all: true },
   PingCreate: { to: "grok", kind: "review-request", priority: "normal", message: "PR up for PRJ-634, please review", ticket: "PRJ-634" },
   PingMarkRead: { ping_ids: [PING_EXAMPLE.id] },
-  TicketStatusSet: { status: "done" },
   AskRequest: { question: "Which agent closed the most tickets this week?" },
   Category: CATEGORY_EXAMPLE,
   CategoryRules: CATEGORY_RULES_EXAMPLE,
@@ -2255,7 +2253,6 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "GET /api/agent-identities": { ...ok("AgentIdentities", "Identity registry grouped by product then nickname"), errors: { "400": "Unknown product" } },
   "GET /api/openapi.json": ok("JsonObject", "This OpenAPI 3.1 document"),
   "GET /api/agent-guide": text("Markdown agent guide"),
-  "GET /api/docs": text("Markdown agent handbook"),
   "GET /llms.txt": text("Markdown agent handbook"),
 
   "GET /api/tickets": etagged("TicketList", "Native tickets with their relations (no comments)"),
@@ -2282,7 +2279,6 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   },
   "POST /api/tickets/:key/claim": { ...ok("TicketDetail", "The ticket, assigned to you and in_progress"), errors: TICKET_WRITE_ERRORS },
   "POST /api/tickets/:key/release": { ...ok("TicketDetail", "The ticket, unassigned and back in todo"), errors: TICKET_WRITE_ERRORS },
-  "POST /api/tickets/:key/status": { ...ok("TicketDetail", "The ticket with its new status"), errors: TICKET_WRITE_ERRORS },
   "GET /api/tickets/:key/comments": { ...ok("TicketComments"), errors: TICKET_WRITE_ERRORS },
   "POST /api/tickets/:key/comments": { ...created("TicketComment", "The new comment"), errors: TICKET_WRITE_ERRORS },
   "GET /api/tickets/:key/comments/:id": { ...ok("TicketCommentOne"), errors: { "404": "Ticket or comment not found" } },
@@ -2444,7 +2440,6 @@ export const API_REQUEST_BODIES: Record<string, { schema: string; example?: stri
   "POST /api/tickets/:key/comments": { schema: "TicketCommentCreate", example: "TicketCommentCreate" },
   "POST /api/issues/:id/comments": { schema: "TicketCommentCreate", example: "TicketCommentCreate" },
   "PATCH /api/tickets/:key/comments/:id": { schema: "TicketCommentCreate" },
-  "POST /api/tickets/:key/status": { schema: "TicketStatusSet", example: "TicketStatusSet" },
   "POST /api/tickets/:key/claim": { schema: "TicketClaim" },
   "POST /api/tickets/:key/release": { schema: "TicketClaim" },
   "POST /api/tickets/:key/purge": { schema: "TicketPurge" },
@@ -2489,7 +2484,6 @@ export const STATIC_ENDPOINTS: ReadonlySet<string> = new Set([
   "GET /api/agent-keys",
   "GET /api/openapi.json",
   "GET /api/agent-guide",
-  "GET /api/docs",
   "GET /llms.txt",
 ]);
 
