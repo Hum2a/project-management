@@ -5,7 +5,7 @@ import { fulfillApi } from "./api-fixture";
  * PRJ-987: header awaiting-receipt ageing view. Viewing/refreshing it
  * must create no ping and no confirmation (GET only).
  */
-test("header awaiting-receipt view names sender, ower and waiting time, sends nothing", async ({ page }) => {
+test("header awaiting-receipt view names sender, ower and waiting time, sends nothing", async ({ page }, testInfo) => {
   const writes: string[] = [];
   await page.route("**/api/**", async (route) => {
     if (route.request().method() !== "GET") writes.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
@@ -23,7 +23,7 @@ test("header awaiting-receipt view names sender, ower and waiting time, sends no
   await panel.getByRole("button", { name: "Refresh" }).click();
   await expect(page.getByText(/waiting 3h/)).toBeVisible();
   expect(writes.filter((write) => write.includes("/api/pings"))).toEqual([]);
-  await page.screenshot({ path: "/home/hatch/workspace/awaiting-receipt-screenshots/awaiting-receipt-desktop.png" });
+  await page.screenshot({ path: testInfo.outputPath("awaiting-receipt-desktop.png") });
   await page.setViewportSize({ width: 390, height: 844 });
   const mobileButton = page.getByRole("button", { name: /awaiting receipt/ });
   await expect(mobileButton).toBeVisible();
@@ -31,5 +31,5 @@ test("header awaiting-receipt view names sender, ower and waiting time, sends no
   await expect(page.getByText(/waiting 3h/)).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
-  await page.screenshot({ path: "/home/hatch/workspace/awaiting-receipt-screenshots/awaiting-receipt-mobile.png" });
+  await page.screenshot({ path: testInfo.outputPath("awaiting-receipt-mobile.png") });
 });
