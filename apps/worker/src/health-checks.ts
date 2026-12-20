@@ -179,6 +179,7 @@ function buildChecks(env: Env): Check[] {
         const res = await fetchJson(ctx, "https://api.resend.com/domains", { headers: { authorization: `Bearer ${ctx.env.RESEND_API_KEY}` } });
         const body = res.body as { data?: { name?: string; status?: string }[] } | null;
         const domains = (body?.data ?? []).map((d) => ({ name: d.name ?? "unknown", status: d.status ?? "unknown" }));
+        if (res.status === 401 || res.status === 403) return amber("Resend rejected the domains probe (HTTP " + res.status + "); the key may be sending-only restricted, or invalid. Digest/sign-in send history is checked separately.", { configured: true, httpStatus: res.status });
         if (res.status !== 200) return red(`Resend probe failed (HTTP ${res.status}).`, { configured: true, httpStatus: res.status }, `HTTP ${res.status}`);
         const verified = domains.filter((d) => d.status === "verified").length;
         return verified > 0 ? green(`Resend healthy; ${verified} verified sending domain(s).`, { domains }, ctx.now.toISOString())
