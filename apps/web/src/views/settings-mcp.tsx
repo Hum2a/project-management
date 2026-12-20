@@ -22,6 +22,8 @@ interface Credential {
   createdBy?: string | null;
   copyable?: boolean;
   capabilities?: string[];
+  /** Operator grant already converted into a copyable key. */
+  superseded?: boolean;
 }
 interface Payload {
   enabled: boolean;
@@ -285,7 +287,7 @@ export function McpSettingsPage() {
           {(() => {
             const grokKeys = (data?.credentials ?? []).filter((c) => GROKBOT_AGENTS.includes(c.agent));
             const dbCount = grokKeys.filter((c) => c.source === "account").length;
-            const legacyCount = grokKeys.filter((c) => c.source === "operator").length;
+            const legacyCount = grokKeys.filter((c) => c.source === "operator" && !c.superseded).length;
             return (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm text-muted-foreground">
@@ -342,8 +344,10 @@ export function McpSettingsPage() {
                     {agentLabel(credential.agent)}
                     {credential.label ? <span className="font-normal text-muted-foreground"> · {credential.label}</span> : null}
                   </span>
-                  <span className="capitalize text-muted-foreground">{credential.status}</span>
-                  {credential.source === "operator" && (
+                  <span className="capitalize text-muted-foreground">
+                    {credential.superseded ? "Converted — use the new key" : credential.status}
+                  </span>
+                  {credential.source === "operator" && !credential.superseded && (
                     <Button
                       size="sm"
                       onClick={() => {
@@ -460,7 +464,9 @@ export function McpSettingsPage() {
                   </div>
                 )}
                 <p className="text-muted-foreground">
-                  {credential.source === "operator"
+                  {credential.source === "operator" && credential.superseded
+                    ? "Already converted. Copy the all-access key from this agent's entry in the list, update its credential store, then ask the operator to remove this old grant."
+                    : credential.source === "operator"
                     ? "Operator grant (Worker secret). It was stored as a hash only, so the existing key cannot be copied or edited — convert it above into a copyable all-access key, update the agent's credential store, then ask the operator to remove the old grant."
                     : [
                         day(credential.createdAt) && `created ${day(credential.createdAt)}`,

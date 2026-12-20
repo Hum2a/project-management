@@ -234,6 +234,7 @@ export type DeskUndoStep =
   | { kind: "ticket-status"; key: string; from: string; to: string }
   | { kind: "ticket-blocked-by"; key: string; from: string[]; to: string[] }
   | { kind: "ticket-blocked-flag"; key: string; from: boolean; to: boolean }
+  | { kind: "ticket-labels"; key: string; from: string[]; to: string[] }
   | { kind: "comment"; commentId: string; ticketKey: string | null }
   | { kind: "board-reply"; postId: string }
   | { kind: "correction"; to: string; ticketRef: string | null; channel: "ping" | "dialog"; message: string }
@@ -268,6 +269,7 @@ const UNDO_STEP_KINDS = [
   "ticket-status",
   "ticket-blocked-by",
   "ticket-blocked-flag",
+  "ticket-labels",
   "comment",
   "board-reply",
   "correction",
@@ -297,6 +299,12 @@ function parseUndoStep(raw: unknown): DeskUndoStep | null {
       const from = refs(raw.from);
       const to = refs(raw.to);
       return key && from && to ? { kind: "ticket-blocked-by", key, from, to } : null;
+    }
+    case "ticket-labels": {
+      const key = str(raw.key);
+      const from = refs(raw.from);
+      const to = refs(raw.to);
+      return key && from && to ? { kind: "ticket-labels", key, from, to } : null;
     }
     case "ticket-blocked-flag": {
       const key = str(raw.key);
