@@ -772,6 +772,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
 
 
 
+  const CONVERTED_LABEL = "Converted legacy grant";
   // MCP credentials for this account (PRJ-1829). Owner-only throughout:
   // hash stays the auth path; ciphertext lets the owner copy an existing key
   // later instead of rotating. Legacy MCP_READ_GRANTS entries are hash-only
@@ -788,6 +789,9 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
         return { rows, projects };
       });
       const names = new Map(projects.map((project) => [String(project.id), String(project.name)]));
+      // A converted operator grant keeps working (it lives in a Worker
+      // secret), so it stays listed; flag it so the UI shows it as done.
+      const convertedAgents = new Set(rows.filter((row) => row.label === CONVERTED_LABEL).map((row) => String(row.agent)));
       const describe = (ids: unknown) => (Array.isArray(ids) ? ids : []).map((id) => ({
         id: String(id), name: names.get(String(id)) ?? String(id),
       }));
@@ -810,6 +814,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
             id: `legacy:${grant.agent}:${index}`, source: "operator", agent: grant.agent, label: null,
             projects: describe(grant.projectIds), status: "active", capabilities: grant.capabilities,
             createdAt: null, expiresAt: null, lastUsedAt: null, createdBy: null, copyable: false,
+            superseded: convertedAgents.has(grant.agent),
           })),
         ],
       });
@@ -873,6 +878,12 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
     }
   });
 
+  const convertedAgentSet = async (c: AppContext, account: string): Promise<Set<string>> => {
+    const rows = await withAccount(account, () =>
+      getSql(c.env.DATABASE_URL!)`SELECT DISTINCT agent FROM mcp_credentials WHERE revoked_at IS NULL AND label = ${CONVERTED_LABEL}`);
+    return new Set(rows.map((row) => String(row.agent)));
+  };
+
   // Shared by legacy conversion and the bulk grant-all-access action:
   // mint a copyable DB key with every capability and every project.
   const issueAllAccessMcpKey = async (
@@ -913,7 +924,10 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const grants = legacyMcpGrants(c.env, principal.account);
       const grant = match ? grants[Number(match[2])] : undefined;
       if (!match || !grant || grant.agent !== match[1]) throw new HttpError(404, "legacy grant not found");
-      const issued = await issueAllAccessMcpKey(c, principal, grant.agent, "Converted legacy grant");
+      if ((await convertedAgentSet(c, principal.account)).has(grant.agent)) {
+        throw new HttpError(409, "this grant was already converted — copy the converted key from the list");
+      }
+      const issued = await issueAllAccessMcpKey(c, principal, grant.agent, CONVERTED_LABEL);
       await audit(c, principal, principal.account, "mcp.legacy_convert", grant.agent,
         { credentialId: issued.id, projectCount: issued.projectIds.length, capabilities: issued.capabilities });
       return respond(c, issued, 201);
@@ -935,8 +949,9 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const agents = agentKeysForProduct(product).filter((agent) =>
         (BOARD_AGENTS as readonly string[]).includes(agent));
       if (!agents.length) throw new HttpError(400, "unknown agent product");
+      const alreadyConverted = await convertedAgentSet(c, principal.account);
       const legacy = legacyMcpGrants(c.env, principal.account)
-        .filter((grant) => agents.includes(grant.agent));
+        .filter((grant) => agents.includes(grant.agent) && !alreadyConverted.has(grant.agent));
       if (legacy.length && !tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY)) {
         throw new HttpError(503, "token encryption is not configured, so legacy grants could not be converted copyably");
       }
@@ -956,7 +971,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       });
       const converted = [];
       for (const grant of legacy) {
-        converted.push(await issueAllAccessMcpKey(c, principal, grant.agent, "Converted legacy grant"));
+        converted.push(await issueAllAccessMcpKey(c, principal, grant.agent, CONVERTED_LABEL));
       }
       await audit(c, principal, principal.account, "mcp.grant_all_access", product,
         { agents, updated: updated.length, converted: converted.length, projectCount });

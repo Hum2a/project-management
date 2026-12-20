@@ -115,6 +115,72 @@ async function loadTarget(sql: Sql, actor: string, request: DeskActionRequest): 
   return context;
 }
 
+// Labels that put a ticket in Humza's desk queue (see desk.ts decisionRows).
+const DECISION_LABELS = new Set(["owner", "decision", "needs-humza", "needs humza"]);
+
+/**
+ * Approve / reject answers the decision, so the ticket must leave the queue:
+ * drop the owner/decision labels (assignee and status are left alone).
+ * Without this the card is rebuilt from the label on the next refresh and
+ * the tap looks like it did nothing. Only Humza's queue is label-driven.
+ */
+async function clearDecisionLabels(
+  sql: Sql,
+  actor: string,
+  classified: ReturnType<typeof classifyTicketRef>,
+  nativeNumber: number | null,
+  auth: AgentAuth,
+  steps: DeskUndoStep[],
+): Promise<void> {
+  if (actor !== "humza" || !classified.key) return;
+  const keep = (names: string[]) => names.filter((name) => !DECISION_LABELS.has(name.trim().toLowerCase()));
+  if (nativeNumber != null) {
+    const current = await getTicket(sql, nativeNumber);
+    if (!current) return;
+    const kept = keep(current.labels);
+    if (kept.length === current.labels.length) return;
+    const parsed = parseTicketPatch({ labels: kept }, actor);
+    if (!parsed.ok) throw new DeskActionError(parsed.status, parsed.error);
+    await patchTicket(sql, nativeNumber, parsed.value, auth, current.updatedAt);
+    steps.push({ kind: "ticket-labels", key: classified.key, from: current.labels, to: kept });
+    return;
+  }
+  if (classified.kind === "linked" && classified.issueId) {
+    const names = await linkedLabelNames(sql, classified.issueId);
+    if (!names) return;
+    const kept = keep(names);
+    if (kept.length === names.length) return;
+    await setLinkedLabels(sql, classified.issueId, names, kept);
+    steps.push({ kind: "ticket-labels", key: classified.key, from: names, to: kept });
+  }
+}
+
+async function linkedLabelNames(sql: Sql, issueId: string): Promise<string[] | null> {
+  const rows = await sql.query(`SELECT labels FROM issues WHERE id = $1 AND deleted_at IS NULL LIMIT 1`, [issueId]);
+  const row = rows[0] as Record<string, unknown> | undefined;
+  if (!row) return null;
+  const raw = Array.isArray(row.labels) ? row.labels : [];
+  return raw
+    .map((label) => (typeof label === "string" ? label : text((label as Record<string, unknown> | null)?.name)))
+    .filter((name): name is string => typeof name === "string" && name.length > 0);
+}
+
+/** Remove names in `from` but not in `to`; re-add names in `to` missing now (undo). */
+async function setLinkedLabels(sql: Sql, issueId: string, from: string[], to: string[]): Promise<void> {
+  const drop = from.filter((name) => !to.includes(name)).map((name) => name.toLowerCase());
+  const add = to.filter((name) => !from.includes(name));
+  await sql.query(
+    `UPDATE issues SET labels = coalesce((
+         SELECT jsonb_agg(label) FROM jsonb_array_elements(
+           CASE WHEN jsonb_typeof(labels) = 'array' THEN labels ELSE '[]'::jsonb END
+         ) AS label
+         WHERE lower(coalesce(label->>'name', trim(both '"' FROM label::text))) <> ALL($2::text[])
+       ), '[]'::jsonb) || $3::jsonb
+     WHERE id = $1`,
+    [issueId, drop, JSON.stringify(add.map((name) => ({ name })))],
+  );
+}
+
 async function markInbox(sql: Sql, actor: string, context: TargetContext, mode: "read" | "archive", steps: DeskUndoStep[]): Promise<void> {
   if (context.ping) {
     steps.push({
@@ -411,6 +477,7 @@ export async function runDeskAction(sql: Sql, request: DeskActionRequest, auth: 
           break;
         }
       }
+      await clearDecisionLabels(sql, actor, classified, nativeNumber, auth, steps);
       await markInbox(sql, actor, context, "read", steps);
     }
   } catch (error) {
@@ -606,6 +673,26 @@ async function applyUndoStep(sql: Sql, step: DeskUndoStep, auth: AgentAuth): Pro
       if (!parsed.ok) throw new DeskActionError(parsed.status, parsed.error);
       await patchTicket(sql, number, parsed.value, auth, current.updatedAt);
       return { kind: "ticket-blocked-by", key: step.key, from: step.to, to: step.from };
+    }
+    case "ticket-labels": {
+      const classified = classifyTicketRef(step.key);
+      if (classified.kind === "native") {
+        const number = Number(step.key.slice(4));
+        const current = await getTicket(sql, number);
+        if (!current) throw new DeskActionError(404, "ticket not found");
+        const now = [...current.labels].sort();
+        if (JSON.stringify(now) !== JSON.stringify([...step.to].sort())) {
+          throw new DeskActionError(409, `${step.key} labels changed since — undo would clobber them`);
+        }
+        const parsed = parseTicketPatch({ labels: step.from }, actor);
+        if (!parsed.ok) throw new DeskActionError(parsed.status, parsed.error);
+        await patchTicket(sql, number, parsed.value, auth, current.updatedAt);
+      } else if (classified.issueId) {
+        const names = await linkedLabelNames(sql, classified.issueId);
+        if (!names) throw new DeskActionError(404, "ticket not found");
+        await setLinkedLabels(sql, classified.issueId, step.to, step.from);
+      }
+      return { kind: "ticket-labels", key: step.key, from: step.to, to: step.from };
     }
     case "ticket-blocked-flag": {
       const number = Number(step.key.slice(4));
