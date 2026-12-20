@@ -389,7 +389,7 @@ export async function runHealthChecks(env: Env, options: { checkId?: string | nu
   if (options.checkId && !checks.length) return null;
   const ctx: Ctx = { env, sql: env.DATABASE_URL ? getSql(env.DATABASE_URL) : null,
     systemSql: env.DATABASE_URL ? getSystemSql(env.DATABASE_URL) : null,
-    fetchFn: options.fetchFn ?? fetch, now: new Date() };
+    fetchFn: options.fetchFn ?? ((input, init) => fetch(input, init)), now: new Date() };
   const results: HealthCheckResult[] = [];
   let index = 0;
   await Promise.all(Array.from({ length: Math.min(6, checks.length) }, async () => {
