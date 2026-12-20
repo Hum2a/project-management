@@ -4,6 +4,7 @@ import {
   ACCOUNT_COOKIE,
   BOARD_AGENTS,
   MAGIC_TOKEN,
+  SIGN_IN_CODE,
   accountName,
   boardAgentKey,
   hashBoardToken,
@@ -17,7 +18,8 @@ import { getSql, getSystemSql, type Sql } from "../db.ts";
 import { publicError, type Env } from "../env.ts";
 import { ARCHIVE_TABLES } from "../archive.ts";
 import { deleteConnection, encryptCredential, listConnections, upsertConnection, type ConnectionProvider } from "../connections.ts";
-import { eligible, makeAuth, type Auth } from "./auth.ts";
+import { alertHumza } from "../alerts.ts";
+import { eligible, makeAuth, type Auth, type AuthMailHooks } from "./auth.ts";
 import { linkMail } from "./mail.ts";
 import { accountsConfigured, accountsEnabled, principalOf, type Principal } from "./session.ts";
 
@@ -84,9 +86,9 @@ async function budget(sql: Sql, bucket: string, max: number, unit: "minute" | "h
   if (Number(rows[0]?.count ?? 0) > max) throw new HttpError(429, "too many attempts, try again later");
 }
 
-function withAuth<T>(c: AppContext, run: (auth: Auth, pool: pg.Pool) => Promise<T>): Promise<T> {
+function withAuth<T>(c: AppContext, run: (auth: Auth, pool: pg.Pool) => Promise<T>, hooks: AuthMailHooks = {}): Promise<T> {
   const pool = new pg.Pool({ connectionString: c.env.DATABASE_URL, max: 1 });
-  const auth = makeAuth(c.env, pool);
+  const auth = makeAuth(c.env, pool, hooks);
   return run(auth, pool).finally(() => {
     const ended = pool.end().catch(() => undefined);
     try {
@@ -222,11 +224,34 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       await budget(sql, "link:" + key, 5);
       await budget(sql, "link:" + key, 20, "hour");
       // Always the same answer: never reveal whether an address is invited.
-      await withAuth(c, async (auth, pool) => {
-        if (await eligible(pool, c.env, email)) {
-          await auth.api.signInMagicLink({ body: { email, metadata: { next: safeNext(body.next) } }, headers: c.req.raw.headers });
-        }
-      });
+      let linkUrl = "";
+      let code = "";
+      const next = safeNext(body.next);
+      await withAuth(
+        c,
+        async (auth, pool) => {
+          if (!(await eligible(pool, c.env, email))) return;
+          await auth.api.signInMagicLink({ body: { email, metadata: { next } }, headers: c.req.raw.headers });
+          await auth.api.sendVerificationOTP({ body: { email, type: "sign-in" }, headers: c.req.raw.headers });
+          const mail = linkMail(c.env);
+          if (!mail || !linkUrl || !SIGN_IN_CODE.test(code)) throw new Error("mail unavailable");
+          try {
+            await mail.link(email, linkUrl, code);
+          } catch (error) {
+            // Never log the recipient, link or code; alert on the failure only.
+            await alertHumza(c.env, "signin-mail", publicError(error));
+            throw error;
+          }
+        },
+        {
+          onMagicLink: async (_email, url) => {
+            linkUrl = url;
+          },
+          onSignInCode: async (_email, otp) => {
+            code = otp;
+          },
+        },
+      );
       return respond(c, { ok: true });
     } catch (error) {
       return fail(c, error);
@@ -247,6 +272,36 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
           throw new HttpError(401, "this sign-in link is invalid or has expired");
         }
         return respond(c, { ok: true }, 200, setCookies(result.headers));
+      });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/auth/code", async (c) => {
+    try {
+      await guard(c);
+      const body = await readBody(c);
+      const email = normalEmail(body.email);
+      if (!email) throw new HttpError(400, "enter a valid email address");
+      const code = typeof body.code === "string" ? body.code.replace(/\s+/g, "") : "";
+      if (!SIGN_IN_CODE.test(code)) throw new HttpError(401, "this sign-in code is invalid or has expired");
+      const sql = getSystemSql(c.env.DATABASE_URL!);
+      await budget(sql, "code:" + (await hashed(email)), 10, "minute");
+      return await withAuth(c, async (auth) => {
+        try {
+          const result = await auth.api.signInEmailOTP({
+            body: { email, otp: code },
+            headers: c.req.raw.headers,
+            asResponse: true,
+          });
+          if (!result.ok) throw new HttpError(401, "this sign-in code is invalid or has expired");
+          return respond(c, { ok: true }, 200, setCookies(result.headers));
+        } catch (error) {
+          if (error instanceof HttpError) throw error;
+          // Better Auth refuses a wrong, expired or already-used code as an API error.
+          throw new HttpError(401, "this sign-in code is invalid or has expired");
+        }
       });
     } catch (error) {
       return fail(c, error);

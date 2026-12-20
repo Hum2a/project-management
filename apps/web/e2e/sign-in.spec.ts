@@ -19,7 +19,7 @@ async function signedOut(page: Page) {
     }
     if (path === "/api/auth/methods") return route.fulfill({ json: { enabled: true, methods: { link: true, google: true } } });
     if (path === "/api/auth/link") return route.fulfill({ json: { ok: true } });
-    if (path === "/api/auth/magic") {
+    if (path === "/api/auth/magic" || path === "/api/auth/code") {
       signedIn = true;
       return route.fulfill({ json: { ok: true } });
     }
@@ -47,7 +47,7 @@ test("an email link signs in only after Continue, then opens the page asked for"
   const { posts } = await signedOut(page);
   await page.goto("/login?next=%2Fprojects");
   await page.getByLabel("Email").fill("owner@example.test");
-  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await page.getByRole("button", { name: "Email me a sign-in link and code" }).click();
   await expect(page.getByRole("status")).toContainText("owner@example.test");
   expect(posts).toContainEqual({ path: "/api/auth/link", body: { email: "owner@example.test", next: "/projects" } });
 
@@ -62,6 +62,17 @@ test("an email link signs in only after Continue, then opens the page asked for"
   await page.getByRole("button", { name: "Account: Projects" }).click();
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/login/);
+});
+
+test("a 6-digit code emails signs in by typing or pasting it", async ({ page }) => {
+  const { posts } = await signedOut(page);
+  await page.goto("/login?next=%2Fprojects");
+  await page.getByLabel("Email").fill("owner@example.test");
+  await page.getByRole("button", { name: "Email me a sign-in link and code" }).click();
+  await page.getByLabel("Sign-in code").fill("123 456");
+  await page.getByRole("button", { name: "Sign in with code" }).click();
+  await expect(page).toHaveURL(/\/projects$/);
+  expect(posts).toContainEqual({ path: "/api/auth/code", body: { email: "owner@example.test", code: "123456" } });
 });
 
 test("a failed link shows an error and never sends anyone off-site", async ({ page }) => {

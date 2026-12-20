@@ -18,12 +18,14 @@ export interface Env {
   OWNER_EMAIL?: string;
   /** Var. From address for sign-in mail, on a domain verified in Resend. */
   SIGNIN_MAIL_FROM?: string;
+  /** Optional reply-to address for sign-in mail (must be a monitored address on the verified domain). */
+  SIGNIN_MAIL_REPLY_TO?: string;
   /**
    * Test override for sign-in mail. In production it is unset and
    * accounts/mail.ts sends through Resend with RESEND_API_KEY.
    */
   LINK_MAIL?: {
-    link(email: string, url: string): Promise<void>;
+    link(email: string, url: string, code: string): Promise<void>;
     invite(email: string, account: string, url: string): Promise<void>;
   };
   /** Google OAuth client for "Continue with Google". Secrets, never vars. */

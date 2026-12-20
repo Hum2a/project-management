@@ -16,11 +16,28 @@ describe("LoginPage sign-in form", () => {
       json: async () => (path.includes("methods") ? { methods: { link: true, google: false } } : { ok: true }),
     })));
   });
-  it("emails a sign-in link for the entered address", async () => {
+  it("emails a sign-in link and code for the entered address", async () => {
     render(<MemoryRouter><LoginPage /></MemoryRouter>);
     const input = await screen.findByLabelText(/email/i);
     fireEvent.change(input, { target: { value: "friend@example.test" } });
     fireEvent.click(screen.getByRole("button", { name: /email|link|continue|sign in/i }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/auth/link", expect.objectContaining({ method: "POST" })));
+    expect(await screen.findByLabelText(/sign-in code/i)).toBeInTheDocument();
+  });
+
+  it("signs in with the emailed 6-digit code", async () => {
+    render(<MemoryRouter><LoginPage /></MemoryRouter>);
+    const input = await screen.findByLabelText(/email/i);
+    fireEvent.change(input, { target: { value: "friend@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: /email|link|continue|sign in/i }));
+    const code = await screen.findByLabelText(/sign-in code/i);
+    fireEvent.change(code, { target: { value: "123 456" } });
+    fireEvent.click(screen.getByRole("button", { name: /sign in with code/i }));
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        "/api/auth/code",
+        expect.objectContaining({ method: "POST", body: JSON.stringify({ email: "friend@example.test", code: "123456" }) }),
+      ),
+    );
   });
 });

@@ -2,8 +2,10 @@
  * Sign-in helpers shared by the Worker and the web app. Pure: no I/O, no secrets.
  */
 
-/** Magic links live 15 minutes and are consumed on first use (Better Auth). */
+/** Magic links and sign-in codes live 15 minutes and are consumed on first use. */
 export const MAGIC_LINK_SECONDS = 900;
+/** The emailed sign-in code is six digits. */
+export const SIGN_IN_CODE = /^\d{6}$/;
 /** An unaccepted invitation lasts 7 days (database default). */
 export const INVITE_DAYS = 7;
 /** Sessions roll: 7 days from last refresh, refreshed after a day of activity (PRJ-773). */
@@ -126,7 +128,7 @@ export const OPEN_API_PATHS: ReadonlySet<string> = new Set([
 ]);
 
 /** The sign-in flow itself, which has to work before anyone is signed in. */
-export const SIGN_IN_API_PATH = /^\/api\/auth\/(link|magic|google|callback\/google|logout|logout-all)$/;
+export const SIGN_IN_API_PATH = /^\/api\/auth\/(link|magic|code|google|callback\/google|logout|logout-all)$/;
 
 /** True when a request to this path needs no token or session (pages and docs outside `/api`, the open list, sign-in). */
 export function isOpenPath(path: string): boolean {

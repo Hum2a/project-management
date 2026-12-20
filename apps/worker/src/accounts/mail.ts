@@ -3,7 +3,7 @@ import type { Env } from "../env.ts";
 /**
  * Sign-in mail, sent through Resend with the site's RESEND_API_KEY from
  * SIGNIN_MAIL_FROM. It sends exactly two kinds of mail and nothing else: a
- * sign-in link and an account invitation notice. Every URL must be this
+ * sign-in link with a 6-digit code, and an account invitation notice. Every URL must be this
  * installation's /login page. No codes, cookies, tokens or other free text
  * can be injected: the subject and body are fixed templates.
  *
@@ -14,7 +14,7 @@ import type { Env } from "../env.ts";
  * part is always included alongside the HTML.
  */
 export interface LinkMail {
-  link(email: string, url: string): Promise<void>;
+  link(email: string, url: string, code: string): Promise<void>;
   invite(email: string, account: string, url: string): Promise<void>;
 }
 
@@ -24,9 +24,14 @@ export function linkMail(env: Env): LinkMail | null {
   const key = env.RESEND_API_KEY?.trim();
   const from = env.SIGNIN_MAIL_FROM?.trim();
   if (!key || !from || !env.SITE_ORIGIN) return null;
-  const templates = { ORIGIN: env.SITE_ORIGIN, FROM: from };
+  const replyTo = env.SIGNIN_MAIL_REPLY_TO?.trim().toLowerCase();
+  const templates: LinkMailEnv = {
+    ORIGIN: env.SITE_ORIGIN,
+    FROM: from,
+    ...(replyTo && EMAIL.test(replyTo) ? { REPLY_TO: replyTo } : {}),
+  };
   return {
-    link: (email, url) => sendWithResend(key, signInMessage(templates, email, url)),
+    link: (email, url, code) => sendWithResend(key, signInMessage(templates, email, url, code)),
     invite: (email, account, url) => sendWithResend(key, inviteMessage(templates, email, account, url)),
   };
 }
@@ -36,6 +41,8 @@ export interface LinkMailEnv {
   ORIGIN: string;
   /** From address on a domain verified in Resend. */
   FROM: string;
+  /** Optional monitored reply-to address on the verified domain. */
+  REPLY_TO?: string;
 }
 export interface Outgoing {
   to: string;
@@ -57,6 +64,7 @@ const FONT = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helv
 /** Common transactional headers; they discourage auto-replies without marking mail as bulk. */
 const TRANSACTIONAL_HEADERS: Record<string, string> = {
   "X-Auto-Response-Suppress": "All",
+  "Auto-Submitted": "auto-generated",
   "Content-Language": "en",
 };
 
@@ -84,6 +92,7 @@ interface EmailParts {
   cta: string;
   note: string;
   footer: string;
+  code?: string;
 }
 
 /**
@@ -92,8 +101,19 @@ interface EmailParts {
  * hairline dividers and a small footer. Styles are inline for older clients,
  * with a small style block for dark mode and narrow screens.
  */
-function renderHtml({ preheader, kicker, heading, intro, href, cta, note, footer }: EmailParts): string {
+function renderHtml({ preheader, kicker, heading, intro, href, cta, note, footer, code }: EmailParts): string {
   const link = escape(href);
+  const codeBlock = code
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0;">
+                    <tr>
+                      <td class="login-mail-fallback" align="center" style="padding:16px;border-radius:12px;background-color:#f7f7fb;border:1px solid #ececf4;">
+                        <div class="login-mail-muted" style="font-family:${FONT};font-size:11px;font-weight:600;letter-spacing:0.08em;line-height:16px;text-transform:uppercase;padding-bottom:6px;color:#7b7e90;">Or enter this code</div>
+                        <div class="login-mail-code" style="font-family:Consolas,Menlo,Monaco,'Courier New',monospace;font-size:30px;font-weight:700;letter-spacing:0.22em;line-height:38px;color:#1b1c22;">${escape(code)}</div>
+                        <div class="login-mail-muted" style="font-family:${FONT};font-size:12px;line-height:18px;padding-top:4px;color:#6f7284;">Enter it on the sign-in page within 15 minutes.</div>
+                      </td>
+                    </tr>
+                  </table>`
+    : "";
   return `<!doctype html>
 <html lang="en" class="login-mail-bg" style="background-color:#f5f5f9;" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
@@ -126,6 +146,7 @@ function renderHtml({ preheader, kicker, heading, intro, href, cta, note, footer
     .login-mail-divider { border-color: #30323f !important; }
     .login-mail-pill { background-color: #27263a !important; color: #c9c4ff !important; }
     .login-mail-fallback { background-color: #222431 !important; border-color: #30323f !important; }
+    .login-mail-code { color: #f1f2f7 !important; }
     .login-mail-link { color: #b9afff !important; }
     .login-mail-preheader { color: #111217 !important; }
   }
@@ -170,6 +191,7 @@ function renderHtml({ preheader, kicker, heading, intro, href, cta, note, footer
                   <div class="login-mail-muted" style="font-family:${FONT};font-size:11px;font-weight:600;letter-spacing:0.12em;line-height:16px;text-transform:uppercase;padding-bottom:12px;color:#7b7e90;">Projects account</div>
                   <h1 class="login-mail-h1 login-mail-text" style="margin:0;padding:0;font-family:${FONT};font-size:30px;font-weight:700;letter-spacing:-0.03em;line-height:36px;color:#1b1c22;">${heading}</h1>
                   <p class="login-mail-text" style="margin:14px 0 0;font-family:${FONT};font-size:16px;line-height:25px;color:#454859;">${intro}</p>
+                  ${codeBlock}
                   <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 0;">
                     <tr>
                       <td align="center" bgcolor="#5146a8" style="border-radius:12px;background-color:#5146a8;background-image:linear-gradient(135deg,#5146a8,#6f5bc4);box-shadow:0 6px 16px rgba(81,70,168,0.24);">
@@ -211,35 +233,41 @@ function renderHtml({ preheader, kicker, heading, intro, href, cta, note, footer
 </html>`;
 }
 
-export function signInMessage(env: LinkMailEnv, email: string, url: string): Outgoing {
+export function signInMessage(env: LinkMailEnv, email: string, url: string, code: string): Outgoing {
   const href = landing(env, url);
   if (!/^#magic=[A-Za-z]{32}(&next=[^#\s]{1,400})?$/.test(new URL(href).hash)) throw new Error("not a sign-in link");
+  if (!/^\d{6}$/.test(code)) throw new Error("not a sign-in code");
   const text = [
     "Sign in to Projects",
     "",
     "Use this one-time link to sign in to Projects. It expires in 15 minutes:",
     href,
     "",
-    "If you did not ask for it, ignore this email. Nobody can sign in without opening this link.",
+    "Or enter this code on the sign-in page:",
+    code,
+    "",
+    "The link and code each work once and expire in 15 minutes. If you did not ask for them, ignore this email.",
     "",
     `Projects · ${SITE_HOST}`,
   ].join("\n");
   return {
     to: recipient(email),
     from: { email: env.FROM, name: SITE_NAME },
-    subject: "Your Projects sign-in link",
+    subject: "Your Projects sign-in link and code",
     text,
     html: renderHtml({
-      preheader: "Use this one-time link to sign in to Projects. It expires in 15 minutes.",
+      preheader: "Use your one-time Projects sign-in link or 6-digit code. It expires in 15 minutes.",
       kicker: "Sign-in",
       heading: "Sign in to Projects",
-      intro: "Click the button below to continue to your workspace. This link is unique to you, works once and expires in 15 minutes.",
+      intro: "Click the button below, or enter the 6-digit code on the sign-in page to continue to your workspace. Each is unique to you, works once and expires in 15 minutes.",
       href,
       cta: "Sign in to Projects",
-      note: "If you did not ask for this link, ignore this email. Nobody can sign in without opening it.",
+      code,
+      note: "If you did not ask for this link or code, ignore this email. Nobody can sign in without them.",
       footer: "Projects · One calm place for tickets, blockers and agents.",
     }),
     headers: TRANSACTIONAL_HEADERS,
+    ...(env.REPLY_TO ? { replyTo: { email: env.REPLY_TO, name: SITE_NAME } } : {}),
   };
 }
 
@@ -273,6 +301,7 @@ export function inviteMessage(env: LinkMailEnv, email: string, account: string, 
       footer: "Projects · One calm place for tickets, blockers and agents.",
     }),
     headers: TRANSACTIONAL_HEADERS,
+    ...(env.REPLY_TO ? { replyTo: { email: env.REPLY_TO, name: SITE_NAME } } : {}),
   };
 }
 
