@@ -30,6 +30,20 @@ describe("Projects MCP stateless HTTP", () => {
     ] } });
   });
 
+  it("initializes for Claude Code and Antigravity client shapes", async () => {
+    const options = { authorize: async () => ({ call: vi.fn(async () => ({ ok: true })) }), enabled, siteOrigin };
+    for (const [name, version] of [["claude-code", "2025-06-18"], ["antigravity", "2025-03-26"], ["claude-code", "2024-11-05"]] as const) {
+      const res = await handleProjectsMcp(request(
+        body("initialize", { protocolVersion: version, capabilities: { roots: { listChanged: true } }, clientInfo: { name, version: "1" } }),
+        { "mcp-protocol-version": version },
+      ), options);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ result: { protocolVersion: version } });
+      const list = await handleProjectsMcp(request(body("tools/list", {}), { "mcp-protocol-version": version }), options);
+      expect(list.status).toBe(200);
+    }
+  });
+
   it("dispatches only named, authorized tools and masks operation errors", async () => {
     const call = vi.fn(async () => ({ tickets: [] }));
     const authorize = async () => ({ call });
