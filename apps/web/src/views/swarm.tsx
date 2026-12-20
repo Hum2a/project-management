@@ -11,15 +11,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { agentLabel } from "@/lib/agents";
-import { useApi } from "@/lib/api";
+import { agentOrAdminHeaders, api, useApi } from "@/lib/api";
 import { formatWhenTime } from "@/lib/format";
 import {
   filterSwarmOverview,
   filterSwarmProjects,
+  filterSwarmQueue,
   isSwarmAgent,
   swarmAgentGroups,
+  type SwarmAssignResult,
   type SwarmOverviewResponse,
   type SwarmProjectsResponse,
+  type SwarmQueueFilter,
   type SwarmResponse,
   type SwarmTicket,
 } from "@/lib/swarm";
@@ -31,9 +34,30 @@ import { cn } from "@/lib/utils";
  * nothing; the agent claims each ticket itself before working it.
  */
 
-function TicketRow({ ticket, rank }: { ticket: SwarmTicket; rank?: number }) {
+function TicketRow({
+  ticket,
+  rank,
+  selected,
+  onToggle,
+}: {
+  ticket: SwarmTicket;
+  rank?: number;
+  selected?: boolean;
+  onToggle?: (ticket: SwarmTicket) => void;
+}) {
   return (
     <li className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 first:pt-0 last:pb-0">
+      {onToggle ? (
+        <label className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center">
+          <input
+            type="checkbox"
+            aria-label={`Select ${ticket.key} ${ticket.title ?? "(untitled)"}`}
+            checked={Boolean(selected)}
+            onChange={() => onToggle(ticket)}
+            className="size-5 accent-primary"
+          />
+        </label>
+      ) : null}
       {rank != null ? (
         <span className="w-6 shrink-0 text-right text-xs font-medium text-muted-foreground tabular-nums">
           {rank}
@@ -57,7 +81,9 @@ function TicketRow({ ticket, rank }: { ticket: SwarmTicket; rank?: number }) {
           <AgentMark agentKey={ticket.agentKey} className="size-4 text-[8px]" />
           {agentLabel(ticket.agentKey)}
         </span>
-      ) : null}
+      ) : (
+        <Badge variant="outline">Unassigned</Badge>
+      )}
       {ticket.origin?.identifier ? (
         <span className="text-xs text-muted-foreground">origin {ticket.origin.identifier}</span>
       ) : null}
@@ -72,6 +98,10 @@ export function SwarmPage() {
   const [productFilter, setProductFilter] = useState<string | null>(null);
   const [showAllRows, setShowAllRows] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [queueFilter, setQueueFilter] = useState<SwarmQueueFilter>("all");
+  const [assigning, setAssigning] = useState(false);
+  const [lastUndo, setLastUndo] = useState<SwarmAssignResult["undo"] | null>(null);
   const projectParam = params.get("project");
   const agentParam = params.get("agent");
   const agent = isSwarmAgent(agentParam) ? (agentParam as string) : "muse";
@@ -120,14 +150,89 @@ export function SwarmPage() {
   );
   const swarm = swarmQuery.data;
   const agentGroups = useMemo(() => swarmAgentGroups(), []);
+  const visibleQueue = useMemo(
+    () => (swarm ? filterSwarmQueue(swarm.queue, queueFilter, agent) : []),
+    [swarm, queueFilter, agent],
+  );
+  const selectedTickets = useMemo(
+    () => (swarm?.queue ?? []).filter((ticket) => selectedIds.includes(ticket.id)),
+    [swarm, selectedIds],
+  );
 
   const pick = (next: { project?: string; agent?: string }) => {
     const updated = new URLSearchParams(params);
     if (next.project) updated.set("project", next.project);
     if (next.agent) updated.set("agent", next.agent);
     setCopied(false);
+    if (next.project && next.project !== projectParam) {
+      setSelectedIds([]);
+      setQueueFilter("all");
+      setLastUndo(null);
+    }
     setParams(updated, { replace: true });
   };
+
+  const toggleTicket = (ticket: SwarmTicket) => {
+    setSelectedIds((current) =>
+      current.includes(ticket.id)
+        ? current.filter((id) => id !== ticket.id)
+        : [...current, ticket.id],
+    );
+  };
+
+  // Bulk assign/unassign (PRJ-991): persisted server-side; the mutation
+  // invalidates the API cache so swarm + overview refetch and the prompt
+  // and counts update with the assigned-first section.
+  async function runAssign(
+    body: Record<string, unknown>,
+    success: (result: SwarmAssignResult) => string,
+  ) {
+    setAssigning(true);
+    try {
+      const result = await api<SwarmAssignResult>("/api/swarm/assign", {
+        method: "POST",
+        headers: agentOrAdminHeaders(),
+        body: JSON.stringify(body),
+      });
+      setSelectedIds([]);
+      setCopied(false);
+      setLastUndo(result.undo.assignments.length > 0 ? result.undo : null);
+      toast.success(success(result), {
+        action:
+          result.undo.assignments.length > 0
+            ? { label: "Undo", onClick: () => void undoAssign(result.undo) }
+            : undefined,
+      });
+      return result;
+    } catch (caught) {
+      toast.error(
+        caught instanceof Error ? caught.message : "Assignment failed — nothing was changed.",
+      );
+      return null;
+    } finally {
+      setAssigning(false);
+    }
+  }
+
+  const assignSelected = (target: string | null) => {
+    if (!swarm || selectedTickets.length === 0) return;
+    void runAssign(
+      {
+        project: swarm.project.slug ?? swarm.project.id,
+        agent: target,
+        ticketIds: selectedTickets.map((ticket) => ticket.id),
+      },
+      (result) =>
+        target
+          ? `Assigned ${result.updated.length} ticket${result.updated.length === 1 ? "" : "s"} to ${agentLabel(target)} — the prompt now lists them first.`
+          : `Unassigned ${result.updated.length} ticket${result.updated.length === 1 ? "" : "s"}.`,
+    );
+  };
+
+  async function undoAssign(undo: SwarmAssignResult["undo"]) {
+    const result = await runAssign({ ...undo }, () => "Assignment undone.");
+    if (result) setLastUndo(null);
+  }
 
   const copyPrompt = async () => {
     if (!swarm?.prompt) return;
@@ -499,6 +604,9 @@ export function SwarmPage() {
                   3 · {swarm.project.name ?? swarm.project.slug ?? swarm.project.id} queue for {agentLabel(agent)}
                 </CardTitle>
                 <Badge className="tabular-nums">{swarm.counts.ready} ready</Badge>
+                <Badge variant="outline" className="tabular-nums">
+                  {swarm.counts.unassignedReady} unassigned ready
+                </Badge>
                 <Badge variant="outline" className="tabular-nums">{swarm.counts.blocked} blocked</Badge>
                 <Badge variant="outline" className="tabular-nums">
                   {swarm.counts.inProgress + swarm.counts.inReview} claimed
@@ -507,6 +615,7 @@ export function SwarmPage() {
               </div>
               <CardDescription>
                 Root-blockers first, then priority, then oldest. Origin copies are deduped (PRJ copy wins).
+                Tick tickets to assign them to {agentLabel(agent)} — assigned tickets lead the start prompt.
                 {swarm.truncated ? ` Showing the first ${swarm.queue.length}.` : ""}
                 {swarm.fetchTruncated ? " Counts are a floor — this project has more open tickets than one read returns." : ""}
               </CardDescription>
@@ -525,11 +634,123 @@ export function SwarmPage() {
                   description="No unblocked, unclaimed tickets on this project right now. Blocked and claimed work is counted above."
                 />
               ) : (
-                <ol className="flex flex-col divide-y divide-border/70">
-                  {swarm.queue.map((ticket, index) => (
-                    <TicketRow key={ticket.id} ticket={ticket} rank={index + 1} />
-                  ))}
-                </ol>
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5" aria-label="Filter queue by assignment">
+                    {(
+                      [
+                        ["all", `All ${swarm.queue.length}`],
+                        ["unassigned", `Unassigned ${filterSwarmQueue(swarm.queue, "unassigned", agent).length}`],
+                        ["mine", `Assigned to ${agentLabel(agent)} ${filterSwarmQueue(swarm.queue, "mine", agent).length}`],
+                        ["others", `Assigned to others ${filterSwarmQueue(swarm.queue, "others", agent).length}`],
+                      ] as [SwarmQueueFilter, string][]
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={queueFilter === value}
+                        onClick={() => setQueueFilter(value)}
+                        className={cn(
+                          "min-h-11 rounded-full border px-3 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          queueFilter === value
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "hover:border-primary",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    <span className="ml-auto flex flex-wrap gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="min-h-11"
+                        onClick={() =>
+                          setSelectedIds((current) => [
+                            ...new Set([...current, ...visibleQueue.map((ticket) => ticket.id)]),
+                          ])
+                        }
+                      >
+                        Select all visible
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="min-h-11"
+                        disabled={selectedTickets.length === 0}
+                        onClick={() => setSelectedIds([])}
+                      >
+                        Clear selection
+                      </Button>
+                    </span>
+                  </div>
+                  {visibleQueue.length === 0 ? (
+                    <EmptyState
+                      title="No tickets in this filter"
+                      description="Try All or Unassigned to see the ready queue."
+                    />
+                  ) : (
+                    <ol className="flex flex-col divide-y divide-border/70">
+                      {visibleQueue.map((ticket) => (
+                        <TicketRow
+                          key={ticket.id}
+                          ticket={ticket}
+                          rank={swarm.queue.indexOf(ticket) + 1}
+                          selected={selectedIds.includes(ticket.id)}
+                          onToggle={toggleTicket}
+                        />
+                      ))}
+                    </ol>
+                  )}
+                  {selectedTickets.length > 0 ? (
+                    <div
+                      className="sticky bottom-4 z-20 flex flex-wrap items-center gap-2 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur"
+                      aria-label="Assignment actions"
+                    >
+                      <span className="text-sm font-medium tabular-nums">
+                        {selectedTickets.length} selected
+                      </span>
+                      <Button
+                        className="min-h-11 flex-1 sm:flex-none"
+                        disabled={assigning}
+                        onClick={() => assignSelected(agent)}
+                      >
+                        Assign {selectedTickets.length} to {agentLabel(agent)}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="min-h-11 flex-1 sm:flex-none"
+                        disabled={assigning}
+                        onClick={() => assignSelected(null)}
+                      >
+                        Unassign {selectedTickets.length}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        className="min-h-11"
+                        disabled={assigning}
+                        onClick={() => setSelectedIds([])}
+                      >
+                        Clear
+                      </Button>
+                    </div>
+                  ) : null}
+                  {lastUndo ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm text-muted-foreground">
+                        Assignment saved — counts and prompt updated.
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="min-h-11"
+                        disabled={assigning}
+                        onClick={() => void undoAssign(lastUndo)}
+                      >
+                        Undo assignment
+                      </Button>
+                    </div>
+                  ) : null}
+                </>
               )}
               {swarm.claimed.length > 0 ? (
                 <div className="flex flex-col gap-1">

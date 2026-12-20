@@ -853,6 +853,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     open: int("Deduped open tickets in the project"),
     ready: int("Unblocked, unclaimed, not backlog — the startable queue size"),
     blocked: int(), inProgress: int(), inReview: int(), backlog: int(),
+    unassignedReady: int("Ready subset with no assignee — the assignable pile (PRJ-991)"),
   }),
   SwarmProject: obj({
     id: str(), name: nul(str()), slug: nul(str()), state: nul(str()),
@@ -900,6 +901,28 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     projects: arr(ref("SwarmProjectSummary"), "Most ready work first"),
     total: int(),
   }),
+  SwarmAssignRequest: obj({
+    project: str("Project id, slug or name"),
+    agent: nul(str("Target agent key (aliases ok); null unassigns")),
+    ticketIds: arr(str("Ticket id"), "Max 50, deduped"),
+    assignments: arr(obj({
+      id: str("Ticket id"), agent: nul(str("Target agent key or null")),
+    }), "Undo form: per-ticket targets instead of agent + ticketIds"),
+  }, ["agent", "ticketIds", "assignments"], "Bulk swarm assignment (PRJ-991): {project, agent, ticketIds} or the undo form {project, assignments:[{id, agent}]}."),
+  SwarmAssignResult: obj({
+    project: ref("SwarmProject"),
+    agent: nul(str("Uniform target agent; null for unassign or mixed undo")),
+    updated: arr(obj({
+      id: str(), key: str(), from: nul(str()), to: nul(str()),
+    }), "Tickets whose assignee changed"),
+    unchanged: arr(obj({
+      id: str(), key: str(), agent: nul(str()),
+    }), "Tickets already assigned as requested"),
+    undo: obj({
+      project: str("Re-POST {project, assignments} to restore prior assignees"),
+      assignments: arr(obj({ id: str(), agent: nul(str()) })),
+    }),
+  }, [], "Swarm assignment result with undo descriptor (PRJ-991)."),
   SwarmCellCounts: obj({
     assigned: int(), ready: int(), claimed: int(),
     blocked: int(), inProgress: int(), inReview: int(), backlog: int(),
@@ -909,7 +932,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   }),
   SwarmOverviewCounts: obj({
     open: int(), ready: int(), blocked: int(), inProgress: int(), inReview: int(), backlog: int(),
-    assigned: int(), claimed: int(),
+    unassignedReady: int(), assigned: int(), claimed: int(),
   }),
   SwarmOverviewCell: obj({ projectId: str(), agentKey: str(), counts: ref("SwarmCellCounts") }),
   SwarmOverviewProject: obj({
@@ -918,7 +941,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     categories: arr(ref("SwarmCategoryRef")),
     counts: obj({
       open: int(), ready: int(), blocked: int(), inProgress: int(), inReview: int(), backlog: int(),
-      assigned: int(), claimed: int(), unassigned: int(),
+      unassignedReady: int(), assigned: int(), claimed: int(), unassigned: int(),
     }),
     agents: arr(ref("SwarmOverviewCell")),
   }),
@@ -940,7 +963,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     filters: obj({ q: nul(str()), category: nul(str()), agent: nul(str()), product: nul(str()) }),
     totals: obj({
       open: int(), ready: int(), blocked: int(), inProgress: int(), inReview: int(), backlog: int(),
-      assigned: int(), claimed: int(), projects: int(), agents: int(),
+      unassignedReady: int(), assigned: int(), claimed: int(), projects: int(), agents: int(),
     }),
     categories: arr(ref("SwarmOverviewCategory")),
     agents: arr(ref("SwarmOverviewAgent")),
@@ -2055,7 +2078,7 @@ export const API_EXAMPLES: Record<string, unknown> = {
     project: { id: "projects:project:project-management", name: "project-management", slug: "project-management", state: "started", url: null, archivedAt: null, repo: "Hum2a/project-management" },
     agent: { key: "muse", product: "Muse", nickname: "Turtwig", displayName: "Turtwig (Muse)" },
     restriction: { restricted: false, allowedAgents: [], agentAllowed: true },
-    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 },
+    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, unassignedReady: 0 },
     queue: [{
       id: "projects:PRJ-988", key: "PRJ-988", title: "Swarm Launcher", sourceKind: "projects",
       stateName: "Todo", stateType: "unstarted", status: "todo", priority: 2, priorityLabel: "High",
@@ -2070,7 +2093,7 @@ export const API_EXAMPLES: Record<string, unknown> = {
   SwarmOverview: {
     generatedAt: AT, lastSyncAt: AT,
     filters: { q: null, category: "games", agent: null, product: null },
-    totals: { open: 5, ready: 2, blocked: 1, inProgress: 1, inReview: 1, backlog: 0, assigned: 4, claimed: 2, projects: 1, agents: 2 },
+    totals: { open: 5, ready: 2, blocked: 1, inProgress: 1, inReview: 1, backlog: 0, unassignedReady: 1, assigned: 4, claimed: 2, projects: 1, agents: 2 },
     categories: [], agents: [], projects: [], cells: [],
   },
   SwarmProjects: {
@@ -2078,8 +2101,16 @@ export const API_EXAMPLES: Record<string, unknown> = {
     projects: [{
       id: "projects:project:project-management", name: "project-management", slug: "project-management",
       state: "started", url: null, archivedAt: null, repo: "Hum2a/project-management",
-      counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 },
+      counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, unassignedReady: 0 },
     }],
+  },
+  SwarmAssignRequest: { project: "lifesmart", agent: "dot", ticketIds: ["projects:PRJ-988"] },
+  SwarmAssignResult: {
+    project: { id: "projects:project:lifesmart", name: "Lifesmart", slug: "lifesmart", state: "started", url: null, archivedAt: null, repo: "Hum2a/lifesmart" },
+    agent: "dot",
+    updated: [{ id: "projects:PRJ-988", key: "PRJ-988", from: null, to: "dot" }],
+    unchanged: [],
+    undo: { project: "lifesmart", assignments: [{ id: "projects:PRJ-988", agent: null }] },
   },
   DeskActionRequest: { action: "approve", target: { channel: "ping", ticketRef: "PRJ-615", pingId: "p-1", boardId: null } },
   DeskUndoRequest: { undo: { v: 1, action: "done", actor: "humza", at: AT, expiresAt: AT, steps: [{ kind: "ticket-status", key: "PRJ-615", from: "todo", to: "done" }] } },
@@ -2458,6 +2489,10 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
     ...etagged("SwarmProjects", "Projects with deduped ready/blocked/claimed counts, most ready first"),
     errors: { "400": "Bad q or limit" },
   },
+  "POST /api/swarm/assign": {
+    ...ok("SwarmAssignResult", "Bulk assign/unassign with updated/unchanged and an undo descriptor"),
+    errors: { "400": "Bad body or tickets not assignable (nothing changed)", "403": "Actor or target agent outside the project write restriction", "404": "Project or agent not found" },
+  },
   "GET /api/agents/:key/unread": { ...ok("AgentUnread"), errors: { "404": "Unknown agent key" } },
   "GET /api/agents/:key/stats": { ...ok("AgentStats"), errors: { "404": "Unknown agent key" } },
   "GET /api/agents/:key/tickets": { ...ok("TicketList"), errors: { "404": "Unknown agent key" } },
@@ -2609,6 +2644,7 @@ export const API_REQUEST_BODIES: Record<string, { schema: string; example?: stri
   "POST /api/desk/actions": { schema: "DeskActionRequest", example: "DeskActionRequest" },
   "POST /api/desk/actions/undo": { schema: "DeskUndoRequest", example: "DeskUndoRequest" },
   "POST /api/desk/quick-submit": { schema: "DeskQuickSubmitRequest", example: "DeskQuickSubmitRequest" },
+  "POST /api/swarm/assign": { schema: "SwarmAssignRequest", example: "SwarmAssignRequest" },
   "POST /api/categories/assign": { schema: "CategoryAssignRequest", example: "CategoryAssignRequest" },
   "POST /api/categories/migrate": { schema: "CategoryMigrateRequest", example: "CategoryMigrateRequest" },
   "POST /api/webhooks/outbound": { schema: "OutboundWebhookCreate", example: "OutboundWebhookCreate" },

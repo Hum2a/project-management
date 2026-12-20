@@ -350,6 +350,12 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "q=Name or slug contains (case-insensitive)",
     "limit=Max projects (default 200, max 500)",
   ]),
+  e("POST", "/api/swarm/assign", "Agents", "Swarm assignment (PRJ-991): bulk assign/unassign tickets on one project to an agent (max 50, all-or-nothing validation: project exists, agent known or null, tickets belong to the project, open, not PRs). Persists issues.agent_key with an agent_changed audit event per ticket so the start prompt lists assigned-to-you first; project write restriction enforced for the actor and assigning to a restricted-out agent is 403. Returns updated/unchanged plus an undo descriptor (re-POST its assignments to restore)", "agent", [], [
+    "project:string:Project id, slug or name (required)",
+    "agent:string|null:Target agent key (aliases ok), or null to unassign",
+    "ticketIds:array:Ticket ids to move (max 50, deduped)",
+    "assignments:array:Undo form instead of agent+ticketIds: [{id, agent}] per ticket",
+  ]),
   e("GET", "/api/agents/:key/unread", "Agents", "Unread counts only: board, pings, notifications, total"),
   e("GET", "/api/agents/:key/tickets", "Agents", "Native PRJ tickets assigned to an agent", "public", ["category=TicketCategory identifier", "type=TicketType identifier", "status=Ticket status", ...PAGE]),
   e("GET", "/api/agents/:key/issues", "Agents", "Unified issues assigned to an agent", "public", ["state=State name", "source=linear|github|projects", "limit=Page size", "page=Page number"]),

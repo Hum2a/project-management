@@ -159,7 +159,7 @@ import {
   storeWeek,
 } from "./narratives.ts";
 import { OPEN_API_PATHS, SIGN_IN_API_PATH } from "@pm/core";
-import { filterInbox, filterProjects, parseDeskAction, parseDeskUndo, parseDeskUpdatesQuery, parseInboxQuery, parseProjectListQuery, parseQuickSubmit, parseSwarmOverviewQuery, parseSwarmProjectsQuery, parseSwarmQuery, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
+import { filterInbox, filterProjects, parseDeskAction, parseDeskUndo, parseDeskUpdatesQuery, parseInboxQuery, parseProjectListQuery, parseQuickSubmit, parseSwarmAssignRequest, parseSwarmOverviewQuery, parseSwarmProjectsQuery, parseSwarmQuery, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
 import { ANALYTICS_METRICS, ANALYTICS_QUERY, analyticsMetric, computeAchievements, isMonday, mondayOf, parsePreferencesPatch, projectCharts, widenProjectIssues } from "@pm/core";
 import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
@@ -170,7 +170,7 @@ import { boardInbox, boardUnreadCount, createBoardPost, getBoardPost, listBoardP
 import { listChanges } from "./changes.ts";
 import { desk } from "./desk.ts";
 import { DeskActionError, deskUpdates, quickSubmit, runDeskAction, runDeskUndo } from "./desk-actions.ts";
-import { swarm, swarmOverview, swarmProjects } from "./swarm.ts";
+import { swarm, swarmAssign, swarmOverview, swarmProjects } from "./swarm.ts";
 import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { agentWork, ticketContext } from "./agent-work.ts";
 import { PingError, assignPing, createPings, getPing, listBlockedPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
@@ -575,6 +575,13 @@ app.get("/api/swarm", async (c) => {
   }
   return withDb(c, (sql) => swarm(sql, parsed.value));
 });
+// Swarm assignment (PRJ-991): bulk assign/unassign ready tickets to an
+// agent, persisted with audit events; undo descriptor in the response.
+app.post("/api/swarm/assign", (c) => agentWrite(c, "swarm-assign", 30, async (sql, agent, body) => {
+  const parsed = parseSwarmAssignRequest(body);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  return swarmAssign(sql, parsed.value, agent);
+}));
 app.get("/api/history/meta", (c) => withDb(c, (sql) => historyMeta(sql)));
 app.get("/api/history/completions", (c) => withDb(c, (sql) => historyCompletions(sql, filterOf(c))));
 app.get("/api/history", async (c) => {

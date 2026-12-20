@@ -58,3 +58,42 @@ test("swarm launcher: desk entry, pick project + any agent, copy prompt, no clai
   await expect(page.getByText("Fixture native ticket")).toBeVisible();
   await expectNoOverflow(page);
 });
+
+test("swarm assignment: filter unassigned, select, assign, undo (PRJ-991)", async ({ page }) => {
+  const calls: string[] = [];
+  const posts: unknown[] = [];
+  await page.route("**/api/**", (route) => {
+    const url = new URL(route.request().url());
+    calls.push(`${route.request().method()} ${url.pathname}`);
+    if (url.pathname === "/api/swarm/assign") {
+      posts.push(JSON.parse(route.request().postData() ?? "{}"));
+    }
+    return fulfillApi(route);
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/swarm?project=ledger&agent=dot");
+  await expect(page.getByText("Fixture unassigned ticket")).toBeVisible();
+  await expect(page.getByText("1 unassigned ready")).toBeVisible();
+
+  // Filter to unassigned, select all visible, assign to Dot from the sticky bar.
+  await page.getByRole("button", { name: "Unassigned 1" }).click();
+  await expect(page.getByText("Fixture native ticket")).toBeHidden();
+  await page.getByRole("button", { name: "Select all visible" }).click();
+  await page.getByRole("button", { name: /Assign 1 to Dot/ }).click();
+  await expect(page.getByRole("button", { name: "Undo assignment" })).toBeVisible();
+  expect(calls).toContain("POST /api/swarm/assign");
+  expect(posts[0]).toEqual({
+    project: "ledger",
+    agent: "dot",
+    ticketIds: ["projects:PRJ-621"],
+  });
+
+  // Undo re-POSTs the previous assignments.
+  await page.getByRole("button", { name: "Undo assignment" }).click();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1]).toEqual({
+    project: "ledger",
+    assignments: [{ id: "projects:PRJ-621", agent: null }],
+  });
+  await expectNoOverflow(page);
+});

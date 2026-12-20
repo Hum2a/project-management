@@ -286,6 +286,8 @@ export function createClient(options: ClientOptions = {}) {
       projects: (query?: QueryOf<"swarm.projects">, opts?: RequestOptions) => call("swarm.projects", { query, options: opts }),
       /** GET /api/swarm/overview: agent x project/category matrix counts (PRJ-989). */
       overview: (query?: QueryOf<"swarm.overview">, opts?: RequestOptions) => call("swarm.overview", { query, options: opts }),
+      /** POST /api/swarm/assign: bulk assign/unassign (max 50, all-or-nothing) with undo descriptor (PRJ-991). */
+      assign: (body: SchemaMap["SwarmAssignRequest"], opts?: RequestOptions) => call("swarm.assign", { body, options: opts }),
     },
     preferences: {
       /** GET /api/preferences: shared UI preferences (favourites, columns, layout, appearance). */

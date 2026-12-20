@@ -182,3 +182,32 @@ export function filterSwarmOverview(
     );
   return { rows, columns };
 }
+
+/** `POST /api/swarm/assign` body (PRJ-991). */
+export interface SwarmAssignResult {
+  project: SwarmProjectRef;
+  agent: string | null;
+  updated: { id: string; key: string; from: string | null; to: string | null }[];
+  unchanged: { id: string; key: string; agent: string | null }[];
+  undo: { project: string; assignments: { id: string; agent: string | null }[] };
+}
+
+/** Queue assignment filter chips on /swarm (PRJ-991). */
+export type SwarmQueueFilter = "all" | "unassigned" | "mine" | "others";
+
+export function filterSwarmQueue(
+  queue: readonly SwarmTicket[],
+  filter: SwarmQueueFilter,
+  agent: string,
+): SwarmTicket[] {
+  switch (filter) {
+    case "unassigned":
+      return queue.filter((ticket) => !ticket.agentKey);
+    case "mine":
+      return queue.filter((ticket) => ticket.agentKey === agent);
+    case "others":
+      return queue.filter((ticket) => ticket.agentKey && ticket.agentKey !== agent);
+    default:
+      return [...queue];
+  }
+}

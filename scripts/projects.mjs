@@ -19,6 +19,7 @@
  *   node scripts/projects.mjs swarm <project> [--agent dot] [--limit 20]  # ready queue + start prompt (copying claims nothing)
  *   node scripts/projects.mjs swarm-projects [--q life] [--limit 50]      # ready counts per project
  *   node scripts/projects.mjs swarm-overview [--category games] [--agent claude] [--product Grokbot] [--q x]  # who has tickets where
+ *   node scripts/projects.mjs swarm-assign <project> --agent dot --tickets id1,id2  # bulk assign (max 50); --unassign clears
  *   node scripts/projects.mjs inbox muse           # board + pings + tickets
  *   node scripts/projects.mjs unread muse
  *   node scripts/projects.mjs changes [--since CURSOR|ISO] [--types tickets,comments] [--agent muse] [--project x] [--limit 50]
@@ -237,6 +238,19 @@ switch (command) {
   case "swarm-overview":
     await call("GET", `/api/swarm/overview${qs(flags, ["q", "category", "agent", "product"])}`);
     break;
+  case "swarm-assign": {
+    const project = a ?? flags.project;
+    const ticketIds = typeof flags.tickets === "string"
+      ? flags.tickets.split(",").map((value) => value.trim()).filter(Boolean)
+      : [];
+    if (!project || ticketIds.length === 0 || (!flags.agent && !flags.unassign)) usage();
+    await call("POST", "/api/swarm/assign", {
+      project: String(project),
+      agent: flags.unassign ? null : String(flags.agent),
+      ticketIds,
+    });
+    break;
+  }
   case "swarm-projects":
     await call("GET", `/api/swarm/projects${qs(flags, ["q", "limit"])}`);
     break;
@@ -688,7 +702,8 @@ Discovery   endpoints | health | whoami | agent-keys | agent-identities [--produ
 Pickup      work <agent> [--limit 5] [--include next,pulls] | inbox <agent> | unread <agent> | blockers [--agent x]
 Desk        desk [humza] | desk-action done|approve|reject|unblock|submit --ticket PRJ-1 [--ping id|--board id] [--note x]
             desk-undo '<undo-json>' | desk-quick-submit "Title" [--agent muse] | desk-updates [--group-by day|project|agent]
-Swarm       swarm <project> [--agent dot] | swarm-projects [--q life] | swarm-overview [--category games] [--agent claude]  (ready queue + who has tickets where)
+Swarm       swarm <project> [--agent dot] | swarm-projects [--q life] | swarm-overview [--category games] [--agent claude]
+            swarm-assign <project> --agent dot --tickets id1,id2 | --unassign  (bulk assign/unassign, undo in response)
 Agents      agents | agent <key> [stats|work|inbox|unread|tickets|issues|board|pings|blockers|activity|standup]
 Projects    projects | project <id> [stats|tickets|issues|blockers|milestones|updates|agents|activity|summary]
 Categories  categories [--q x] [--archived hide|only|all] [--agent muse] [--product Grokbot]
