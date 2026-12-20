@@ -2,6 +2,7 @@ import { CircleCheckBig as CheckCircle2, TrendingUp } from "@/components/animate
 import { useSearchParams } from "react-router";
 import { GitBranch, ShieldAlert } from "lucide-react";
 import { Page } from "@/components/page";
+import { CollapsiblePanel } from "@/components/collapsible-section";
 import { TrendChart } from "@/components/series-chart";
 import { KpiCard, StatusDot, ToolbarCard } from "@/components/ui-kit";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -110,7 +111,7 @@ export function CiPage() {
           ))}
         </div>
       ) : (
-        <div className="surface-card overflow-hidden rounded-xl border bg-card">
+        <CollapsiblePanel label="Checks by repository" className="surface-card overflow-hidden rounded-xl border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
@@ -144,7 +145,7 @@ export function CiPage() {
               ))}
             </TableBody>
           </Table>
-        </div>
+        </CollapsiblePanel>
       )}
     </Page>
   );

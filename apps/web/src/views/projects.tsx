@@ -14,6 +14,7 @@ import { pushPreference, usePreferenceRefresh } from "@/lib/preferences-sync";
 import { Link, useSearchParams } from "react-router";
 import { AgentMark } from "@/components/agent-mark";
 import { FilterChip } from "@/components/filter-chip";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { Page } from "@/components/page";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { KpiCard, StatusDot, ToolbarCard, type StatusTone } from "@/components/ui-kit";
@@ -190,13 +191,24 @@ export function ProjectsPage() {
     const pinned = favouriteSet.has(project.id);
     return (
       <div key={project.id} className="group relative min-w-0">
-        <Link to={`/projects/${project.id}`} className="block h-full min-w-0">
-          <Card
-            onPointerMove={spotlight}
-            style={{ "--tile-hue": projectSeed(project.id) % 360 } as React.CSSProperties}
-            className="bits-project bits-spotlight h-full transition-all hover:bg-accent/30 hover:ring-ring/40 focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <CardHeader className="gap-2 pr-11">
+        <Card
+          onPointerMove={spotlight}
+          collapseLabel={project.name ?? "project"}
+          collapseReserve="4.5rem"
+          overlay={
+            <Link
+              to={`/projects/${project.id}`}
+              data-card-link=""
+              aria-label={project.name ?? "Open project"}
+              className="absolute inset-0 z-10 rounded-xl focus-visible:outline-none"
+            >
+              {project.state ? <span className="sr-only">{project.state}</span> : null}
+            </Link>
+          }
+          style={{ "--tile-hue": projectSeed(project.id) % 360 } as React.CSSProperties}
+          className="bits-project bits-spotlight h-full transition-all hover:bg-accent/30 hover:ring-ring/40"
+        >
+            <CardHeader className="gap-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <PixelMark id={project.id} />
@@ -278,12 +290,11 @@ export function ProjectsPage() {
                 </div>
               ) : null}
             </CardContent>
-          </Card>
-        </Link>
+        </Card>
         <Button
           size="icon"
           variant="ghost"
-          className="absolute top-2 right-2 size-8"
+          className="absolute top-2 right-10 z-20 size-8"
           aria-label={pinned ? `Unpin ${project.name ?? "project"} from favourites` : `Pin ${project.name ?? "project"} to favourites`}
           aria-pressed={pinned}
           onClick={() => toggleFavourite(project.id)}
@@ -456,50 +467,70 @@ export function ProjectsPage() {
       ) : groupByCategory ? (
         <>
           {categorySections.map((section) => (
-            <section
+            <CollapsibleSection
               key={section.category?.id ?? "uncategorised"}
               aria-label={section.category ? `${section.category.name} projects` : "Uncategorised projects"}
-              className="flex flex-col gap-3"
+              collapseKey={`projects:category:${section.category?.id ?? "uncategorised"}`}
+              className="gap-3"
+              contentClassName="gap-0"
+              header={
+                <h2 className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-base font-semibold tracking-tight">
+                  <span aria-hidden>{section.category?.icon ?? "🗂️"}</span>
+                  {section.category?.name ?? "Uncategorised"}
+                  <Badge variant="secondary" className="tabular-nums">
+                    {section.projects.length}
+                  </Badge>
+                  {section.category ? (
+                    <Link
+                      to={`/categories?category=${encodeURIComponent(section.category.id)}`}
+                      className="text-xs font-medium text-primary underline-offset-2 hover:underline"
+                    >
+                      Open folder
+                    </Link>
+                  ) : (
+                    <Link to="/categories" className="text-xs font-medium text-primary underline-offset-2 hover:underline">
+                      File these in Categories
+                    </Link>
+                  )}
+                </h2>
+              }
             >
-              <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold tracking-tight">
-                <span aria-hidden>{section.category?.icon ?? "🗂️"}</span>
-                {section.category?.name ?? "Uncategorised"}
-                <Badge variant="secondary" className="tabular-nums">
-                  {section.projects.length}
-                </Badge>
-                {section.category ? (
-                  <Link
-                    to={`/categories?category=${encodeURIComponent(section.category.id)}`}
-                    className="text-xs font-medium text-primary underline-offset-2 hover:underline"
-                  >
-                    Open folder
-                  </Link>
-                ) : (
-                  <Link to="/categories" className="text-xs font-medium text-primary underline-offset-2 hover:underline">
-                    File these in Categories
-                  </Link>
-                )}
-              </h2>
               <div className="bits-stagger grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{section.projects.map(card)}</div>
-            </section>
+            </CollapsibleSection>
           ))}
         </>
       ) : (
         <>
           {favouriteProjects.length > 0 ? (
-            <section aria-label="Favourites" className="flex flex-col gap-3">
-              <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
-                <Star className="size-4 fill-current text-primary" />
-                Favourites
-              </h2>
+            <CollapsibleSection
+              aria-label="Favourites"
+              collapseKey="projects:favourites"
+              className="gap-3"
+              contentClassName="gap-0"
+              header={
+                <h2 className="flex min-w-0 flex-1 items-center gap-2 text-base font-semibold tracking-tight">
+                  <Star className="size-4 fill-current text-primary" />
+                  Favourites
+                </h2>
+              }
+            >
               <div className="bits-stagger grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{favouriteProjects.map(card)}</div>
-            </section>
+            </CollapsibleSection>
           ) : null}
           {restProjects.length > 0 ? (
-            <section aria-label={favouriteProjects.length > 0 ? "All other projects" : "Projects"} className="flex flex-col gap-3">
-              {favouriteProjects.length > 0 ? <h2 className="text-base font-semibold tracking-tight">All other projects</h2> : null}
+            <CollapsibleSection
+              aria-label={favouriteProjects.length > 0 ? "All other projects" : "Projects"}
+              collapseKey="projects:all"
+              className="gap-3"
+              contentClassName="gap-0"
+              header={
+                favouriteProjects.length > 0 ? (
+                  <h2 className="min-w-0 flex-1 text-base font-semibold tracking-tight">All other projects</h2>
+                ) : undefined
+              }
+            >
               <div className="bits-stagger grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{restProjects.map(card)}</div>
-            </section>
+            </CollapsibleSection>
           ) : null}
         </>
       )}

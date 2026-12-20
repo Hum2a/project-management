@@ -17,6 +17,7 @@ import { LayoutList, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { AnimatedNumber } from "@/components/animated-number";
 import { AgentMark } from "@/components/agent-mark";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { AgentOptions } from "@/components/agent-options";
 import { Page } from "@/components/page";
 import { TicketRefChip } from "@/components/ticket-context";
@@ -558,12 +559,18 @@ export function DialogPage() {
         ) : (
           <div className="flex flex-col gap-3">
             {timelineDays.map((day) => (
-              <section key={day.key} className="flex flex-col gap-2">
-                <h2 className="px-1 text-xs font-medium tracking-wide uppercase text-muted-foreground">{day.label}</h2>
-                <div className="bits-stagger flex flex-col divide-y divide-border/50 overflow-hidden rounded-xl border bg-card">
-                  {day.messages.map((message) => renderMessage(message, true))}
-                </div>
-              </section>
+              <CollapsibleSection
+                key={day.key}
+                aria-label={`Messages for ${day.label}`}
+                collapseKey={`dialog-day:${day.key}`}
+                className="gap-2"
+                contentClassName="bits-stagger gap-0 divide-y divide-border/50 overflow-hidden rounded-xl border bg-card"
+                header={
+                  <h2 className="min-w-0 flex-1 px-1 text-xs font-medium tracking-wide uppercase text-muted-foreground">{day.label}</h2>
+                }
+              >
+                {day.messages.map((message) => renderMessage(message, true))}
+              </CollapsibleSection>
             ))}
           </div>
         )}

@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { groupIssues, priorityLabel, type IssueGroupBy } from "@pm/core";
 import { AgentMark } from "@/components/agent-mark";
 import { IssueSelectCheckbox } from "@/components/bulk-triage";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import type { MouseEvent } from "react";
 import { issueHref } from "@/components/source-badge";
 import { agentLabel } from "@/lib/agents";
@@ -25,11 +26,19 @@ export function IssueBoard({
   return (
     <div className="bits-stagger flex gap-3 overflow-x-auto pb-2" role="region" aria-label="Issue board" data-readonly="true">
       {columns.map((column) => (
-        <section key={column.key} className="flex w-64 shrink-0 flex-col gap-2 rounded-xl border bg-muted/30 p-2">
-          <header className="flex items-center justify-between px-1 text-xs font-medium">
-            <span>{column.label}</span>
-            <span className="tabular-nums text-muted-foreground">{column.issues.length}</span>
-          </header>
+        <CollapsibleSection
+          key={column.key}
+          aria-label={`${column.label} column`}
+          collapseKey={`board:${column.key}`}
+          className="w-64 shrink-0 gap-2 rounded-xl border bg-muted/30 p-2"
+          contentClassName="gap-2"
+          header={
+            <header className="flex min-w-0 flex-1 items-center justify-between gap-2 px-1 text-xs font-medium">
+              <span className="min-w-0 truncate">{column.label}</span>
+              <span className="tabular-nums text-muted-foreground">{column.issues.length}</span>
+            </header>
+          }
+        >
           {column.issues.map((issue) => (
             <article
               key={issue.id}
@@ -50,7 +59,7 @@ export function IssueBoard({
               </Link>
             </article>
           ))}
-        </section>
+        </CollapsibleSection>
       ))}
     </div>
   );

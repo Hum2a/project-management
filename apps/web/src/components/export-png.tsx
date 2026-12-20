@@ -35,7 +35,7 @@ export function CaptureCard({ filename, children }: { filename: string; children
   const ref = useRef<HTMLDivElement>(null);
   return (
     <div className="group/capture relative">
-      <div className="absolute top-2 right-2 z-10 transition-opacity md:opacity-0 md:group-hover/capture:opacity-100 md:focus-within:opacity-100">
+      <div className="absolute right-2 bottom-2 z-30 transition-opacity md:opacity-0 md:group-hover/capture:opacity-100 md:focus-within:opacity-100">
         <ExportPngButton target={ref} filename={filename} />
       </div>
       <div ref={ref} className="bg-background">

@@ -1,5 +1,6 @@
 import { Orbit, Users, FolderOpen as FolderKanban } from "@/components/animate-ui";
 import { lazy, Suspense, useState } from "react";
+import { CollapsiblePanel } from "@/components/collapsible-section";
 import { Galaxy2D } from "@/components/galaxy/galaxy-2d";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -52,7 +53,7 @@ export function GalaxyPage() {
         </div>
       }
     >
-      <div className="surface-card overflow-hidden rounded-xl border bg-card">
+      <CollapsiblePanel label="Project galaxy" className="surface-card overflow-hidden rounded-xl border bg-card">
         {use2d ? (
           <Galaxy2D agents={agents.data.agents} projects={projects.data.projects} />
         ) : (
@@ -60,7 +61,7 @@ export function GalaxyPage() {
             <GalaxyScene agents={agents.data.agents} projects={projects.data.projects} />
           </Suspense>
         )}
-      </div>
+      </CollapsiblePanel>
     </Page>
   );
 }

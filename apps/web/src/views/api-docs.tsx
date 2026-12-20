@@ -451,7 +451,7 @@ export function ApiDocsPage() {
           />
 
           {grouped.length === 0 ? (
-            <Card>
+            <Card collapseLabel="Endpoint list">
               <CardContent className="py-8 text-center text-muted-foreground">
                 No endpoints match your filter.
               </CardContent>

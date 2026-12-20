@@ -4,6 +4,7 @@ import { ArrowUp, FolderPlus, GripVertical, Pencil, Trash2, X } from "lucide-rea
 import { useMemo, useState, type DragEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { Folder } from "@/components/folder";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
@@ -662,15 +663,22 @@ export function CategoriesPage() {
         </div>
       </ToolbarCard>
 
-      <section aria-label="File projects" className="rounded-2xl border bg-card p-4 shadow-xs">
-        <div className="flex flex-wrap items-baseline gap-2">
-          <h2 className="font-semibold tracking-tight">File projects</h2>
-          <p className="text-xs text-muted-foreground">
-            Tap a category chip on a row to move that project — one tap, no menus, no dragging. Tick rows, then tap a chip in the sticky bar
-            to file them in bulk.
-          </p>
-        </div>
-        <div className="sticky top-16 z-10 mt-3 flex flex-col gap-2 rounded-xl border bg-background/95 p-2.5 shadow-xs backdrop-blur">
+      <CollapsibleSection
+        aria-label="File projects"
+        collapseKey="categories:file-projects"
+        className="gap-3 rounded-2xl border bg-card p-4 shadow-xs"
+        contentClassName="gap-3"
+        header={
+          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-2">
+            <h2 className="font-semibold tracking-tight">File projects</h2>
+            <p className="text-xs text-muted-foreground">
+              Tap a category chip on a row to move that project — one tap, no menus, no dragging. Tick rows, then tap a chip in the sticky bar
+              to file them in bulk.
+            </p>
+          </div>
+        }
+      >
+        <div className="sticky top-16 z-10 flex flex-col gap-2 rounded-xl border bg-background/95 p-2.5 shadow-xs backdrop-blur">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-48 flex-1 sm:max-w-72">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -778,7 +786,7 @@ export function CategoriesPage() {
               );
             })}
         </ul>
-      </section>
+      </CollapsibleSection>
 
       {picked ? (
         <div
@@ -815,34 +823,38 @@ export function CategoriesPage() {
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="flex min-w-0 flex-col gap-4">
-          <section
+          <CollapsibleSection
             aria-label="Uncategorised projects"
+            collapseKey="categories:uncategorised"
             {...dropProps("__uncategorised", (projectId) => void unfile(projectId))}
             className={cn(
-              "rounded-2xl border border-dashed bg-muted/30 p-4",
+              "gap-3 rounded-2xl border border-dashed bg-muted/30 p-4",
               dropId === "__uncategorised" && "border-primary bg-primary/10 ring-2 ring-primary/40",
             )}
+            contentClassName="gap-2"
+            header={
+              <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-2">
+                <h2 className="font-semibold tracking-tight">Uncategorised tray</h2>
+                <Badge variant="secondary" className="tabular-nums">
+                  {uncategorised.length}
+                </Badge>
+                <p className="text-xs text-muted-foreground">
+                  Drag projects from here onto a folder. Drag a filed project back here to unfile it.
+                </p>
+              </div>
+            }
           >
-            <div className="flex flex-wrap items-baseline gap-2">
-              <h2 className="font-semibold tracking-tight">Uncategorised tray</h2>
-              <Badge variant="secondary" className="tabular-nums">
-                {uncategorised.length}
-              </Badge>
-              <p className="text-xs text-muted-foreground">
-                Drag projects from here onto a folder. Drag a filed project back here to unfile it.
-              </p>
-            </div>
             {uncategorised.length > 0 ? (
-              <div className="mt-3 flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {uncategorised.map((id) => {
                   const project = projectById.get(id);
                   return project ? chip(project) : null;
                 })}
               </div>
             ) : (
-              <p className="mt-2 text-sm text-muted-foreground">🎉 Every project is filed in a folder.</p>
+              <p className="text-sm text-muted-foreground">🎉 Every project is filed in a folder.</p>
             )}
-          </section>
+          </CollapsibleSection>
 
           {categories.length === 0 && !categoriesQuery.error ? (
             <EmptyState

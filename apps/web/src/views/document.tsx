@@ -48,7 +48,7 @@ export function DocumentPage() {
         </>
       }
     >
-      <Card className="max-w-4xl">
+      <Card className="max-w-4xl" collapseLabel="Document">
         <CardContent className="pt-2">
           <article className="max-w-3xl">
             {data.content ? <Markdown value={data.content} /> : <p className="text-muted-foreground">This document has no body.</p>}

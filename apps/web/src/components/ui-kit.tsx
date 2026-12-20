@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { AnimatedNumber } from "@/components/animated-number";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CollapseToggle, Collapsible, CollapsibleContent, useCollapsibleState } from "@/components/ui/collapsible";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -65,7 +66,7 @@ export function KpiCard({
   const labelNode = tip ? (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="cursor-help underline decoration-dotted underline-offset-2">{label}</span>
+        <span className="relative z-20 cursor-help underline decoration-dotted underline-offset-2">{label}</span>
       </TooltipTrigger>
       <TooltipContent>{tip}</TooltipContent>
     </Tooltip>
@@ -73,12 +74,23 @@ export function KpiCard({
     label
   );
 
-  const card = (
+  return (
     <Card
       data-motion-target=""
       data-tone={tone}
       onPointerMove={spotlight}
       size={compact ? "sm" : "default"}
+      collapseLabel={label}
+      overlay={
+        href ? (
+          <Link
+            to={href}
+            data-card-link=""
+            aria-label={`Open ${label}`}
+            className="absolute inset-0 z-10 rounded-xl focus-visible:outline-none"
+          />
+        ) : null
+      }
       className={cn(
         "bits-kpi bits-spotlight h-full transition-all duration-200",
         href ? "hover:bg-accent/35 hover:ring-ring/40" : "",
@@ -111,19 +123,45 @@ export function KpiCard({
       ) : null}
     </Card>
   );
-
-  return href ? (
-    <Link to={href} className="block h-full min-w-0 rounded-xl focus-visible:outline-none">
-      {card}
-    </Link>
-  ) : (
-    card
-  );
 }
 
-export function ToolbarCard({ children, className }: { children: ReactNode; className?: string }) {
+export function ToolbarCard({
+  children,
+  className,
+  label = "Filters and actions",
+  collapseKey,
+  defaultOpen = true,
+}: {
+  children: ReactNode;
+  className?: string;
+  label?: string;
+  collapseKey?: string;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useCollapsibleState(collapseKey, defaultOpen);
   return (
-    <div className={cn("surface-card flex flex-col gap-3 rounded-xl border bg-card/90 p-3 backdrop-blur-xs", className)}>{children}</div>
+    <Collapsible asChild open={open} onOpenChange={setOpen}>
+      <div
+        data-slot="toolbar-card"
+        className={cn(
+          "surface-card relative flex flex-col gap-3 rounded-xl border bg-card/90 p-3 backdrop-blur-xs",
+          !open && "min-h-11",
+          className,
+        )}
+      >
+        {!open ? (
+          <span className="pr-10 text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</span>
+        ) : null}
+        <CollapsibleContent
+          inert={!open}
+          aria-hidden={!open}
+          innerClassName={cn("flex flex-col gap-3", open && "pr-8")}
+        >
+          {children}
+        </CollapsibleContent>
+        <CollapseToggle open={open} label={label} className="absolute top-2 right-2" />
+      </div>
+    </Collapsible>
   );
 }
 

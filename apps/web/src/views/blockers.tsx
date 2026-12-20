@@ -4,6 +4,7 @@ import { isBoardAgent, type BlockerChainPath, type BlockerTreeNode, type ChainNo
 import { AlertOctagon, ArrowUpRight, Ban, GitBranch, Network } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { BlockerGraph } from "@/components/blocker-graph";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { FilterChip } from "@/components/filter-chip";
 import { Page } from "@/components/page";
 import { TicketRefChip } from "@/components/ticket-context";
@@ -125,20 +126,28 @@ function AgentSection({
   pings: BlockedPing[];
 }) {
   return (
-    <section className="flex flex-col gap-4" aria-label={agentLabel(agent === "unassigned" ? null : agent)}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
-        <div className="flex items-center gap-2">
-          <AgentMark agentKey={agent === "unassigned" ? null : agent} />
-          <h2 className="text-base font-semibold tracking-tight">{agentLabel(agent === "unassigned" ? null : agent)}</h2>
-          <Badge variant="outline" className="tabular-nums">{roots.length} roots · {waiting.length} waiting</Badge>
+    <CollapsibleSection
+      aria-label={agentLabel(agent === "unassigned" ? null : agent)}
+      collapseKey={`blockers:${agent}`}
+      className="flex flex-col gap-4"
+      headerClassName="items-center border-b border-border/60 pb-2"
+      contentClassName="gap-4"
+      header={
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <AgentMark agentKey={agent === "unassigned" ? null : agent} />
+            <h2 className="min-w-0 truncate text-base font-semibold tracking-tight">{agentLabel(agent === "unassigned" ? null : agent)}</h2>
+            <Badge variant="outline" className="tabular-nums">{roots.length} roots · {waiting.length} waiting</Badge>
+          </div>
+          {isBoardAgent(agent) ? (
+            <Link className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline" to={`/board?agent=${encodeURIComponent(agent)}`}>
+              Board inbox
+              <ArrowUpRight className="size-3" />
+            </Link>
+          ) : null}
         </div>
-        {isBoardAgent(agent) ? (
-          <Link className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline" to={`/board?agent=${encodeURIComponent(agent)}`}>
-            Board inbox
-            <ArrowUpRight className="size-3" />
-          </Link>
-        ) : null}
-      </div>
+      }
+    >
       <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
@@ -207,7 +216,7 @@ function AgentSection({
           </CardContent>
         </Card>
       ) : null}
-    </section>
+    </CollapsibleSection>
   );
 }
 

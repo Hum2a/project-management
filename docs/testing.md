@@ -166,6 +166,9 @@ Copy into every PR description; all boxes or an explicit "n/a because…":
       (hover/focus/press/enter/stagger/icon/state) via the shared motion layer,
       honours Page effects + reduced motion, and `visual-effects.spec.ts`
       covers any new mechanism (required — never ship a static touched element)
+- [ ] Collapsible: new cards/sections use shared `Card` / `CollapsibleSection` /
+      `CollapsiblePanel`, toggle works by keyboard and pointer, linked cards
+      use the overlay link pattern, and `collapsible.spec.ts` stays green
 - [ ] Endpoint changes: catalog + schemas + client + guide regenerated
 - [ ] Docs updated: this file if process changed; feature docs
       (`docs/pings.md`, `docs/dialog.md`, `docs/agent-board.md`,

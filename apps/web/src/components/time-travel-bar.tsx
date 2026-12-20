@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from "react-router";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useApi } from "@/lib/api";
@@ -30,7 +31,14 @@ export function TimeTravelBar({ note }: { note?: string | null }) {
   }
 
   return (
-    <section className="mb-4 flex flex-col gap-3 rounded-xl border p-3" aria-label="Time travel">
+    <CollapsibleSection
+      aria-label="Time travel"
+      collapseKey="time-travel"
+      className="mb-4 gap-3 rounded-xl border p-3"
+      headerClassName="items-center"
+      contentClassName="gap-3"
+      header={<span className="text-sm font-medium">Time travel</span>}
+    >
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-sm">
           As of
@@ -57,6 +65,6 @@ export function TimeTravelBar({ note }: { note?: string | null }) {
       ) : (
         <p className="text-sm text-muted-foreground">Pick a moment to see Overview, Agents, and Issues as they were then.</p>
       )}
-    </section>
+    </CollapsibleSection>
   );
 }
