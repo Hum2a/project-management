@@ -102,3 +102,13 @@ only inside avatars/heatmaps where the box is fixed.
 `npm run build` + `npm run test:e2e` (layout spec asserts no overflow on
 every route at desktop and mobile widths). Screenshot the pages you touched
 at 1440×900 and 390×844, light and dark, before calling it done.
+
+## Finding issues and projects
+
+Mobile Issues puts search and the Filters button above the results. Applied
+filters can be removed individually, and an empty filtered list offers a reset.
+Ticket type and priority are available in the filter sheet alongside CSV export.
+Resetting filters keeps the selected source.
+
+The Projects directory can be filtered by folder directly. Clearing filters
+keeps the current sort and grouping.

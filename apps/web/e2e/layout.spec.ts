@@ -76,8 +76,13 @@ for (const viewport of MOBILE) {
 
     await page.getByTestId("filters-button").click();
     await expect(page.getByTestId("filters-drawer")).toBeVisible();
-    await expect(page.getByRole("button", { name: "quill", exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
+    const drawer = page.getByTestId("filters-drawer");
+    await drawer.getByRole("combobox", { name: "Agent", exact: true }).selectOption("agent:quill");
+    await drawer.getByRole("button", { name: "Show issues" }).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get("agent") === "agent:quill");
+    await expect(drawer).toBeHidden();
+    await page.getByRole("button", { name: "Remove Agent filter" }).click();
+    await expect(page).toHaveURL((url) => !url.searchParams.has("agent"));
 
     await page.getByTestId("issue-card").click();
     await expect(page.getByTestId("issue-timeline")).toBeVisible();
