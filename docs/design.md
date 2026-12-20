@@ -102,3 +102,17 @@ only inside avatars/heatmaps where the box is fixed.
 `npm run build` + `npm run test:e2e` (layout spec asserts no overflow on
 every route at desktop and mobile widths). Screenshot the pages you touched
 at 1440×900 and 390×844, light and dark, before calling it done.
+
+## Ticket templates and approvals
+
+The New ticket form offers templates for features, bug fixes, design, QA,
+research and merge or deploy approvals. A template selects the native ticket
+type and appends missing Markdown headings to the current draft. Suggested
+agents are ranked by open assignments within each template's candidate list,
+using the Swarm overview and the selected project's write restrictions. The
+user accepts the suggestion or chooses the agent directly.
+
+The Overview's Open approvals shortcut opens the Issues list filtered to
+unfinished Approval tickets. Record the decision and authorisation reference
+in the ticket. Use pull requests for code changes and obtain explicit approval
+or reference existing authorisation before merging or deploying.
