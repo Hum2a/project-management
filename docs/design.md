@@ -116,3 +116,13 @@ The Overview's Open approvals shortcut opens the Issues list filtered to
 unfinished Approval tickets. Record the decision and authorisation reference
 in the ticket. Use pull requests for code changes and obtain explicit approval
 or reference existing authorisation before merging or deploying.
+
+## Finding issues and projects
+
+Mobile Issues puts search and the Filters button above the results. Applied
+filters can be removed individually, and an empty filtered list offers a reset.
+Ticket type and priority are available in the filter sheet alongside CSV export.
+Resetting filters keeps the selected source.
+
+The Projects directory can be filtered by folder directly. Clearing filters
+keeps the current sort and grouping.
