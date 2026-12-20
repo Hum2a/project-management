@@ -10,6 +10,7 @@ import { WorkspaceHeatmap } from "@/components/workspace-heatmap";
 import { MobileOverview } from "@/components/mobile/overview";
 import { OverviewLayoutDialog } from "@/components/overview-layout-dialog";
 import { Page } from "@/components/page";
+import { OPEN_APPROVAL_TICKETS } from "@/lib/ticket-workflows";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { SourceBadge } from "@/components/source-badge";
 import { DeltaPill, KpiCard, StatusDot } from "@/components/ui-kit";
@@ -53,8 +54,13 @@ export function OverviewPage() {
   if (at) return <HistoricalOverview />;
   if (loading) return <PageSkeleton />;
   if (error || !data) return <Page title="Overview"><ErrorState message={error ?? "No data"} /></Page>;
+  const approvalLink = (
+    <Button size="sm" variant="outline" asChild>
+      <Link to={OPEN_APPROVAL_TICKETS}>Open approvals</Link>
+    </Button>
+  );
   if (mode === "mobile") {
-    return <MobileOverview data={data} top={<TimeTravelBar />} />;
+    return <MobileOverview data={data} top={<><TimeTravelBar />{approvalLink}</>} />;
   }
   const weeks = data.weeks.map((week) => ({ label: shortDay(week.week), created: week.created, completed: week.completed }));
   const weekDelta = delta(data.compare.thisCompleted, data.compare.lastCompleted);
@@ -242,6 +248,7 @@ export function OverviewPage() {
             <SlidersHorizontal className="size-3.5" />
             Customize layout
           </Button>
+          {approvalLink}
           <QuickAddTicket />
         </>
       }

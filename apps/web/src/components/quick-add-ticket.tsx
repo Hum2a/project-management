@@ -22,6 +22,9 @@ import { TICKET_AGENTS, TICKET_STATUSES, writeAuthError } from "@/lib/agent-auth
 import { SignInPrompt, useWriteAuth } from "@/components/write-auth-context";
 import { ApiError, api, useApi } from "@/lib/api";
 import type { MetaResponse } from "@/lib/types";
+import type { SwarmOverviewResponse, SwarmResponse } from "@/lib/swarm";
+import { agentLabel } from "@/lib/agents";
+import { TICKET_WORKFLOWS, suggestWorkflowAgent, workflowBody } from "@/lib/ticket-workflows";
 
 interface CreatedTicket {
   key: string;
@@ -57,6 +60,21 @@ export function QuickAddTicket({
   const [labels, setLabels] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [body, setBody] = useState("");
+  const workflow = TICKET_WORKFLOWS.find((item) => item.type === ticketType);
+  const overview = useApi<SwarmOverviewResponse>(open && workflow ? "/api/swarm/overview" : null);
+  const restriction = useApi<SwarmResponse>(
+    open && workflow && project !== "none" ? `/api/swarm?project=${encodeURIComponent(project)}&limit=1` : null,
+  );
+  const projectRules = restriction.data?.project.id === project ? restriction.data.restriction : null;
+  const suggestion = workflow && overview.data && !overview.error && !restriction.error &&
+    (project === "none" || projectRules)
+    ? suggestWorkflowAgent(
+        workflow,
+        new Map(overview.data.agents.map((row) => [row.key, row.counts.assigned])),
+        TICKET_AGENTS,
+        projectRules?.allowedAgents ?? [],
+      )
+    : undefined;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -153,6 +171,28 @@ export function QuickAddTicket({
             <Label>Ticket type (required)</Label>
             <TicketTypePicker value={ticketType} onChange={setTicketType} />
           </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Ticket templates">
+            {TICKET_WORKFLOWS.map((item) => (
+              <Button
+                key={item.type}
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setTicketType(item.type);
+                  setBody((current) => workflowBody(item, current));
+                }}
+              >
+                {item.label}
+              </Button>
+            ))}
+          </div>
+          {ticketType === "approval" ? (
+            <p className="text-sm text-muted-foreground">
+              Use a pull request for code changes. Merge or deploy only with explicit approval or recorded prior authorisation.
+              Record the decision and its reference on the ticket.
+            </p>
+          ) : null}
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
               <Label>Agent</Label>
@@ -212,6 +252,24 @@ export function QuickAddTicket({
               </Select>
             </div>
           </div>
+          {workflow ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
+              {suggestion ? (
+                <>
+                  <span>Suggested for this workflow: {agentLabel(suggestion)}</span>
+                  {suggestion !== effectiveAgent ? (
+                    <Button type="button" variant="outline" size="sm" onClick={() => setAgent(suggestion)}>
+                      Use suggestion
+                    </Button>
+                  ) : null}
+                </>
+              ) : overview.loading || restriction.loading ? (
+                <span>Checking workload and project access…</span>
+              ) : (
+                <span>Agent suggestion unavailable. Choose an agent above.</span>
+              )}
+            </div>
+          ) : null}
           <div className="grid gap-1.5">
             <Label htmlFor="quick-add-blocked-by">Blocked by</Label>
             <Input
