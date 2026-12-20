@@ -5,6 +5,7 @@ import type { Env } from "../src/env.ts";
 import { resolveAgentAuth } from "../src/agent-auth.ts";
 import type { Sql } from "../src/db.ts";
 import { createMcpTools } from "../src/mcp-tools.ts";
+import { handleProjectsMcp } from "../src/mcp-http.ts";
 
 const fake = vi.hoisted(() => ({ sql: vi.fn(), systemSql: vi.fn(), isolation: vi.fn() }));
 vi.mock("../src/db.ts", async original => ({ ...(await original<typeof import("../src/db.ts")>()), getSql: () => fake.sql, getSystemSql: () => fake.systemSql }));
@@ -188,6 +189,24 @@ describe("scoped Projects MCP tools", () => {
     // Unknown well-formed key: resolves to null (401), never throws (503).
     fake.systemSql.mockResolvedValue([]);
     await expect(createMcpTools(request("pm_mcp_" + "c".repeat(64)), env)).resolves.toBeNull();
+  });
+
+  it("distinguishes database lookup failures from invalid credentials at the HTTP boundary", async () => {
+    const env = await configured({ MCP_READ_GRANTS: undefined });
+    const post = () => new Request("https://example.test/api/mcp", {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    const options = { enabled: true, authorize: (req: Request) => createMcpTools(req, env) };
+    fake.systemSql.mockRejectedValueOnce(new Error("private db error"));
+    const unavailable = await handleProjectsMcp(post(), options);
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toEqual({ error: "MCP unavailable", code: "mcp_db_lookup_failed" });
+    fake.systemSql.mockResolvedValueOnce([]);
+    const denied = await handleProjectsMcp(post(), options);
+    expect(denied.status).toBe(401);
+    expect(fake.isolation).not.toHaveBeenCalled();
   });
 
   it("denies writes for a read-only legacy grant", async () => {

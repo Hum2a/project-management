@@ -140,9 +140,12 @@ export async function createMcpTools(
     // Pre-account lookup must use the unscoped client: getSql throws
     // outside an account scope, which surfaced as MCP 503 for every
     // database-issued key (legacy manifest grants skip this lookup).
+    // An empty lookup means an unknown, expired or revoked key (401).
+    // A database error is an unavailable authentication service (503), not
+    // evidence a client's credential is invalid. Keep the error stage while
+    // the transport masks details and never logs the credential.
     const rows = await stage("db-lookup", async () =>
-      await getSystemSql(env.DATABASE_URL!)`SELECT account_id, agent, project_ids, capabilities, created_by FROM account_for_mcp_token(${digest})`
-        .catch(() => [] as Row[]));
+      await getSystemSql(env.DATABASE_URL!)`SELECT account_id, agent, project_ids, capabilities, created_by FROM account_for_mcp_token(${digest})`);
     const row = rows[0];
     const ids = row?.project_ids;
     if (row && typeof row.account_id === "string" && typeof row.agent === "string" &&
