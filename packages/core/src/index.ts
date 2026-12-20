@@ -655,7 +655,9 @@ export {
   isSwarmReady,
   parseSwarmOverviewQuery,
   parseSwarmProjectsQuery,
+  parseSwarmAssignRequest,
   parseSwarmQuery,
+  partitionSwarmQueue,
   swarmAgentIdentity,
   swarmPriorityLabel,
   swarmRestriction,
@@ -663,6 +665,9 @@ export {
   swarmUnblocks,
 } from "./swarm.ts";
 export type {
+  SwarmAssignParseResult,
+  SwarmAssignRequest,
+  SwarmAssignment,
   SwarmCategoryRef,
   SwarmCellCounts,
   SwarmCounts,

@@ -1419,6 +1419,8 @@ export type SwarmCounts = {
   inProgress: number;
   inReview: number;
   backlog: number;
+  /** Ready subset with no assignee — the assignable pile (PRJ-991) */
+  unassignedReady: number;
 };
 
 export type SwarmProject = {
@@ -1512,6 +1514,51 @@ export type SwarmProjects = {
   total: number;
 };
 
+/** Bulk swarm assignment (PRJ-991): {project, agent, ticketIds} or the undo form {project, assignments:[{id, agent}]}. */
+export type SwarmAssignRequest = {
+  /** Project id, slug or name */
+  project: string;
+  /** Target agent key (aliases ok); null unassigns */
+  agent?: string | null;
+  /** Max 50, deduped */
+  ticketIds?: string[];
+  /** Undo form: per-ticket targets instead of agent + ticketIds */
+  assignments?: Array<{
+    /** Ticket id */
+    id: string;
+    /** Target agent key or null */
+    agent: string | null;
+  }>;
+};
+
+/** Swarm assignment result with undo descriptor (PRJ-991). */
+export type SwarmAssignResult = {
+  project: SwarmProject;
+  /** Uniform target agent; null for unassign or mixed undo */
+  agent: string | null;
+  /** Tickets whose assignee changed */
+  updated: Array<{
+    id: string;
+    key: string;
+    from: string | null;
+    to: string | null;
+  }>;
+  /** Tickets already assigned as requested */
+  unchanged: Array<{
+    id: string;
+    key: string;
+    agent: string | null;
+  }>;
+  undo: {
+    /** Re-POST {project, assignments} to restore prior assignees */
+    project: string;
+    assignments: Array<{
+      id: string;
+      agent: string | null;
+    }>;
+  };
+};
+
 export type SwarmCellCounts = {
   assigned: number;
   ready: number;
@@ -1538,6 +1585,7 @@ export type SwarmOverviewCounts = {
   inProgress: number;
   inReview: number;
   backlog: number;
+  unassignedReady: number;
   assigned: number;
   claimed: number;
 };
@@ -1564,6 +1612,7 @@ export type SwarmOverviewProject = {
     inProgress: number;
     inReview: number;
     backlog: number;
+    unassignedReady: number;
     assigned: number;
     claimed: number;
     unassigned: number;
@@ -1619,6 +1668,7 @@ export type SwarmOverview = {
     inProgress: number;
     inReview: number;
     backlog: number;
+    unassignedReady: number;
     assigned: number;
     claimed: number;
     projects: number;
@@ -3054,6 +3104,8 @@ export interface SchemaMap {
   SwarmTicket: SwarmTicket;
   Swarm: Swarm;
   SwarmProjects: SwarmProjects;
+  SwarmAssignRequest: SwarmAssignRequest;
+  SwarmAssignResult: SwarmAssignResult;
   SwarmCellCounts: SwarmCellCounts;
   SwarmCategoryRef: SwarmCategoryRef;
   SwarmOverviewCounts: SwarmOverviewCounts;

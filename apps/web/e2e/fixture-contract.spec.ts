@@ -9,6 +9,7 @@ const seeded = new Set(Object.values(seededReads).flat());
 const actions = new Set([
   "POST /api/ask", "POST /api/board/read", "POST /api/dialog", "POST /api/digest/preview",
   "POST /api/desk/actions", "POST /api/desk/actions/undo", "POST /api/desk/quick-submit",
+  "POST /api/swarm/assign",
   "POST /api/links", "DELETE /api/links", "POST /api/pings", "POST /api/pings/read",
   "POST /api/repo-maps", "POST /api/saved-views/starters", "POST /api/sources/:id/sync",
   "POST /api/tickets/:id/comments",

@@ -1,7 +1,7 @@
 ﻿import { describe, expect, it } from "vitest";
 import { API_ENDPOINTS } from "@pm/core";
 import type { Sql } from "../src/db.ts";
-import { swarm, swarmOverview, swarmProjects } from "../src/swarm.ts";
+import { swarm, swarmAssign, swarmOverview, swarmProjects } from "../src/swarm.ts";
 import { AGENT_GUIDE_MD, LLMS_TXT } from "../src/api-docs.ts";
 
 /**
@@ -56,6 +56,7 @@ function fakeSql(options: {
   summaries?: Record<string, unknown>[];
   overviewProjects?: Record<string, unknown>[];
   aggregates?: Record<string, unknown>[];
+  assignTickets?: Record<string, unknown>[];
 }) {
   const statements: { text: string; params: unknown[] }[] = [];
   const sql = Object.assign(async () => [], {
@@ -65,6 +66,7 @@ function fakeSql(options: {
       if (text.includes("GROUP BY i.project_id")) return options.aggregates ?? [];
       if (text.includes("FROM projects p") && text.includes("ready_count")) return options.summaries ?? [];
       if (text.includes("FROM projects p")) return options.project === null ? [] : [options.project ?? PROJECT];
+      if (text.includes("FROM issues WHERE id = ANY")) return options.assignTickets ?? [];
       if (text.includes("FROM issues i")) return options.tickets ?? [];
       if (text.includes("FROM issue_relations")) return options.edges ?? [];
       if (text.includes("project_agent_restrictions")) {
@@ -103,7 +105,7 @@ describe("swarm read (PRJ-988)", () => {
     expect(result.agent).toMatchObject({ key: "claude", displayName: "Claude" });
     expect(result.queue.map((row) => [row.key, row.unblocks])).toEqual([["PRJ-42", 1]]);
     expect(result.claimed.map((row) => [row.key, row.claimedBy])).toEqual([["PRJ-43", "dot"]]);
-    expect(result.counts).toEqual({ open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 });
+    expect(result.counts).toEqual({ open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, unassignedReady: 1 });
     expect(result.prompt).toContain("[PRJ-42](https://projects.humza.website/issues/PRJ-42)");
     expect(result.prompt).toContain("copying it claimed nothing");
     expect(result.generatedAt).toBe("2026-12-20T11:00:00.000Z");
@@ -159,7 +161,9 @@ describe("catalog/docs carry the swarm endpoints", () => {
       const entry = API_ENDPOINTS.find((row) => row.method === "GET" && row.path === path);
       expect(entry?.auth, path).toBe("read");
     }
-    expect(API_ENDPOINTS).toHaveLength(272);
+    const assign = API_ENDPOINTS.find((row) => row.method === "POST" && row.path === "/api/swarm/assign");
+    expect(assign?.auth).toBe("agent");
+    expect(API_ENDPOINTS).toHaveLength(273);
   });
 
   it("agent guide and llms.txt explain the swarm start", () => {
@@ -167,6 +171,8 @@ describe("catalog/docs carry the swarm endpoints", () => {
     expect(AGENT_GUIDE_MD).toContain("Copying it claims nothing");
     expect(LLMS_TXT).toContain("/api/swarm/projects");
     expect(AGENT_GUIDE_MD).toContain("/api/swarm/overview?category=games");
+    expect(AGENT_GUIDE_MD).toContain("/api/swarm/assign");
+    expect(AGENT_GUIDE_MD).toContain("Assigned to you — claim these first");
   });
 });
 
@@ -209,5 +215,170 @@ describe("swarm overview read (PRJ-989)", () => {
     const result = await swarmOverview(sql, { q: null, category: "games", agent: null, product: null });
     expect(result.projects).toEqual([]);
     expect(result.totals.projects).toBe(0);
+  });
+});
+
+describe("swarm assign write (PRJ-991)", () => {
+  const assignRow = (partial: Record<string, unknown>) => ({
+    project_id: PROJECT.id,
+    agent_key: null,
+    kind: "issue",
+    state_type: "unstarted",
+    deleted_at: null,
+    archived_at: null,
+    ...partial,
+  });
+
+  it("assigns, reports unchanged, audits agent_changed, returns undo", async () => {
+    const { sql, statements } = fakeSql({
+      assignTickets: [
+        assignRow({ id: "projects:PRJ-42", key: "PRJ-42", agent_key: null }),
+        assignRow({ id: "projects:PRJ-43", key: "PRJ-43", agent_key: "dot" }),
+        assignRow({ id: "projects:PRJ-44", key: "PRJ-44", agent_key: "mudkip" }),
+      ],
+    });
+    const result = await swarmAssign(
+      sql,
+      {
+        project: "lifesmart",
+        agent: "dot",
+        assignments: [
+          { id: "projects:PRJ-42", agent: "dot" },
+          { id: "projects:PRJ-43", agent: "dot" },
+          { id: "projects:PRJ-44", agent: "dot" },
+        ],
+      },
+      "humza",
+    );
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      agent: "dot",
+      updated: [
+        { id: "projects:PRJ-42", key: "PRJ-42", from: null, to: "dot" },
+        { id: "projects:PRJ-44", key: "PRJ-44", from: "grok", to: "dot" },
+      ],
+      unchanged: [{ id: "projects:PRJ-43", key: "PRJ-43", agent: "dot" }],
+      undo: {
+        project: "lifesmart",
+        assignments: [
+          { id: "projects:PRJ-42", agent: null },
+          { id: "projects:PRJ-44", agent: "grok" },
+        ],
+      },
+    });
+    const updates = statements.filter((statement) => statement.text.includes("UPDATE issues SET agent_key"));
+    expect(updates).toHaveLength(2);
+    expect(updates[0]?.params[0]).toBe("dot");
+    expect(updates[0]?.params[2]).toBe("projects:PRJ-42");
+    const events = statements.filter((statement) => statement.text.includes("INSERT INTO issue_events"));
+    expect(events).toHaveLength(2);
+    expect(events[0]?.params[1]).toBe("agent_changed");
+    expect(JSON.parse(String(events[0]?.params[6]))).toMatchObject({
+      from: null, to: "dot", actorAgent: "humza", via: "swarm-assign",
+    });
+  });
+
+  it("unassigns and accepts the mixed undo shape", async () => {
+    const { sql } = fakeSql({
+      assignTickets: [
+        assignRow({ id: "a", key: "PRJ-1", agent_key: "dot" }),
+        assignRow({ id: "b", key: "PRJ-2", agent_key: "dot" }),
+      ],
+    });
+    const result = await swarmAssign(
+      sql,
+      {
+        project: "lifesmart",
+        agent: null,
+        assignments: [
+          { id: "a", agent: null },
+          { id: "b", agent: "claude" },
+        ],
+      },
+      "muse",
+    );
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      updated: [
+        { key: "PRJ-1", from: "dot", to: null },
+        { key: "PRJ-2", from: "dot", to: "claude" },
+      ],
+    });
+  });
+
+  it("is all-or-nothing: foreign, PR, closed or missing tickets change nothing", async () => {
+    for (const bad of [
+      assignRow({ id: "bad", key: "PRJ-9", project_id: "other-project" }),
+      assignRow({ id: "bad", key: "PRJ-9", kind: "pull_request" }),
+      assignRow({ id: "bad", key: "PRJ-9", state_type: "completed" }),
+    ]) {
+      const { sql, statements } = fakeSql({
+        assignTickets: [assignRow({ id: "good", key: "PRJ-1" }), bad],
+      });
+      const result = await swarmAssign(
+        sql,
+        {
+          project: "lifesmart",
+          agent: "dot",
+          assignments: [
+            { id: "good", agent: "dot" },
+            { id: "bad", agent: "dot" },
+          ],
+        },
+        "humza",
+      );
+      expect(result.status).toBe(400);
+      expect(statements.some((statement) => statement.text.includes("UPDATE issues"))).toBe(false);
+    }
+    const { sql, statements } = fakeSql({ assignTickets: [] });
+    const missing = await swarmAssign(
+      sql,
+      { project: "lifesmart", agent: "dot", assignments: [{ id: "nope", agent: "dot" }] },
+      "humza",
+    );
+    expect(missing.status).toBe(400);
+    expect(JSON.stringify(missing.body)).toContain("not found");
+    expect(statements.some((statement) => statement.text.includes("UPDATE issues"))).toBe(false);
+  });
+
+  it("404s unknown project and unknown agent", async () => {
+    const noProject = fakeSql({ project: null });
+    await expect(
+      swarmAssign(noProject.sql, { project: "nope", agent: "dot", assignments: [{ id: "a", agent: "dot" }] }, "humza"),
+    ).resolves.toMatchObject({ status: 404 });
+    const { sql } = fakeSql({ assignTickets: [assignRow({ id: "a", key: "PRJ-1" })] });
+    await expect(
+      swarmAssign(sql, { project: "lifesmart", agent: "nobody", assignments: [{ id: "a", agent: "nobody" }] }, "humza"),
+    ).resolves.toMatchObject({ status: 404 });
+  });
+
+  it("enforces the project write restriction for actor and target", async () => {
+    const tickets = [assignRow({ id: "a", key: "PRJ-1" })];
+    // Actor outside the restriction: 403 + denial audit row.
+    const actorOut = fakeSql({ assignTickets: tickets, allowedAgents: ["grok"] });
+    const actorResult = await swarmAssign(
+      actorOut.sql,
+      { project: "lifesmart", agent: "grok", assignments: [{ id: "a", agent: "grok" }] },
+      "muse",
+    );
+    expect(actorResult.status).toBe(403);
+    expect(
+      actorOut.statements.some((statement) => statement.text.includes("project_restriction_denials")),
+    ).toBe(true);
+    // Target outside the restriction: 403 even for an allowed actor.
+    const targetOut = fakeSql({ assignTickets: tickets, allowedAgents: ["grok"] });
+    const targetResult = await swarmAssign(
+      targetOut.sql,
+      { project: "lifesmart", agent: "dot", assignments: [{ id: "a", agent: "dot" }] },
+      "grok",
+    );
+    expect(targetResult.status).toBe(403);
+    expect(JSON.stringify(targetResult.body)).toContain("not allowed to write");
+    expect(targetOut.statements.some((statement) => statement.text.includes("UPDATE issues"))).toBe(false);
+    // Allowed actor + allowed target works; unassign is never restricted out.
+    const ok = fakeSql({ assignTickets: tickets, allowedAgents: ["grok"] });
+    await expect(
+      swarmAssign(ok.sql, { project: "lifesmart", agent: "grok", assignments: [{ id: "a", agent: "grok" }] }, "grok"),
+    ).resolves.toMatchObject({ status: 200 });
   });
 });

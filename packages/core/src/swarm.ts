@@ -29,6 +29,9 @@ export const SWARM_LIMITS = {
   maxProjectLength: 200,
   maxAgentLength: 80,
   maxQueryLength: 120,
+  /** Bulk assign cap: one POST may move at most this many tickets. */
+  maxAssignTickets: 50,
+  maxTicketIdLength: 200,
 } as const;
 
 export interface SwarmQuery {
@@ -94,6 +97,126 @@ export function parseSwarmProjectsQuery(input: {
     limit = Math.min(500, Math.floor(value));
   }
   return { ok: true, value: { q: q || null, limit } };
+}
+
+/**
+ * Swarm assignment (PRJ-991): Humza selects ready tickets on /swarm and
+ * assigns them to the picked agent (or unassigns), persisted on
+ * `issues.agent_key` so the start prompt can list "assigned to you" first.
+ *
+ * Two request shapes, one normalised form:
+ * - bulk: `{ project, agent: <key|null>, ticketIds: [...] }` — every ticket
+ *   moves to `agent` (null unassigns);
+ * - per-ticket: `{ project, assignments: [{ id, agent }] }` — the undo
+ *   form, restoring each ticket's previous assignee in one POST.
+ * Pure validation only; the Worker checks the project/agent/tickets exist.
+ */
+export interface SwarmAssignment {
+  id: string;
+  /** Canonical target agent key, or null to unassign. */
+  agent: string | null;
+}
+
+export interface SwarmAssignRequest {
+  project: string;
+  /** Uniform target for the bulk shape; null for unassign or mixed undo. */
+  agent: string | null;
+  assignments: SwarmAssignment[];
+}
+
+export type SwarmAssignParseResult =
+  | { ok: true; value: SwarmAssignRequest }
+  | { ok: false; status: 400; error: string };
+
+function parseAssignAgent(raw: unknown): { ok: true; agent: string | null } | { ok: false; error: string } {
+  if (raw === null) return { ok: true, agent: null };
+  if (typeof raw !== "string" || !raw.trim()) {
+    return { ok: false, error: "agent must be an agent key or null (unassign)" };
+  }
+  if (raw.trim().length > SWARM_LIMITS.maxAgentLength) return { ok: false, error: "invalid agent" };
+  const agent = canonicalAgentKey(raw);
+  if (!agent || !/^[a-z0-9][a-z0-9_-]*$/.test(agent)) return { ok: false, error: "invalid agent" };
+  return { ok: true, agent };
+}
+
+function parseAssignId(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const id = raw.trim();
+  if (!id || id.length > SWARM_LIMITS.maxTicketIdLength) return null;
+  return id;
+}
+
+export function parseSwarmAssignRequest(body: unknown): SwarmAssignParseResult {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, status: 400, error: "body must be a JSON object" };
+  }
+  const record = body as Record<string, unknown>;
+  const project = typeof record.project === "string" ? record.project.trim() : "";
+  if (!project) return { ok: false, status: 400, error: "project is required (id, slug or name)" };
+  if (project.length > SWARM_LIMITS.maxProjectLength) {
+    return { ok: false, status: 400, error: "invalid project" };
+  }
+
+  if (record.assignments !== undefined) {
+    if (!Array.isArray(record.assignments) || record.assignments.length === 0) {
+      return { ok: false, status: 400, error: "assignments must be a non-empty array of { id, agent }" };
+    }
+    const byId = new Map<string, string | null>();
+    for (const entry of record.assignments) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        return { ok: false, status: 400, error: "every assignment must be { id, agent }" };
+      }
+      const row = entry as Record<string, unknown>;
+      const id = parseAssignId(row.id);
+      if (!id) return { ok: false, status: 400, error: "every assignment needs a ticket id" };
+      if (!("agent" in row)) {
+        return { ok: false, status: 400, error: "every assignment needs agent (key or null)" };
+      }
+      const parsedAgent = parseAssignAgent(row.agent);
+      if (!parsedAgent.ok) return { ok: false, status: 400, error: parsedAgent.error };
+      byId.set(id, parsedAgent.agent);
+    }
+    if (byId.size > SWARM_LIMITS.maxAssignTickets) {
+      return {
+        ok: false, status: 400,
+        error: `at most ${SWARM_LIMITS.maxAssignTickets} tickets per assign request`,
+      };
+    }
+    const assignments = [...byId.entries()].map(([id, agent]) => ({ id, agent }));
+    const uniform = assignments.every((row) => row.agent === assignments[0]?.agent)
+      ? (assignments[0]?.agent ?? null)
+      : null;
+    return { ok: true, value: { project, agent: uniform, assignments } };
+  }
+
+  if (!("agent" in record)) {
+    return { ok: false, status: 400, error: "agent is required (agent key, or null to unassign)" };
+  }
+  const parsedAgent = parseAssignAgent(record.agent);
+  if (!parsedAgent.ok) return { ok: false, status: 400, error: parsedAgent.error };
+  if (!Array.isArray(record.ticketIds) || record.ticketIds.length === 0) {
+    return { ok: false, status: 400, error: "ticketIds must be a non-empty array of ticket ids" };
+  }
+  const ids: string[] = [];
+  for (const raw of record.ticketIds) {
+    const id = parseAssignId(raw);
+    if (!id) return { ok: false, status: 400, error: "every ticketIds entry must be a ticket id string" };
+    if (!ids.includes(id)) ids.push(id);
+  }
+  if (ids.length > SWARM_LIMITS.maxAssignTickets) {
+    return {
+      ok: false, status: 400,
+      error: `at most ${SWARM_LIMITS.maxAssignTickets} tickets per assign request`,
+    };
+  }
+  return {
+    ok: true,
+    value: {
+      project,
+      agent: parsedAgent.agent,
+      assignments: ids.map((id) => ({ id, agent: parsedAgent.agent })),
+    },
+  };
 }
 
 export interface SwarmProjectRef {
@@ -180,6 +303,8 @@ export interface SwarmCounts {
   inProgress: number;
   inReview: number;
   backlog: number;
+  /** Ready subset with no assignee — the assignable pile (PRJ-991). */
+  unassignedReady: number;
 }
 
 export interface SwarmEdge {
@@ -404,6 +529,7 @@ export function buildSwarmQueue(input: {
     inProgress: rows.filter((row) => (row.status === "in_progress" || row.stateType === "started") && !isReview(row)).length,
     inReview: rows.filter((row) => isReview(row)).length,
     backlog: rows.filter((row, index) => isParked(deduped[index] as SwarmTicketInput)).length,
+    unassignedReady: ready.filter((row) => !row.agentKey).length,
   };
   return {
     queue: ready.slice(0, input.limit),
@@ -440,6 +566,23 @@ function originNote(ticket: SwarmTicket): string {
   return ticket.origin.url ? ` (origin [${ref}](${ticket.origin.url}))` : ` (origin ${ref})`;
 }
 
+/**
+ * Split the ready queue for the picked agent (PRJ-991): tickets explicitly
+ * assigned to them first (queue order preserved), then the rest of the
+ * ready queue. Assignment is a starting order, not a claim or a lane.
+ */
+export function partitionSwarmQueue(
+  queue: readonly SwarmTicket[],
+  agentKey: string,
+): { assigned: SwarmTicket[]; rest: SwarmTicket[] } {
+  const assigned: SwarmTicket[] = [];
+  const rest: SwarmTicket[] = [];
+  for (const ticket of queue) {
+    (ticket.agentKey === agentKey ? assigned : rest).push(ticket);
+  }
+  return { assigned, rest };
+}
+
 export interface SwarmPromptInput {
   project: SwarmProjectRef;
   agent: AgentIdentity;
@@ -465,21 +608,45 @@ export function swarmStartPrompt(input: SwarmPromptInput): string {
     "",
     "Swarm rules: any agent can take any ticket on this project — specialists are malleable, lanes are not rigid, and there is no schedule or polling. Work the queue below in order, one claimed ticket at a time, until it is empty or Humza stops you.",
     "",
-    `Project: [${projectName}](${SITE}/projects/${encodeURIComponent(project.slug ?? project.id)}) · ${counts.ready} ready · ${counts.blocked} blocked · ${counts.inProgress} in progress · ${counts.inReview} in review · ${counts.backlog} backlog`,
+    `Project: [${projectName}](${SITE}/projects/${encodeURIComponent(project.slug ?? project.id)}) · ${counts.ready} ready (${counts.unassignedReady} unassigned) · ${counts.blocked} blocked · ${counts.inProgress} in progress · ${counts.inReview} in review · ${counts.backlog} backlog`,
     `Live queue (re-check before each claim): \`GET /api/swarm?project=${encodeURIComponent(project.slug ?? project.id)}&agent=${agent.key}\` on ${SITE} (token required; see ${SITE}/api/agent-guide).`,
-    "",
-    "## Queue (root-blockers first, then priority, then oldest)",
   ];
+  const ticketLine = (ticket: SwarmTicket, index: number) => {
+    const unblocks = ticket.unblocks > 0 ? ` · unblocks ${ticket.unblocks}` : "";
+    const assignee =
+      ticket.agentKey === agent.key
+        ? " · assigned to you"
+        : ticket.agentKey
+          ? ` · assigned ${ticket.agentKey} (reassigning is fine — claim it)`
+          : " · unassigned";
+    return `${index + 1}. ${ticketLink(ticket)} ${ticket.title ?? "(untitled)"} — ${ticket.priorityLabel}${unblocks}${assignee}${originNote(ticket)}`;
+  };
   if (queue.length === 0) {
-    lines.push("No ready tickets right now. Report that to Humza with the blocked/claimed counts above and stop — do not invent work or pull from backlog without his say-so.");
+    lines.push(
+      "## Queue (root-blockers first, then priority, then oldest)",
+      "No ready tickets right now. Report that to Humza with the blocked/claimed counts above and stop — do not invent work or pull from backlog without his say-so.",
+    );
   } else {
-    queue.forEach((ticket, index) => {
-      const unblocks = ticket.unblocks > 0 ? ` · unblocks ${ticket.unblocks}` : "";
-      const assignee = ticket.agentKey ? ` · assigned ${ticket.agentKey} (reassigning is fine — claim it)` : "";
+    const { assigned, rest } = partitionSwarmQueue(queue, agent.key);
+    let index = 0;
+    if (assigned.length > 0) {
       lines.push(
-        `${index + 1}. ${ticketLink(ticket)} ${ticket.title ?? "(untitled)"} — ${ticket.priorityLabel}${unblocks}${assignee}${originNote(ticket)}`,
+        "## Assigned to you — claim these first, in this order",
+        "Humza explicitly assigned these to you. Claim and work them first, in this order, before the rest of the queue.",
       );
-    });
+      for (const ticket of assigned) lines.push(ticketLine(ticket, index++));
+      if (rest.length > 0) {
+        lines.push(
+          "",
+          "## Rest of the ready queue (root-blockers first, then priority, then oldest)",
+          "Then continue with these — any agent can take any of them, assigned or unassigned.",
+        );
+        for (const ticket of rest) lines.push(ticketLine(ticket, index++));
+      }
+    } else {
+      lines.push("## Queue (root-blockers first, then priority, then oldest)");
+      for (const ticket of rest) lines.push(ticketLine(ticket, index++));
+    }
     if (input.truncated) {
       lines.push(`…plus ${counts.ready - queue.length} more ready tickets — refetch the live queue when you reach the end.`);
     }
@@ -782,6 +949,7 @@ export function buildSwarmOverview(input: {
       assigned: 0,
       claimed: 0,
       unassigned: 0,
+      unassignedReady: 0,
     };
     for (const cell of cellsByProject.get(project.id) ?? []) {
       counts.open += cell.counts.assigned;
@@ -791,7 +959,10 @@ export function buildSwarmOverview(input: {
       counts.inReview += cell.counts.inReview;
       counts.backlog += cell.counts.backlog;
       counts.claimed += cell.counts.claimed;
-      if (cell.agentKey === "unassigned") counts.unassigned += cell.counts.assigned;
+      if (cell.agentKey === "unassigned") {
+        counts.unassigned += cell.counts.assigned;
+        counts.unassignedReady += cell.counts.ready;
+      }
       else counts.assigned += cell.counts.assigned;
     }
     const agents = [...projectCells].sort(
@@ -884,6 +1055,7 @@ export function buildSwarmOverview(input: {
             backlog: 0,
             assigned: 0,
             claimed: 0,
+            unassignedReady: 0,
           },
           agents: [],
         } satisfies SwarmOverviewCategory);
@@ -896,6 +1068,7 @@ export function buildSwarmOverview(input: {
       summary.counts.backlog += project.counts.backlog;
       summary.counts.assigned += project.counts.assigned;
       summary.counts.claimed += project.counts.claimed;
+      summary.counts.unassignedReady += project.counts.unassignedReady;
       for (const cell of project.agents) {
         const chip = summary.agents.find((entry) => entry.agentKey === cell.agentKey);
         if (chip) {
@@ -930,6 +1103,7 @@ export function buildSwarmOverview(input: {
     backlog: 0,
     assigned: 0,
     claimed: 0,
+    unassignedReady: 0,
     projects: projects.length,
     agents: agents.filter((agent) => agent.counts.assigned > 0).length,
   };
@@ -942,6 +1116,7 @@ export function buildSwarmOverview(input: {
     totals.backlog += project.counts.backlog;
     totals.assigned += project.counts.assigned;
     totals.claimed += project.counts.claimed;
+    totals.unassignedReady += project.counts.unassignedReady;
   }
 
   return { filters: query, totals, categories, agents, projects, cells };

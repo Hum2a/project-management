@@ -11,26 +11,32 @@
  * claimed counts (origin copies deduped in SQL) so the picker can show
  * where the work is.
  *
- * Both are ordinary account-scoped reads: the global auth middleware
+ * `POST /api/swarm/assign` — bulk assign/unassign (PRJ-991, see swarmAssign).
+ *
+ * The reads are ordinary account-scoped reads: the global auth middleware
  * requires a token/session and `getSql` scopes every query to the caller's
  * account (RLS). Project write restrictions never gate reads — they are
  * surfaced in the response/prompt so a restricted agent is warned before
  * it starts writing, and the existing write paths still enforce them.
  */
 import {
+  AGENT_IDENTITIES,
   buildSwarmQueue,
+  canonicalAgentKey,
+  isAgentAllowedForProject,
   compareSwarmProjects,
   swarmAgentIdentity,
   swarmRestriction,
   swarmStartPrompt,
   type SwarmProjectRef,
   type SwarmProjectSummary,
+  type SwarmAssignRequest,
   type SwarmQuery,
   type SwarmTicketInput,
 } from "@pm/core";
-import { nullableNum, num, text, type Sql } from "./db.ts";
-import { projectSlugOfTicket } from "./project-restrictions.ts";
-import { stringArray } from "./tickets-shared.ts";
+import { nullableNum, num, runStatements, text, type Sql } from "./db.ts";
+import { assertProjectWriteAllowed, projectSlugOfTicket } from "./project-restrictions.ts";
+import { eventStatement, stringArray, TicketError } from "./tickets-shared.ts";
 
 type Row = Record<string, unknown>;
 
@@ -202,7 +208,13 @@ export async function swarmProjects(sql: Sql, query: { q: string | null; limit: 
             WHERE i.state_type = 'started' AND coalesce(i.state_name, '') NOT ILIKE '%review%'
           )::int AS in_progress_count,
           count(i.id) FILTER (WHERE coalesce(i.state_name, '') ILIKE '%review%')::int AS in_review_count,
-          count(i.id) FILTER (WHERE coalesce(i.state_type, '') IN ('backlog', 'triage'))::int AS backlog_count
+          count(i.id) FILTER (WHERE coalesce(i.state_type, '') IN ('backlog', 'triage'))::int AS backlog_count,
+          count(i.id) FILTER (
+            WHERE NOT i.blocked
+              AND coalesce(i.state_type, '') NOT IN ('started', 'backlog', 'triage')
+              AND coalesce(i.state_name, '') NOT ILIKE '%review%'
+              AND nullif(btrim(coalesce(i.agent_key, '')), '') IS NULL
+          )::int AS unassigned_ready_count
        FROM projects p
        LEFT JOIN issues i ON i.project_id = p.id AND ${OPEN_TICKET}
          -- Dedupe origin copies in SQL, mirroring dedupeSwarmTickets: drop
@@ -230,6 +242,7 @@ export async function swarmProjects(sql: Sql, query: { q: string | null; limit: 
       inProgress: num(row.in_progress_count),
       inReview: num(row.in_review_count),
       backlog: num(row.backlog_count),
+      unassignedReady: num(row.unassigned_ready_count),
     },
   }));
   projects.sort(compareSwarmProjects);
@@ -332,5 +345,157 @@ export async function swarmOverview(sql: Sql, query: SwarmOverviewQuery) {
     generatedAt: sync ?? new Date(0).toISOString(),
     lastSyncAt: sync,
     ...overview,
+  };
+}
+
+/**
+ * Swarm assignment write (PRJ-991): bulk assign/unassign ready tickets to
+ * an agent, persisted on `issues.agent_key` (sync preserves it unless a
+ * known agent label says otherwise — `packages/core/src/sql.ts`), so the
+ * start prompt lists explicitly assigned tickets first. All-or-nothing:
+ * every ticket is validated (exists, belongs to the project, open, not a
+ * pull request) before any write, then updates + `agent_changed` audit
+ * events land in one transaction. The actor must pass the project write
+ * restriction, and assigning TO an agent the restriction excludes is a
+ * 403 — they could not write there anyway. Returns an undo descriptor
+ * whose `assignments` re-POST to this endpoint to restore prior assignees.
+ */
+export async function swarmAssign(
+  sql: Sql,
+  request: SwarmAssignRequest,
+  actor: string,
+): Promise<{ status: number; body: unknown }> {
+  const projectRows = await sql.query(
+    `SELECT ${PROJECT_COLUMNS} FROM projects p
+     WHERE p.id = $1 OR p.slug = $1 OR lower(coalesce(p.name, '')) = lower($1)
+     ORDER BY CASE WHEN p.id = $1 THEN 0 WHEN p.slug = $1 THEN 1 ELSE 2 END
+     LIMIT 1`,
+    [request.project],
+  );
+  const projectRow = projectRows[0];
+  if (!projectRow) return { status: 404, body: { error: "project not found" } };
+  const project = projectRef(projectRow);
+
+  const knownAgents = new Set(
+    AGENT_IDENTITIES.filter((identity) => identity.key !== "codex").map((identity) => identity.key),
+  );
+  for (const assignment of request.assignments) {
+    if (assignment.agent && !knownAgents.has(assignment.agent)) {
+      return { status: 404, body: { error: `unknown agent "${assignment.agent}"` } };
+    }
+  }
+
+  const restrictionSlug = projectSlugOfTicket(project);
+  try {
+    await assertProjectWriteAllowed(sql, {
+      projectSlug: restrictionSlug,
+      agent: actor,
+      action: "swarm-assign",
+      route: "POST /api/swarm/assign",
+    });
+  } catch (error) {
+    if (error instanceof TicketError) {
+      return { status: error.status, body: { error: error.message, ...(error.body ?? {}) } };
+    }
+    throw error;
+  }
+  if (restrictionSlug) {
+    const restrictionRows = await sql.query(
+      `SELECT allowed_agents FROM project_agent_restrictions WHERE project_slug = $1 LIMIT 1`,
+      [restrictionSlug],
+    );
+    const allowedAgents = restrictionRows[0] ? stringArray(restrictionRows[0].allowed_agents) : [];
+    for (const assignment of request.assignments) {
+      if (
+        assignment.agent &&
+        assignment.agent !== "humza" &&
+        !isAgentAllowedForProject(allowedAgents, assignment.agent)
+      ) {
+        return {
+          status: 403,
+          body: {
+            error: `agent "${assignment.agent}" is not allowed to write to project "${restrictionSlug}" (allowed: ${allowedAgents.join(", ")}) — lift the restriction or pick another agent`,
+          },
+        };
+      }
+    }
+  }
+
+  const ids = request.assignments.map((assignment) => assignment.id);
+  const ticketRows = await sql.query(
+    `SELECT id,
+        coalesce(nullif(btrim(display_id), ''), identifier, id) AS key,
+        project_id, agent_key, kind, state_type, deleted_at, archived_at
+     FROM issues WHERE id = ANY($1::text[])`,
+    [ids],
+  );
+  const byId = new Map(ticketRows.map((row) => [String(row.id), row]));
+  const problems: string[] = [];
+  for (const assignment of request.assignments) {
+    const row = byId.get(assignment.id);
+    if (!row) {
+      problems.push(`${assignment.id} (not found)`);
+      continue;
+    }
+    const key = text(row.key) ?? assignment.id;
+    if (String(row.project_id ?? "") !== project.id) problems.push(`${key} (not in this project)`);
+    else if (text(row.kind) === "pull_request") problems.push(`${key} (pull request)`);
+    else if (
+      row.deleted_at != null ||
+      row.archived_at != null ||
+      text(row.state_type) === "completed" ||
+      text(row.state_type) === "canceled"
+    ) {
+      problems.push(`${key} (not open)`);
+    }
+  }
+  if (problems.length > 0) {
+    return {
+      status: 400,
+      body: { error: `tickets not assignable: ${problems.join(", ")} — nothing was changed` },
+    };
+  }
+
+  const now = new Date().toISOString();
+  const updated: { id: string; key: string; from: string | null; to: string | null }[] = [];
+  const unchanged: { id: string; key: string; agent: string | null }[] = [];
+  const statements: { text: string; params: unknown[] }[] = [];
+  for (const assignment of request.assignments) {
+    const row = byId.get(assignment.id) as Row;
+    const key = text(row.key) ?? assignment.id;
+    const from = canonicalAgentKey(text(row.agent_key));
+    const to = assignment.agent;
+    if (from === to) {
+      unchanged.push({ id: assignment.id, key, agent: to });
+      continue;
+    }
+    updated.push({ id: assignment.id, key, from, to });
+    statements.push({
+      text: `UPDATE issues SET agent_key = $1, updated_at = $2::timestamptz WHERE id = $3`,
+      params: [to, now, assignment.id],
+    });
+    statements.push(
+      eventStatement(assignment.id, "agent_changed", now, actor, {
+        from,
+        to,
+        actorAgent: actor,
+        via: "swarm-assign",
+        project: project.slug ?? project.id,
+      }),
+    );
+  }
+  await runStatements(sql, statements);
+  return {
+    status: 200,
+    body: {
+      project,
+      agent: request.agent,
+      updated,
+      unchanged,
+      undo: {
+        project: project.slug ?? project.id,
+        assignments: updated.map((row) => ({ id: row.id, agent: row.from })),
+      },
+    },
   };
 }

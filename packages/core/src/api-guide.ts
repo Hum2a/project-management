@@ -400,7 +400,7 @@ curl -sS -X POST "${BASE}/api/desk/quick-submit" -H "Authorization: Bearer $GITH
 curl -sS "${BASE}/api/desk/updates?agent=humza&days=7&groupBy=day"   # day|project|agent, scope=workspace|mine
 \`\`\`
 
-### Start any agent on a project (Swarm Launcher — PRJ-988)
+### Start any agent on a project (Swarm Launcher — PRJ-988, assignment PRJ-991)
 \`\`\`bash
 curl -sS "${BASE}/api/swarm/overview?category=games"   # agent x project/category matrix: who has tickets where (PRJ-989)
 curl -sS "${BASE}/api/swarm/projects"   # projects with deduped ready/blocked/claimed counts, most ready first
@@ -413,7 +413,17 @@ curl -sS "${BASE}/api/swarm?project=lifesmart&agent=dot&limit=20"
 # defaults). Copying it claims nothing — claim each ticket before working
 # it, re-verify live, skip claimed/blocked. Any agent can take any ticket;
 # no lanes, schedules or polling. The /swarm page is the same flow for Humza.
+curl -sS -X POST "${BASE}/api/swarm/assign" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -H "Content-Type: application/json" \
+  -d '{"project":"lifesmart","agent":"dot","ticketIds":["<ticketId>"]}'
+# Bulk assign/unassign (PRJ-991, max 50, all-or-nothing): agent null
+# unassigns. Persists agent_key + audit event; the prompt then lists
+# "Assigned to you — claim these first" before the rest of the queue
+# (unassigned labelled). Response {updated, unchanged, undo} — re-POST
+# undo {project, assignments:[{id, agent}]} to restore. Assigning to an
+# agent outside the project write restriction is 403.
 # CLI: node scripts/projects.mjs swarm lifesmart --agent dot | swarm-projects | swarm-overview --category games
+#      node scripts/projects.mjs swarm-assign lifesmart --agent dot --tickets <id1,id2> | --unassign
 \`\`\`
 
 ### File projects into categories (tap-chip filing — PRJ-985)

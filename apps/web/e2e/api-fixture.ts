@@ -343,7 +343,7 @@ export const swarmProjectsBody = {
   projects: [{
     id: "project-ledger", name: "Ledger", slug: "ledger", state: "started", url: null, archivedAt: null,
     repo: "Hum2a/ledger",
-    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 },
+    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, unassignedReady: 0 },
   }],
 };
 
@@ -351,10 +351,10 @@ export const swarmOverviewBody = {
   generatedAt: "2026-12-15T09:00:00.000Z",
   lastSyncAt: "2026-12-15T09:00:00.000Z",
   filters: { q: null, category: null, agent: null, product: null },
-  totals: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, assigned: 3, claimed: 1, projects: 1, agents: 2 },
+  totals: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, unassignedReady: 0, assigned: 3, claimed: 1, projects: 1, agents: 2 },
   categories: [{
     id: "cat-webapps", name: "Webapps", slug: "webapps", colour: null, icon: null, sortOrder: 6, projectCount: 1,
-    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, assigned: 3, claimed: 1 },
+    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, unassignedReady: 0, assigned: 3, claimed: 1 },
     agents: [{ agentKey: "claude", assigned: 2, claimed: 1 }, { agentKey: "muse", assigned: 1, claimed: 0 }],
   }],
   agents: [
@@ -370,7 +370,7 @@ export const swarmOverviewBody = {
   projects: [{
     ...swarmProjectsBody.projects[0],
     categories: [{ id: "cat-webapps", name: "Webapps", slug: "webapps", colour: null, icon: null, sortOrder: 6 }],
-    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, assigned: 3, claimed: 1, unassigned: 0 },
+    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, unassignedReady: 0, assigned: 3, claimed: 1, unassigned: 0 },
     agents: [
       { projectId: "project-ledger", agentKey: "claude", counts: { assigned: 2, ready: 0, claimed: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 } },
       { projectId: "project-ledger", agentKey: "muse", counts: { assigned: 1, ready: 1, claimed: 0, blocked: 0, inProgress: 0, inReview: 0, backlog: 0 } },
@@ -394,13 +394,19 @@ export function swarmBody(agent: string) {
     project: swarmProjectsBody.projects[0],
     agent: identity,
     restriction: { restricted: false, allowedAgents: [], agentAllowed: true },
-    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 },
+    counts: { open: 4, ready: 2, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, unassignedReady: 1 },
     queue: [{
       id: "projects:PRJ-620", key: "PRJ-620", title: "Fixture native ticket", sourceKind: "projects",
       stateName: "Todo", stateType: "unstarted", status: "todo", priority: 2, priorityLabel: "High",
       agentKey: "muse", claimedBy: null, blocked: false, unblocks: 1,
       createdAt: "2026-12-01T09:00:00.000Z", updatedAt: null, startedAt: null, pickedUpAt: null,
       url: null, href: "/issues/PRJ-620", origin: null,
+    }, {
+      id: "projects:PRJ-621", key: "PRJ-621", title: "Fixture unassigned ticket", sourceKind: "projects",
+      stateName: "Todo", stateType: "unstarted", status: "todo", priority: 3, priorityLabel: "Medium",
+      agentKey: null, claimedBy: null, blocked: false, unblocks: 0,
+      createdAt: "2026-12-02T09:00:00.000Z", updatedAt: null, startedAt: null, pickedUpAt: null,
+      url: null, href: "/issues/PRJ-621", origin: null,
     }],
     claimed: [],
     truncated: false,
@@ -428,6 +434,28 @@ export async function fulfillApi(route: Route) {
   if (path === "/api/swarm/overview") return json(route, swarmOverviewBody);
   if (path === "/api/swarm/projects") return json(route, swarmProjectsBody);
   if (path === "/api/swarm") return json(route, swarmBody(url.searchParams.get("agent") ?? "muse"));
+  if (path === "/api/swarm/assign" && route.request().method() === "POST") {
+    const body = JSON.parse(route.request().postData() ?? "{}") as {
+      project?: string;
+      agent?: string | null;
+      ticketIds?: string[];
+      assignments?: { id: string; agent: string | null }[];
+    };
+    const assignments = body.assignments
+      ?? (body.ticketIds ?? []).map((id) => ({ id, agent: null }));
+    return json(route, {
+      project: swarmProjectsBody.projects[0],
+      agent: body.agent ?? null,
+      updated: assignments.map((row) => ({
+        id: row.id,
+        key: row.id.replace("projects:", ""),
+        from: null,
+        to: body.agent ?? row.agent,
+      })),
+      unchanged: [],
+      undo: { project: body.project ?? "ledger", assignments },
+    });
+  }
   if (path === "/api/desk/updates") return json(route, deskUpdatesBody);
   if (path === "/api/quality") {
     return json(route, { completedUnattributed: 0, completedNoPickup: 1, unknownAgent: 0, noProject: 0 });

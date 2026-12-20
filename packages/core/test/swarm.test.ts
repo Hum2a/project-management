@@ -4,9 +4,11 @@ import {
   buildSwarmOverview,
   buildSwarmQueue,
   dedupeSwarmTickets,
+  parseSwarmAssignRequest,
   parseSwarmOverviewQuery,
   parseSwarmProjectsQuery,
   parseSwarmQuery,
+  partitionSwarmQueue,
   swarmRestriction,
   swarmStartPrompt,
   swarmUnblocks,
@@ -131,7 +133,7 @@ describe("buildSwarmQueue", () => {
     const result = buildSwarmQueue({ tickets, edges, limit: 20 });
     expect(result.queue.map((row) => row.key)).toEqual(["PRJ-3", "PRJ-2", "PRJ-1"]);
     expect(result.queue[0]?.unblocks).toBe(2);
-    expect(result.counts).toEqual({ open: 8, ready: 3, blocked: 2, inProgress: 1, inReview: 1, backlog: 1 });
+    expect(result.counts).toEqual({ open: 8, ready: 3, blocked: 2, inProgress: 1, inReview: 1, backlog: 1, unassignedReady: 3 });
     expect(result.claimed.map((row) => [row.key, row.claimedBy])).toEqual([
       ["PRJ-6", "dot"],
       ["PRJ-7", "claude"],
@@ -228,7 +230,7 @@ describe("swarmStartPrompt", () => {
       project: { ...project, name: "project-management", slug: "project-management", repo: "Hum2a/project-management" },
       agent: agentIdentity("muse")!,
       queue: [],
-      counts: { open: 0, ready: 0, blocked: 1, inProgress: 0, inReview: 0, backlog: 0 },
+      counts: { open: 0, ready: 0, blocked: 1, inProgress: 0, inReview: 0, backlog: 0, unassignedReady: 0 },
       restriction: swarmRestriction(["grok"], "muse"),
     });
     expect(prompt).toContain("co-maintainers may merge and deploy once CI is green");
@@ -272,7 +274,7 @@ describe("swarm overview matrix (PRJ-989)", () => {
       "claude", "claude", "grok", "lifesmart-junior", "unassigned",
     ]);
     const kart = overview.projects.find((project) => project.id === "p-kart")!;
-    expect(kart.counts).toMatchObject({ open: 9, ready: 7, assigned: 5, claimed: 1, unassigned: 4 });
+    expect(kart.counts).toMatchObject({ open: 9, ready: 7, assigned: 5, claimed: 1, unassigned: 4, unassignedReady: 4 });
     expect(kart.agents[0]).toMatchObject({ agentKey: "claude", counts: { assigned: 3, claimed: 1 } });
     const claude = overview.agents.find((agent) => agent.key === "claude")!;
     expect(claude).toMatchObject({ product: "Claude", projectCount: 2, counts: { assigned: 8, claimed: 4 } });
@@ -281,7 +283,7 @@ describe("swarm overview matrix (PRJ-989)", () => {
     expect(junior).toMatchObject({ product: "Grokbot", nickname: "LifeSmart Junior" });
     expect(overview.categories.map((category) => category.name)).toEqual(["Games", "Webapps"]);
     expect(overview.categories[0]).toMatchObject({ projectCount: 1, counts: { assigned: 5, claimed: 1 } });
-    expect(overview.totals).toMatchObject({ open: 15, assigned: 11, claimed: 4, projects: 2 });
+    expect(overview.totals).toMatchObject({ open: 15, assigned: 11, claimed: 4, projects: 2, unassignedReady: 4 });
     // Registry agents with no tickets still appear with zero counts.
     expect(overview.agents.find((agent) => agent.key === "opencode")?.counts.assigned).toBe(0);
   });
@@ -307,5 +309,130 @@ describe("swarm overview matrix (PRJ-989)", () => {
       ok: true, value: { agent: "unassigned" },
     });
     expect(parseSwarmOverviewQuery({ agent: "!!" }).ok).toBe(false);
+  });
+});
+
+describe("swarm assignment (PRJ-991)", () => {
+  it("parses the bulk shape: aliases canonicalised, ids deduped, null unassigns", () => {
+    expect(
+      parseSwarmAssignRequest({
+        project: " lifesmart ",
+        agent: "mudkip",
+        ticketIds: ["a", "b", "a"],
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        project: "lifesmart",
+        agent: "grok",
+        assignments: [
+          { id: "a", agent: "grok" },
+          { id: "b", agent: "grok" },
+        ],
+      },
+    });
+    expect(parseSwarmAssignRequest({ project: "x", agent: null, ticketIds: ["a"] })).toMatchObject({
+      ok: true,
+      value: { agent: null, assignments: [{ id: "a", agent: null }] },
+    });
+  });
+
+  it("parses the undo shape with mixed previous assignees", () => {
+    expect(
+      parseSwarmAssignRequest({
+        project: "lifesmart",
+        assignments: [
+          { id: "a", agent: null },
+          { id: "b", agent: "turtwig" },
+          { id: "a", agent: "dot" },
+        ],
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        project: "lifesmart",
+        agent: null,
+        assignments: [
+          { id: "a", agent: "dot" },
+          { id: "b", agent: "muse" },
+        ],
+      },
+    });
+  });
+
+  it("rejects bad bodies, missing agent, empty/oversized ticket lists", () => {
+    expect(parseSwarmAssignRequest(null).ok).toBe(false);
+    expect(parseSwarmAssignRequest([]).ok).toBe(false);
+    expect(parseSwarmAssignRequest({ agent: "dot", ticketIds: ["a"] }).ok).toBe(false);
+    expect(parseSwarmAssignRequest({ project: "x", ticketIds: ["a"] }).ok).toBe(false);
+    expect(parseSwarmAssignRequest({ project: "x", agent: "bad agent!", ticketIds: ["a"] }).ok).toBe(false);
+    expect(parseSwarmAssignRequest({ project: "x", agent: "dot", ticketIds: [] }).ok).toBe(false);
+    expect(parseSwarmAssignRequest({ project: "x", agent: "dot", ticketIds: ["a", 3] }).ok).toBe(false);
+    expect(
+      parseSwarmAssignRequest({
+        project: "x",
+        agent: "dot",
+        ticketIds: Array.from({ length: 51 }, (_, i) => `t${i}`),
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseSwarmAssignRequest({
+        project: "x",
+        agent: "dot",
+        ticketIds: Array.from({ length: 50 }, (_, i) => `t${i}`),
+      }).ok,
+    ).toBe(true);
+    expect(parseSwarmAssignRequest({ project: "x", assignments: [{ id: "a" }] }).ok).toBe(false);
+  });
+
+  it("partitions the queue assigned-first, preserving queue order", () => {
+    const { queue } = buildSwarmQueue({
+      tickets: [
+        ticket({ id: "1", key: "PRJ-1", sourceKind: "projects", status: "todo", priority: 1, agentKey: "claude" }),
+        ticket({ id: "2", key: "PRJ-2", sourceKind: "projects", status: "todo", priority: 2, agentKey: "dot" }),
+        ticket({ id: "3", key: "PRJ-3", sourceKind: "projects", status: "todo", priority: 3 }),
+        ticket({ id: "4", key: "PRJ-4", sourceKind: "projects", status: "todo", priority: 4, agentKey: "dot" }),
+      ],
+      edges: [],
+      limit: 20,
+    });
+    const { assigned, rest } = partitionSwarmQueue(queue, "dot");
+    expect(assigned.map((row) => row.key)).toEqual(["PRJ-2", "PRJ-4"]);
+    expect(rest.map((row) => row.key)).toEqual(["PRJ-1", "PRJ-3"]);
+  });
+
+  it("prompt lists assigned-to-you first and labels unassigned", () => {
+    const { queue, counts } = buildSwarmQueue({
+      tickets: [
+        ticket({ id: "1", key: "PRJ-1", sourceKind: "projects", status: "todo", priority: 1, title: "Urgent unassigned" }),
+        ticket({ id: "2", key: "PRJ-2", sourceKind: "projects", status: "todo", priority: 4, title: "Assigned to dot", agentKey: "dot" }),
+        ticket({ id: "3", key: "PRJ-3", sourceKind: "projects", status: "todo", priority: 2, title: "Claude's", agentKey: "claude" }),
+      ],
+      edges: [],
+      limit: 20,
+    });
+    expect(counts.unassignedReady).toBe(1);
+    const prompt = swarmStartPrompt({
+      project: {
+        id: "p-life", name: "Lifesmart", slug: "lifesmart", state: "started",
+        url: null, archivedAt: null, repo: "Hum2a/lifesmart",
+      },
+      agent: agentIdentity("dot")!,
+      queue,
+      counts,
+      restriction: swarmRestriction([], "dot"),
+    });
+    const assignedAt = prompt.indexOf("## Assigned to you — claim these first, in this order");
+    const restAt = prompt.indexOf("## Rest of the ready queue");
+    expect(assignedAt).toBeGreaterThan(-1);
+    expect(restAt).toBeGreaterThan(assignedAt);
+    expect(prompt).toContain("1. [PRJ-2](https://projects.humza.website/issues/PRJ-2) Assigned to dot");
+    expect(prompt).toContain("· assigned to you");
+    expect(prompt).toContain("Urgent unassigned");
+    expect(prompt).toContain("· unassigned");
+    expect(prompt).toContain("assigned claude (reassigning is fine — claim it)");
+    expect(prompt).toContain("3 ready (1 unassigned)");
+    // Assigned section really comes before the urgent unassigned ticket.
+    expect(prompt.indexOf("PRJ-2")).toBeLessThan(prompt.indexOf("PRJ-1"));
   });
 });

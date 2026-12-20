@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 272 endpoints · generated from the
+Version v1.0.0 · 273 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -268,7 +268,7 @@ curl -sS -X POST "https://projects.humza.website/api/desk/quick-submit" -H "Auth
 curl -sS "https://projects.humza.website/api/desk/updates?agent=humza&days=7&groupBy=day"   # day|project|agent, scope=workspace|mine
 ```
 
-### Start any agent on a project (Swarm Launcher — PRJ-988)
+### Start any agent on a project (Swarm Launcher — PRJ-988, assignment PRJ-991)
 ```bash
 curl -sS "https://projects.humza.website/api/swarm/overview?category=games"   # agent x project/category matrix: who has tickets where (PRJ-989)
 curl -sS "https://projects.humza.website/api/swarm/projects"   # projects with deduped ready/blocked/claimed counts, most ready first
@@ -281,7 +281,15 @@ curl -sS "https://projects.humza.website/api/swarm?project=lifesmart&agent=dot&l
 # defaults). Copying it claims nothing — claim each ticket before working
 # it, re-verify live, skip claimed/blocked. Any agent can take any ticket;
 # no lanes, schedules or polling. The /swarm page is the same flow for Humza.
+curl -sS -X POST "https://projects.humza.website/api/swarm/assign" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT"   -H "Content-Type: application/json"   -d '{"project":"lifesmart","agent":"dot","ticketIds":["<ticketId>"]}'
+# Bulk assign/unassign (PRJ-991, max 50, all-or-nothing): agent null
+# unassigns. Persists agent_key + audit event; the prompt then lists
+# "Assigned to you — claim these first" before the rest of the queue
+# (unassigned labelled). Response {updated, unchanged, undo} — re-POST
+# undo {project, assignments:[{id, agent}]} to restore. Assigning to an
+# agent outside the project write restriction is 403.
 # CLI: node scripts/projects.mjs swarm lifesmart --agent dot | swarm-projects | swarm-overview --category games
+#      node scripts/projects.mjs swarm-assign lifesmart --agent dot --tickets <id1,id2> | --unassign
 ```
 
 ### File projects into categories (tap-chip filing — PRJ-985)
@@ -493,7 +501,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (272 endpoints)
+## Full endpoint reference (273 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -514,7 +522,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 272, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 273, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -531,7 +539,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 272, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 273, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -647,7 +655,7 @@ Response (trimmed):
 { "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "identities": [{ "key": "muse", "product": "Muse", "nickname": "Turtwig", "displayName": "Turtwig (Muse)" }], "products": ["Grokbot", "Muse", "..."], "groups": [{ "product": "Grokbot", "agents": [ ... ] }], "maintainers": ["humza", "muse", "grok"] }
 ```
 
-### Agents (26)
+### Agents (27)
 
 #### `GET /api/agent-identities`
 
@@ -905,6 +913,23 @@ Response (trimmed):
 
 ```json
 { ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/swarm/assign`
+
+Swarm assignment (PRJ-991): bulk assign/unassign tickets on one project to an agent (max 50, all-or-nothing validation: project exists, agent known or null, tickets belong to the project, open, not PRs). Persists issues.agent_key with an agent_changed audit event per ticket so the start prompt lists assigned-to-you first; project write restriction enforced for the actor and assigning to a restricted-out agent is 403. Returns updated/unchanged plus an undo descriptor (re-POST its assignments to restore).
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `project` (string — Project id, slug or name (required)); `agent` (string|null — Target agent key (aliases ok), or null to unassign); `ticketIds` (array — Ticket ids to move (max 50, deduped)); `assignments` (array — Undo form instead of agent+ticketIds: [{id, agent}] per ticket)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/swarm/assign" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"project":"<project>","agent":"<agent>","ticketIds":[]}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
 #### `GET /api/agents/:key/unread`
