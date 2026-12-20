@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isGroupActive, NAV_GROUPS, resolveRouteRecent } from "./nav-config";
+import { COMMAND_PAGES, isGroupActive, MOBILE_MORE_GROUPS, NAV_GROUPS, resolveRouteRecent } from "./nav-config";
 
 describe("nav-config", () => {
   it("keeps human work first and groups Fun routes under Fun", () => {
@@ -10,6 +10,13 @@ describe("nav-config", () => {
     const fun = NAV_GROUPS.find((group) => group.id === "fun");
     expect(fun?.collapsible).toBe(true);
     expect(fun?.items.map((item) => item.label)).toEqual(["Achievements", "Year recap", "Galaxy"]);
+  });
+
+  it("puts Swarm Launcher in desktop nav, mobile More and the command menu (PRJ-988)", () => {
+    expect(NAV_GROUPS[0]?.items.map((item) => item.to)).toContain("/swarm");
+    expect(MOBILE_MORE_GROUPS.flatMap((group) => group.items.map((item) => item.to))).toContain("/swarm");
+    expect(COMMAND_PAGES).toContainEqual({ to: "/swarm", label: "Swarm Launcher" });
+    expect(resolveRouteRecent("/swarm")).toEqual({ path: "/swarm", label: "Swarm Launcher", group: "Workspace" });
   });
 
   it("detects active collapsible groups by route prefix", () => {

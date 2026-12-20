@@ -22,6 +22,7 @@ import {
   Mail,
   MessageSquareMore,
   Orbit,
+  Play,
   Radio,
   RefreshCw,
   Route,
@@ -59,6 +60,7 @@ export const NAV_GROUPS: NavGroup[] = [
     collapsible: false,
     items: [
       { to: "/desk", label: "Your desk", icon: ClipboardList, end: false, scoped: false },
+      { to: "/swarm", label: "Swarm Launcher", icon: Play, end: false, scoped: false },
       { to: "/inbox", label: "Needs Humza", icon: Mail, end: false, scoped: false },
       { to: "/issues", label: "Issues", icon: Kanban, end: false, scoped: true },
       { to: "/projects", label: "Projects", icon: Folder, end: false, scoped: true },
@@ -159,6 +161,7 @@ export const MOBILE_MORE_GROUPS: { label: string; items: { to: string; label: st
   {
     label: "Human work",
     items: [
+      { to: "/swarm", label: "Swarm Launcher" },
       { to: "/inbox", label: "Needs Humza" },
       { to: "/blockers", label: "Blockers" },
       { to: "/pulls", label: "Pull requests" },

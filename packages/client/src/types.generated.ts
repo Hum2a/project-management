@@ -1410,6 +1410,108 @@ export type DeskUpdates = {
   groups: DeskUpdateGroup[];
 };
 
+export type SwarmCounts = {
+  /** Deduped open tickets in the project */
+  open: number;
+  /** Unblocked, unclaimed, not backlog — the startable queue size */
+  ready: number;
+  blocked: number;
+  inProgress: number;
+  inReview: number;
+  backlog: number;
+};
+
+export type SwarmProject = {
+  id: string;
+  name: string | null;
+  slug: string | null;
+  state: string | null;
+  url: string | null;
+  archivedAt: string | null;
+  /** Repo mapped to this project, when known */
+  repo: string | null;
+};
+
+export type SwarmProjectSummary = {
+  id: string;
+  name: string | null;
+  slug: string | null;
+  state: string | null;
+  url: string | null;
+  archivedAt: string | null;
+  repo: string | null;
+  counts: SwarmCounts;
+};
+
+export type SwarmTicket = {
+  id: string;
+  /** Display key, e.g. PRJ-988 or MUD-12 */
+  key: string;
+  title: string | null;
+  sourceKind: string;
+  stateName: string | null;
+  stateType: string | null;
+  /** Native ticket status when this is a PRJ ticket */
+  status: string | null;
+  priority: number | null;
+  priorityLabel: string;
+  /** Assignee; assignment alone is not a claim */
+  agentKey: string | null;
+  /** Agent holding started/in-review work, from data */
+  claimedBy: string | null;
+  blocked: boolean;
+  /** Distinct open blocked tickets this ticket transitively unblocks */
+  unblocks: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+  startedAt: string | null;
+  pickedUpAt: string | null;
+  url: string | null;
+  /** In-app ticket page */
+  href: string;
+  /** Origin ticket this PRJ copy was imported from */
+  origin: {
+    identifier: string | null;
+    repo: string | null;
+    number: number | null;
+    url: string | null;
+  } | null;
+};
+
+/** Swarm Launcher queue + start prompt for one project (PRJ-988). */
+export type Swarm = {
+  generatedAt: string;
+  lastSyncAt: string | null;
+  project: SwarmProject;
+  agent: AgentIdentity | null;
+  restriction: {
+    restricted: boolean;
+    allowedAgents: string[];
+    /** Whether the picked agent may write here; null when no agent picked */
+    agentAllowed: boolean | null;
+  };
+  counts: SwarmCounts;
+  /** Ready tickets in start order */
+  queue: SwarmTicket[];
+  /** In-progress/in-review work with claimedBy */
+  claimed: SwarmTicket[];
+  /** Ready work exists beyond the returned queue */
+  truncated: boolean;
+  /** Project has more open tickets than the fetch cap; counts are a floor */
+  fetchTruncated: boolean;
+  limit: number;
+  /** Copyable start prompt for the picked agent; null when no agent picked. Copying claims nothing */
+  prompt: string | null;
+};
+
+export type SwarmProjects = {
+  generatedAt: string;
+  lastSyncAt: string | null;
+  /** Most ready work first */
+  projects: SwarmProjectSummary[];
+  total: number;
+};
+
 export type DeskActionTarget = {
   channel?: string | null;
   ticketRef?: string | null;
@@ -2828,6 +2930,12 @@ export interface SchemaMap {
   DeskUpdate: DeskUpdate;
   DeskUpdateGroup: DeskUpdateGroup;
   DeskUpdates: DeskUpdates;
+  SwarmCounts: SwarmCounts;
+  SwarmProject: SwarmProject;
+  SwarmProjectSummary: SwarmProjectSummary;
+  SwarmTicket: SwarmTicket;
+  Swarm: Swarm;
+  SwarmProjects: SwarmProjects;
   DeskActionTarget: DeskActionTarget;
   DeskActionRequest: DeskActionRequest;
   DeskUndoStep: DeskUndoStep;

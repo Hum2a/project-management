@@ -335,6 +335,44 @@ export const deskBody = {
   watching: { stale: [], recentlyCompleted: [] },
 };
 
+
+export const swarmProjectsBody = {
+  generatedAt: "2026-12-15T09:00:00.000Z",
+  lastSyncAt: "2026-12-15T09:00:00.000Z",
+  total: 1,
+  projects: [{
+    id: "project-ledger", name: "Ledger", slug: "ledger", state: "started", url: null, archivedAt: null,
+    repo: "Hum2a/ledger",
+    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 },
+  }],
+};
+
+export function swarmBody(agent: string) {
+  const identity = agent === "dot"
+    ? { key: "dot", product: "GPT", nickname: "Dot", displayName: "Dot (GPT)" }
+    : { key: "muse", product: "Muse", nickname: "Turtwig", displayName: "Turtwig (Muse)" };
+  return {
+    generatedAt: "2026-12-15T09:00:00.000Z",
+    lastSyncAt: "2026-12-15T09:00:00.000Z",
+    project: swarmProjectsBody.projects[0],
+    agent: identity,
+    restriction: { restricted: false, allowedAgents: [], agentAllowed: true },
+    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 },
+    queue: [{
+      id: "projects:PRJ-620", key: "PRJ-620", title: "Fixture native ticket", sourceKind: "projects",
+      stateName: "Todo", stateType: "unstarted", status: "todo", priority: 2, priorityLabel: "High",
+      agentKey: "muse", claimedBy: null, blocked: false, unblocks: 1,
+      createdAt: "2026-12-01T09:00:00.000Z", updatedAt: null, startedAt: null, pickedUpAt: null,
+      url: null, href: "/issues/PRJ-620", origin: null,
+    }],
+    claimed: [],
+    truncated: false,
+    fetchTruncated: false,
+    limit: 20,
+    prompt: `Start prompt for ${identity.displayName}: work PRJ-620. Copying claimed nothing.`,
+  };
+}
+
 export async function fulfillApi(route: Route) {
   const url = new URL(route.request().url());
   const path = url.pathname;
@@ -350,6 +388,8 @@ export async function fulfillApi(route: Route) {
   }
   if (path === "/api/overview") return json(route, apiBodies.overview);
   if (path === "/api/desk") return json(route, deskBody);
+  if (path === "/api/swarm/projects") return json(route, swarmProjectsBody);
+  if (path === "/api/swarm") return json(route, swarmBody(url.searchParams.get("agent") ?? "muse"));
   if (path === "/api/desk/updates") return json(route, deskUpdatesBody);
   if (path === "/api/quality") {
     return json(route, { completedUnattributed: 0, completedNoPickup: 1, unknownAgent: 0, noProject: 0 });

@@ -159,7 +159,7 @@ import {
   storeWeek,
 } from "./narratives.ts";
 import { OPEN_API_PATHS, SIGN_IN_API_PATH } from "@pm/core";
-import { filterInbox, filterProjects, parseDeskAction, parseDeskUndo, parseDeskUpdatesQuery, parseInboxQuery, parseProjectListQuery, parseQuickSubmit, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
+import { filterInbox, filterProjects, parseDeskAction, parseDeskUndo, parseDeskUpdatesQuery, parseInboxQuery, parseProjectListQuery, parseQuickSubmit, parseSwarmProjectsQuery, parseSwarmQuery, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
 import { ANALYTICS_METRICS, ANALYTICS_QUERY, analyticsMetric, computeAchievements, isMonday, mondayOf, parsePreferencesPatch, projectCharts, widenProjectIssues } from "@pm/core";
 import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
@@ -170,6 +170,7 @@ import { boardInbox, boardUnreadCount, createBoardPost, getBoardPost, listBoardP
 import { listChanges } from "./changes.ts";
 import { desk } from "./desk.ts";
 import { DeskActionError, deskUpdates, quickSubmit, runDeskAction, runDeskUndo } from "./desk-actions.ts";
+import { swarm, swarmProjects } from "./swarm.ts";
 import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { agentWork, ticketContext } from "./agent-work.ts";
 import { PingError, assignPing, createPings, getPing, listBlockedPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
@@ -544,6 +545,25 @@ app.get("/api/desk/updates", async (c) => {
   const parsed = parseDeskUpdatesQuery(c.req.query());
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   return withDb(c, (sql) => deskUpdates(sql, parsed.value));
+});
+// Swarm Launcher (PRJ-988): pick a project, pick any agent, copy the start
+// prompt. Reads only — copying claims nothing, agents claim per ticket.
+app.get("/api/swarm/projects", async (c) => {
+  const parsed = parseSwarmProjectsQuery({ q: c.req.query("q"), limit: c.req.query("limit") });
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  return withDb(c, (sql) => swarmProjects(sql, parsed.value));
+});
+app.get("/api/swarm", async (c) => {
+  const parsed = parseSwarmQuery({
+    project: c.req.query("project"),
+    agent: c.req.query("agent"),
+    limit: c.req.query("limit"),
+  });
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  if (parsed.value.agent && !AGENT_IDENTITIES.some((identity) => identity.key === parsed.value.agent)) {
+    return c.json({ error: "unknown agent" }, 404);
+  }
+  return withDb(c, (sql) => swarm(sql, parsed.value));
 });
 app.get("/api/history/meta", (c) => withDb(c, (sql) => historyMeta(sql)));
 app.get("/api/history/completions", (c) => withDb(c, (sql) => historyCompletions(sql, filterOf(c))));

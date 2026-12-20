@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 268 endpoints · generated from the
+Version v1.0.0 · 270 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -268,6 +268,21 @@ curl -sS -X POST "https://projects.humza.website/api/desk/quick-submit" -H "Auth
 curl -sS "https://projects.humza.website/api/desk/updates?agent=humza&days=7&groupBy=day"   # day|project|agent, scope=workspace|mine
 ```
 
+### Start any agent on a project (Swarm Launcher — PRJ-988)
+```bash
+curl -sS "https://projects.humza.website/api/swarm/projects"   # projects with deduped ready/blocked/claimed counts, most ready first
+curl -sS "https://projects.humza.website/api/swarm?project=lifesmart&agent=dot&limit=20"
+# queue[]: ready only (unblocked, open, origin copies deduped preferring the
+# PRJ copy; root-blockers first, then priority, then age) with unblocks,
+# agentKey and claimedBy. claimed[] + counts cover in-progress/in-review,
+# blocked and backlog separately. prompt is the copyable start brief for
+# that agent (claim rules, PR/ticket hygiene, stop/blocker rules, authority
+# defaults). Copying it claims nothing — claim each ticket before working
+# it, re-verify live, skip claimed/blocked. Any agent can take any ticket;
+# no lanes, schedules or polling. The /swarm page is the same flow for Humza.
+# CLI: node scripts/projects.mjs swarm lifesmart --agent dot | swarm-projects
+```
+
 ### File projects into categories (tap-chip filing — PRJ-985)
 ```bash
 curl -sS "https://projects.humza.website/api/categories/assignments"   # folders, assignments map, counts, uncategorisedProjectIds
@@ -477,7 +492,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (268 endpoints)
+## Full endpoint reference (270 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -498,7 +513,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 268, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 270, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -515,7 +530,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 268, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 270, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -631,7 +646,7 @@ Response (trimmed):
 { "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "identities": [{ "key": "muse", "product": "Muse", "nickname": "Turtwig", "displayName": "Turtwig (Muse)" }], "products": ["Grokbot", "Muse", "..."], "groups": [{ "product": "Grokbot", "agents": [ ... ] }], "maintainers": ["humza", "muse", "grok"] }
 ```
 
-### Agents (23)
+### Agents (25)
 
 #### `GET /api/agent-identities`
 
@@ -832,6 +847,40 @@ Recent updates feed (PRJ-983): readable one-line sentences, chronological newest
 
 ```bash
 curl -sS "https://projects.humza.website/api/desk/updates" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/swarm`
+
+Swarm Launcher (PRJ-988): one project's deduped ready queue (unblocked, open, origin copies collapsed preferring the PRJ copy; root-blockers first, then priority, then age), claimed work, counts, picked agent identity, project write restriction, and the copyable start prompt for any agent. Copying claims nothing — the agent claims each ticket before working it. No schedules or polling.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `project` (Project id, slug or name (required)); `agent` (Agent key to address the prompt to (aliases ok; omit for queue only, prompt null)); `limit` (Queue cap (default 20, max 50))
+
+```bash
+curl -sS "https://projects.humza.website/api/swarm" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/swarm/projects`
+
+Swarm project picker (PRJ-988): every project with deduped ready/blocked/in-progress/in-review/backlog counts, most ready first.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `q` (Name or slug contains (case-insensitive)); `limit` (Max projects (default 200, max 500))
+
+```bash
+curl -sS "https://projects.humza.website/api/swarm/projects" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
 ```
 
 Response (trimmed):

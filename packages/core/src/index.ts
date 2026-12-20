@@ -645,6 +645,34 @@ export type {
 } from "./list-filters.ts";
 export { ticketAgentPrompt } from "./ticket-prompt.ts";
 export type { TicketPromptInput } from "./ticket-prompt.ts";
+export {
+  SWARM_LIMITS,
+  buildSwarmQueue,
+  compareSwarmProjects,
+  compareSwarmTickets,
+  dedupeSwarmTickets,
+  isSwarmReady,
+  parseSwarmProjectsQuery,
+  parseSwarmQuery,
+  swarmAgentIdentity,
+  swarmPriorityLabel,
+  swarmRestriction,
+  swarmStartPrompt,
+  swarmUnblocks,
+} from "./swarm.ts";
+export type {
+  SwarmCounts,
+  SwarmEdge,
+  SwarmProjectRef,
+  SwarmProjectSummary,
+  SwarmPromptInput,
+  SwarmQuery,
+  SwarmQueryResult,
+  SwarmQueue,
+  SwarmRestriction,
+  SwarmTicket,
+  SwarmTicketInput,
+} from "./swarm.ts";
 export { parseUnblockBody, planUnblock, sameTicketRef } from "./unblock.ts";
 export type { UnblockPlan } from "./unblock.ts";
 export {

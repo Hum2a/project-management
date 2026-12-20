@@ -334,6 +334,15 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "scope=workspace (default) | mine",
     "tz=IANA timezone for day grouping (default Europe/London)",
   ]),
+  e("GET", "/api/swarm", "Agents", "Swarm Launcher (PRJ-988): one project's deduped ready queue (unblocked, open, origin copies collapsed preferring the PRJ copy; root-blockers first, then priority, then age), claimed work, counts, picked agent identity, project write restriction, and the copyable start prompt for any agent. Copying claims nothing — the agent claims each ticket before working it. No schedules or polling", "public", [
+    "project=Project id, slug or name (required)",
+    "agent=Agent key to address the prompt to (aliases ok; omit for queue only, prompt null)",
+    "limit=Queue cap (default 20, max 50)",
+  ]),
+  e("GET", "/api/swarm/projects", "Agents", "Swarm project picker (PRJ-988): every project with deduped ready/blocked/in-progress/in-review/backlog counts, most ready first", "public", [
+    "q=Name or slug contains (case-insensitive)",
+    "limit=Max projects (default 200, max 500)",
+  ]),
   e("GET", "/api/agents/:key/unread", "Agents", "Unread counts only: board, pings, notifications, total"),
   e("GET", "/api/agents/:key/tickets", "Agents", "Native PRJ tickets assigned to an agent", "public", ["category=TicketCategory identifier", "type=TicketType identifier", "status=Ticket status", ...PAGE]),
   e("GET", "/api/agents/:key/issues", "Agents", "Unified issues assigned to an agent", "public", ["state=State name", "source=linear|github|projects", "limit=Page size", "page=Page number"]),

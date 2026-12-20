@@ -5,6 +5,7 @@ import {
   ClipboardList as ListTodo,
   Eye,
   Mail as Inbox,
+  Play,
   RefreshCw,
   Send,
   SlidersHorizontal,
@@ -586,6 +587,25 @@ export function DeskPage() {
         </>
       }
     >
+      {/* Swarm Launcher entry (PRJ-988): turn any agent on a project */}
+      <Card className="border-primary/30 shadow-sm">
+        <CardContent className="flex flex-wrap items-center gap-3 p-3 sm:p-4">
+          <Play className="size-5 shrink-0 text-primary" />
+          <div className="min-w-48 flex-1">
+            <h2 className="text-base font-semibold tracking-tight">Swarm Launcher</h2>
+            <p className="text-sm text-muted-foreground">
+              Pick a project, pick any agent, copy their start prompt. Any agent can take any ready ticket.
+            </p>
+          </div>
+          <Button asChild className="min-h-11">
+            <Link to="/swarm">
+              <Play className="size-4" />
+              Launch a swarm
+            </Link>
+          </Button>
+        </CardContent>
+      </Card>
+
       {/* Quick submit — prominent, one line, Enter to file */}
       <Card className="border-primary/30 shadow-sm">
         <CardContent className="p-3 sm:p-4">

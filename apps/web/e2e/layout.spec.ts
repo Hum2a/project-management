@@ -239,7 +239,7 @@ test("mobile projects card truncates a long unbroken name inside the screen", as
 
 // Mocked viewport checks supplement the exhaustive seeded route-contract sweep.
 const LAYOUT_ROUTES = [
-  "/", "/desk", "/inbox", "/ops", "/agents", "/agents/compare", "/projects", "/analytics", "/flow",
+  "/", "/desk", "/swarm", "/inbox", "/ops", "/agents", "/agents/compare", "/projects", "/analytics", "/flow",
   "/activity", "/replay", "/issues", "/blockers", "/board", "/pings", "/dialog", "/sync",
   "/views", "/digest", "/digests", "/ask", "/achievements", "/galaxy",
   "/search", "/sources", "/pulls", "/ci", "/pending",

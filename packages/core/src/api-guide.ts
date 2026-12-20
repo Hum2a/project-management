@@ -400,6 +400,21 @@ curl -sS -X POST "${BASE}/api/desk/quick-submit" -H "Authorization: Bearer $GITH
 curl -sS "${BASE}/api/desk/updates?agent=humza&days=7&groupBy=day"   # day|project|agent, scope=workspace|mine
 \`\`\`
 
+### Start any agent on a project (Swarm Launcher — PRJ-988)
+\`\`\`bash
+curl -sS "${BASE}/api/swarm/projects"   # projects with deduped ready/blocked/claimed counts, most ready first
+curl -sS "${BASE}/api/swarm?project=lifesmart&agent=dot&limit=20"
+# queue[]: ready only (unblocked, open, origin copies deduped preferring the
+# PRJ copy; root-blockers first, then priority, then age) with unblocks,
+# agentKey and claimedBy. claimed[] + counts cover in-progress/in-review,
+# blocked and backlog separately. prompt is the copyable start brief for
+# that agent (claim rules, PR/ticket hygiene, stop/blocker rules, authority
+# defaults). Copying it claims nothing — claim each ticket before working
+# it, re-verify live, skip claimed/blocked. Any agent can take any ticket;
+# no lanes, schedules or polling. The /swarm page is the same flow for Humza.
+# CLI: node scripts/projects.mjs swarm lifesmart --agent dot | swarm-projects
+\`\`\`
+
 ### File projects into categories (tap-chip filing — PRJ-985)
 \`\`\`bash
 curl -sS "${BASE}/api/categories/assignments"   # folders, assignments map, counts, uncategorisedProjectIds
