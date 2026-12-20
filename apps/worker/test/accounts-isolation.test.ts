@@ -227,6 +227,28 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     expect(await call("projects_get_work", { spaceId: space }, shared)).toEqual(work);
     expect(await call("projects_get_ticket", { spaceId: other, ticketRef: refs[3] }, shared)).toEqual(missing);
     expect(await call("projects_get_ticket", { spaceId: sibling, ticketRef: refs[2] }, shared)).toEqual(missing);
+
+    // A real database-backed key must work as the restricted runtime role,
+    // and the actual internal dispatch must create a native ticket without
+    // forwarding the raw MCP secret to the REST endpoint.
+    const credentialId = crypto.randomUUID();
+    await admin.query(`INSERT INTO mcp_credentials
+      (id, account_id, agent, token_hash, project_ids, capabilities)
+      VALUES ($1, $2, 'dot', $3, $4::jsonb, '["read","write"]'::jsonb)`,
+      [credentialId, allowed, tokenHash, JSON.stringify([space])]);
+    const dbBinding = env({ MCP_ENABLED: "true", MCP_READ_GRANTS: "[]" });
+    expect((await rpc("tools/list", {}, token, dbBinding)).status).toBe(200);
+    const creation = await call("projects_call_endpoint", {
+      method: "POST", path: "/api/tickets",
+      body: { project: space, agent: "dot", title: "MCP fixture ticket", type: "bug" },
+    }, dbBinding);
+    expect(creation.status).toBe(201);
+    expect(creation.body.key).toMatch(/^PRJ-/);
+    const persisted = await admin.query("SELECT account_id, project_id, title FROM issues WHERE display_id = $1 AND account_id = $2", [creation.body.key, allowed]);
+    expect(persisted.rows).toContainEqual({ account_id: allowed, project_id: space, title: "MCP fixture ticket" });
+    await admin.query("UPDATE mcp_credentials SET revoked_at = now() WHERE id = $1", [credentialId]);
+    expect((await rpc("tools/list", {}, token, dbBinding)).status).toBe(401);
+
   });
 
   it("sends signed-out visitors away and keeps public routes open", async () => {
