@@ -22,7 +22,7 @@ const DATA_TABLES = [
   "agent_ping_breakers", "agent_pings", "ai_cache", "ai_usage", "attachments", "blocker_ping_state",
   "comments", "cycles", "digest_sends", "digest_summaries", "documents", "github_pending_issues",
   "github_pull_requests", "idempotency_keys", "issue_events", "issue_relations", "issues", "labels",
-  "milestones", "native_tickets", "notification_preferences", "notification_rules", "notifications",
+  "mcp_credentials", "milestones", "native_tickets", "notification_preferences", "notification_rules", "notifications",
   "outbound_webhook_deliveries", "outbound_webhooks",
   "preferences", "project_agent_restrictions", "project_restriction_denials", "project_updates", "projects", "reconcile_state", "reconciliations", "repo_ci_checks",
   "repo_commit_days", "repo_project_map", "saved_views", "sources", "sync_runs", "sync_state", "teams",
@@ -321,6 +321,24 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
 
     // The owner's tools still see everything.
     expect((await new Browser().json<{ projects: unknown[] }>("/api/projects", { bearer: "test-admin" })).body.projects.length).toBe(ownerProjects);
+  });
+
+  it("issues an MCP credential scoped to more than 100 projects (select-all payload)", async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `payload-project-${i}-${"x".repeat(24)}`);
+    for (const [i, id] of ids.entries()) {
+      await admin.query("INSERT INTO projects (id, name, account_id) VALUES ($1, $2, $3)", [id, `Payload project ${i}`, friendAccount]);
+    }
+    const body = { agent: "muse", projectIds: ids, capabilities: ["read", "write", "admin", "super_admin"] };
+    expect(JSON.stringify(body).length).toBeGreaterThan(4000);
+    const issued = await friend.json<{ id: string; token: string; projectIds: string[] }>("/api/account/mcp-credentials", { method: "POST", body });
+    expect(issued.status).toBe(201);
+    expect(issued.body.projectIds).toHaveLength(150);
+    const patched = await friend.json<{ projectIds: string[] }>(`/api/account/mcp-credentials/${issued.body.id}`, {
+      method: "PATCH", body: { projectIds: ids.slice().reverse() },
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.body.projectIds).toHaveLength(150);
+    expect((await friend.json(`/api/account/mcp-credentials/${issued.body.id}`, { method: "DELETE" })).status).toBe(200);
   });
 
   it("lets an account owner invite a collaborator into that account only", async () => {
