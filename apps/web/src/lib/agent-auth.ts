@@ -14,6 +14,7 @@ export const TICKET_AGENTS = [
   "persona-bot",
   "humza",
   "opencode",
+  "tepig",
 ] as const;
 
 export const TICKET_STATUSES = [

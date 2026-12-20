@@ -24,6 +24,7 @@ export const KNOWN_AGENTS = [
   "adens-bot",
   "slopbot",
   "opencode",
+  "tepig",
   "humza",
 ] as const;
 
@@ -40,7 +41,9 @@ export const KNOWN_AGENTS = [
  * here for display/search if it ever appears as a key, but it is NOT added
  * to KNOWN_AGENTS/BOARD_AGENTS, so no new auth identity is minted.
  * `lifesmart-junior` is also a Grokbot (Humza, 2026-12-20), nicknamed
- * LifeSmart Junior.
+ * LifeSmart Junior. `tepig` runs on Hermes, nicknamed Tepig (Humza,
+ * 2026-12-20; joined on a one-week trial — no automatic expiry, Humza
+ * decides whether it stays).
  */
 export interface AgentIdentity {
   /** Stable canonical agent key, e.g. `muse`. */
@@ -66,6 +69,7 @@ const IDENTITY_TABLE: Readonly<Record<string, readonly [product: string, nicknam
   antigravity: ["Antigravity", "Antigravity"],
   claude: ["Claude", "Claude"],
   opencode: ["OpenCode", "OpenCode"],
+  tepig: ["Hermes", "Tepig"],
   "lifesmart-junior": ["Grokbot", "LifeSmart Junior"],
   humza: ["Human", "Humza"],
 };

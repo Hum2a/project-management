@@ -15,7 +15,8 @@ import { priorityLabel, priorityNumber } from "./issue-query.ts";
  * Agent keys are the board keys (canonical, mudkip → grok, turtwig → muse).
  * The brief's list is grok, muse, dot, claude, antigravity, masterb8er,
  * bgr8m8, adens-bot, slopbot, lifesmart-junior, persona-bot and humza;
- * `opencode` is also accepted because it already holds board tokens and a
+ * `opencode` and `tepig` (Hermes, one-week trial from 2026-12-20) are also
+ * accepted because they hold board tokens and a
  * ticket created with no agent defaults to the token's agent.
  */
 
@@ -32,6 +33,7 @@ export const TICKET_AGENTS = [
   "lifesmart-junior",
   "persona-bot",
   "opencode",
+  "tepig",
   "humza",
 ] as const;
 

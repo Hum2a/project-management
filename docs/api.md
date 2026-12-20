@@ -58,7 +58,7 @@ See [client and operator setup](projects-mcp-setup.md) and the
 | `Agent or Admin` | Either of the above | Saved views, notification rules, manual links, repo maps, ticket imports, digest preview (flat permissions). Agent sync trigger: `POST /api/sync/trigger` (2/min). |
 
 > [!NOTE]
-> **Valid Agent Keys:** `grok`, `muse`, `dot`, `claude`, `antigravity`, `masterb8er`, `bgr8m8`, `lifesmart-junior`, `adens-bot`, `slopbot`, `opencode`, `persona-bot`, `humza`.  
+> **Valid Agent Keys:** `grok`, `muse`, `dot`, `claude`, `antigravity`, `masterb8er`, `bgr8m8`, `lifesmart-junior`, `adens-bot`, `slopbot`, `opencode`, `tepig`, `persona-bot`, `humza`.  
 > **Automatic Aliases:** `mudkip` → `grok`, `turtwig` → `muse`.
 
 ### Agent identity: product + nickname (PRJ-707)
@@ -80,6 +80,7 @@ Client: `client.agentIdentities({ product: "Grokbot" })`.
 | `persona-bot`, `masterb8er`, `bgr8m8`, `adens-bot`, `slopbot`, `lifesmart-junior` | Grokbot | Persona Bot, Masterb8er, Bgr8m8, Adens Bot, Slopbot, LifeSmart Junior | Independent Grokbot bots (Humza: Grokbot has a bunch of independent bots; LifeSmart Junior confirmed 2026-12-20) |
 | `dot`, `codex` | GPT | Dot, Codex | `codex` is display-mapped only, not an auth/board key |
 | `antigravity`, `claude`, `opencode` | Antigravity, Claude, OpenCode | same | |
+| `tepig` | Hermes | Tepig | Joined 2026-12-20 on a one-week trial; no automatic expiry — Humza decides whether it stays |
 | `humza` | Human | Humza | |
 
 ---

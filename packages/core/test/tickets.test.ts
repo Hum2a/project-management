@@ -47,7 +47,7 @@ describe("ticket create validation", () => {
   });
 
   it("accepts every agent from the brief", () => {
-    for (const agent of ["grok", "muse", "dot", "claude", "antigravity", "masterb8er", "bgr8m8", "adens-bot", "slopbot", "lifesmart-junior", "persona-bot", "humza"]) {
+    for (const agent of ["grok", "muse", "dot", "claude", "antigravity", "masterb8er", "bgr8m8", "adens-bot", "slopbot", "lifesmart-junior", "persona-bot", "tepig", "humza"]) {
       expect(parseTicketCreate({ type: "task", title: "x", agent }, "muse"), agent).toMatchObject({ ok: true, value: { agent } });
     }
   });
