@@ -130,7 +130,7 @@ export async function createMcpTools(
     const row = rows[0];
     const ids = row?.project_ids;
     if (row && typeof row.account_id === "string" && typeof row.agent === "string" &&
-        canonicalAgentKey(row.agent) === row.agent && row.agent !== "humza" && projectIds(ids, 500)) {
+        canonicalAgentKey(row.agent) === row.agent && row.agent !== "humza" && projectIds(ids, 10000)) {
       const caps = Array.isArray(row.capabilities)
         ? row.capabilities.filter((cap): cap is string =>
             typeof cap === "string" && (MCP_CAPABILITIES as readonly string[]).includes(cap))

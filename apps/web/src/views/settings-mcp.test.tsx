@@ -20,7 +20,7 @@ vi.mock("@/lib/session", () => ({
 const payload = {
   enabled: true,
   endpoint: "/api/mcp",
-  agents: ["muse", "tepig"],
+  agents: ["muse", "tepig", "grok", "slopbot"],
   encryptionConfigured: true,
   projects: [
     { id: "p-one", name: "Postmark Valley" },
@@ -34,16 +34,24 @@ const payload = {
       lastUsedAt: null, expiresAt: null, copyable: true,
     },
     {
-      id: "legacy:dot:0", source: "operator", agent: "dot", label: null,
+      id: "cred-grok", source: "account", agent: "grok", label: null,
+      projects: [{ id: "p-one", name: "Postmark Valley" }], status: "active",
+      createdAt: "2026-12-20T00:00:00Z", createdBy: "owner@example.test",
+      lastUsedAt: null, expiresAt: "2027-01-01T00:00:00Z", copyable: true, capabilities: ["read"],
+    },
+    {
+      id: "legacy:slopbot:0", source: "operator", agent: "slopbot", label: null,
       projects: [{ id: "p-two", name: "Take Your Day" }], status: "active",
       createdAt: null, createdBy: null, lastUsedAt: null, expiresAt: null, copyable: false,
     },
   ],
 };
 
+const writeTextShared = vi.fn(async () => undefined);
+const postsShared: { path: string; body: unknown }[] = [];
 describe("McpSettingsPage", () => {
   const writeText = vi.fn(async () => undefined);
-  const posts: { path: string; body: unknown }[] = [];
+  const posts = postsShared;
 
   beforeEach(() => {
     writeText.mockClear();
@@ -59,6 +67,12 @@ describe("McpSettingsPage", () => {
         if (path === "/api/account/mcp-credentials" && init?.method === "POST") {
           return { id: "cred-2", agent: "tepig", token: "pm_mcp_issued_example", copyable: true };
         }
+        if (path === "/api/account/mcp-credentials/grant-all-access") {
+          return { product: "Grokbot", updated: [{ id: "cred-grok", agent: "grok" }], converted: [{ id: "cred-slop", agent: "slopbot", token: "pm_mcp_converted_example" }] };
+        }
+        if (path === "/api/account/mcp-credentials/legacy/convert") {
+          return { id: "cred-slop", agent: "slopbot", token: "pm_mcp_converted_example" };
+        }
         if (path === "/api/account/mcp-credentials/cred-1/reveal") {
           return { id: "cred-1", agent: "muse", token: "pm_mcp_existing_example" };
         }
@@ -69,15 +83,15 @@ describe("McpSettingsPage", () => {
 
   it("lists grants, copies an existing key, and explains hash-only legacy grants", async () => {
     render(<MemoryRouter><McpSettingsPage /></MemoryRouter>);
-    expect(await screen.findByText(/Reads: Postmark Valley/)).toBeInTheDocument();
-    expect(screen.getByText(/stored as a hash only, so the existing key cannot be copied/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^copy key$/i }));
+    expect((await screen.findAllByText(/Reads: Postmark Valley/)).length).toBeGreaterThan(0);
+    expect(screen.getByText(/stored as a hash only, so the existing key cannot be copied or edited/i)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: /^copy key$/i })[0]!);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("pm_mcp_existing_example"));
   });
 
   it("issues a key for an agent with ticked projects", async () => {
     render(<MemoryRouter><McpSettingsPage /></MemoryRouter>);
-    await screen.findByText(/Reads: Postmark Valley/);
+    await screen.findAllByText(/Reads: Postmark Valley/);
     fireEvent.change(screen.getByLabelText(/^agent$/i), { target: { value: "tepig" } });
     fireEvent.click(screen.getAllByLabelText(/take your day/i)[0]!);
     fireEvent.click(screen.getByRole("button", { name: /issue key & copy/i }));
@@ -86,5 +100,28 @@ describe("McpSettingsPage", () => {
       path: "/api/account/mcp-credentials",
       body: { agent: "tepig", projectIds: ["p-two"], capabilities: ["read", "write", "admin", "super_admin"] },
     });
+  });
+});
+
+describe("McpSettingsPage all-access controls", () => {
+  it("bulk-grants Grokbot keys only after confirm, and edits label/expiry", async () => {
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    render(<MemoryRouter><McpSettingsPage /></MemoryRouter>);
+    await screen.findByText(/1 Grokbot key to upgrade/);
+    fireEvent.click(screen.getByRole("button", { name: /grant all access to all grokbot keys/i }));
+    await waitFor(() => expect(screen.getByText("pm_mcp_converted_example")).toBeInTheDocument());
+    expect(postsShared).toContainEqual({
+      path: "/api/account/mcp-credentials/grant-all-access", body: { product: "Grokbot" },
+    });
+    // Edit the Grokbot key: label + no expiry + all projects.
+    fireEvent.click(screen.getAllByRole("button", { name: /edit key/i })[1]!);
+    fireEvent.change(screen.getByLabelText(/^label$/i), { target: { value: "mudkip main" } });
+    fireEvent.change(screen.getAllByLabelText(/key expiry/i)[1]!, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /select all projects/i }));
+    fireEvent.click(screen.getByRole("button", { name: /save key/i }));
+    await waitFor(() => expect(postsShared).toContainEqual({
+      path: "/api/account/mcp-credentials/cred-grok",
+      body: { projectIds: ["p-one", "p-two"], label: "mudkip main", expiresInDays: null },
+    }));
   });
 });

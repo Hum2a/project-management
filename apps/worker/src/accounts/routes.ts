@@ -4,6 +4,7 @@ import {
   ACCOUNT_COOKIE,
   BOARD_AGENTS,
   MAGIC_TOKEN,
+  agentKeysForProduct,
   SIGN_IN_CODE,
   accountName,
   boardAgentKey,
@@ -872,6 +873,103 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
     }
   });
 
+  // Shared by legacy conversion and the bulk grant-all-access action:
+  // mint a copyable DB key with every capability and every project.
+  const issueAllAccessMcpKey = async (
+    c: AppContext, principal: SessionPrincipal, agent: string, label: string,
+  ) => {
+    if (!tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY)) {
+      throw new HttpError(503, "token encryption is not configured, so a new key could not be copied later");
+    }
+    const projects = await withAccount(principal.account, () =>
+      getSql(c.env.DATABASE_URL!)`SELECT id FROM projects WHERE archived_at IS NULL ORDER BY name LIMIT 10000`);
+    const projectIds = projects.map((project) => String(project.id));
+    if (!projectIds.length) throw new HttpError(400, "this account has no projects to grant");
+    const token = newMcpToken();
+    const id = crypto.randomUUID();
+    const sealed = await encryptBoardToken(c.env.TOKEN_ENCRYPTION_KEY, token);
+    await withAccount(principal.account, async () =>
+      getSql(c.env.DATABASE_URL!)`INSERT INTO mcp_credentials (id, agent, label, token_hash, token_ciphertext, token_iv, token_enc_version, project_ids, capabilities, created_by, expires_at)
+        VALUES (${id}, ${agent}, ${label}, ${await hashBoardToken(token)}, ${sealed.ciphertext}, ${sealed.iv}, ${sealed.version}, ${JSON.stringify(projectIds)}::jsonb, ${JSON.stringify(ALL_CAPABILITIES)}::jsonb, ${principal.userId}, NULL)`,
+    );
+    return { id, agent, token, label, projectIds, capabilities: [...ALL_CAPABILITIES], expiresAt: null, copyable: true };
+  };
+
+  // One-tap convert a legacy operator grant (hash-only, read-only, not
+  // editable) into a copyable DB key for the same agent with all access.
+  // The old operator grant keeps working until the operator removes it
+  // from the Worker secret; the owner updates the agent's credential
+  // store with the new key returned here.
+  app.post("/api/account/mcp-credentials/legacy/convert", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner"]);
+      if (!tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY)) {
+        throw new HttpError(503, "token encryption is not configured, so a converted key could not be copied later");
+      }
+      const body = await readBody(c);
+      const legacyId = String(body.legacyId ?? "");
+      const match = /^legacy:([a-z][a-z0-9-]{0,63}):(\d+)$/.exec(legacyId);
+      const grants = legacyMcpGrants(c.env, principal.account);
+      const grant = match ? grants[Number(match[2])] : undefined;
+      if (!match || !grant || grant.agent !== match[1]) throw new HttpError(404, "legacy grant not found");
+      const issued = await issueAllAccessMcpKey(c, principal, grant.agent, "Converted legacy grant");
+      await audit(c, principal, principal.account, "mcp.legacy_convert", grant.agent,
+        { credentialId: issued.id, projectCount: issued.projectIds.length, capabilities: issued.capabilities });
+      return respond(c, issued, 201);
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  // Bulk option (owner taps it; nothing changes until then): grant every
+  // existing key for a product's agents all capabilities, every project
+  // and no expiry. Legacy operator grants for those agents are converted
+  // to copyable all-access DB keys and returned for the owner to copy.
+  app.post("/api/account/mcp-credentials/grant-all-access", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner"]);
+      const body = await readBody(c);
+      const product = typeof body.product === "string" ? body.product : "";
+      const agents = agentKeysForProduct(product).filter((agent) =>
+        (BOARD_AGENTS as readonly string[]).includes(agent));
+      if (!agents.length) throw new HttpError(400, "unknown agent product");
+      const legacy = legacyMcpGrants(c.env, principal.account)
+        .filter((grant) => agents.includes(grant.agent));
+      if (legacy.length && !tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY)) {
+        throw new HttpError(503, "token encryption is not configured, so legacy grants could not be converted copyably");
+      }
+      const { updated, projectCount } = await withAccount(principal.account, async () => {
+        const sql = getSql(c.env.DATABASE_URL!);
+        const projects = await sql`SELECT id FROM projects WHERE archived_at IS NULL ORDER BY name LIMIT 10000`;
+        const projectIds = projects.map((project) => String(project.id));
+        if (!projectIds.length) throw new HttpError(400, "this account has no projects to grant");
+        const updated = await sql`UPDATE mcp_credentials
+          SET capabilities = ${JSON.stringify(ALL_CAPABILITIES)}::jsonb,
+              project_ids = ${JSON.stringify(projectIds)}::jsonb,
+              expires_at = NULL
+          WHERE revoked_at IS NULL
+            AND agent IN (SELECT jsonb_array_elements_text(${JSON.stringify(agents)}::jsonb))
+          RETURNING id, agent`;
+        return { updated, projectCount: projectIds.length };
+      });
+      const converted = [];
+      for (const grant of legacy) {
+        converted.push(await issueAllAccessMcpKey(c, principal, grant.agent, "Converted legacy grant"));
+      }
+      await audit(c, principal, principal.account, "mcp.grant_all_access", product,
+        { agents, updated: updated.length, converted: converted.length, projectCount });
+      return respond(c, {
+        product, agents, projectCount,
+        updated: updated.map((row) => ({ id: row.id, agent: row.agent })),
+        converted,
+      });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
   app.post("/api/account/mcp-credentials/:id/reveal", async (c) => {
     try {
       const principal = session(c);
@@ -932,18 +1030,27 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const capabilities = body.capabilities === undefined ? null : parseCapabilities(body.capabilities);
       const label = body.label === undefined ? undefined
         : typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 80) : null;
+      const expiryDays = body.expiresInDays === undefined ? undefined
+        : body.expiresInDays === null ? null : Number(body.expiresInDays);
+      if (expiryDays !== undefined && expiryDays !== null &&
+          (!Number.isInteger(expiryDays) || expiryDays < 1 || expiryDays > 3650)) {
+        throw new HttpError(400, "expiresInDays must be 1-3650, null for no expiry, or omitted");
+      }
+      const expiresAt = expiryDays === undefined ? undefined
+        : expiryDays === null ? null : new Date(Date.now() + expiryDays * 86_400_000).toISOString();
       const rows = await withAccount(principal.account, () =>
         getSql(c.env.DATABASE_URL!)`UPDATE mcp_credentials
           SET project_ids = coalesce(${projectIds ? JSON.stringify(projectIds) : null}::jsonb, project_ids),
               capabilities = coalesce(${capabilities ? JSON.stringify(capabilities) : null}::jsonb, capabilities),
-              label = CASE WHEN ${label !== undefined} THEN ${label ?? null} ELSE label END
+              label = CASE WHEN ${label !== undefined} THEN ${label ?? null} ELSE label END,
+              expires_at = CASE WHEN ${expiresAt !== undefined} THEN ${expiresAt ?? null}::timestamptz ELSE expires_at END
           WHERE id = ${c.req.param("id")} AND revoked_at IS NULL
-          RETURNING id, agent, label, project_ids, capabilities`,
+          RETURNING id, agent, label, project_ids, capabilities, expires_at`,
       );
       if (!rows.length) throw new HttpError(404, "not found");
       await audit(c, principal, principal.account, "mcp.update", String(rows[0]!.id),
         { agent: rows[0]!.agent, projectCount: Array.isArray(rows[0]!.project_ids) ? rows[0]!.project_ids.length : null });
-      return respond(c, { id: rows[0]!.id, agent: rows[0]!.agent, label: rows[0]!.label, projectIds: rows[0]!.project_ids, capabilities: rows[0]!.capabilities });
+      return respond(c, { id: rows[0]!.id, agent: rows[0]!.agent, label: rows[0]!.label, projectIds: rows[0]!.project_ids, capabilities: rows[0]!.capabilities, expiresAt: rows[0]!.expires_at });
     } catch (error) {
       return fail(c, error);
     }

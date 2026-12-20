@@ -342,6 +342,51 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     await admin.query("DELETE FROM projects WHERE id = ANY($1)", [ids]);
   });
 
+  it("bulk grant-all-access upgrades Grokbot keys and converts legacy grants (owner action only)", async () => {
+    await admin.query("INSERT INTO projects (id, name, account_id) VALUES ($1, $2, $3)", ["bulk-project", "Bulk project", friendAccount]);
+    const grok = await friend.json<{ id: string }>("/api/account/mcp-credentials", {
+      method: "POST", body: { agent: "grok", projectIds: ["bulk-project"], capabilities: ["read"], expiresInDays: 30 },
+    });
+    expect(grok.status).toBe(201);
+    const muse = await friend.json<{ id: string }>("/api/account/mcp-credentials", {
+      method: "POST", body: { agent: "muse", projectIds: ["bulk-project"], capabilities: ["read"] },
+    });
+    // Legacy operator grant for slopbot in the friend account.
+    const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("legacy-token"))))
+      .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const withLegacy = new Browser({
+      MCP_READ_GRANTS: JSON.stringify([{ tokenHash: digest, accountId: friendAccount, agent: "slopbot", projectIds: ["bulk-project"] }]),
+    });
+    withLegacy.cookies = new Map(friend.cookies);
+    const bulk = await withLegacy.json<{ updated: { agent: string }[]; converted: { agent: string; token: string }[] }>(
+      "/api/account/mcp-credentials/grant-all-access", { method: "POST", body: { product: "Grokbot" } },
+    );
+    expect(bulk.status).toBe(200);
+    expect(bulk.body.updated.map((row) => row.agent)).toEqual(["grok"]);
+    expect(bulk.body.converted).toHaveLength(1);
+    expect(bulk.body.converted[0]!.agent).toBe("slopbot");
+    expect(bulk.body.converted[0]!.token).toMatch(/^pm_mcp_/);
+    const listed = await friend.json<{ credentials: { id: string; agent: string; capabilities: string[]; expiresAt: string | null; projects: unknown[] }[] }>(
+      "/api/account/mcp-credentials",
+    );
+    const grokKey = listed.body.credentials.find((c) => c.id === grok.body.id)!;
+    expect(grokKey.capabilities).toEqual(["read", "write", "admin", "super_admin"]);
+    expect(grokKey.expiresAt).toBeNull();
+    const museKey = listed.body.credentials.find((c) => c.id === muse.body.id)!;
+    expect(museKey.capabilities).toEqual(["read"]);
+    // Label + expiry editing without rotation.
+    const patched = await friend.json<{ label: string; expiresAt: string | null }>(
+      `/api/account/mcp-credentials/${grok.body.id}`,
+      { method: "PATCH", body: { label: "mudkip main", expiresInDays: 90 } },
+    );
+    expect(patched.body.label).toBe("mudkip main");
+    expect(patched.body.expiresAt).toBeTruthy();
+    for (const c of listed.body.credentials) {
+      await friend.json(`/api/account/mcp-credentials/${c.id}`, { method: "DELETE" });
+    }
+    await admin.query("DELETE FROM projects WHERE id = $1", ["bulk-project"]);
+  });
+
   it("lets an account owner invite a collaborator into that account only", async () => {
     const invited = await friend.json("/api/account/invitations", { method: "POST", body: { email: COLLABORATOR, role: "member" } });
     expect(invited.status).toBe(201);

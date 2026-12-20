@@ -27,7 +27,7 @@ test("owner can find, copy and issue MCP keys from Settings", async ({ page, con
         json: {
           enabled: true,
           endpoint: "/api/mcp",
-          agents: ["muse", "tepig"],
+          agents: ["muse", "tepig", "grok", "slopbot"],
           encryptionConfigured: true,
           projects: [
             { id: "p-one", name: "Postmark Valley" },
@@ -41,7 +41,13 @@ test("owner can find, copy and issue MCP keys from Settings", async ({ page, con
               lastUsedAt: null, expiresAt: null, copyable: true, capabilities: ["read", "write", "admin", "super_admin"],
             },
             {
-              id: "legacy:dot:0", source: "operator", agent: "dot", label: null,
+              id: "cred-grok", source: "account", agent: "grok", label: null,
+              projects: [{ id: "p-one", name: "Postmark Valley" }], status: "active",
+              createdAt: "2026-12-20T00:00:00Z", createdBy: "owner@example.test",
+              lastUsedAt: null, expiresAt: "2027-01-01T00:00:00Z", copyable: true, capabilities: ["read"],
+            },
+            {
+              id: "legacy:slopbot:0", source: "operator", agent: "slopbot", label: null,
               projects: [{ id: "p-two", name: "Take Your Day" }], status: "active",
               createdAt: null, createdBy: null, lastUsedAt: null, expiresAt: null, copyable: false,
             },
@@ -52,6 +58,9 @@ test("owner can find, copy and issue MCP keys from Settings", async ({ page, con
     if (url.pathname === "/api/account/mcp-credentials" && method === "POST") {
       return route.fulfill({ status: 201, json: { id: "cred-2", agent: "tepig", token: "pm_mcp_issued_e2e", copyable: true } });
     }
+    if (url.pathname === "/api/account/mcp-credentials/grant-all-access") {
+      return route.fulfill({ json: { product: "Grokbot", updated: [{ id: "cred-grok", agent: "grok" }], converted: [{ id: "cred-slop", agent: "slopbot", token: "pm_mcp_converted_e2e" }] } });
+    }
     if (url.pathname === "/api/account/mcp-credentials/cred-1/reveal") {
       return route.fulfill({ json: { id: "cred-1", agent: "muse", token: "pm_mcp_existing_e2e" } });
     }
@@ -60,11 +69,20 @@ test("owner can find, copy and issue MCP keys from Settings", async ({ page, con
 
   await page.goto("/settings/mcp");
   await expect(page.getByRole("heading", { name: "MCP keys" })).toBeVisible();
-  await expect(page.getByText(/stored as a hash only, so the existing key cannot be copied/i)).toBeVisible();
+  await expect(page.getByText(/stored as a hash only, so the existing key cannot be copied or edited/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: /grant all access to all grokbot keys/i })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("mcp-keys.png"), fullPage: true });
 
-  await page.getByRole("button", { name: /^copy key$/i }).click();
+  await page.getByRole("button", { name: /^copy key$/i }).first().click();
   expect(posts.some((post) => post.path === "/api/account/mcp-credentials/cred-1/reveal")).toBe(true);
+
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: /grant all access to all grokbot keys/i }).click();
+  await expect(page.getByText("pm_mcp_converted_e2e")).toBeVisible();
+  expect(posts).toContainEqual({
+    path: "/api/account/mcp-credentials/grant-all-access", method: "POST", body: { product: "Grokbot" },
+  });
+  await page.screenshot({ path: testInfo.outputPath("mcp-keys-all-access.png"), fullPage: true });
 
   await page.locator('select[aria-label="Agent"]').selectOption("tepig");
   await page.getByLabel(/take your day/i).first().check();

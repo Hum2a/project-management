@@ -13,6 +13,7 @@ const actions = new Set([
   "POST /api/account/mcp-credentials", "POST /api/account/mcp-credentials/:id/reveal",
   "POST /api/account/mcp-credentials/:id/rotate", "PATCH /api/account/mcp-credentials/:id",
   "DELETE /api/account/mcp-credentials/:id",
+  "POST /api/account/mcp-credentials/legacy/convert", "POST /api/account/mcp-credentials/grant-all-access",
   "POST /api/links", "DELETE /api/links", "POST /api/pings", "POST /api/pings/read",
   "POST /api/repo-maps", "POST /api/saved-views/starters", "POST /api/sources/:id/sync",
   "POST /api/tickets/:id/comments",
