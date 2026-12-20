@@ -1,6 +1,6 @@
 # Operations runbook
 
-No secret values belong in this file. Tokens live in Worker secrets: `DATABASE_URL`, `LINEAR_API_KEY`, `LINEAR_WEBHOOK_SECRET`, `LINEAR_API_KEY_LIFESMART`, `LINEAR_WEBHOOK_SECRET_LIFESMART`, `GITHUB_TOKEN`, `ADMIN_TOKEN`. The LifeSmart pair is optional. They are Worker secrets, not GitHub Actions secrets.
+No secret values belong in this file. Tokens live in Worker secrets: `DATABASE_URL`, `LINEAR_API_KEY`, `LINEAR_WEBHOOK_SECRET`, `LINEAR_API_KEY_LIFESMART`, `LINEAR_WEBHOOK_SECRET_LIFESMART`, `GITHUB_TOKEN`, `ADMIN_TOKEN`, `TOKEN_ENCRYPTION_KEY`. The LifeSmart pair is optional. `TOKEN_ENCRYPTION_KEY` encrypts copyable agent board tokens at rest. They are Worker secrets, not GitHub Actions secrets.
 
 The dashboard is public on purpose. Cloudflare Access is not in front of it.
 

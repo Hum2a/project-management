@@ -6,10 +6,12 @@ const AGENT_NAME = /^agent:[a-z0-9][a-z0-9_-]*$/i;
  * Loose Linear labels that predate the Agent group.
  * Checked against the live archive on 2026-12-13: 15 issues stored as
  * `mudkip` and 2 as `turtwig`, alongside grok and muse.
+ * `hermes` is the product name for `tepig` and resolves to that key.
  */
 export const AGENT_ALIASES: Readonly<Record<string, string>> = {
   mudkip: "grok",
   turtwig: "muse",
+  hermes: "tepig",
 };
 
 export const KNOWN_AGENTS = [

@@ -12,6 +12,11 @@ export interface Env {
   ACCOUNTS_ENABLED?: string;
   /** Secret, at least 32 characters. Signs session cookies. */
   AUTH_SECRET?: string;
+  /**
+   * Secret, at least 32 characters. AES-256-GCM key material for agent
+   * board token ciphertext. Auth still uses the SHA-256 hash. Never a var.
+   */
+  TOKEN_ENCRYPTION_KEY?: string;
   /** Exact site origin, e.g. https://projects.humza.website (var). */
   SITE_ORIGIN?: string;
   /** Secret. The owner's sign-in address; joins the original account on first sign-in. */

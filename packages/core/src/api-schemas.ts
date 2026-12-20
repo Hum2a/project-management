@@ -1876,7 +1876,7 @@ export const API_EXAMPLES: Record<string, unknown> = {
   },
   AgentKeys: {
     agents: ["grok", "muse", "dot", "claude", "humza"],
-    aliases: { mudkip: "grok", turtwig: "muse" },
+    aliases: { mudkip: "grok", turtwig: "muse", hermes: "tepig" },
     identities: [{ key: "muse", product: "Muse", nickname: "Turtwig", displayName: "Turtwig (Muse)" }],
     products: ["Claude", "GPT", "Grokbot", "Muse"],
     groups: [{ product: "Muse", agents: [{ key: "muse", product: "Muse", nickname: "Turtwig", displayName: "Turtwig (Muse)" }] }],

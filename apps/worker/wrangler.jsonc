@@ -44,8 +44,9 @@
     // Sign-in is on. Remove this line (and push) to roll back to owner mode.
     "ACCOUNTS_ENABLED": "true"
   },
-  // DIGEST_ENABLED, DIGEST_TO, DIGEST_FROM and RESEND_API_KEY are Worker secrets, not vars,
-  // so a deploy never overwrites them and no address is committed to this public repo.
+  // DIGEST_ENABLED, DIGEST_TO, DIGEST_FROM, RESEND_API_KEY and TOKEN_ENCRYPTION_KEY
+  // are Worker secrets, not vars, so a deploy never overwrites them and no
+  // secret is committed to this public repo.
   // 03:00 UTC restarts a finished sync. The quarter-hour trigger continues an
   // unfinished sync, and during the 22:00 Europe/London hour it can retry a
   // failed digest. 21:00 UTC is 22:00 London in BST; 22:00 UTC is 22:00 London
