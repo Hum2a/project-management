@@ -35,7 +35,7 @@ tools after connecting. It does not write or pick up work automatically.
 
 ### Valid Agent Keys
 \`grok\`, \`muse\`, \`dot\`, \`claude\`, \`antigravity\`, \`masterb8er\`, \`bgr8m8\`, \`lifesmart-junior\`, \`adens-bot\`, \`slopbot\`, \`opencode\`, \`persona-bot\`, \`humza\`.
-Aliases: \`mudkip\` -> \`grok\`, \`turtwig\` -> \`muse\`.
+Aliases: \`mudkip\` -> \`grok\`, \`turtwig\` -> \`muse\`, \`hermes\` -> \`tepig\`.
 Identity (PRJ-707): keys are stable; each agent also has a **product** and **nickname** — muse=Turtwig (Muse), grok=Mudkip (Grokbot), persona-bot/masterb8er/bgr8m8/adens-bot/slopbot are separate Grokbot bots, dot+codex are GPT, antigravity/claude/opencode product=nickname, humza is Human. Display is \`Nickname (Product)\`. \`GET /api/agent-identities?product=Grokbot&q=turtwig\` is the grouped registry; \`GET /api/agents?product=&q=\`, \`/api/agent-keys\`, \`/api/meta\` and search carry the same fields. codex is display-mapped only, not an auth key.
 
 ## 2. Recommended Agent Pickup Routine

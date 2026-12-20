@@ -5,6 +5,7 @@ import { SettingsNav } from "@/components/settings-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { agentLabel } from "@/lib/agents";
 import { useSession } from "@/lib/session";
 
 interface Member {
@@ -25,10 +26,12 @@ interface Invitation {
 interface Token {
   id: string;
   agent: string;
+  label?: string | null;
   createdAt: string;
   expiresAt?: string | null;
   lastUsedAt?: string | null;
   createdBy?: string | null;
+  copyable?: boolean;
 }
 interface AuditEntry { id: string; actor: string | null; action: string; target: string | null; createdAt: string }
 interface Connection { provider: "linear" | "github"; label: string | null; lastSyncAt: string | null; lastError: string | null }
@@ -68,10 +71,12 @@ export function AccountSettingsPage() {
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [newToken, setNewToken] = useState<{ agent: string; token: string } | null>(null);
+  const [encryptionConfigured, setEncryptionConfigured] = useState(false);
 
   const signedIn = session.status === "signed-in" ? session : null;
   const role = signedIn?.account.role;
   const admin = role === "owner" || role === "admin";
+  const owner = role === "owner";
 
   const load = useCallback(async () => {
     if (!signedIn) return;
@@ -79,9 +84,10 @@ export function AccountSettingsPage() {
     setMembers(account.members);
     setInvitations(account.invitations);
     if (admin) {
-      const issued = await call<{ tokens: Token[]; agents: string[] }>("/api/account/tokens");
+      const issued = await call<{ tokens: Token[]; agents: string[]; encryptionConfigured?: boolean }>("/api/account/tokens");
       setTokens(issued.tokens);
       setAgents(issued.agents);
+      setEncryptionConfigured(issued.encryptionConfigured === true);
       setAudit((await call<{ entries: AuditEntry[] }>("/api/account/audit")).entries);
       setConnections((await call<{ connections: Connection[] }>("/api/account/connections")).connections);
     }
@@ -211,43 +217,121 @@ export function AccountSettingsPage() {
         )}
 
         {admin && (
-          <Section title="Agent tokens" description="A token works only in this account. It is shown once.">
+          <Section
+            title="Agent tokens"
+            description="Mint a token for any registered agent, including Tepig (Hermes). Tokens work only in this account. The owner can copy a token later when it was stored encrypted."
+          >
             <form
-              className="flex gap-2"
+              className="flex flex-wrap gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 const agent = formValue(event, "agent");
                 const days = formValue(event, "expiresInDays");
-                  void act(async () => setNewToken(await call<{ agent: string; token: string }>("/api/account/tokens", "POST", days ? { agent, expiresInDays: Number(days) } : { agent })));
+                const label = formValue(event, "label");
+                const form = event.currentTarget;
+                void act(async () => {
+                  const issued = await call<{ agent: string; token: string }>("/api/account/tokens", "POST", {
+                    agent,
+                    ...(label ? { label } : {}),
+                    ...(days ? { expiresInDays: Number(days) } : {}),
+                  });
+                  setNewToken(issued);
+                  form.reset();
+                  try {
+                    await navigator.clipboard.writeText(issued.token);
+                    toast.success(`Token minted for ${agentLabel(issued.agent)} and copied`);
+                  } catch {
+                    toast.success(`Token minted for ${agentLabel(issued.agent)}`);
+                  }
+                });
               }}
             >
-              <select name="agent" aria-label="Agent" className="h-9 flex-1 rounded-md border border-input bg-background px-2 text-sm">
+              <select name="agent" aria-label="Agent" className="h-9 min-w-48 flex-1 rounded-md border border-input bg-background px-2 text-sm">
                 {agents.map((agent) => (
-                  <option key={agent} value={agent}>{agent}</option>
+                  <option key={agent} value={agent}>{agentLabel(agent)}</option>
                 ))}
               </select>
+              <Label htmlFor="token-label" className="sr-only">Optional label</Label>
+              <Input id="token-label" name="label" placeholder="Optional label" maxLength={80} className="min-w-40 flex-1" />
               <select name="expiresInDays" aria-label="Token expiry" className="h-9 rounded-md border border-input bg-background px-2 text-sm" defaultValue="">
                 <option value="">No expiry</option>
                 <option value="30">Expires in 30 days</option>
                 <option value="90">Expires in 90 days</option>
                 <option value="365">Expires in 1 year</option>
               </select>
-              <Button type="submit">Create token</Button>
+              <Button type="submit">Mint</Button>
             </form>
+            {!encryptionConfigured && (
+              <p className="text-sm text-muted-foreground">
+                TOKEN_ENCRYPTION_KEY is not set on this deployment, so newly minted tokens cannot be copied later. Ask the site owner to add that Worker secret.
+              </p>
+            )}
             {newToken && (
-              <div role="status" className="space-y-1 rounded-md border border-border bg-muted p-3 text-sm">
+              <div role="status" className="space-y-2 rounded-md border border-border bg-muted p-3 text-sm">
                 <p>
-                  Token for <strong>{newToken.agent}</strong>. Copy it now; it will not be shown again.
+                  Token for <strong>{agentLabel(newToken.agent)}</strong>
+                  {owner && encryptionConfigured ? ". Copy it now, or copy it again from the list later." : ". Copy it now."}
                 </p>
                 <code className="block break-all font-mono text-xs">{newToken.token}</code>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void navigator.clipboard.writeText(newToken.token).then(
+                      () => toast.success("Token copied"),
+                      () => toast.error("Copy failed — your browser blocked clipboard access."),
+                    )
+                  }
+                >
+                  Copy
+                </Button>
               </div>
             )}
             {tokens.length > 0 && (
               <ul className="divide-y divide-border text-sm">
                 {tokens.map((token) => (
-                  <li key={token.id} className="flex items-center gap-2 py-2">
-                    <span className="flex-1">{token.agent}</span>
+                  <li key={token.id} className="flex flex-wrap items-center gap-2 py-2">
+                    <span className="min-w-32 flex-1">
+                      {agentLabel(token.agent)}
+                      {token.label ? <span className="text-muted-foreground"> · {token.label}</span> : null}
+                    </span>
                     <span className="text-muted-foreground">created {day(token.createdAt)}{token.createdBy ? ` by ${token.createdBy}` : ""}{token.lastUsedAt ? ` · last used ${day(token.lastUsedAt)}` : " · never used"}{token.expiresAt ? ` · expires ${day(token.expiresAt)}` : ""}</span>
+                    {owner && token.copyable && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          void act(async () => {
+                            const revealed = await call<{ token: string }>(`/api/account/tokens/${token.id}/reveal`, "POST");
+                            await navigator.clipboard.writeText(revealed.token);
+                          }, "Token copied")
+                        }
+                      >
+                        Copy
+                      </Button>
+                    )}
+                    {owner && !token.copyable && (
+                      <>
+                        <span className="text-muted-foreground">Hash-only — rotate once to copy</span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            void act(async () => {
+                              const rotated = await call<{ agent: string; token: string }>(`/api/account/tokens/${token.id}/rotate`, "POST");
+                              setNewToken(rotated);
+                              try {
+                                await navigator.clipboard.writeText(rotated.token);
+                              } catch {
+                                // Clipboard can be blocked; the token is still shown below.
+                              }
+                            }, "Rotated — copy the new token")
+                          }
+                        >
+                          Rotate & copy
+                        </Button>
+                      </>
+                    )}
                     <Button size="sm" variant="ghost" onClick={() => void act(() => call(`/api/account/tokens/${token.id}`, "DELETE"), "Revoked")}>
                       Revoke
                     </Button>

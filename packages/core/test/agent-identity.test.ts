@@ -71,6 +71,7 @@ describe("agent identity product + nickname (PRJ-707)", () => {
   it("resolves aliases, labels and case to the canonical identity", () => {
     expect(agentIdentity("turtwig")?.key).toBe("muse");
     expect(agentIdentity("mudkip")?.key).toBe("grok");
+    expect(agentIdentity("hermes")?.key).toBe("tepig");
     expect(agentIdentity("agent:muse")?.displayName).toBe("Turtwig (Muse)");
     expect(agentIdentity("  GROK ")?.nickname).toBe("Mudkip");
     expect(agentDisplayName(null)).toBe("Unassigned");
