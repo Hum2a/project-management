@@ -9,7 +9,7 @@ const seeded = new Set(Object.values(seededReads).flat());
 const actions = new Set([
   "POST /api/ask", "POST /api/board/read", "POST /api/dialog", "POST /api/digest/preview",
   "POST /api/desk/actions", "POST /api/desk/actions/approve-all", "POST /api/desk/actions/undo", "POST /api/desk/quick-submit",
-  "POST /api/swarm/assign",
+  "POST /api/swarm/assign", "POST /api/health-checks/run",
   "POST /api/account/mcp-credentials", "POST /api/account/mcp-credentials/:id/reveal",
   "POST /api/account/mcp-credentials/:id/rotate", "PATCH /api/account/mcp-credentials/:id",
   "DELETE /api/account/mcp-credentials/:id",
