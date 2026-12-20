@@ -1,20 +1,23 @@
 import {
   Activity,
   ArrowRight,
+  Check,
   CircleCheck,
   ClipboardList as ListTodo,
   Eye,
   Mail as Inbox,
   Play,
   RefreshCw,
+  Search,
   Send,
   SlidersHorizontal,
   TriangleAlert,
 } from "@/components/animate-ui";
 import { useEffect, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Ban, Check, GitPullRequest, LockOpen, Search, X } from "lucide-react";
+import { Ban, GitPullRequest, LockOpen, X } from "lucide-react";
 import { toast } from "sonner";
+import { spotlight } from "@/components/react-bits";
 import { AgentMark } from "@/components/agent-mark";
 import { AgentOptions } from "@/components/agent-options";
 import { Page } from "@/components/page";
@@ -238,8 +241,10 @@ function DecisionCardItem({
     <article
       id={`desk-card-${card.id}`}
       data-selected={selected || undefined}
+      data-motion-card=""
       onClick={onSelect}
-      className={`flex min-w-0 scroll-mt-24 flex-col gap-3 rounded-2xl border bg-card p-4 shadow-xs transition sm:p-5 ${
+      onPointerMove={spotlight}
+      className={`bits-spotlight flex min-w-0 scroll-mt-24 flex-col gap-3 rounded-2xl border bg-card p-4 shadow-xs transition-all duration-200 sm:p-5 ${
         selected ? "border-primary ring-2 ring-primary/40" : ""
       }`}
       aria-label={card.title}
@@ -537,13 +542,9 @@ export function DeskPage() {
         setDismissedIds((current) => current.filter((id) => !failedIds.includes(id)));
       }
       scheduleRefresh();
-      const undos = result.results
-        .filter((entry) => entry.ok && entry.undo)
-        .map((entry) => ({ undo: entry.undo!, cardId: entry.id }));
+      const undos = result.results.filter((entry) => entry.ok && entry.undo).map((entry) => ({ undo: entry.undo!, cardId: entry.id }));
       if (result.failed.length > 0) {
-        toast.error(
-          `${result.message}: ${result.failed.map((entry) => `${entry.key ?? entry.id} (${entry.error})`).join("; ")}`,
-        );
+        toast.error(`${result.message}: ${result.failed.map((entry) => `${entry.key ?? entry.id} (${entry.error})`).join("; ")}`);
       }
       if (result.count > 0 || result.failed.length === 0) {
         toast.success(
@@ -788,7 +789,7 @@ export function DeskPage() {
               </Button>
             </div>
             {quickOptionsOpen ? (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="bits-stagger grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                   Assignee (all agents)
                   <select
@@ -828,7 +829,7 @@ export function DeskPage() {
       </Card>
 
       {/* Primary human-first workspace: Decision cards + Recent updates */}
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
+      <div className="bits-stagger grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
         <section aria-labelledby="desk-decisions-heading" className="flex min-w-0 flex-col gap-3 xl:col-span-7">
           <div data-motion-target="" className="flex flex-wrap items-center gap-2">
             <ListTodo className="size-4 text-primary" />
@@ -944,7 +945,7 @@ export function DeskPage() {
               </CardContent>
             </Card>
           ) : (
-            <div className="flex flex-col gap-3">
+            <div className="bits-stagger flex flex-col gap-3">
               {visibleCards.map((card, index) => (
                 <DecisionCardItem
                   key={card.id}
@@ -1008,7 +1009,7 @@ export function DeskPage() {
                       <h3 className="truncate text-xs font-medium tracking-wide text-muted-foreground uppercase">{group.label}</h3>
                       <span className="text-xs text-muted-foreground tabular-nums">{group.count}</span>
                     </div>
-                    <ul className="flex flex-col divide-y divide-border/60">
+                    <ul className="bits-stagger flex flex-col divide-y divide-border/60">
                       {group.updates.map((update) => (
                         <li key={update.id} className="flex min-w-0 items-baseline justify-between gap-2 py-2 first:pt-1 last:pb-0">
                           <div className="min-w-0 flex-1 text-sm leading-5">
@@ -1038,7 +1039,7 @@ export function DeskPage() {
       </div>
 
       {/* Below the fold: compact summary KPIs & classic operational buckets */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="bits-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard
           compact
           label="Needs decision"
@@ -1077,7 +1078,7 @@ export function DeskPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
         <Section
           title="Pull requests"
           count={counts.reviewOpen}

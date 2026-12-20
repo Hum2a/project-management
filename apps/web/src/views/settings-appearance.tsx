@@ -9,7 +9,7 @@ export function AppearancePage() {
       description="Theme, density, accent colour, charts, navigation and motion. Everything updates live and is saved in this browser."
     >
       <SettingsNav />
-      <div className="grid max-w-4xl gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
+      <div className="bits-stagger grid max-w-4xl gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <SettingsSection
           title="Interface"
           description="Choose how Projects looks and feels. Appearance preferences travel with your workspace when you are signed in."

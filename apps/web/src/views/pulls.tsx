@@ -95,7 +95,7 @@ export function PullsPage() {
       title="Pull requests"
       description="Review queue first: what is ready, what is failing CI, and what is waiting — then throughput and merge velocity."
     >
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="bits-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard compact label="Shown PRs" value={data.pulls.length} icon={<GitPullRequest className="size-4" />} tone="info" />
         <KpiCard compact label="Merged" value={mergedCount} icon={<GitMerge className="size-4" />} tone="success" />
         <KpiCard compact label="Open / Draft" value={`${openCount} / ${draftCount}`} icon={<GitPullRequestDraft className="size-4" />} tone="warning" />
@@ -103,7 +103,7 @@ export function PullsPage() {
       </div>
 
       <ToolbarCard>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="bits-stagger grid grid-cols-1 gap-2 sm:grid-cols-3">
           <Input aria-label="Repository" placeholder="Filter owner/repo" value={repo} onChange={(event) => set("repo", event.target.value)} />
           <Input aria-label="Agent" placeholder="Filter agent" value={agent} onChange={(event) => set("agent", event.target.value)} />
           <select aria-label="State" value={state} onChange={(event) => set("state", event.target.value)}>
@@ -131,7 +131,7 @@ export function PullsPage() {
         </p>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader><CardTitle>Opened and merged</CardTitle></CardHeader>
           <CardContent>

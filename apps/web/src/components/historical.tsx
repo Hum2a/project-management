@@ -51,7 +51,7 @@ export function HistoricalOverview() {
   return (
     <Page title="Overview" description="Workspace state rebuilt from the event log.">
       <TimeTravelBar note={data.note} />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="bits-stagger grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Issues" value={data.totals.created} hint={`${data.totals.archived} archived · ${data.totals.deleted} deleted`} />
         <Stat label="Done" value={data.totals.completed} />
         <Stat label="In flight" value={data.totals.inFlight} hint={`${data.totals.inProgress} in progress · ${data.totals.inReview} in review`} />

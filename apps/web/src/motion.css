@@ -1,0 +1,542 @@
+/* Shared motion layer.
+   Tokens live in index.css (--motion-*). Everything here is gated behind
+   Appearance -> Page effects + system reduced motion, so switching effects
+   off leaves a calm static UI. Tailwind utilities keep priority because these
+   defaults live in the components layer; use `transition-all` (not
+   `transition-colors`) on elements that also move or lift. */
+
+@layer components {
+  /* Card links move the ring to the card surface and keep it visible. */
+  a[href]:focus-visible > [data-slot="card"],
+  a[data-slot="card"]:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html[data-page-effects="on"] {
+      /* Theme / accent switches fade surfaces instead of snapping. */
+      :where(body, [data-slot="sidebar-inner"], [data-slot="sidebar-inset"]) {
+        transition:
+          background-color var(--motion-base) var(--motion-ease),
+          color var(--motion-base) var(--motion-ease),
+          border-color var(--motion-base) var(--motion-ease);
+      }
+
+      /* ---------- Interaction defaults ---------- */
+      :where(
+        a,
+        button,
+        summary,
+        label[for],
+        [role="button"],
+        [role="tab"],
+        [role="option"],
+        [role="menuitem"],
+        [role="menuitemcheckbox"],
+        [role="menuitemradio"],
+        [role="combobox"],
+        [role="switch"],
+        [data-slot="button"],
+        [data-slot="badge"],
+        [data-slot="filter-chip"],
+        [data-slot="tabs-trigger"],
+        [data-slot="toggle"],
+        [data-slot="toggle-group-item"],
+        [data-slot="select-trigger"],
+        [data-slot="input"],
+        [data-slot="textarea"],
+        [data-slot="progress"]
+      ) {
+        transition-property:
+          color, background-color, border-color, box-shadow, text-decoration-color, opacity, transform,
+          translate, scale;
+        transition-duration: var(--motion-fast);
+        transition-timing-function: var(--motion-ease);
+      }
+
+      /* ---------- Cards and surfaces ---------- */
+      [data-slot="card"],
+      .surface-card,
+      [data-motion-card] {
+        transition-property: background-color, color, border-color, box-shadow, translate, scale, opacity;
+        transition-duration: var(--motion-base);
+        transition-timing-function: var(--motion-ease);
+      }
+
+      [data-motion-card] {
+        cursor: pointer;
+      }
+
+      /* ---------- Filter chips ---------- */
+      [data-slot="filter-chip"] {
+        transition-property: color, background-color, border-color, box-shadow, translate, scale;
+        transition-duration: var(--motion-fast);
+        transition-timing-function: var(--motion-ease);
+      }
+
+      [data-slot="filter-chip"]:is(:hover, :focus-visible) {
+        box-shadow: 0 4px 12px -8px color-mix(in oklch, var(--primary) 55%, transparent);
+      }
+
+      [data-slot="filter-chip"][aria-current="true"] {
+        box-shadow: 0 4px 14px -8px color-mix(in oklch, var(--primary) 70%, transparent);
+      }
+
+      /* ---------- Static icons still get a subtle hover nudge ---------- */
+      :where(
+          [data-slot="button"],
+          button,
+          a[data-slot="button"],
+          a[href] > svg,
+          [role="tab"],
+          [role="option"],
+          [role="menuitem"],
+          [data-slot="filter-chip"],
+          [data-slot="select-trigger"]
+        )
+        svg:not([data-motion-icon]) {
+        transition:
+          color var(--motion-fast),
+          scale var(--motion-base) var(--motion-ease),
+          rotate var(--motion-base) var(--motion-ease),
+          translate var(--motion-base) var(--motion-ease),
+          opacity var(--motion-fast);
+      }
+
+      /* Open select triggers flip their chevron. */
+      [data-slot="select-trigger"][data-state="open"] svg:not([data-motion-icon]) {
+        rotate: 180deg;
+      }
+
+      [data-motion-arrow] {
+        display: inline-flex;
+        align-items: center;
+        gap: inherit;
+      }
+
+      [data-motion-arrow] svg:not([data-motion-icon]) {
+        transition:
+          translate var(--motion-base) var(--motion-ease),
+          scale var(--motion-base) var(--motion-ease);
+      }
+
+      /* ---------- Primary action glare ---------- */
+      [data-slot="button"][data-variant="default"] {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+      }
+
+      [data-slot="button"][data-variant="default"]::after {
+        pointer-events: none;
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: linear-gradient(
+          110deg,
+          transparent 32%,
+          color-mix(in oklch, var(--primary-foreground) 24%, transparent) 50%,
+          transparent 68%
+        );
+        translate: -120% 0;
+        opacity: 0;
+      }
+
+      /* ---------- Inputs and selection controls ---------- */
+      :where(
+        [data-slot="input"],
+        [data-slot="textarea"],
+        [data-slot="select-trigger"],
+        [data-slot="input-group"]
+      ) {
+        transition-property: color, background-color, border-color, box-shadow;
+        transition-duration: var(--motion-base);
+        transition-timing-function: var(--motion-ease);
+      }
+
+      :where(input[type="checkbox"], input[type="radio"]) {
+        accent-color: var(--primary);
+        transition:
+          scale var(--motion-fast) var(--motion-ease),
+          box-shadow var(--motion-fast) var(--motion-ease);
+      }
+
+      /* ---------- Navigation ---------- */
+      [data-sidebar="menu-button"] {
+        transition-property: color, background-color, box-shadow, translate, scale, padding;
+        transition-duration: var(--motion-base);
+        transition-timing-function: var(--motion-ease);
+      }
+
+      a[data-sidebar="menu-button"][aria-current="page"]::before {
+        transform-origin: center;
+        animation: bits-active-bar 0.34s var(--motion-spring) backwards;
+      }
+
+      [role="tablist"][aria-label="Primary"] > a[role="tab"] {
+        transition:
+          color var(--motion-fast),
+          background-color var(--motion-fast),
+          box-shadow var(--motion-base) var(--motion-ease),
+          scale var(--motion-fast) var(--motion-ease);
+      }
+
+      [role="tablist"][aria-label="Primary"] > a[role="tab"] svg:not([data-motion-icon]) {
+        transition:
+          color var(--motion-fast),
+          scale var(--motion-base) var(--motion-ease),
+          translate var(--motion-base) var(--motion-ease);
+      }
+
+      [role="tablist"][aria-label="Primary"] > a[role="tab"][aria-current="page"] {
+        animation: bits-tab-in 0.3s var(--motion-ease);
+      }
+
+      /* ---------- Tables, lists and options ---------- */
+      :where([data-slot="table-row"], tbody tr) {
+        transition:
+          background-color var(--motion-fast),
+          color var(--motion-fast);
+      }
+
+      :where([data-slot="table-row"], tbody tr) > td:first-child {
+        transition: box-shadow var(--motion-base) var(--motion-ease);
+      }
+
+      :where([data-slot="command-item"], [data-slot="dropdown-menu-item"], [data-slot="select-item"]) {
+        transition:
+          background-color var(--motion-fast),
+          color var(--motion-fast),
+          translate var(--motion-fast) var(--motion-ease),
+          scale var(--motion-fast) var(--motion-ease);
+      }
+
+      /* ---------- Progress shimmer ---------- */
+      [data-slot="progress-indicator"] {
+        position: relative;
+        overflow: hidden;
+      }
+
+      [data-slot="progress-indicator"]::after {
+        pointer-events: none;
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+          90deg,
+          transparent 0%,
+          color-mix(in oklch, var(--primary-foreground) 50%, transparent) 50%,
+          transparent 100%
+        );
+        translate: -100% 0;
+        animation: bits-progress-sheen 2.6s ease-in-out infinite;
+      }
+
+      /* ---------- Empty / error states ---------- */
+      [data-motion="empty"] [data-slot="empty-header"] > svg {
+        animation: bits-float 4.6s ease-in-out infinite;
+      }
+
+      [data-motion="error"] [data-slot="empty-header"] > svg {
+        animation: bits-shake 0.55s var(--motion-ease) 1;
+      }
+
+      /* ---------- Live activity pulse ---------- */
+      .bits-live-ping {
+        position: relative;
+        display: inline-flex;
+        width: 0.5rem;
+        height: 0.5rem;
+        flex: none;
+      }
+
+      .bits-live-ping::before,
+      .bits-live-ping::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 9999px;
+        background: var(--primary);
+      }
+
+      .bits-live-ping::before {
+        animation: bits-live-ring 1.8s var(--motion-ease) infinite;
+      }
+
+      /* ---------- Staggered entry for cards / rows / panels ---------- */
+      .bits-stagger > :nth-child(-n + 12) {
+        animation: bits-enter 0.42s var(--motion-ease) backwards;
+      }
+
+      .bits-stagger > :nth-child(1) {
+        animation-delay: 20ms;
+      }
+
+      .bits-stagger > :nth-child(2) {
+        animation-delay: 55ms;
+      }
+
+      .bits-stagger > :nth-child(3) {
+        animation-delay: 85ms;
+      }
+
+      .bits-stagger > :nth-child(4) {
+        animation-delay: 110ms;
+      }
+
+      .bits-stagger > :nth-child(5) {
+        animation-delay: 130ms;
+      }
+
+      .bits-stagger > :nth-child(6) {
+        animation-delay: 150ms;
+      }
+
+      .bits-stagger > :nth-child(7) {
+        animation-delay: 165ms;
+      }
+
+      .bits-stagger > :nth-child(8) {
+        animation-delay: 180ms;
+      }
+
+      .bits-stagger > :nth-child(9) {
+        animation-delay: 195ms;
+      }
+
+      .bits-stagger > :nth-child(10) {
+        animation-delay: 205ms;
+      }
+
+      .bits-stagger > :nth-child(11) {
+        animation-delay: 215ms;
+      }
+
+      .bits-stagger > :nth-child(12) {
+        animation-delay: 225ms;
+      }
+
+      /* Mobile page sections enter like desktop Page sections. */
+      [data-slot="mobile-page-header"],
+      [data-slot="mobile-page-body"] > :nth-child(-n + 8) {
+        animation: bits-enter 0.32s var(--motion-ease) backwards;
+      }
+
+      [data-slot="mobile-page-body"] > :nth-child(2) {
+        animation-delay: 40ms;
+      }
+
+      [data-slot="mobile-page-body"] > :nth-child(3) {
+        animation-delay: 65ms;
+      }
+
+      [data-slot="mobile-page-body"] > :nth-child(4) {
+        animation-delay: 85ms;
+      }
+
+      [data-slot="mobile-page-body"] > :nth-child(5) {
+        animation-delay: 105ms;
+      }
+
+      [data-slot="mobile-page-body"] > :nth-child(6) {
+        animation-delay: 120ms;
+      }
+
+      [data-slot="mobile-page-body"] > :nth-child(7) {
+        animation-delay: 135ms;
+      }
+
+      [data-slot="mobile-page-body"] > :nth-child(8) {
+        animation-delay: 150ms;
+      }
+    }
+
+    /* Pointer-only hovers: touch taps keep the active press feedback instead. */
+    @media (hover: hover) {
+      html[data-page-effects="on"] {
+        [data-slot="card"]:hover {
+          /* Tailwind ring/shadow-* utilities read --tw-shadow; set both so
+             hover elevation shows on ringed and unringed cards alike. */
+          --tw-shadow: 0 8px 24px -18px color-mix(in oklch, var(--primary) 50%, transparent);
+          box-shadow: 0 8px 24px -18px color-mix(in oklch, var(--primary) 50%, transparent);
+        }
+
+        :where(a[href]) > [data-slot="card"]:hover,
+        a[data-slot="card"]:hover,
+        [data-motion-card]:hover {
+          --tw-shadow: 0 12px 30px -16px color-mix(in oklch, var(--primary) 55%, transparent);
+          translate: 0 -2px;
+          box-shadow: 0 12px 30px -16px color-mix(in oklch, var(--primary) 55%, transparent);
+        }
+
+        [data-motion-card]:hover {
+          border-color: color-mix(in oklch, var(--primary) 32%, var(--border));
+        }
+
+        :where([data-slot="button"], a[data-slot="button"]):not(:disabled):hover {
+          translate: 0 -1px;
+        }
+
+        [data-slot="filter-chip"]:hover {
+          translate: 0 -1px;
+        }
+
+        [data-slot="button"]:not(:disabled):hover::after {
+          animation: bits-sheen 0.75s var(--motion-ease);
+        }
+
+        [data-slot="button"]:hover svg:not([data-motion-icon]),
+        a[data-slot="button"]:hover svg:not([data-motion-icon]),
+        a[href]:hover > svg:not([data-motion-icon]),
+        button:not([data-slot="button"]):not(:disabled):hover svg:not([data-motion-icon]),
+        [role="tab"]:hover svg:not([data-motion-icon]),
+        [role="option"]:hover svg:not([data-motion-icon]),
+        [role="menuitem"]:hover svg:not([data-motion-icon]),
+        [data-slot="filter-chip"]:hover svg:not([data-motion-icon]) {
+          scale: 1.08;
+        }
+
+        [data-slot="select-trigger"]:hover svg:not([data-motion-icon]) {
+          scale: 1.1;
+        }
+
+        [data-motion-arrow]:hover svg:not([data-motion-icon]) {
+          translate: 3px 0;
+        }
+
+        a[data-sidebar="menu-button"]:hover {
+          translate: 2px 0;
+        }
+
+        [data-sidebar="menu-button"]:hover svg:not([data-motion-icon]) {
+          scale: 1.08;
+        }
+
+        [data-slot="command-item"]:hover,
+        [data-slot="dropdown-menu-item"]:hover,
+        [data-slot="select-item"]:hover,
+        [role="option"]:hover {
+          translate: 2px 0;
+        }
+
+        :where([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], select):hover {
+          border-color: color-mix(in oklch, var(--ring) 42%, var(--input));
+        }
+
+        :where([data-slot="table-row"], tbody tr):hover > td:first-child {
+          box-shadow: inset 2px 0 0 color-mix(in oklch, var(--primary) 65%, transparent);
+        }
+
+        [role="tablist"][aria-label="Primary"] > a[role="tab"]:hover svg:not([data-motion-icon]) {
+          translate: 0 -2px;
+        }
+      }
+    }
+
+    /* Press feedback works for mouse, keyboard activation and touch. */
+    html[data-page-effects="on"] {
+      :where(
+          [data-slot="button"],
+          button,
+          [data-slot="filter-chip"],
+          [data-slot="toggle-group-item"],
+          [data-slot="tabs-trigger"],
+          [role="tablist"][aria-label="Primary"] > a[role="tab"]
+        ):active:not(:disabled):not([aria-disabled="true"]) {
+        scale: 0.97;
+        transition-duration: 80ms;
+      }
+
+      a[href]:has(> [data-slot="card"]):active {
+        scale: 0.99;
+      }
+
+      [data-motion-card]:active {
+        scale: 0.995;
+      }
+    }
+  }
+}
+
+@keyframes bits-active-bar {
+  from {
+    scale: 1 0;
+    opacity: 0;
+  }
+  to {
+    scale: 1 1;
+    opacity: 1;
+  }
+}
+
+@keyframes bits-tab-in {
+  from {
+    box-shadow: inset 0 0 8px color-mix(in oklch, var(--primary) 55%, transparent);
+    color: var(--muted-foreground);
+  }
+}
+
+@keyframes bits-sheen {
+  0% {
+    translate: -120% 0;
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    translate: 120% 0;
+    opacity: 0;
+  }
+}
+
+@keyframes bits-progress-sheen {
+  0%,
+  55% {
+    translate: -100% 0;
+  }
+  100% {
+    translate: 100% 0;
+  }
+}
+
+@keyframes bits-float {
+  0%,
+  100% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+  50% {
+    translate: 0 -4px;
+    rotate: -3deg;
+  }
+}
+
+@keyframes bits-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  25% {
+    translate: -4px 0;
+  }
+  50% {
+    translate: 4px 0;
+  }
+  75% {
+    translate: -2px 0;
+  }
+}
+
+@keyframes bits-live-ring {
+  0% {
+    scale: 1;
+    opacity: 0.55;
+  }
+  100% {
+    scale: 2.6;
+    opacity: 0;
+  }
+}

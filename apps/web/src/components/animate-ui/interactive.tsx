@@ -24,7 +24,10 @@ export function interactive(Icon: Glyph) {
         setActive(false);
         return;
       }
-      const target = svg.closest("button, a, [role=option], [role=tab], [data-motion-target]") ?? svg;
+      const target =
+        svg.closest(
+          "button, a, [role=option], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [data-motion-target]",
+        ) ?? svg;
       const start = () => setActive(true);
       const stop = () => setActive(false);
       const events = { pointerenter: start, pointerleave: stop, pointercancel: stop, focusin: start, focusout: stop };
@@ -33,16 +36,6 @@ export function interactive(Icon: Glyph) {
         for (const [name, handler] of Object.entries(events)) target.removeEventListener(name, handler);
       };
     }, [enabled]);
-    return (
-      <Icon
-        ref={ref}
-        size={16}
-        aria-hidden={true}
-        data-motion-icon=""
-        {...props}
-        animate={enabled && active}
-        completeOnStop
-      />
-    );
+    return <Icon ref={ref} size={16} aria-hidden={true} data-motion-icon="" {...props} animate={enabled && active} completeOnStop />;
   };
 }

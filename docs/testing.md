@@ -162,6 +162,10 @@ Copy into every PR description; all boxes or an explicit "n/a because…":
 - [ ] Worker route/writer tested (fake Sql or local Postgres)
 - [ ] E2E fixture test for user-visible/write flows (exact API calls)
 - [ ] Regression test for the bug being fixed, named with its ticket
+- [ ] Motion: every UI element added/touched has a transition or animation
+      (hover/focus/press/enter/stagger/icon/state) via the shared motion layer,
+      honours Page effects + reduced motion, and `visual-effects.spec.ts`
+      covers any new mechanism (required — never ship a static touched element)
 - [ ] Endpoint changes: catalog + schemas + client + guide regenerated
 - [ ] Docs updated: this file if process changed; feature docs
       (`docs/pings.md`, `docs/dialog.md`, `docs/agent-board.md`,

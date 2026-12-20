@@ -74,7 +74,7 @@ export function MessageRow({
       tabIndex={-1}
       onMouseEnter={onFocus}
       onFocus={onFocus}
-      className={`flex min-w-0 flex-col gap-2 px-3 py-2.5 outline-none transition-colors ${focused ? "bg-accent/55" : "hover:bg-muted/25"}`}
+      className={`flex min-w-0 flex-col gap-2 px-3 py-2.5 outline-none transition-all duration-200 ${focused ? "bg-accent/55" : "hover:bg-muted/25"}`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <AgentMark agentKey={message.from} />

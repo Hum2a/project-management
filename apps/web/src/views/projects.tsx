@@ -1,5 +1,14 @@
 import { PixelMark, projectSeed, spotlight } from "@/components/react-bits";
-import { Calendar, CircleCheckBig as CheckCircle2, FolderOpen as FolderKanban, Layers, Play as PlayCircle, Search, Star, TriangleAlert } from "@/components/animate-ui";
+import {
+  Calendar,
+  CircleCheckBig as CheckCircle2,
+  FolderOpen as FolderKanban,
+  Layers,
+  Play as PlayCircle,
+  Search,
+  Star,
+  TriangleAlert,
+} from "@/components/animate-ui";
 import { useMemo, useState } from "react";
 import { pushPreference, usePreferenceRefresh } from "@/lib/preferences-sync";
 import { Link, useSearchParams } from "react-router";
@@ -17,13 +26,7 @@ import { Progress } from "@/components/ui/progress";
 import { useApi, useSourcedApi } from "@/lib/api";
 import { categoriesForProject, normalizeCategoriesResponse } from "@/lib/categories";
 import { agentLabel } from "@/lib/agents";
-import {
-  PROJECT_FAVOURITES_KEY,
-  filterProjects,
-  readFavourites,
-  type ProjectChip,
-  type ProjectSort,
-} from "@/lib/desk";
+import { PROJECT_FAVOURITES_KEY, filterProjects, readFavourites, type ProjectChip, type ProjectSort } from "@/lib/desk";
 import { formatWhen, percent } from "@/lib/format";
 import type { ProjectRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -67,17 +70,14 @@ export function ProjectsPage() {
     [categoriesQuery.data],
   );
   const [params, setParams] = useSearchParams();
-  const [favourites, setFavourites] = useState<string[]>(() =>
-    readFavourites(typeof localStorage === "undefined" ? null : localStorage),
-  );
+  const [favourites, setFavourites] = useState<string[]>(() => readFavourites(typeof localStorage === "undefined" ? null : localStorage));
 
   const search = params.get("q") ?? "";
   const stateFilter = params.get("state") ?? "all";
   const agentFilter = params.get("agent") ?? "all";
   const sortBy = (SORTS.some((sort) => sort.value === params.get("sort")) ? params.get("sort") : "issues") as ProjectSort;
   const chips = useMemo(
-    () => new Set((params.get("show") ?? "").split(",").filter((chip): chip is ProjectChip =>
-      CHIPS.some((entry) => entry.value === chip))),
+    () => new Set((params.get("show") ?? "").split(",").filter((chip): chip is ProjectChip => CHIPS.some((entry) => entry.value === chip))),
     [params],
   );
 
@@ -87,8 +87,14 @@ export function ProjectsPage() {
     [projects],
   );
   const agents = useMemo(
-    () => [...new Set(projects.flatMap((project) => (project.topAgents ?? []).map((entry) => entry.agentKey))
-      .filter((key): key is string => Boolean(key)))].sort(),
+    () =>
+      [
+        ...new Set(
+          projects
+            .flatMap((project) => (project.topAgents ?? []).map((entry) => entry.agentKey))
+            .filter((key): key is string => Boolean(key)),
+        ),
+      ].sort(),
     [projects],
   );
   const favouriteSet = useMemo(() => new Set(favourites), [favourites]);
@@ -117,9 +123,7 @@ export function ProjectsPage() {
       }))
       .filter((section) => section.projects.length > 0);
     const uncategorised = filtered.filter((project) => categoriesForProject(categories, project.id).length === 0);
-    return uncategorised.length > 0
-      ? [...sections, { category: null, projects: uncategorised }]
-      : sections;
+    return uncategorised.length > 0 ? [...sections, { category: null, projects: uncategorised }] : sections;
   }, [groupByCategory, categories, filtered]);
   const favouriteProjects = filtered.filter((project) => favouriteSet.has(project.id));
   const restProjects = filtered.filter((project) => !favouriteSet.has(project.id));
@@ -150,9 +154,7 @@ export function ProjectsPage() {
     return query ? `/projects?${query}` : "/projects";
   }
 
-  usePreferenceRefresh("projectFavourites", () =>
-    setFavourites(readFavourites(typeof localStorage === "undefined" ? null : localStorage)),
-  );
+  usePreferenceRefresh("projectFavourites", () => setFavourites(readFavourites(typeof localStorage === "undefined" ? null : localStorage)));
 
   function toggleFavourite(id: string) {
     const next = favourites.includes(id) ? favourites.filter((entry) => entry !== id) : [...favourites, id];
@@ -167,7 +169,12 @@ export function ProjectsPage() {
   }
 
   if (loading) return <PageSkeleton />;
-  if (error || !data) return <Page title="Projects"><ErrorState message={error ?? "No data"} /></Page>;
+  if (error || !data)
+    return (
+      <Page title="Projects">
+        <ErrorState message={error ?? "No data"} />
+      </Page>
+    );
 
   const totalIssues = projects.reduce((sum, p) => sum + p.issueCount, 0);
   const totalDone = projects.reduce((sum, p) => sum + p.completedCount, 0);
@@ -184,7 +191,11 @@ export function ProjectsPage() {
     return (
       <div key={project.id} className="group relative min-w-0">
         <Link to={`/projects/${project.id}`} className="block h-full min-w-0">
-          <Card onPointerMove={spotlight} style={{ "--tile-hue": projectSeed(project.id) % 360 } as React.CSSProperties} className="bits-project bits-spotlight h-full transition-all hover:bg-accent/30 hover:ring-ring/40 focus-visible:ring-2 focus-visible:ring-ring">
+          <Card
+            onPointerMove={spotlight}
+            style={{ "--tile-hue": projectSeed(project.id) % 360 } as React.CSSProperties}
+            className="bits-project bits-spotlight h-full transition-all hover:bg-accent/30 hover:ring-ring/40 focus-visible:ring-2 focus-visible:ring-ring"
+          >
             <CardHeader className="gap-2 pr-11">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -199,7 +210,9 @@ export function ProjectsPage() {
                 ) : null}
               </div>
               <CardDescription className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                <span className="tabular-nums">{project.completedCount}/{project.issueCount} done</span>
+                <span className="tabular-nums">
+                  {project.completedCount}/{project.issueCount} done
+                </span>
                 <span>·</span>
                 <span className="tabular-nums">{project.openCount ?? remaining} open</span>
                 {(project.blockedCount ?? 0) > 0 ? (
@@ -219,7 +232,10 @@ export function ProjectsPage() {
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(project.topAgents ?? []).map((entry) =>
                     entry.agentKey ? (
-                      <span key={entry.agentKey} className="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground">
+                      <span
+                        key={entry.agentKey}
+                        className="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground"
+                      >
                         <AgentMark agentKey={entry.agentKey} className="size-3.5 text-[7px]" />
                         {agentLabel(entry.agentKey)}
                         <span className="tabular-nums">{entry.open}</span>
@@ -294,10 +310,24 @@ export function ProjectsPage() {
       }
     >
       {projects.length > 0 ? (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <KpiCard compact label="Projects" value={projects.length} hint={`${totalOpen} open issues`} icon={<FolderKanban className="size-4" />} tone="info" />
+        <div className="bits-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <KpiCard
+            compact
+            label="Projects"
+            value={projects.length}
+            hint={`${totalOpen} open issues`}
+            icon={<FolderKanban className="size-4" />}
+            tone="info"
+          />
           <KpiCard compact label="Total issues" value={totalIssues} icon={<Layers className="size-4" />} />
-          <KpiCard compact label="In flight" value={totalStarted} hint={attentionCount > 0 ? `${attentionCount} need attention` : undefined} icon={<PlayCircle className="size-4" />} tone="warning" />
+          <KpiCard
+            compact
+            label="In flight"
+            value={totalStarted}
+            hint={attentionCount > 0 ? `${attentionCount} need attention` : undefined}
+            icon={<PlayCircle className="size-4" />}
+            tone="warning"
+          />
           <KpiCard
             compact
             label="Overall done"
@@ -356,7 +386,9 @@ export function ProjectsPage() {
                   <option value="">All folders</option>
                   {categoryFilter && !activeCategory ? <option value={categoryFilter}>Unavailable folder</option> : null}
                   {categories.map((category) => (
-                    <option key={category.id} value={category.id}>{category.name}</option>
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
                   ))}
                 </select>
               </label>
@@ -397,7 +429,11 @@ export function ProjectsPage() {
                 <Link to={`/categories?category=${encodeURIComponent(activeCategory.id)}`}>Open folder</Link>
               </Button>
             ) : null}
-            {hasFilters ? <Button size="sm" variant="ghost" onClick={clearFilters}>Clear filters</Button> : null}
+            {hasFilters ? (
+              <Button size="sm" variant="ghost" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            ) : null}
             <span className="ml-auto self-center text-xs text-muted-foreground tabular-nums">
               {filtered.length} of {projects.length} shown
             </span>
@@ -411,7 +447,11 @@ export function ProjectsPage() {
         <EmptyState
           title="No matching projects"
           description="Try a different search or clear the filters."
-          action={<Button variant="outline" onClick={clearFilters}>Reset search and filters</Button>}
+          action={
+            <Button variant="outline" onClick={clearFilters}>
+              Reset search and filters
+            </Button>
+          }
         />
       ) : groupByCategory ? (
         <>
@@ -424,7 +464,9 @@ export function ProjectsPage() {
               <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold tracking-tight">
                 <span aria-hidden>{section.category?.icon ?? "🗂️"}</span>
                 {section.category?.name ?? "Uncategorised"}
-                <Badge variant="secondary" className="tabular-nums">{section.projects.length}</Badge>
+                <Badge variant="secondary" className="tabular-nums">
+                  {section.projects.length}
+                </Badge>
                 {section.category ? (
                   <Link
                     to={`/categories?category=${encodeURIComponent(section.category.id)}`}
@@ -438,9 +480,7 @@ export function ProjectsPage() {
                   </Link>
                 )}
               </h2>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {section.projects.map(card)}
-              </div>
+              <div className="bits-stagger grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{section.projects.map(card)}</div>
             </section>
           ))}
         </>
@@ -452,19 +492,13 @@ export function ProjectsPage() {
                 <Star className="size-4 fill-current text-primary" />
                 Favourites
               </h2>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {favouriteProjects.map(card)}
-              </div>
+              <div className="bits-stagger grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{favouriteProjects.map(card)}</div>
             </section>
           ) : null}
           {restProjects.length > 0 ? (
             <section aria-label={favouriteProjects.length > 0 ? "All other projects" : "Projects"} className="flex flex-col gap-3">
-              {favouriteProjects.length > 0 ? (
-                <h2 className="text-base font-semibold tracking-tight">All other projects</h2>
-              ) : null}
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {restProjects.map(card)}
-              </div>
+              {favouriteProjects.length > 0 ? <h2 className="text-base font-semibold tracking-tight">All other projects</h2> : null}
+              <div className="bits-stagger grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{restProjects.map(card)}</div>
             </section>
           ) : null}
         </>

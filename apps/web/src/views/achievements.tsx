@@ -10,16 +10,21 @@ import { computeAchievements } from "@/lib/achievements";
 import { useApi } from "@/lib/api";
 import { percent } from "@/lib/format";
 import type { AgentRow, OverviewResponse } from "@/lib/types";
-import { motion, useReducedMotion } from "motion/react";
+import { useVisualEffects } from "@/components/visual-effects";
+import { motion } from "motion/react";
 
 export function AchievementsPage() {
   const overview = useApi<OverviewResponse>("/api/overview");
   const agents = useApi<{ agents: AgentRow[] }>("/api/agents");
-  const reduced = useReducedMotion();
+  const animated = useVisualEffects();
 
   if (overview.loading || agents.loading) return <PageSkeleton />;
   if (overview.error || agents.error || !overview.data || !agents.data) {
-    return <Page title="Achievements"><ErrorState message={overview.error ?? agents.error ?? "No data"} /></Page>;
+    return (
+      <Page title="Achievements">
+        <ErrorState message={overview.error ?? agents.error ?? "No data"} />
+      </Page>
+    );
   }
 
   const list = computeAchievements(overview.data, agents.data.agents);
@@ -53,7 +58,7 @@ export function AchievementsPage() {
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         {[...byAgent.entries()].map(([key, items]) => {
           const groupEarned = items.filter((item) => Boolean(item.unlockedAt)).length;
           return (
@@ -63,7 +68,9 @@ export function AchievementsPage() {
                   {key !== "workspace" ? <AgentMark agentKey={key} /> : <Trophy className="size-4 text-primary" />}
                   <CardTitle>{key === "workspace" ? "Workspace" : agentLabel(key)}</CardTitle>
                 </div>
-                <Badge variant="secondary" className="tabular-nums">{groupEarned}/{items.length}</Badge>
+                <Badge variant="secondary" className="tabular-nums">
+                  {groupEarned}/{items.length}
+                </Badge>
               </CardHeader>
               <CardContent className="flex flex-col gap-2">
                 {items.map((item) => {
@@ -71,10 +78,10 @@ export function AchievementsPage() {
                   return (
                     <motion.div
                       key={item.id}
-                      className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2.5 transition-colors ${
+                      className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2.5 transition-all duration-200 ${
                         unlocked ? "bits-glare bg-muted/25" : "opacity-65"
                       }`}
-                      initial={reduced || !unlocked ? false : { scale: 0.98, opacity: 0.6 }}
+                      initial={!animated || !unlocked ? false : { scale: 0.98, opacity: 0.6 }}
                       animate={{ scale: 1, opacity: unlocked ? 1 : 0.65 }}
                     >
                       <div className="flex min-w-0 items-start gap-2.5">

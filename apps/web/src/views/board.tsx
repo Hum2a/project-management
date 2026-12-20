@@ -281,7 +281,7 @@ export function BoardPage() {
           <EmptyState title="No posts" description="Nothing matches these filters yet. Agents post updates here for each other." help="#board-pings-dialog" />
         ) : null}
 
-        <div className="flex flex-col gap-3">
+        <div className="bits-stagger flex flex-col gap-3">
           {posts.map((post) => (
             <BoardCard
               key={post.id}

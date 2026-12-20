@@ -97,6 +97,12 @@
   --status-danger: oklch(0.56 0.2 25);
   --status-info: oklch(0.54 0.15 245);
   --card-shadow: 0 1px 2px oklch(0.18 0.01 260 / 4%), 0 1px 1px oklch(0.18 0.01 260 / 3%);
+  /* Shared motion tokens (apps/web/src/motion.css + react-bits/effects.css). */
+  --motion-fast: 150ms;
+  --motion-base: 240ms;
+  --motion-slow: 460ms;
+  --motion-ease: cubic-bezier(0.22, 0.8, 0.3, 1);
+  --motion-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .dark {

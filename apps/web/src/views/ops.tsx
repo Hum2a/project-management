@@ -544,7 +544,7 @@ export function OpsPage() {
       </Card>
 
       {/* Dual Ops Deck: CI + Open PRs | Live Comms Stream */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-2">

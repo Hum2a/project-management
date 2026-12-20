@@ -80,7 +80,7 @@ export function PendingPage() {
       title="Pending"
       description={`${data.total} cached linear-pending issues. Last refresh ${formatWhenTime(data.refreshedAt)}.`}
     >
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="bits-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard compact label="Pending issues" value={data.total} icon={<Inbox className="size-4" />} tone="info" />
         <KpiCard compact label="Repositories" value={repositories} icon={<FolderGit2 className="size-4" />} />
         <KpiCard compact label="Linked to PRJ (page)" value={linkedPrj} icon={<Link2 className="size-4" />} tone="success" />
@@ -88,7 +88,7 @@ export function PendingPage() {
       </div>
 
       <ToolbarCard>
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <div className="bits-stagger grid grid-cols-2 gap-2 lg:grid-cols-4">
           <Input aria-label="Repository" placeholder="owner/repo" value={repo} onChange={(event) => set("repo", event.target.value)} />
           <Input aria-label="State" placeholder="state" value={state} onChange={(event) => set("state", event.target.value)} />
           <Input aria-label="Agent" placeholder="agent" value={agent} onChange={(event) => set("agent", event.target.value)} />

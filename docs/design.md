@@ -71,10 +71,55 @@ only inside avatars/heatmaps where the box is fixed.
 
 ## Motion and interaction
 
-- Compose effects with existing shadcn controls. Keep the Radix trigger, accessible name, focus ring and hit area intact.
-- Import icons from `@/components/animate-ui`. Prefer the Animate UI Lucide registry. Use a static icon for unmatched symbols. Use `data-motion-target` on a non-interactive heading or stat when the whole area should trigger the icon.
-- Use the React Bits adaptations in `src/components/react-bits` for header waves, spotlights, accent text and selection feedback. Keep large canvases out of lists and pause work off screen.
-- Honour both the Page effects switch and reduced motion. Check both themes and verify that every action still works by keyboard and touch.
+**Motion is part of every UI edit.** If you add or touch a control, card, row,
+panel, icon, list, menu, modal or state, give it (or repair) its animation on
+the way — hover, focus, press, enter, list stagger, icon or state feedback.
+Do not leave a touched element static. Fix dead or abrupt motion on nearby
+elements you edit too. Motion always follows Appearance → Page effects and
+system reduced motion.
+
+- **Shared motion layer.** `src/motion.css` (loaded globally after
+  `react-bits/effects.css`) provides the consistent interaction defaults:
+  buttons lift on hover and press in; primary buttons get a passing sheen;
+  cards/rows/chips/menus/tabs/inputs/checkboxes/progress/empty states animate;
+  open selects flip their chevron; sidebar active bars and mobile tab
+  indicators animate in. Tokens live in `index.css` (`--motion-fast: 150ms`,
+  `--motion-base: 240ms`, `--motion-slow: 460ms`, `--motion-ease`,
+  `--motion-spring`). Use the tokens rather than inventing durations.
+- **Compose with shadcn.** Keep the Radix trigger, accessible name, focus ring
+  and hit area intact. Style new primitives via `data-slot` so the shared
+  motion layer covers them; use `transition-all` (not `transition-colors`) when
+  an element also moves, lifts or changes shadow, otherwise the movement snaps.
+- **Lists and grids stagger.** Put `.bits-stagger` on card grids, list
+  containers, table bodies and panel stacks (first 12 children enter with a
+  0.42s rise). Page sections already stagger automatically (`Page`,
+  `MobileFrame`); add `.bits-stagger` to nested groups.
+  Clickable cards/rows that are not links use `data-motion-card` to get the
+  hover lift, border highlight, shadow and press scale. Trailing arrow links
+  can opt into the nudge with `data-motion-arrow`.
+- **Icons move.** Import icons from `@/components/animate-ui`. Prefer the
+  Animate UI Lucide registry; add missing variants under
+  `src/components/animate-ui/icons`. Use a static Lucide icon only for
+  unmatched symbols — the motion layer still nudges static icons on hover and
+  flip-select triggers. Interactive icons animate on hover/focus of their
+  button, link, tab, option or menu item. Use `data-motion-target` on a
+  non-interactive heading or stat when the whole area should trigger the icon.
+- **React Bits effects.** Use the adaptations in `src/components/react-bits`
+  for header waves/aurora, spotlights (`onPointerMove={spotlight}` +
+  `bits-spotlight`), accent text, pixel marks, glare, shine and click sparks.
+  Keep large canvases out of lists and pause work off screen.
+- **JS motion checks `useVisualEffects`.** Anything using `motion/react` must
+  gate initial/exit/layout animation on `useVisualEffects()` / `MotionConfig`
+  (both Page effects and reduced motion), not just system reduced motion.
+- **Gating and fallbacks.** All motion CSS is wrapped in
+  `prefers-reduced-motion: no-preference` and `html[data-page-effects="on"]`;
+  reduced motion collapses animation/transition durations and turns off
+  decorative canvases. Check both themes (light/dark), Pages effects on/off,
+  reduced motion, keyboard navigation and touch — every action must still work.
+  Hover-only affordances also appear on focus and stay visible on touch.
+- **Visual-effects proof.** Extend `apps/web/e2e/visual-effects.spec.ts` when
+  you add a new motion mechanism; it asserts hover-driven icon changes, card
+  spotlight, effects-off removal and reduced-motion fallbacks.
 
 ## States
 
@@ -100,8 +145,10 @@ only inside avatars/heatmaps where the box is fixed.
 ## Checking your work
 
 `npm run build` + `npm run test:e2e` (layout spec asserts no overflow on
-every route at desktop and mobile widths). Screenshot the pages you touched
-at 1440×900 and 390×844, light and dark, before calling it done.
+every route at desktop and mobile widths; `visual-effects.spec.ts` covers
+motion gating). Screenshot the pages you touched at 1440×900 and 390×844,
+light and dark, before calling it done. Check the motion checklist above for
+every element you added or changed.
 
 ## Ticket templates and approvals
 

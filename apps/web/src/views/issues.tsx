@@ -410,7 +410,7 @@ export function IssuesPage() {
               }}
             />
             {hintsOpen ? (
-              <div className="absolute z-30 mt-1.5 w-full rounded-xl border bg-popover p-2.5 text-xs text-muted-foreground shadow-lg">
+              <div className="absolute z-30 mt-1.5 w-full origin-top rounded-xl border bg-popover p-2.5 text-xs text-muted-foreground shadow-lg animate-in fade-in-0 zoom-in-95 duration-150">
                 <p>Operators combine with search text. Prefix <code className="rounded bg-muted px-1">-</code> to exclude.</p>
                 <div className="mt-2 flex flex-wrap gap-1">
                   {hints.slice(0, 8).map((hint) => (
@@ -676,7 +676,7 @@ export function IssuesPage() {
           role="listbox"
           aria-label="Issues"
           aria-activedescendant={issues[selectedIndex] ? `issue-option-${selectedIndex}` : undefined}
-          className="surface-card flex flex-col divide-y divide-border/70 overflow-hidden rounded-xl border bg-card outline-none"
+          className="bits-stagger surface-card flex flex-col divide-y divide-border/70 overflow-hidden rounded-xl border bg-card outline-none"
         >
           {issues.map((issue, index) => {
             const selected = index === selectedIndex;
@@ -690,7 +690,7 @@ export function IssuesPage() {
                 role="option"
                 aria-selected={selected}
                 tabIndex={-1}
-                className={`flex cursor-default flex-col gap-1.5 px-3.5 py-3 transition-colors lg:flex-row lg:items-center lg:justify-between lg:gap-4 ${
+                className={`flex cursor-default flex-col gap-1.5 px-3.5 py-3 transition-all duration-200 lg:flex-row lg:items-center lg:justify-between lg:gap-4 ${
                   selected ? "bg-accent/65 ring-1 ring-ring/50 ring-inset" : "hover:bg-muted/35"
                 }`}
                 onMouseEnter={() => setSelectedIndex(index)}

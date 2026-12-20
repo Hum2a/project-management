@@ -60,7 +60,7 @@ export function ComparePage() {
   return (
     <Page title="Compare agents" description="Side-by-side delivery pace, cycle-time profile, project mix, and handoffs.">
       <ToolbarCard>
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <div className="bits-stagger grid grid-cols-2 gap-2 lg:grid-cols-4">
           {[0, 1, 2, 3].map((index) => (
             <select
               key={index}

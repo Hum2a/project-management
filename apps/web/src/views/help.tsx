@@ -83,7 +83,7 @@ export function HelpPage() {
         <Link to="/settings/account" className="underline">Account settings · Members, invitations and agent tokens</Link>
         <Link to="/settings/mcp" className="underline">MCP keys · Issue and copy each agent's MCP key</Link>
       </div>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="bits-stagger grid gap-4 md:grid-cols-2">
         <Card id="tour">
           <CardHeader>
             <CardTitle>60-second tour</CardTitle>

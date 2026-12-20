@@ -34,7 +34,7 @@ export function FlowPage() {
 
   return (
     <Page title="Flow" description={data.note}>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="bits-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard compact label="Active WIP" value={(data.wip ?? []).length} icon={<Activity className="size-4" />} tone="info" />
         <KpiCard compact label="Stale (>7d)" value={data.stale.length} href="/issues?stale=1" icon={<Clock className="size-4" />} tone={data.stale.length > 0 ? "warning" : "neutral"} />
         <KpiCard compact label="Blocked" value={data.blocked.length} href="/blockers" icon={<Ban className="size-4" />} tone={data.blocked.length > 0 ? "danger" : "neutral"} />
@@ -70,7 +70,7 @@ export function FlowPage() {
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Cycle time</CardTitle>
@@ -174,7 +174,7 @@ export function FlowPage() {
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Created vs completed</CardTitle>
@@ -246,7 +246,7 @@ export function FlowPage() {
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         <IssueCard title="Stale in progress" issues={data.stale} empty="Nothing has sat in progress for more than 7 days." />
         <IssueCard title="Blocked" issues={data.blocked} empty="No blocked issues." />
       </div>

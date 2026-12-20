@@ -156,7 +156,7 @@ export function IssueTable({
             <TableHead className="w-10"><span className="sr-only">Quick look</span></TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className="bits-stagger">
           {issues.map((issue) => (
             <TableRow key={issue.id} className="hover:bg-muted/40">
               <TableCell>

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { Check, Mail, ShieldCheck, UserRound } from "lucide-react";
+import { Check, Mail, ShieldCheck } from "@/components/animate-ui";
+import { UserRound } from "lucide-react";
 import { Page } from "@/components/page";
 import { SettingsNav, SettingsSection } from "@/components/settings-shell";
 import { Badge } from "@/components/ui/badge";
@@ -117,7 +118,7 @@ export function ProfilePage() {
   return (
     <Page title="Profile" description="Your personal details across Projects.">
       <SettingsNav />
-      <div className="grid max-w-4xl gap-4">
+      <div className="bits-stagger grid max-w-4xl gap-4">
         <SettingsSection title="Your profile" description="This is how you appear in account menus and invitations.">
           {loading ? (
             <div className="space-y-4" role="status" aria-busy="true" aria-label="Loading profile">
