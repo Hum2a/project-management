@@ -457,8 +457,12 @@ export async function agentWrite(
     }
   }
   const presented = bearerToken(c.req.raw.headers.get("authorization"));
-  const signedIn = principalOf(c.req.raw)?.kind === "session";
-  if (!signedIn && (!presented || presented.length > 500)) return c.json({ error: "unauthorized" }, 401);
+  const principal = principalOf(c.req.raw);
+  // MCP dispatch carries a server-verified principal, never a forwarded raw
+  // bearer. Require the write capability here as well as at the MCP gateway.
+  const trustedWriter = principal?.kind === "session" ||
+    (principal?.kind === "mcp" && principal.capabilities.includes("write"));
+  if (!trustedWriter && (!presented || presented.length > 500)) return c.json({ error: "unauthorized" }, 401);
   if (!c.env.DATABASE_URL) return c.json({ error: "DATABASE_URL is required" }, 500);
   try {
     const sql = getSql(c.env.DATABASE_URL);
