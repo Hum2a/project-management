@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   agentIdentity,
+  buildSwarmOverview,
   buildSwarmQueue,
   dedupeSwarmTickets,
+  parseSwarmOverviewQuery,
   parseSwarmProjectsQuery,
   parseSwarmQuery,
   swarmRestriction,
@@ -244,5 +246,66 @@ describe("swarmStartPrompt", () => {
     };
     expect(swarmStartPrompt(input)).toBe(swarmStartPrompt(input));
     expect(swarmStartPrompt(input)).toContain("you are on the list");
+  });
+});
+
+describe("swarm overview matrix (PRJ-989)", () => {
+  const games = { id: "cat-games", name: "Games", slug: "games", colour: null, icon: null, sortOrder: 5 };
+  const webapps = { id: "cat-webapps", name: "Webapps", slug: "webapps", colour: null, icon: null, sortOrder: 6 };
+  const projects = [
+    { id: "p-kart", name: "Kart Party", slug: "kart-party", state: "started", url: null, archivedAt: null, repo: null, categories: [games] },
+    { id: "p-life", name: "Lifesmart", slug: "lifesmart", state: "started", url: null, archivedAt: null, repo: null, categories: [webapps] },
+  ];
+  const aggregates = [
+    { projectId: "p-kart", agentKey: "claude", open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 },
+    { projectId: "p-kart", agentKey: "mudkip", open: 2, ready: 2, blocked: 0, inProgress: 0, inReview: 0, backlog: 0 },
+    { projectId: "p-kart", agentKey: null, open: 4, ready: 4, blocked: 0, inProgress: 0, inReview: 0, backlog: 0 },
+    { projectId: "p-life", agentKey: "claude", open: 5, ready: 2, blocked: 0, inProgress: 2, inReview: 1, backlog: 0 },
+    { projectId: "p-life", agentKey: "lifesmart-junior", open: 1, ready: 0, blocked: 1, inProgress: 0, inReview: 0, backlog: 0 },
+  ];
+  const query = { q: null, category: null, agent: null, product: null };
+
+  it("shapes cells, project chips, agent lists, categories and totals", () => {
+    const overview = buildSwarmOverview({ projects, aggregates, query });
+    // Alias mudkip canonicalises to grok; unassigned is its own bucket.
+    expect(overview.cells.map((cell) => cell.agentKey).sort()).toEqual([
+      "claude", "claude", "grok", "lifesmart-junior", "unassigned",
+    ]);
+    const kart = overview.projects.find((project) => project.id === "p-kart")!;
+    expect(kart.counts).toMatchObject({ open: 9, ready: 7, assigned: 5, claimed: 1, unassigned: 4 });
+    expect(kart.agents[0]).toMatchObject({ agentKey: "claude", counts: { assigned: 3, claimed: 1 } });
+    const claude = overview.agents.find((agent) => agent.key === "claude")!;
+    expect(claude).toMatchObject({ product: "Claude", projectCount: 2, counts: { assigned: 8, claimed: 4 } });
+    expect(claude.projects.map((project) => project.slug)).toEqual(["lifesmart", "kart-party"]);
+    const junior = overview.agents.find((agent) => agent.key === "lifesmart-junior")!;
+    expect(junior).toMatchObject({ product: "Grokbot", nickname: "LifeSmart Junior" });
+    expect(overview.categories.map((category) => category.name)).toEqual(["Games", "Webapps"]);
+    expect(overview.categories[0]).toMatchObject({ projectCount: 1, counts: { assigned: 5, claimed: 1 } });
+    expect(overview.totals).toMatchObject({ open: 15, assigned: 11, claimed: 4, projects: 2 });
+    // Registry agents with no tickets still appear with zero counts.
+    expect(overview.agents.find((agent) => agent.key === "opencode")?.counts.assigned).toBe(0);
+  });
+
+  it("filters by category, agent, product and search", () => {
+    const byCategory = buildSwarmOverview({ projects, aggregates, query: { ...query, category: "games" } });
+    expect(byCategory.projects.map((project) => project.id)).toEqual(["p-kart"]);
+    const byAgent = buildSwarmOverview({ projects, aggregates, query: { ...query, agent: "grok" } });
+    expect(byAgent.projects.map((project) => project.id)).toEqual(["p-kart"]);
+    expect(byAgent.agents.map((agent) => agent.key)).toEqual(["grok"]);
+    const byProduct = buildSwarmOverview({ projects, aggregates, query: { ...query, product: "Grokbot" } });
+    expect(byProduct.cells.every((cell) => ["grok", "lifesmart-junior"].includes(cell.agentKey))).toBe(true);
+    const bySearch = buildSwarmOverview({ projects, aggregates, query: { ...query, q: "junior" } });
+    expect(bySearch.projects.map((project) => project.id)).toEqual(["p-life"]);
+  });
+
+  it("parses overview query params", () => {
+    expect(parseSwarmOverviewQuery({ category: "games", agent: "mudkip", product: "grok bot", q: "kart" })).toEqual({
+      ok: true,
+      value: { q: "kart", category: "games", agent: "grok", product: "Grokbot" },
+    });
+    expect(parseSwarmOverviewQuery({ agent: "unassigned" })).toMatchObject({
+      ok: true, value: { agent: "unassigned" },
+    });
+    expect(parseSwarmOverviewQuery({ agent: "!!" }).ok).toBe(false);
   });
 });

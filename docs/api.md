@@ -421,6 +421,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `POST` | `/api/desk/quick-submit` | agent | Title-only ticket create (task/todo, assignee muse for humza) with undo |
 | `GET` | `/api/desk/updates` | public | Readable recent updates, deduped, grouped by day/project/agent |
 | `GET` | `/api/swarm` | read | Swarm Launcher: deduped ready queue for a project + copyable start prompt for any agent (docs/swarm.md) |
+| `GET` | `/api/swarm/overview` | read | Swarm overview matrix: agent × project/category assigned/ready/claimed/blocked counts, filter q/category/agent/product (docs/swarm.md) |
 | `GET` | `/api/swarm/projects` | read | Swarm project picker: ready/blocked/claimed counts per project, most ready first |
 | `GET` | `/api/categories` | public | Category folders + uncategorisedProjectIds (docs/categories.md) |
 | `GET` | `/api/categories/assignments` | public | Filing map: folders, assignments, counts, uncategorised projects |

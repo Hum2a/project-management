@@ -14,9 +14,11 @@ import { agentLabel } from "@/lib/agents";
 import { useApi } from "@/lib/api";
 import { formatWhenTime } from "@/lib/format";
 import {
+  filterSwarmOverview,
   filterSwarmProjects,
   isSwarmAgent,
   swarmAgentGroups,
+  type SwarmOverviewResponse,
   type SwarmProjectsResponse,
   type SwarmResponse,
   type SwarmTicket,
@@ -66,12 +68,42 @@ function TicketRow({ ticket, rank }: { ticket: SwarmTicket; rank?: number }) {
 export function SwarmPage() {
   const [params, setParams] = useSearchParams();
   const [projectQuery, setProjectQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [productFilter, setProductFilter] = useState<string | null>(null);
+  const [showAllRows, setShowAllRows] = useState(false);
   const [copied, setCopied] = useState(false);
   const projectParam = params.get("project");
   const agentParam = params.get("agent");
   const agent = isSwarmAgent(agentParam) ? (agentParam as string) : "muse";
 
   const projectsQuery = useApi<SwarmProjectsResponse>("/api/swarm/projects");
+  const overviewQuery = useApi<SwarmOverviewResponse>("/api/swarm/overview");
+  const overview = overviewQuery.data;
+  const matrix = useMemo(
+    () =>
+      overview
+        ? filterSwarmOverview(overview, {
+            q: projectQuery,
+            category: categoryFilter,
+            agent: null,
+            product: productFilter,
+          })
+        : null,
+    [overview, projectQuery, categoryFilter, productFilter],
+  );
+  const overviewByProject = useMemo(
+    () => new Map((overview?.projects ?? []).map((project) => [project.id, project])),
+    [overview],
+  );
+  const overviewByAgent = useMemo(
+    () => new Map((overview?.agents ?? []).map((entry) => [entry.key, entry])),
+    [overview],
+  );
+  const productsPresent = useMemo(
+    () =>
+      [...new Set((overview?.agents ?? []).filter((entry) => entry.counts.assigned > 0).map((entry) => entry.product))].sort(),
+    [overview],
+  );
   const projects = useMemo(
     () => filterSwarmProjects(projectsQuery.data?.projects ?? [], projectQuery),
     [projectsQuery.data, projectQuery],
@@ -127,6 +159,181 @@ export function SwarmPage() {
         </Button>
       }
     >
+
+      <Card>
+        <CardHeader className="pb-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <CardTitle>Who has tickets where</CardTitle>
+            {overview ? (
+              <Badge variant="outline" className="tabular-nums">
+                {overview.totals.assigned} assigned · {overview.totals.claimed} claimed · {overview.totals.ready} ready
+              </Badge>
+            ) : null}
+          </div>
+          <CardDescription>
+            Agent × project matrix over deduped open tickets — no guessing or searching. Tap a cell to open that
+            project + agent queue. Cell = assigned, with claimed / ready / blocked under it.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {overview ? (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="Filter by category">
+                <button
+                  type="button"
+                  aria-pressed={categoryFilter === null}
+                  onClick={() => setCategoryFilter(null)}
+                  className={cn(
+                    "min-h-11 rounded-full border px-3 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    categoryFilter === null ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary",
+                  )}
+                >
+                  All categories
+                </button>
+                {overview.categories.map((category) => (
+                  <button
+                    key={category.id}
+                    type="button"
+                    aria-pressed={categoryFilter === category.slug}
+                    onClick={() => setCategoryFilter(categoryFilter === category.slug ? null : category.slug)}
+                    className={cn(
+                      "min-h-11 rounded-full border px-3 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      categoryFilter === category.slug
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "hover:border-primary",
+                    )}
+                  >
+                    {category.name} <span className="tabular-nums opacity-70">{category.counts.assigned}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="Filter by product">
+                <button
+                  type="button"
+                  aria-pressed={productFilter === null}
+                  onClick={() => setProductFilter(null)}
+                  className={cn(
+                    "min-h-11 rounded-full border px-3 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    productFilter === null ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary",
+                  )}
+                >
+                  All products
+                </button>
+                {productsPresent.map((product) => (
+                  <button
+                    key={product}
+                    type="button"
+                    aria-pressed={productFilter === product}
+                    onClick={() => setProductFilter(productFilter === product ? null : product)}
+                    className={cn(
+                      "min-h-11 rounded-full border px-3 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      productFilter === product
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "hover:border-primary",
+                    )}
+                  >
+                    {product}
+                  </button>
+                ))}
+              </div>
+              {matrix && matrix.rows.length > 0 && matrix.columns.length > 0 ? (
+                <>
+                  <div className="overflow-x-auto rounded-xl border">
+                    <table className="w-full min-w-[640px] border-collapse text-sm">
+                      <thead>
+                        <tr className="border-b bg-muted/40">
+                          <th scope="col" className="sticky left-0 z-10 min-w-44 bg-muted/40 p-2 text-left font-medium">
+                            Project
+                          </th>
+                          {matrix.columns.map((column) => (
+                            <th key={column.key} scope="col" className="min-w-24 p-2 text-center font-medium">
+                              <span className="flex flex-col items-center gap-0.5">
+                                <span className="inline-flex items-center gap-1">
+                                  <AgentMark agentKey={column.key} className="size-4 text-[8px]" />
+                                  {column.nickname}
+                                </span>
+                                <span className="text-[11px] font-normal text-muted-foreground">
+                                  {column.product} · {column.visibleAssigned} assigned · {column.visibleClaimed} claimed
+                                </span>
+                              </span>
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(showAllRows ? matrix.rows : matrix.rows.slice(0, 30)).map((row) => (
+                          <tr key={row.project.id} className="border-b last:border-0">
+                            <th scope="row" className="sticky left-0 z-10 bg-background p-2 text-left font-normal">
+                              <button
+                                type="button"
+                                onClick={() => pick({ project: row.project.slug ?? row.project.id })}
+                                className="flex min-h-11 flex-col justify-center text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <span className="font-medium">{row.project.name ?? row.project.slug ?? row.project.id}</span>
+                                <span className="text-xs text-muted-foreground">
+                                  {row.project.categories.map((category) => category.name).join(", ") || "Uncategorised"}
+                                  {" · "}
+                                  {row.project.counts.ready} ready
+                                </span>
+                              </button>
+                            </th>
+                            {matrix.columns.map((column) => {
+                              const cell = row.cells.get(column.key);
+                              return (
+                                <td key={column.key} className="p-1 text-center">
+                                  {cell ? (
+                                    <button
+                                      type="button"
+                                      aria-label={`${column.displayName} on ${row.project.name ?? row.project.id}: ${cell.counts.assigned} assigned, ${cell.counts.claimed} claimed`}
+                                      onClick={() =>
+                                        pick({
+                                          project: row.project.slug ?? row.project.id,
+                                          ...(isSwarmAgent(column.key) ? { agent: column.key } : {}),
+                                        })
+                                      }
+                                      className={cn(
+                                        "flex min-h-11 w-full flex-col items-center justify-center rounded-lg px-1 py-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                        cell.counts.claimed > 0 ? "bg-primary/10 hover:bg-primary/20" : "hover:bg-muted",
+                                      )}
+                                    >
+                                      <span className="font-semibold tabular-nums">{cell.counts.assigned}</span>
+                                      <span className="text-[11px] text-muted-foreground tabular-nums">
+                                        {cell.counts.claimed} claimed · {cell.counts.ready} ready
+                                        {cell.counts.blocked > 0 ? ` · ${cell.counts.blocked} blocked` : ""}
+                                      </span>
+                                    </button>
+                                  ) : (
+                                    <span className="text-muted-foreground" aria-hidden="true">–</span>
+                                  )}
+                                </td>
+                                  );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {matrix.rows.length > 30 ? (
+                    <Button size="sm" variant="outline" className="min-h-11 self-start" onClick={() => setShowAllRows(!showAllRows)}>
+                      {showAllRows ? "Show fewer projects" : `Show all ${matrix.rows.length} projects`}
+                    </Button>
+                  ) : null}
+                </>
+              ) : (
+                <EmptyState
+                  title="No assigned tickets in this view"
+                  description="Clear the category/product/search filters to see every agent and project."
+                />
+              )}
+            </>
+          ) : overviewQuery.error ? (
+            <ErrorState message={overviewQuery.error} />
+          ) : (
+            <p className="text-sm text-muted-foreground">Loading who has tickets where…</p>
+          )}
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -162,31 +369,69 @@ export function SwarmPage() {
             <div className="grid max-h-96 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
               {projects.map((project) => {
                 const selected = selectedProject?.id === project.id;
+                const detail = overviewByProject.get(project.id);
                 return (
-                  <button
+                  <div
                     key={project.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => pick({ project: project.slug ?? project.id })}
                     className={cn(
-                      "flex min-h-11 min-w-0 flex-col gap-1 rounded-xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "flex min-w-0 flex-col gap-1 rounded-xl border p-3 text-left transition",
                       selected ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:border-primary/60",
                     )}
                   >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                        {project.name ?? project.slug ?? project.id}
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => pick({ project: project.slug ?? project.id })}
+                      className="flex min-h-11 min-w-0 flex-col gap-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                          {project.name ?? project.slug ?? project.id}
+                        </span>
+                        <Badge variant={project.counts.ready > 0 ? "default" : "outline"} className="tabular-nums">
+                          {project.counts.ready} ready
+                        </Badge>
                       </span>
-                      <Badge variant={project.counts.ready > 0 ? "default" : "outline"} className="tabular-nums">
-                        {project.counts.ready} ready
-                      </Badge>
-                    </span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {project.counts.blocked} blocked · {project.counts.inProgress + project.counts.inReview} claimed
-                      {project.repo ? ` · ${project.repo}` : ""}
-                      {project.archivedAt ? " · archived" : ""}
-                    </span>
-                  </button>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {detail && detail.categories.length > 0
+                          ? `${detail.categories.map((category) => category.name).join(", ")} · `
+                          : ""}
+                        {project.counts.blocked} blocked · {project.counts.inProgress + project.counts.inReview} claimed
+                        {project.repo ? ` · ${project.repo}` : ""}
+                        {project.archivedAt ? " · archived" : ""}
+                      </span>
+                    </button>
+                    {detail && detail.agents.length > 0 ? (
+                      <span className="flex flex-wrap gap-1">
+                        {detail.agents.slice(0, 4).map((cell) => (
+                          <button
+                            key={cell.agentKey}
+                            type="button"
+                            aria-label={`Start ${agentLabel(cell.agentKey)} on ${project.name ?? project.id}: ${cell.counts.assigned} assigned, ${cell.counts.claimed} claimed`}
+                            onClick={() =>
+                              pick({
+                                project: project.slug ?? project.id,
+                                ...(isSwarmAgent(cell.agentKey) ? { agent: cell.agentKey } : {}),
+                              })
+                            }
+                            className="inline-flex min-h-8 items-center gap-1 rounded-full border px-2 text-xs transition hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <AgentMark agentKey={cell.agentKey} className="size-3.5 text-[7px]" />
+                            {overviewByAgent.get(cell.agentKey)?.nickname ?? cell.agentKey}
+                            <span className="tabular-nums text-muted-foreground">
+                              {cell.counts.assigned} assigned
+                              {cell.counts.claimed > 0 ? ` · ${cell.counts.claimed} claimed` : ""}
+                            </span>
+                          </button>
+                        ))}
+                        {detail.agents.length > 4 ? (
+                          <span className="inline-flex min-h-8 items-center text-xs text-muted-foreground">
+                            +{detail.agents.length - 4} more
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </div>
                 );
               })}
             </div>
@@ -221,6 +466,13 @@ export function SwarmPage() {
                 >
                   <AgentMark agentKey={identity.key} className="size-4 text-[8px]" />
                   {identity.nickname}
+                  {overviewByAgent.get(identity.key) ? (
+                    <span className="text-xs tabular-nums opacity-70">
+                      {overviewByAgent.get(identity.key)?.counts.assigned} assigned ·{" "}
+                      {overviewByAgent.get(identity.key)?.counts.claimed} claimed ·{" "}
+                      {overviewByAgent.get(identity.key)?.projectCount} projects
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>

@@ -72,3 +72,113 @@ export function swarmApiPath(project: string, agent: string): string {
   const params = new URLSearchParams({ project, agent });
   return `/api/swarm?${params.toString()}`;
 }
+
+import type {
+  SwarmOverview,
+  SwarmOverviewAgent,
+  SwarmOverviewCell,
+  SwarmOverviewProject,
+} from "@pm/core";
+
+export type { SwarmOverview, SwarmOverviewAgent, SwarmOverviewCell, SwarmOverviewProject };
+
+/** `GET /api/swarm/overview` body (PRJ-989). */
+export interface SwarmOverviewResponse extends SwarmOverview {
+  generatedAt: string;
+  lastSyncAt: string | null;
+}
+
+export interface SwarmOverviewFilters {
+  q: string;
+  category: string | null;
+  agent: string | null;
+  product: string | null;
+}
+
+export interface SwarmMatrixRow {
+  project: SwarmOverviewProject;
+  /** Cells for the visible agent columns, keyed by agent key. */
+  cells: Map<string, SwarmOverviewCell>;
+}
+
+export interface SwarmMatrix {
+  rows: SwarmMatrixRow[];
+  /** Agent columns holding tickets in the filtered view, busiest first. */
+  columns: (SwarmOverviewAgent & { visibleAssigned: number; visibleClaimed: number })[];
+}
+
+/**
+ * Local matrix filtering over one unfiltered overview fetch, so category /
+ * product / search taps are instant. Mirrors the API filters: an agent or
+ * product filter keeps only projects that agent/product holds tickets on.
+ */
+export function filterSwarmOverview(
+  overview: SwarmOverview,
+  filters: SwarmOverviewFilters,
+): SwarmMatrix {
+  const q = filters.q.trim().toLowerCase();
+  const agentByKey = new Map(overview.agents.map((agent) => [agent.key, agent]));
+  const cellVisible = (cell: SwarmOverviewCell): boolean => {
+    if (filters.agent && cell.agentKey !== filters.agent) return false;
+    if (filters.product && agentByKey.get(cell.agentKey)?.product !== filters.product) {
+      return false;
+    }
+    return true;
+  };
+  const rows: SwarmMatrixRow[] = [];
+  for (const project of overview.projects) {
+    if (
+      filters.category &&
+      !project.categories.some(
+        (category) => category.slug === filters.category || category.id === filters.category,
+      )
+    ) {
+      continue;
+    }
+    const visibleCells = project.agents.filter(cellVisible);
+    if ((filters.agent || filters.product) && visibleCells.length === 0) continue;
+    if (q) {
+      const fields = [
+        project.name,
+        project.slug,
+        project.repo,
+        ...project.categories.flatMap((category) => [category.name, category.slug]),
+        ...project.agents.flatMap((cell) => {
+          const identity = agentByKey.get(cell.agentKey);
+          return identity
+            ? [identity.key, identity.nickname, identity.product, identity.displayName]
+            : [cell.agentKey];
+        }),
+      ];
+      if (!fields.some((field) => field?.toLowerCase().includes(q))) continue;
+    }
+    rows.push({
+      project,
+      cells: new Map(visibleCells.map((cell) => [cell.agentKey, cell])),
+    });
+  }
+  const totals = new Map<string, { assigned: number; claimed: number }>();
+  for (const row of rows) {
+    for (const cell of row.cells.values()) {
+      const total = totals.get(cell.agentKey) ?? { assigned: 0, claimed: 0 };
+      total.assigned += cell.counts.assigned;
+      total.claimed += cell.counts.claimed;
+      totals.set(cell.agentKey, total);
+    }
+  }
+  const columns = [...totals.entries()]
+    .map(([key, total]) => {
+      const agent = agentByKey.get(key);
+      return agent
+        ? { ...agent, visibleAssigned: total.assigned, visibleClaimed: total.claimed }
+        : null;
+    })
+    .filter((agent): agent is NonNullable<typeof agent> => agent != null)
+    .sort(
+      (a, b) =>
+        b.visibleClaimed - a.visibleClaimed ||
+        b.visibleAssigned - a.visibleAssigned ||
+        a.nickname.localeCompare(b.nickname),
+    );
+  return { rows, columns };
+}

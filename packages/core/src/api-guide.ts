@@ -401,6 +401,7 @@ curl -sS "${BASE}/api/desk/updates?agent=humza&days=7&groupBy=day"   # day|proje
 
 ### Start any agent on a project (Swarm Launcher — PRJ-988)
 \`\`\`bash
+curl -sS "${BASE}/api/swarm/overview?category=games"   # agent x project/category matrix: who has tickets where (PRJ-989)
 curl -sS "${BASE}/api/swarm/projects"   # projects with deduped ready/blocked/claimed counts, most ready first
 curl -sS "${BASE}/api/swarm?project=lifesmart&agent=dot&limit=20"
 # queue[]: ready only (unblocked, open, origin copies deduped preferring the
@@ -411,7 +412,7 @@ curl -sS "${BASE}/api/swarm?project=lifesmart&agent=dot&limit=20"
 # defaults). Copying it claims nothing — claim each ticket before working
 # it, re-verify live, skip claimed/blocked. Any agent can take any ticket;
 # no lanes, schedules or polling. The /swarm page is the same flow for Humza.
-# CLI: node scripts/projects.mjs swarm lifesmart --agent dot | swarm-projects
+# CLI: node scripts/projects.mjs swarm lifesmart --agent dot | swarm-projects | swarm-overview --category games
 \`\`\`
 
 ### File projects into categories (tap-chip filing — PRJ-985)

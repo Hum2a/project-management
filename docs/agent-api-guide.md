@@ -269,6 +269,7 @@ curl -sS "https://projects.humza.website/api/desk/updates?agent=humza&days=7&gro
 
 ### Start any agent on a project (Swarm Launcher — PRJ-988)
 ```bash
+curl -sS "https://projects.humza.website/api/swarm/overview?category=games"   # agent x project/category matrix: who has tickets where (PRJ-989)
 curl -sS "https://projects.humza.website/api/swarm/projects"   # projects with deduped ready/blocked/claimed counts, most ready first
 curl -sS "https://projects.humza.website/api/swarm?project=lifesmart&agent=dot&limit=20"
 # queue[]: ready only (unblocked, open, origin copies deduped preferring the
@@ -279,7 +280,7 @@ curl -sS "https://projects.humza.website/api/swarm?project=lifesmart&agent=dot&l
 # defaults). Copying it claims nothing — claim each ticket before working
 # it, re-verify live, skip claimed/blocked. Any agent can take any ticket;
 # no lanes, schedules or polling. The /swarm page is the same flow for Humza.
-# CLI: node scripts/projects.mjs swarm lifesmart --agent dot | swarm-projects
+# CLI: node scripts/projects.mjs swarm lifesmart --agent dot | swarm-projects | swarm-overview --category games
 ```
 
 ### File projects into categories (tap-chip filing — PRJ-985)
@@ -645,7 +646,7 @@ Response (trimmed):
 { "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "identities": [{ "key": "muse", "product": "Muse", "nickname": "Turtwig", "displayName": "Turtwig (Muse)" }], "products": ["Grokbot", "Muse", "..."], "groups": [{ "product": "Grokbot", "agents": [ ... ] }], "maintainers": ["humza", "muse", "grok"] }
 ```
 
-### Agents (25)
+### Agents (26)
 
 #### `GET /api/agent-identities`
 
@@ -863,6 +864,23 @@ Swarm Launcher (PRJ-988): one project's deduped ready queue (unblocked, open, or
 
 ```bash
 curl -sS "https://projects.humza.website/api/swarm" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/swarm/overview`
+
+Swarm overview matrix (PRJ-989): agent x project/category assigned/ready/claimed/blocked counts, agent chips, category summaries. Read-only.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `q` (Search project/category/agent); `category` (Category id, slug or name); `agent` (Agent key or unassigned); `product` (Agent product e.g. Grokbot)
+
+```bash
+curl -sS "https://projects.humza.website/api/swarm/overview" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
 ```
 
 Response (trimmed):

@@ -240,3 +240,97 @@ export async function swarmProjects(sql: Sql, query: { q: string | null; limit: 
     total: projects.length,
   };
 }
+
+/**
+ * Swarm overview matrix (PRJ-989): agent × project/category counts so
+ * Humza can see who holds tickets where before clicking into a queue.
+ * One aggregate query over deduped open tickets grouped by
+ * (project, assignee), plus projects with their categories; the shared
+ * core builder shapes/filters the matrix. Read-only, account-scoped.
+ */
+import {
+  buildSwarmOverview,
+  type SwarmCategoryRef,
+  type SwarmOverviewAggregate,
+  type SwarmOverviewQuery,
+} from "@pm/core";
+
+const REVIEW = `(n.status = 'in_review' OR coalesce(i.state_name, '') ILIKE '%review%')`;
+const STARTED = `(n.status IN ('in_progress', 'in_review') OR coalesce(i.state_type, '') = 'started' OR ${REVIEW})`;
+const PARKED = `(n.status = 'backlog' OR coalesce(i.state_type, '') IN ('backlog', 'triage'))`;
+
+export async function swarmOverview(sql: Sql, query: SwarmOverviewQuery) {
+  const [projectRows, aggregateRows, sync] = await Promise.all([
+    sql.query(
+      `SELECT ${PROJECT_COLUMNS},
+          c.id AS category_id, c.name AS category_name, c.slug AS category_slug,
+          c.colour AS category_colour, c.icon AS category_icon,
+          c.sort_order AS category_sort_order
+       FROM projects p
+       LEFT JOIN category_projects cp ON cp.project_id = p.id
+       LEFT JOIN project_categories c ON c.id = cp.category_id AND c.archived_at IS NULL
+       ORDER BY p.name ASC NULLS LAST, c.sort_order ASC NULLS LAST, c.name ASC NULLS LAST`,
+    ),
+    sql.query(
+      `SELECT i.project_id, i.agent_key,
+          count(i.id)::int AS open_count,
+          count(i.id) FILTER (WHERE NOT i.blocked AND NOT ${STARTED} AND NOT ${PARKED})::int AS ready_count,
+          count(i.id) FILTER (WHERE i.blocked)::int AS blocked_count,
+          count(i.id) FILTER (WHERE ${STARTED} AND NOT ${REVIEW})::int AS in_progress_count,
+          count(i.id) FILTER (WHERE ${REVIEW})::int AS in_review_count,
+          count(i.id) FILTER (WHERE ${PARKED})::int AS backlog_count
+       FROM issues i
+       LEFT JOIN native_tickets n ON n.issue_id = i.id
+       WHERE i.project_id IS NOT NULL AND ${OPEN_TICKET}
+         AND NOT EXISTS (SELECT 1 FROM native_tickets o WHERE o.origin_id = i.id)
+         AND NOT EXISTS (
+           SELECT 1 FROM native_tickets o
+           WHERE o.origin_repo IS NOT NULL AND o.origin_number IS NOT NULL
+             AND lower('github:' || o.origin_repo || '#' || o.origin_number) = lower(coalesce(i.display_id, ''))
+         )
+       GROUP BY i.project_id, i.agent_key`,
+    ),
+    lastSyncAt(sql),
+  ]);
+
+  const projectMap = new Map<
+    string,
+    SwarmProjectRef & { categories: SwarmCategoryRef[] }
+  >();
+  for (const row of projectRows) {
+    const ref = projectRef(row);
+    const project = projectMap.get(ref.id) ?? { ...ref, categories: [] };
+    const categoryId = text(row.category_id);
+    if (categoryId && !project.categories.some((category) => category.id === categoryId)) {
+      project.categories.push({
+        id: categoryId,
+        name: text(row.category_name) ?? categoryId,
+        slug: text(row.category_slug) ?? categoryId,
+        colour: text(row.category_colour),
+        icon: text(row.category_icon),
+        sortOrder: num(row.category_sort_order),
+      });
+    }
+    projectMap.set(ref.id, project);
+  }
+  const aggregates: SwarmOverviewAggregate[] = aggregateRows.map((row) => ({
+    projectId: String(row.project_id),
+    agentKey: text(row.agent_key),
+    open: num(row.open_count),
+    ready: num(row.ready_count),
+    blocked: num(row.blocked_count),
+    inProgress: num(row.in_progress_count),
+    inReview: num(row.in_review_count),
+    backlog: num(row.backlog_count),
+  }));
+  const overview = buildSwarmOverview({
+    projects: [...projectMap.values()],
+    aggregates,
+    query,
+  });
+  return {
+    generatedAt: sync ?? new Date(0).toISOString(),
+    lastSyncAt: sync,
+    ...overview,
+  };
+}

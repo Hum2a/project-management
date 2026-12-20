@@ -159,7 +159,7 @@ import {
   storeWeek,
 } from "./narratives.ts";
 import { OPEN_API_PATHS, SIGN_IN_API_PATH } from "@pm/core";
-import { filterInbox, filterProjects, parseDeskAction, parseDeskUndo, parseDeskUpdatesQuery, parseInboxQuery, parseProjectListQuery, parseQuickSubmit, parseSwarmProjectsQuery, parseSwarmQuery, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
+import { filterInbox, filterProjects, parseDeskAction, parseDeskUndo, parseDeskUpdatesQuery, parseInboxQuery, parseProjectListQuery, parseQuickSubmit, parseSwarmOverviewQuery, parseSwarmProjectsQuery, parseSwarmQuery, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
 import { ANALYTICS_METRICS, ANALYTICS_QUERY, analyticsMetric, computeAchievements, isMonday, mondayOf, parsePreferencesPatch, projectCharts, widenProjectIssues } from "@pm/core";
 import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
@@ -170,7 +170,7 @@ import { boardInbox, boardUnreadCount, createBoardPost, getBoardPost, listBoardP
 import { listChanges } from "./changes.ts";
 import { desk } from "./desk.ts";
 import { DeskActionError, deskUpdates, quickSubmit, runDeskAction, runDeskUndo } from "./desk-actions.ts";
-import { swarm, swarmProjects } from "./swarm.ts";
+import { swarm, swarmOverview, swarmProjects } from "./swarm.ts";
 import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { agentWork, ticketContext } from "./agent-work.ts";
 import { PingError, assignPing, createPings, getPing, listBlockedPings, listPings, markPingsRead, pingInbox } from "./pings.ts";
@@ -548,6 +548,16 @@ app.get("/api/desk/updates", async (c) => {
 });
 // Swarm Launcher (PRJ-988): pick a project, pick any agent, copy the start
 // prompt. Reads only — copying claims nothing, agents claim per ticket.
+app.get("/api/swarm/overview", async (c) => {
+  const parsed = parseSwarmOverviewQuery({
+    q: c.req.query("q"),
+    category: c.req.query("category"),
+    agent: c.req.query("agent"),
+    product: c.req.query("product"),
+  });
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  return withDb(c, (sql) => swarmOverview(sql, parsed.value));
+});
 app.get("/api/swarm/projects", async (c) => {
   const parsed = parseSwarmProjectsQuery({ q: c.req.query("q"), limit: c.req.query("limit") });
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
