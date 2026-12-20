@@ -188,8 +188,8 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
         waitUntil: () => undefined, passThroughOnException: () => undefined,
       } as unknown as ExecutionContext);
     }
-    async function call(name: string, args: Record<string, unknown>) {
-      const response = await rpc("tools/call", { name, arguments: args });
+    async function call(name: string, args: Record<string, unknown>, vars = binding) {
+      const response = await rpc("tools/call", { name, arguments: args }, token, vars);
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("private, no-store");
       const body = await response.json() as { result: { isError?: boolean; content: { text: string }[] } };
@@ -215,6 +215,18 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     expect(await call("projects_get_ticket", { spaceId: space, ticketRef: refs[2] })).toEqual(missing);
     expect(await call("projects_get_ticket", { spaceId: other, ticketRef: refs[3] })).toEqual(missing);
     expect(await call("projects_get_work", { spaceId: sibling })).toEqual(missing);
+
+    const shared = env({
+      MCP_ENABLED: "true",
+      MCP_READ_GRANTS: JSON.stringify([{ tokenHash, accountId: allowed, agent: "dot", projectSet: "shared" }]),
+      MCP_READ_PROJECT_SETS: JSON.stringify({ shared: { accountId: allowed, projectIds: [space, other] } }),
+    });
+    expect(await call("projects_list_spaces", {}, shared)).toEqual({
+      items: [{ spaceId: space, name: "Granted project" }], nextCursor: null,
+    });
+    expect(await call("projects_get_work", { spaceId: space }, shared)).toEqual(work);
+    expect(await call("projects_get_ticket", { spaceId: other, ticketRef: refs[3] }, shared)).toEqual(missing);
+    expect(await call("projects_get_ticket", { spaceId: sibling, ticketRef: refs[2] }, shared)).toEqual(missing);
   });
 
   it("sends signed-out visitors away and keeps public routes open", async () => {
