@@ -68,9 +68,13 @@ function Card({
               data-slot="card-fallback-header"
               className="flex min-w-0 items-center justify-between gap-2 px-(--card-spacing)"
             >
-              <span className="min-w-0 truncate text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                {fallbackLabel}
-              </span>
+              {open ? (
+                <span className="min-w-0 flex-1" />
+              ) : (
+                <span className="min-w-0 flex-1 truncate text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  {fallbackLabel}
+                </span>
+              )}
               <CollapseToggle open={open} label={fallbackLabel} />
             </div>
           ) : null}
