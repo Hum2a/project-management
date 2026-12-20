@@ -17,7 +17,7 @@ export const ARCHIVE_TABLES = [
   "agent_ping_breakers", "agent_pings", "ai_usage", "attachments",
   "blocker_ping_state", "category_audit", "category_projects", "comments",
   "cycles", "digest_sends", "digest_summaries", "documents",
-  "github_pending_issues", "github_pull_requests", "issue_events",
+  "github_pending_issues", "github_pull_requests", "health_check_results", "issue_events",
   "issue_relations", "issues", "labels", "milestones", "native_tickets",
   "notification_preferences", "notification_rules", "notifications",
   "preferences", "project_agent_restrictions", "project_categories", "project_restriction_denials", "project_updates", "projects",
