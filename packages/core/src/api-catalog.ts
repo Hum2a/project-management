@@ -339,6 +339,12 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "agent=Agent key to address the prompt to (aliases ok; omit for queue only, prompt null)",
     "limit=Queue cap (default 20, max 50)",
   ]),
+  e("GET", "/api/swarm/overview", "Agents", "Swarm overview matrix (PRJ-989): agent x project/category assigned/ready/claimed/blocked counts, agent chips, category summaries. Read-only", "public", [
+    "q=Search project/category/agent",
+    "category=Category id, slug or name",
+    "agent=Agent key or unassigned",
+    "product=Agent product e.g. Grokbot",
+  ]),
   e("GET", "/api/swarm/projects", "Agents", "Swarm project picker (PRJ-988): every project with deduped ready/blocked/in-progress/in-review/backlog counts, most ready first", "public", [
     "q=Name or slug contains (case-insensitive)",
     "limit=Max projects (default 200, max 500)",

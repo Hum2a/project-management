@@ -647,11 +647,13 @@ export { ticketAgentPrompt } from "./ticket-prompt.ts";
 export type { TicketPromptInput } from "./ticket-prompt.ts";
 export {
   SWARM_LIMITS,
+  buildSwarmOverview,
   buildSwarmQueue,
   compareSwarmProjects,
   compareSwarmTickets,
   dedupeSwarmTickets,
   isSwarmReady,
+  parseSwarmOverviewQuery,
   parseSwarmProjectsQuery,
   parseSwarmQuery,
   swarmAgentIdentity,
@@ -661,9 +663,18 @@ export {
   swarmUnblocks,
 } from "./swarm.ts";
 export type {
+  SwarmCategoryRef,
+  SwarmCellCounts,
   SwarmCounts,
   SwarmEdge,
   SwarmProjectRef,
+  SwarmOverview,
+  SwarmOverviewAggregate,
+  SwarmOverviewAgent,
+  SwarmOverviewCategory,
+  SwarmOverviewCell,
+  SwarmOverviewProject,
+  SwarmOverviewQuery,
   SwarmProjectSummary,
   SwarmPromptInput,
   SwarmQuery,

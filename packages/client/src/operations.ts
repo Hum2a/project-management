@@ -102,6 +102,7 @@ export const OPERATIONS = {
   deskUpdates: { method: "GET", path: "/api/desk/updates", auth: "read", response: "DeskUpdates", query: ["agent", "days", "limit", "groupBy", "scope", "tz"] },
   "swarm.get": { method: "GET", path: "/api/swarm", auth: "read", response: "Swarm", query: ["project", "agent", "limit"] },
   "swarm.projects": { method: "GET", path: "/api/swarm/projects", auth: "read", response: "SwarmProjects", query: ["q", "limit"] },
+  "swarm.overview": { method: "GET", path: "/api/swarm/overview", auth: "read", response: "SwarmOverview", query: ["q", "category", "agent", "product"] },
   "agents.unread": { method: "GET", path: "/api/agents/:key/unread", auth: "read", response: "AgentUnread", query: [] },
   "agents.tickets": { method: "GET", path: "/api/agents/:key/tickets", auth: "read", response: "TicketList", query: ["category", "type", "status", "limit", "offset"] },
   "agents.issues": { method: "GET", path: "/api/agents/:key/issues", auth: "read", response: "IssueList", query: ["state", "source", "limit", "page"] },

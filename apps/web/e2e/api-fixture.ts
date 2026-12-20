@@ -347,10 +347,47 @@ export const swarmProjectsBody = {
   }],
 };
 
+export const swarmOverviewBody = {
+  generatedAt: "2026-12-15T09:00:00.000Z",
+  lastSyncAt: "2026-12-15T09:00:00.000Z",
+  filters: { q: null, category: null, agent: null, product: null },
+  totals: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, assigned: 3, claimed: 1, projects: 1, agents: 2 },
+  categories: [{
+    id: "cat-webapps", name: "Webapps", slug: "webapps", colour: null, icon: null, sortOrder: 6, projectCount: 1,
+    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, assigned: 3, claimed: 1 },
+    agents: [{ agentKey: "claude", assigned: 2, claimed: 1 }, { agentKey: "muse", assigned: 1, claimed: 0 }],
+  }],
+  agents: [
+    { key: "claude", product: "Claude", nickname: "Claude", displayName: "Claude",
+      counts: { assigned: 2, ready: 0, claimed: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 }, projectCount: 1,
+      projects: [{ projectId: "project-ledger", slug: "ledger", name: "Ledger", categories: ["Webapps"],
+        counts: { assigned: 2, ready: 0, claimed: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 } }] },
+    { key: "muse", product: "Muse", nickname: "Turtwig", displayName: "Turtwig (Muse)",
+      counts: { assigned: 1, ready: 1, claimed: 0, blocked: 0, inProgress: 0, inReview: 0, backlog: 0 }, projectCount: 1,
+      projects: [{ projectId: "project-ledger", slug: "ledger", name: "Ledger", categories: ["Webapps"],
+        counts: { assigned: 1, ready: 1, claimed: 0, blocked: 0, inProgress: 0, inReview: 0, backlog: 0 } }] },
+  ],
+  projects: [{
+    ...swarmProjectsBody.projects[0],
+    categories: [{ id: "cat-webapps", name: "Webapps", slug: "webapps", colour: null, icon: null, sortOrder: 6 }],
+    counts: { open: 3, ready: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, assigned: 3, claimed: 1, unassigned: 0 },
+    agents: [
+      { projectId: "project-ledger", agentKey: "claude", counts: { assigned: 2, ready: 0, claimed: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 } },
+      { projectId: "project-ledger", agentKey: "muse", counts: { assigned: 1, ready: 1, claimed: 0, blocked: 0, inProgress: 0, inReview: 0, backlog: 0 } },
+    ],
+  }],
+  cells: [
+    { projectId: "project-ledger", agentKey: "claude", counts: { assigned: 2, ready: 0, claimed: 1, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 } },
+    { projectId: "project-ledger", agentKey: "muse", counts: { assigned: 1, ready: 1, claimed: 0, blocked: 0, inProgress: 0, inReview: 0, backlog: 0 } },
+  ],
+};
+
 export function swarmBody(agent: string) {
   const identity = agent === "dot"
     ? { key: "dot", product: "GPT", nickname: "Dot", displayName: "Dot (GPT)" }
-    : { key: "muse", product: "Muse", nickname: "Turtwig", displayName: "Turtwig (Muse)" };
+    : agent === "claude"
+      ? { key: "claude", product: "Claude", nickname: "Claude", displayName: "Claude" }
+      : { key: "muse", product: "Muse", nickname: "Turtwig", displayName: "Turtwig (Muse)" };
   return {
     generatedAt: "2026-12-15T09:00:00.000Z",
     lastSyncAt: "2026-12-15T09:00:00.000Z",
@@ -388,6 +425,7 @@ export async function fulfillApi(route: Route) {
   }
   if (path === "/api/overview") return json(route, apiBodies.overview);
   if (path === "/api/desk") return json(route, deskBody);
+  if (path === "/api/swarm/overview") return json(route, swarmOverviewBody);
   if (path === "/api/swarm/projects") return json(route, swarmProjectsBody);
   if (path === "/api/swarm") return json(route, swarmBody(url.searchParams.get("agent") ?? "muse"));
   if (path === "/api/desk/updates") return json(route, deskUpdatesBody);

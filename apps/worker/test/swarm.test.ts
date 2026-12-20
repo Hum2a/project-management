@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { API_ENDPOINTS } from "@pm/core";
 import type { Sql } from "../src/db.ts";
-import { swarm, swarmProjects } from "../src/swarm.ts";
+import { swarm, swarmOverview, swarmProjects } from "../src/swarm.ts";
 import { AGENT_GUIDE_MD, LLMS_TXT } from "../src/api-docs.ts";
 
 /**
@@ -54,11 +54,15 @@ function fakeSql(options: {
   edges?: Record<string, unknown>[];
   allowedAgents?: string[] | null;
   summaries?: Record<string, unknown>[];
+  overviewProjects?: Record<string, unknown>[];
+  aggregates?: Record<string, unknown>[];
 }) {
   const statements: { text: string; params: unknown[] }[] = [];
   const sql = Object.assign(async () => [], {
     query: async (text: string, params: unknown[] = []) => {
       statements.push({ text, params });
+      if (text.includes("category_projects")) return options.overviewProjects ?? [];
+      if (text.includes("GROUP BY i.project_id")) return options.aggregates ?? [];
       if (text.includes("FROM projects p") && text.includes("ready_count")) return options.summaries ?? [];
       if (text.includes("FROM projects p")) return options.project === null ? [] : [options.project ?? PROJECT];
       if (text.includes("FROM issues i")) return options.tickets ?? [];
@@ -151,16 +155,59 @@ describe("swarm read (PRJ-988)", () => {
 
 describe("catalog/docs carry the swarm endpoints", () => {
   it("both routes are catalogued as reads", () => {
-    for (const path of ["/api/swarm", "/api/swarm/projects"]) {
+    for (const path of ["/api/swarm", "/api/swarm/projects", "/api/swarm/overview"]) {
       const entry = API_ENDPOINTS.find((row) => row.method === "GET" && row.path === path);
       expect(entry?.auth, path).toBe("read");
     }
-    expect(API_ENDPOINTS).toHaveLength(270);
+    expect(API_ENDPOINTS).toHaveLength(271);
   });
 
   it("agent guide and llms.txt explain the swarm start", () => {
     expect(AGENT_GUIDE_MD).toContain("/api/swarm?project=lifesmart&agent=dot");
     expect(AGENT_GUIDE_MD).toContain("Copying it claims nothing");
     expect(LLMS_TXT).toContain("/api/swarm/projects");
+    expect(AGENT_GUIDE_MD).toContain("/api/swarm/overview?category=games");
+  });
+});
+
+describe("swarm overview read (PRJ-989)", () => {
+  it("aggregates deduped tickets per project+agent with categories", async () => {
+    const { sql, statements } = fakeSql({
+      overviewProjects: [
+        { ...PROJECT, category_id: "cat-webapps", category_name: "Webapps", category_slug: "webapps", category_colour: null, category_icon: null, category_sort_order: 6 },
+        { ...PROJECT, id: "p-kart", name: "Kart Party", slug: "kart-party", repo: null, category_id: "cat-games", category_name: "Games", category_slug: "games", category_colour: null, category_icon: null, category_sort_order: 5 },
+      ],
+      aggregates: [
+        { project_id: PROJECT.id, agent_key: "claude", open_count: 5, ready_count: 2, blocked_count: 0, in_progress_count: 2, in_review_count: 1, backlog_count: 0 },
+        { project_id: "p-kart", agent_key: "grok", open_count: 2, ready_count: 2, blocked_count: 0, in_progress_count: 0, in_review_count: 0, backlog_count: 0 },
+        { project_id: "p-kart", agent_key: null, open_count: 4, ready_count: 4, blocked_count: 0, in_progress_count: 0, in_review_count: 0, backlog_count: 0 },
+      ],
+    });
+    const result = await swarmOverview(sql, { q: null, category: null, agent: null, product: null });
+    expect(result.totals).toMatchObject({ open: 11, assigned: 7, claimed: 3, projects: 2 });
+    expect(result.categories.map((category) => category.name)).toEqual(["Games", "Webapps"]);
+    const kart = result.projects.find((project) => project.id === "p-kart")!;
+    expect(kart.agents.map((cell) => cell.agentKey).sort()).toEqual(["grok", "unassigned"]);
+    expect(result.agents.find((agent) => agent.key === "claude")).toMatchObject({
+      projectCount: 1, counts: { assigned: 5, claimed: 3 },
+    });
+    // Aggregate SQL dedupes origin copies and groups by assignee.
+    const aggregateSql = statements.find((statement) => statement.text.includes("GROUP BY i.project_id"));
+    expect(aggregateSql?.text).toContain("o.origin_id = i.id");
+    expect(aggregateSql?.text).toContain("GROUP BY i.project_id, i.agent_key");
+  });
+
+  it("filters to one category", async () => {
+    const { sql } = fakeSql({
+      overviewProjects: [
+        { ...PROJECT, category_id: "cat-webapps", category_name: "Webapps", category_slug: "webapps", category_colour: null, category_icon: null, category_sort_order: 6 },
+      ],
+      aggregates: [
+        { project_id: PROJECT.id, agent_key: "claude", open_count: 1, ready_count: 1, blocked_count: 0, in_progress_count: 0, in_review_count: 0, backlog_count: 0 },
+      ],
+    });
+    const result = await swarmOverview(sql, { q: null, category: "games", agent: null, product: null });
+    expect(result.projects).toEqual([]);
+    expect(result.totals.projects).toBe(0);
   });
 });

@@ -1512,6 +1512,124 @@ export type SwarmProjects = {
   total: number;
 };
 
+export type SwarmCellCounts = {
+  assigned: number;
+  ready: number;
+  claimed: number;
+  blocked: number;
+  inProgress: number;
+  inReview: number;
+  backlog: number;
+};
+
+export type SwarmCategoryRef = {
+  id: string;
+  name: string;
+  slug: string;
+  colour: string | null;
+  icon: string | null;
+  sortOrder: number;
+};
+
+export type SwarmOverviewCounts = {
+  open: number;
+  ready: number;
+  blocked: number;
+  inProgress: number;
+  inReview: number;
+  backlog: number;
+  assigned: number;
+  claimed: number;
+};
+
+export type SwarmOverviewCell = {
+  projectId: string;
+  agentKey: string;
+  counts: SwarmCellCounts;
+};
+
+export type SwarmOverviewProject = {
+  id: string;
+  name: string | null;
+  slug: string | null;
+  state: string | null;
+  url: string | null;
+  archivedAt: string | null;
+  repo: string | null;
+  categories: SwarmCategoryRef[];
+  counts: {
+    open: number;
+    ready: number;
+    blocked: number;
+    inProgress: number;
+    inReview: number;
+    backlog: number;
+    assigned: number;
+    claimed: number;
+    unassigned: number;
+  };
+  agents: SwarmOverviewCell[];
+};
+
+export type SwarmOverviewAgent = {
+  key: string;
+  product: string;
+  nickname: string;
+  displayName: string;
+  counts: SwarmCellCounts;
+  projectCount: number;
+  projects: Array<{
+    projectId: string;
+    slug: string | null;
+    name: string | null;
+    categories: string[];
+    counts: SwarmCellCounts;
+  }>;
+};
+
+export type SwarmOverviewCategory = {
+  id: string;
+  name: string;
+  slug: string;
+  colour: string | null;
+  icon: string | null;
+  sortOrder: number;
+  projectCount: number;
+  counts: SwarmOverviewCounts;
+  agents: {
+    agentKey: string;
+    assigned: number;
+    claimed: number;
+  }[];
+};
+
+export type SwarmOverview = {
+  generatedAt: string;
+  lastSyncAt: string | null;
+  filters: {
+    q: string | null;
+    category: string | null;
+    agent: string | null;
+    product: string | null;
+  };
+  totals: {
+    open: number;
+    ready: number;
+    blocked: number;
+    inProgress: number;
+    inReview: number;
+    backlog: number;
+    assigned: number;
+    claimed: number;
+    projects: number;
+    agents: number;
+  };
+  categories: SwarmOverviewCategory[];
+  agents: SwarmOverviewAgent[];
+  projects: SwarmOverviewProject[];
+  cells: SwarmOverviewCell[];
+};
+
 export type DeskActionTarget = {
   channel?: string | null;
   ticketRef?: string | null;
@@ -2936,6 +3054,14 @@ export interface SchemaMap {
   SwarmTicket: SwarmTicket;
   Swarm: Swarm;
   SwarmProjects: SwarmProjects;
+  SwarmCellCounts: SwarmCellCounts;
+  SwarmCategoryRef: SwarmCategoryRef;
+  SwarmOverviewCounts: SwarmOverviewCounts;
+  SwarmOverviewCell: SwarmOverviewCell;
+  SwarmOverviewProject: SwarmOverviewProject;
+  SwarmOverviewAgent: SwarmOverviewAgent;
+  SwarmOverviewCategory: SwarmOverviewCategory;
+  SwarmOverview: SwarmOverview;
   DeskActionTarget: DeskActionTarget;
   DeskActionRequest: DeskActionRequest;
   DeskUndoStep: DeskUndoStep;
