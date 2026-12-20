@@ -213,7 +213,7 @@ export function OverviewPage() {
         <CardHeader>
           <CardTitle>Data quality</CardTitle>
           <CardDescription>
-            Click any metric to inspect matching tickets. Known agents include grok, muse, dot, claude, antigravity, masterb8er, bgr8m8, lifesmart-junior, adens-bot, slopbot, opencode, and humza.
+            Click any metric to inspect matching tickets. Known agents include grok, muse, dot, claude, antigravity, masterb8er, bgr8m8, lifesmart-junior, adens-bot, slopbot, opencode, tepig, and humza.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">

@@ -50,6 +50,9 @@ describe("agent identity product + nickname (PRJ-707)", () => {
       nickname: "LifeSmart Junior",
       displayName: "LifeSmart Junior (Grokbot)",
     });
+    expect(agentIdentity("tepig")).toEqual({
+      key: "tepig", product: "Hermes", nickname: "Tepig", displayName: "Tepig (Hermes)",
+    });
     expect(agentIdentity("humza")).toMatchObject({ product: "Human", nickname: "Humza" });
   });
 
@@ -61,6 +64,8 @@ describe("agent identity product + nickname (PRJ-707)", () => {
     expect(new Set(nicknames).size).toBe(nicknames.length);
     expect(agentKeysForProduct("GPT")).toEqual(["dot", "codex"]);
     expect(agentKeysForProduct("Muse")).toEqual(["muse"]);
+    expect(agentKeysForProduct("Hermes")).toEqual(["tepig"]);
+    expect(AGENT_PRODUCTS).toContain("Hermes");
   });
 
   it("resolves aliases, labels and case to the canonical identity", () => {
@@ -101,6 +106,8 @@ describe("agent identity product + nickname (PRJ-707)", () => {
     expect(agentMatchesSearch("persona-bot", "grokbot")).toBe(true);
     expect(agentMatchesSearch("persona-bot", "persona")).toBe(true);
     expect(agentMatchesSearch("dot", "gpt")).toBe(true);
+    expect(agentMatchesSearch("tepig", "hermes")).toBe(true);
+    expect(agentMatchesSearch("tepig", "Tepig (Hermes)")).toBe(true);
     expect(agentMatchesSearch("muse", "grokbot")).toBe(false);
     expect(agentMatchesSearch("muse", "")).toBe(true);
     expect(agentMatchesSearch(null, "muse")).toBe(false);

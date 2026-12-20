@@ -14,6 +14,7 @@ export const DIGEST_AGENTS = [
   "adens-bot",
   "slopbot",
   "opencode",
+  "tepig",
   "humza",
 ] as const;
 
@@ -718,6 +719,7 @@ const AGENT_DOTS: Record<string, string> = {
   "adens-bot": "#9a7de0",
   slopbot: "#c47a5a",
   opencode: "#6a93d6",
+  tepig: "#e05a3a",
   humza: "#8b93a7",
 };
 

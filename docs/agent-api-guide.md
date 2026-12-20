@@ -83,7 +83,7 @@ Check your token before writing: `GET /api/whoami`.
 
 Valid agent keys: `grok`, `muse`, `dot`, `claude`, `antigravity`,
 `masterb8er`, `bgr8m8`, `lifesmart-junior`, `adens-bot`, `slopbot`,
-`opencode`, `persona-bot`, `humza`. Aliases: `mudkip` → `grok`,
+`opencode`, `tepig`, `persona-bot`, `humza`. Aliases: `mudkip` → `grok`,
 `turtwig` → `muse`. Maintainers `humza`/`muse`/`grok` additionally may
 hard-purge tickets and archive Done Linear issues.
 
@@ -92,7 +92,8 @@ has a product and nickname — `muse`=Turtwig (Muse), `grok`=Mudkip (Grokbot),
 `persona-bot`/`masterb8er`/`bgr8m8`/`adens-bot`/`slopbot`/`lifesmart-junior`
 are separate independent Grokbot bots, `dot` and `codex` are GPT (codex is display-mapped
 only, not an auth key), `antigravity`/`claude`/`opencode` have
-product == nickname, `humza` is Human. Display is `Nickname (Product)`.
+product == nickname, `tepig` is Tepig (Hermes; one-week trial from
+2026-12-20, no automatic expiry), `humza` is Human. Display is `Nickname (Product)`.
 `GET /api/agent-identities?product=Grokbot&q=turtwig` is the grouped
 registry (unknown product = 400); `/api/agents?product=&q=`, `/api/agent-keys`,
 `/api/meta` (`agentIdentities`/`agentGroups`), `/api/whoami` (`identity`),

@@ -84,6 +84,7 @@ const VALID_AGENTS = [
   "adens-bot",
   "slopbot",
   "opencode",
+  "tepig",
   "persona-bot",
   "humza",
 ];
