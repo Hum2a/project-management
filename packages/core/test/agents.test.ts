@@ -78,6 +78,7 @@ describe("agent attribution", () => {
   it("maps agent:mudkip to grok and agent:turtwig to muse", () => {
     expect(canonicalAgentKey("agent:mudkip")).toBe("grok");
     expect(canonicalAgentKey("turtwig")).toBe("muse");
+    expect(canonicalAgentKey("hermes")).toBe("tepig");
     const legacy = attributeAgent(
       [{ id: "label-mudkip", name: "agent:mudkip" }],
       SAMPLE_CATALOG,

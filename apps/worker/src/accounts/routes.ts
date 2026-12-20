@@ -18,6 +18,7 @@ import { getSql, getSystemSql, type Sql } from "../db.ts";
 import { publicError, type Env } from "../env.ts";
 import { ARCHIVE_TABLES } from "../archive.ts";
 import { deleteConnection, encryptCredential, listConnections, upsertConnection, type ConnectionProvider } from "../connections.ts";
+import { decryptBoardToken, encryptBoardToken, tokenEncryptionConfigured } from "../token-crypto.ts";
 import { alertHumza } from "../alerts.ts";
 import { eligible, makeAuth, type Auth, type AuthMailHooks } from "./auth.ts";
 import { linkMail } from "./mail.ts";
@@ -627,15 +628,29 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
     }
   });
 
-  // Agent board tokens for this account (shown once at creation).
+  // Agent board tokens for this account. Hash stays the auth path; ciphertext
+  // lets the signed-in owner copy a token later. Reveal/rotate are owner-only.
   app.get("/api/account/tokens", async (c) => {
     try {
       const principal = session(c);
       requireRole(principal, ["owner", "admin"]);
       const rows = await withAccount(principal.account, () =>
-        getSql(c.env.DATABASE_URL!)`SELECT t.id, t.agent, t.created_at, t.expires_at, t.last_used_at, u.email AS created_by_email FROM agent_board_tokens t LEFT JOIN auth_user u ON u.id = t.created_by WHERE t.revoked_at IS NULL ORDER BY t.created_at DESC`,
+        getSql(c.env.DATABASE_URL!)`SELECT t.id, t.agent, t.label, t.created_at, t.expires_at, t.last_used_at, t.token_ciphertext, t.token_iv, u.email AS created_by_email FROM agent_board_tokens t LEFT JOIN auth_user u ON u.id = t.created_by WHERE t.revoked_at IS NULL ORDER BY t.created_at DESC`,
       );
-      return respond(c, { agents: [...BOARD_AGENTS], tokens: rows.map((row) => ({ id: row.id, agent: row.agent, createdAt: row.created_at, expiresAt: row.expires_at, lastUsedAt: row.last_used_at, createdBy: row.created_by_email })) });
+      return respond(c, {
+        agents: [...BOARD_AGENTS],
+        encryptionConfigured: tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY),
+        tokens: rows.map((row) => ({
+          id: row.id,
+          agent: row.agent,
+          label: row.label,
+          createdAt: row.created_at,
+          expiresAt: row.expires_at,
+          lastUsedAt: row.last_used_at,
+          createdBy: row.created_by_email,
+          copyable: Boolean(row.token_ciphertext && row.token_iv),
+        })),
+      });
     } catch (error) {
       return fail(c, error);
     }
@@ -652,15 +667,72 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       if (days !== null && (!Number.isInteger(days) || days < 1 || days > 3650)) {
         throw new HttpError(400, "expiresInDays must be 1-3650 or omitted");
       }
+      const label = typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 80) : null;
       const token = newBoardToken();
       const id = crypto.randomUUID();
       const expiresAt = days === null ? null : new Date(Date.now() + days * 86_400_000).toISOString();
+      const sealed = tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY)
+        ? await encryptBoardToken(c.env.TOKEN_ENCRYPTION_KEY, token)
+        : null;
       await withAccount(principal.account, async () =>
-        getSql(c.env.DATABASE_URL!)`INSERT INTO agent_board_tokens (id, agent, token_hash, created_by, expires_at)
-          VALUES (${id}, ${agent}, ${await hashBoardToken(token)}, ${principal.userId}, ${expiresAt}::timestamptz)`,
+        getSql(c.env.DATABASE_URL!)`INSERT INTO agent_board_tokens (id, agent, token_hash, created_by, expires_at, label, token_ciphertext, token_iv, token_enc_version)
+          VALUES (${id}, ${agent}, ${await hashBoardToken(token)}, ${principal.userId}, ${expiresAt}::timestamptz, ${label}, ${sealed?.ciphertext ?? null}, ${sealed?.iv ?? null}, ${sealed?.version ?? null})`,
       );
-      await audit(c, principal, principal.account, "token.create", agent, { tokenId: id, expiresAt });
-      return respond(c, { id, agent, token, expiresAt }, 201);
+      await audit(c, principal, principal.account, "token.create", agent, { tokenId: id, expiresAt, copyable: Boolean(sealed) });
+      return respond(c, { id, agent, token, expiresAt, label, copyable: Boolean(sealed) }, 201);
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/account/tokens/:id/reveal", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner"]);
+      if (!tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY)) {
+        throw new HttpError(503, "token encryption is not configured");
+      }
+      const rows = await withAccount(principal.account, () =>
+        getSql(c.env.DATABASE_URL!)`SELECT id, agent, token_ciphertext, token_iv, token_enc_version
+          FROM agent_board_tokens WHERE id = ${c.req.param("id")} AND revoked_at IS NULL`,
+      );
+      const row = rows[0];
+      if (!row) throw new HttpError(404, "not found");
+      if (!row.token_ciphertext || !row.token_iv) {
+        throw new HttpError(409, "this token was stored as a hash only; rotate it to make it copyable");
+      }
+      const token = await decryptBoardToken(
+        c.env.TOKEN_ENCRYPTION_KEY,
+        String(row.token_ciphertext),
+        String(row.token_iv),
+        Number(row.token_enc_version ?? 1),
+      );
+      await audit(c, principal, principal.account, "token.reveal", String(row.id), { agent: row.agent });
+      return respond(c, { id: row.id, agent: row.agent, token });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/account/tokens/:id/rotate", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner"]);
+      if (!tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY)) {
+        throw new HttpError(503, "token encryption is not configured");
+      }
+      const token = newBoardToken();
+      const sealed = await encryptBoardToken(c.env.TOKEN_ENCRYPTION_KEY, token);
+      const rows = await withAccount(principal.account, async () =>
+        getSql(c.env.DATABASE_URL!)`UPDATE agent_board_tokens
+          SET token_hash = ${await hashBoardToken(token)}, token_ciphertext = ${sealed.ciphertext},
+              token_iv = ${sealed.iv}, token_enc_version = ${sealed.version}
+          WHERE id = ${c.req.param("id")} AND revoked_at IS NULL
+          RETURNING id, agent`,
+      );
+      if (!rows.length) throw new HttpError(404, "not found");
+      await audit(c, principal, principal.account, "token.rotate", String(rows[0]!.id), { agent: rows[0]!.agent });
+      return respond(c, { id: rows[0]!.id, agent: rows[0]!.agent, token, copyable: true });
     } catch (error) {
       return fail(c, error);
     }

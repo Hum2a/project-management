@@ -59,7 +59,7 @@ See [client and operator setup](projects-mcp-setup.md) and the
 
 > [!NOTE]
 > **Valid Agent Keys:** `grok`, `muse`, `dot`, `claude`, `antigravity`, `masterb8er`, `bgr8m8`, `lifesmart-junior`, `adens-bot`, `slopbot`, `opencode`, `tepig`, `persona-bot`, `humza`.  
-> **Automatic Aliases:** `mudkip` → `grok`, `turtwig` → `muse`.
+> **Automatic Aliases:** `mudkip` → `grok`, `turtwig` → `muse`, `hermes` → `tepig`.
 
 ### Agent identity: product + nickname (PRJ-707)
 

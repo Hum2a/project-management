@@ -38,6 +38,7 @@ function env(overrides: Record<string, unknown> = {}) {
     ADMIN_TOKEN: "test-admin",
     ACCOUNTS_ENABLED: "true",
     AUTH_SECRET: "test-secret-that-is-long-enough-0123456789",
+    TOKEN_ENCRYPTION_KEY: "test-token-encryption-key-32chars!!",
     SITE_ORIGIN: ORIGIN,
     OWNER_EMAIL: OWNER,
     LINK_MAIL: {
@@ -330,11 +331,13 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     expect(issued.status).toBe(201);
     expect(issued.body.expiresAt).toBeTruthy();
     expect((await new Browser().json("/api/tickets", { bearer: issued.body.token })).status).toBe(200);
-    const listed = await friend.json<{ tokens: { agent: string; createdBy: string; lastUsedAt: string | null; expiresAt: string | null }[] }>("/api/account/tokens");
+    const listed = await friend.json<{ tokens: { id: string; agent: string; createdBy: string; lastUsedAt: string | null; expiresAt: string | null; copyable: boolean }[] }>("/api/account/tokens");
     const mine = listed.body.tokens.find((token) => token.agent === "dot");
     expect(mine?.createdBy).toBe(FRIEND);
     expect(mine?.lastUsedAt).toBeTruthy();
     expect(mine?.expiresAt).toBeTruthy();
+    expect(mine?.copyable).toBe(true);
+    expect(JSON.stringify(listed.body)).not.toContain(issued.body.token);
 
     const audit = await friend.json<{ entries: { action: string }[] }>("/api/account/audit");
     expect(audit.body.entries.map((e) => e.action)).toContain("token.create");
@@ -370,6 +373,53 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     const removed = await friend.json<{ tokensRevoked: number }>(`/api/account/members/${strangerId}`, { method: "DELETE" });
     expect(removed.body.tokensRevoked).toBeGreaterThanOrEqual(1);
     expect((await new Browser().json("/api/tickets", { bearer: strangerToken.body.token })).status).toBe(401);
+  });
+
+  it("lets only the signed-in owner copy or rotate a token, never a board token or an admin", async () => {
+    const minted = await friend.json<{ id: string; token: string; copyable: boolean }>("/api/account/tokens", {
+      method: "POST",
+      body: { agent: "tepig", label: "hermes laptop" },
+    });
+    expect(minted.status).toBe(201);
+    expect(minted.body.copyable).toBe(true);
+
+    const revealed = await friend.json<{ token: string }>(`/api/account/tokens/${minted.body.id}/reveal`, { method: "POST" });
+    expect(revealed.status).toBe(200);
+    expect(revealed.body.token).toBe(minted.body.token);
+
+    expect((await new Browser().json(`/api/account/tokens/${minted.body.id}/reveal`, { method: "POST" })).status).toBe(401);
+    expect((await new Browser().json(`/api/account/tokens/${minted.body.id}/reveal`, { method: "POST", bearer: minted.body.token })).status).toBe(401);
+    expect((await collaborator.json(`/api/account/tokens/${minted.body.id}/reveal`, { method: "POST" })).status).toBe(403);
+
+    const listed = await friend.json<{ tokens: { id: string; label: string | null; copyable: boolean }[] }>("/api/account/tokens");
+    expect(listed.body.tokens.find((token) => token.id === minted.body.id)?.label).toBe("hermes laptop");
+
+    const { hashBoardToken } = await import("@pm/core");
+    const legacyPlain = "legacy-hash-only-token-value";
+    const admin = new pg.Client(adminUrl);
+    await admin.connect();
+    try {
+      await admin.query(
+        `INSERT INTO agent_board_tokens (id, agent, token_hash, account_id) VALUES ($1, 'muse', $2, $3::uuid)`,
+        ["legacy-hash-only", await hashBoardToken(legacyPlain), friendAccount],
+      );
+    } finally {
+      await admin.end();
+    }
+    const legacyReveal = await friend.json<{ error: string }>("/api/account/tokens/legacy-hash-only/reveal", { method: "POST" });
+    expect(legacyReveal.status).toBe(409);
+    const rotated = await friend.json<{ token: string; copyable: boolean }>("/api/account/tokens/legacy-hash-only/rotate", { method: "POST" });
+    expect(rotated.status).toBe(200);
+    expect(rotated.body.copyable).toBe(true);
+    expect(rotated.body.token).not.toBe(legacyPlain);
+    expect((await new Browser().json("/api/tickets", { bearer: legacyPlain })).status).toBe(401);
+    expect((await new Browser().json("/api/tickets", { bearer: rotated.body.token })).status).toBe(200);
+    const revealedRotated = await friend.json<{ token: string }>("/api/account/tokens/legacy-hash-only/reveal", { method: "POST" });
+    expect(revealedRotated.body.token).toBe(rotated.body.token);
+
+    const audit = await friend.json<{ entries: { action: string }[] }>("/api/account/audit");
+    expect(audit.body.entries.map((entry) => entry.action)).toEqual(expect.arrayContaining(["token.reveal", "token.rotate"]));
+    expect(JSON.stringify(audit.body)).not.toContain(minted.body.token);
   });
 
   it("updates profiles and lets people manage their own sessions without touching another person's", async () => {

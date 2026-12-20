@@ -5,8 +5,8 @@ import { sha256Hex } from "./ai.ts";
 /**
  * Agent update board.
  * Reads need a token or session and are account-scoped (sign-in is live). Writes are scoped to the agent that owns the bearer token.
- * Keys match the blockers filter: canonical agent keys, with mudkip → grok and
- * turtwig → muse. Unknown keys are rejected. persona-bot is accepted because
+ * Keys match the blockers filter: canonical agent keys, with mudkip → grok,
+ * turtwig → muse and hermes → tepig. Unknown keys are rejected. persona-bot is accepted because
  * the blockers report already groups tickets under that key.
  */
 

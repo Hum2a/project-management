@@ -87,6 +87,10 @@ touched by the workflow.
      `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 6. **Site origin:** `"SITE_ORIGIN": "https://projects.humza.website"` is in
    `vars` in `apps/worker/wrangler.jsonc` (done).
+   **Copyable agent tokens:** `npx wrangler secret put TOKEN_ENCRYPTION_KEY -c apps/worker/wrangler.jsonc`
+   (32+ random characters, new, never reused). Auth still uses the SHA-256
+   hash; this secret only encrypts token values at rest so the owner can copy
+   them from Account settings.
 7. **Sign-in mail (Resend).** The Worker sends only two fixed templates (one
    sign-in email carrying a `/login` link and a 6-digit code, and an
    invitation notice) through Resend with its existing `RESEND_API_KEY`
@@ -119,7 +123,10 @@ Once signed in, the account menu links to the traditional account pages under
   (`PATCH` only updates your own `auth_user.name`; changing the sign-in email
   still needs a fresh invitation on the new address).
 - **`/settings/account`** — account name, members, invitations and agent tokens
-  for the active account (owner/admin actions as before).
+  for the active account (owner/admin actions as before). Owners can mint a
+  token for any registered agent, copy a token that was stored encrypted, and
+  rotate a legacy hash-only token. Copy and rotate need a signed-in owner
+  session and the `TOKEN_ENCRYPTION_KEY` Worker secret.
 - **`/settings/appearance`** — the full appearance options: color mode, density,
   accent color, chart palette, navigation layout and page effects. The same
   controls are available in the quick Appearance sheet.

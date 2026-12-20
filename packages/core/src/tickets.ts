@@ -12,7 +12,7 @@ import { priorityLabel, priorityNumber } from "./issue-query.ts";
  * blockers report include them without special cases. This module is the
  * pure validation layer; the worker owns SQL.
  *
- * Agent keys are the board keys (canonical, mudkip → grok, turtwig → muse).
+ * Agent keys are the board keys (canonical, mudkip → grok, turtwig → muse, hermes → tepig).
  * The brief's list is grok, muse, dot, claude, antigravity, masterb8er,
  * bgr8m8, adens-bot, slopbot, lifesmart-junior, persona-bot and humza;
  * `opencode` and `tepig` (Hermes, one-week trial from 2026-12-20) are also
