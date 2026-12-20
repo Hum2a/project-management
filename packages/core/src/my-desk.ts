@@ -107,8 +107,11 @@ export function parseDeskAction(body: unknown): DeskResult<DeskActionRequest> {
   if (!ticketRef.value && !pingId.value && !boardId.value) {
     return { ok: false, status: 400, error: "target needs a ticketRef, pingId or boardId" };
   }
-  if ((action === "unblock" || action === "submit") && !ticketRef.value) {
-    return { ok: false, status: 400, error: `${action} needs a ticketRef` };
+  // Submit needs a ticket. Unblock may target a ping/board item whose
+  // ticket is resolved server-side (or absent — then it mark-reads);
+  // rejecting it here was the desk bounce-back bug.
+  if (action === "submit" && !ticketRef.value) {
+    return { ok: false, status: 400, error: "submit needs a ticketRef" };
   }
   let note: string | null = null;
   if (body.note != null && body.note !== "") {
@@ -150,6 +153,7 @@ export function deskActionMessage(action: DeskAction, note: string | null): stri
 export type DeskUndoStep =
   | { kind: "ticket-status"; key: string; from: string; to: string }
   | { kind: "ticket-blocked-by"; key: string; from: string[]; to: string[] }
+  | { kind: "ticket-blocked-flag"; key: string; from: boolean; to: boolean }
   | { kind: "comment"; commentId: string; ticketKey: string | null }
   | { kind: "board-reply"; postId: string }
   | { kind: "correction"; to: string; ticketRef: string | null; channel: "ping" | "dialog"; message: string }
@@ -183,6 +187,7 @@ export function makeDeskUndo(action: string, actor: string, steps: DeskUndoStep[
 const UNDO_STEP_KINDS = [
   "ticket-status",
   "ticket-blocked-by",
+  "ticket-blocked-flag",
   "comment",
   "board-reply",
   "correction",
@@ -212,6 +217,12 @@ function parseUndoStep(raw: unknown): DeskUndoStep | null {
       const from = refs(raw.from);
       const to = refs(raw.to);
       return key && from && to ? { kind: "ticket-blocked-by", key, from, to } : null;
+    }
+    case "ticket-blocked-flag": {
+      const key = str(raw.key);
+      return key && typeof raw.from === "boolean" && typeof raw.to === "boolean"
+        ? { kind: "ticket-blocked-flag", key, from: raw.from, to: raw.to }
+        : null;
     }
     case "comment": {
       const commentId = str(raw.commentId);
@@ -402,7 +413,10 @@ function defaultCardActions(input: DecisionCardInput): DeskAction[] {
     case "blocked":
       // Your ticket blocks others: finishing it is the unblock. A ticket
       // blocked *by* others gets Unblock (clear the relation / record it).
-      return input.ticket && input.ticket.blocks.length > 0 && !input.ticket.blocked ? ["done", "approve"] : ["unblock", "approve", "done"];
+      // A blocked ping/board item with no ticket attached has nothing to
+      // unblock — offering it made the server 400 and the card bounce back.
+      if (!input.ticket) return ["approve", "done"];
+      return input.ticket.blocks.length > 0 && !input.ticket.blocked ? ["done", "approve"] : ["unblock", "approve", "done"];
     case "review":
       return ["approve", "reject", "done"];
     case "decision":
