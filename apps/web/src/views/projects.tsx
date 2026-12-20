@@ -131,6 +131,14 @@ export function ProjectsPage() {
     setParams(next, { replace: true });
   }
 
+  const hasFilters = Boolean(search || stateFilter !== "all" || agentFilter !== "all" || chips.size || categoryFilter);
+
+  function clearFilters() {
+    const next = new URLSearchParams(params);
+    for (const key of ["q", "state", "agent", "show", "category"]) next.delete(key);
+    setParams(next, { replace: true });
+  }
+
   function chipHref(chip: ProjectChip): string {
     const next = new URLSearchParams(params);
     const active = new Set(chips);
@@ -341,6 +349,18 @@ export function ProjectsPage() {
                 ))}
               </select>
             </label>
+            {categories.length > 0 ? (
+              <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                Folder
+                <select aria-label="Filter by folder" value={categoryFilter} onChange={(event) => setParam("category", event.target.value)}>
+                  <option value="">All folders</option>
+                  {categoryFilter && !activeCategory ? <option value={categoryFilter}>Unavailable folder</option> : null}
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>{category.name}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <select
               aria-label="Sort projects"
               className="sm:ml-auto"
@@ -372,17 +392,12 @@ export function ProjectsPage() {
                 <Layers className="size-3.5" /> Group by category
               </Button>
             ) : null}
-            {categoryFilter ? (
-              <span className="inline-flex items-center gap-1.5 self-center text-xs font-medium">
-                Folder: {activeCategory ? `${activeCategory.icon ?? "📁"} ${activeCategory.name}` : categoryFilter}
-                <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => setParam("category", "")}>
-                  Clear
-                </button>
-                <Link to={`/categories?category=${encodeURIComponent(categoryFilter)}`} className="text-primary underline-offset-2 hover:underline">
-                  Open folder
-                </Link>
-              </span>
+            {activeCategory ? (
+              <Button size="sm" variant="ghost" asChild>
+                <Link to={`/categories?category=${encodeURIComponent(activeCategory.id)}`}>Open folder</Link>
+              </Button>
             ) : null}
+            {hasFilters ? <Button size="sm" variant="ghost" onClick={clearFilters}>Clear filters</Button> : null}
             <span className="ml-auto self-center text-xs text-muted-foreground tabular-nums">
               {filtered.length} of {projects.length} shown
             </span>
@@ -395,7 +410,8 @@ export function ProjectsPage() {
       ) : filtered.length === 0 ? (
         <EmptyState
           title="No matching projects"
-          description="Try clearing a filter chip, the agent filter or the search."
+          description="Try a different search or clear the filters."
+          action={<Button variant="outline" onClick={clearFilters}>Reset search and filters</Button>}
         />
       ) : groupByCategory ? (
         <>
