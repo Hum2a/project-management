@@ -28,7 +28,7 @@ async function configured(other: Partial<Env> = {}): Promise<Env> {
 }
 
 beforeEach(() => {
-  fake.sql.mockReset();
+  fake.sql.mockReset().mockResolvedValue([]);
   fake.isolation.mockReset().mockResolvedValue(true);
 });
 
@@ -41,7 +41,6 @@ describe("scoped Projects MCP tools", () => {
     await expect(createMcpTools(request(), { ...env, MCP_READ_GRANTS: "bad json" })).resolves.toBeNull();
     fake.isolation.mockResolvedValue(false);
     await expect(createMcpTools(request(), env)).resolves.toBeNull();
-    expect(fake.sql).not.toHaveBeenCalled();
   });
 
   it("shares more than 100 explicit projects while preserving separate agent identity", async () => {
@@ -77,7 +76,6 @@ describe("scoped Projects MCP tools", () => {
     }
     await expect(createMcpTools(request(), { ...env, MCP_READ_PROJECT_SETS: JSON.stringify(valid),
       MCP_READ_GRANTS: JSON.stringify([{ ...entry, projectIds: ["p-one"] }]) })).resolves.toBeNull();
-    expect(fake.sql).not.toHaveBeenCalled();
   });
 
   it("never sends a misrouted MCP credential to GitHub", async () => {
@@ -131,5 +129,21 @@ describe("scoped Projects MCP tools", () => {
     await expect(registry.call("projects_list_spaces", { cursor: data.nextCursor })).rejects.toThrow("Invalid arguments");
     fake.sql.mockResolvedValueOnce([{ id: "p-two" }]);
     await expect(registry.call("projects_get_work", { spaceId: "p-two", cursor: data.nextCursor })).rejects.toThrow("Invalid arguments");
+  });
+
+  it("accepts an owner-issued database credential with no env manifest", async () => {
+    const env = await configured({ MCP_READ_GRANTS: undefined });
+    fake.sql
+      .mockResolvedValueOnce([{ account_id: account, agent: "muse", project_ids: ["p-one"] }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "p-one", name: "One" }]);
+    const registry = (await createMcpTools(request(), env))!;
+    expect(registry).not.toBeNull();
+    await expect(registry.call("projects_list_spaces", {})).resolves.toEqual({
+      items: [{ spaceId: "p-one", name: "One" }], nextCursor: null,
+    });
+    // Unknown/revoked database credential resolves to nothing.
+    fake.sql.mockResolvedValue([]);
+    await expect(createMcpTools(request(), env)).resolves.toBeNull();
   });
 });

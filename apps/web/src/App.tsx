@@ -16,6 +16,7 @@ const AccountSettingsPage = lazy(() =>
 const ProfilePage = lazy(() => import("@/views/settings-profile").then((module) => ({ default: module.ProfilePage })));
 const AppearancePage = lazy(() => import("@/views/settings-appearance").then((module) => ({ default: module.AppearancePage })));
 const SecurityPage = lazy(() => import("@/views/settings-security").then((module) => ({ default: module.SecurityPage })));
+const McpSettingsPage = lazy(() => import("@/views/settings-mcp").then((module) => ({ default: module.McpSettingsPage })));
 const OverviewPage = lazy(() => import("@/views/overview").then((module) => ({ default: module.OverviewPage })));
 const DeskPage = lazy(() => import("@/views/desk").then((module) => ({ default: module.DeskPage })));
 const SwarmPage = lazy(() => import("@/views/swarm").then((module) => ({ default: module.SwarmPage })));
@@ -117,6 +118,7 @@ export function App() {
           <Route path="settings/account" element={<PageRoute><AccountSettingsPage /></PageRoute>} />
           <Route path="settings/appearance" element={<PageRoute><AppearancePage /></PageRoute>} />
           <Route path="settings/security" element={<PageRoute><SecurityPage /></PageRoute>} />
+          <Route path="settings/mcp" element={<PageRoute><McpSettingsPage /></PageRoute>} />
           <Route path="*" element={<PageRoute><NotFoundPage /></PageRoute>} />
         </Route>
       </Routes>

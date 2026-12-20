@@ -1,4 +1,4 @@
-import { Check, LogOut, Palette, Settings, ShieldCheck, UserRound } from "lucide-react";
+import { Check, KeyRound, LogOut, Palette, Settings, ShieldCheck, UserRound } from "lucide-react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -67,6 +67,12 @@ export function AccountMenu() {
           <Link to="/settings/account">
             <Settings className="size-4" />
             Account settings
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to="/settings/mcp">
+            <KeyRound className="size-4" />
+            MCP keys
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>

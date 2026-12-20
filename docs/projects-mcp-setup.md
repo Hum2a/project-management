@@ -46,6 +46,24 @@ On Windows, use a JSON-escaped absolute path and configure an absolute Node exec
 Bridge regression command: `node --test scripts/projects-mcp-stdio.test.mjs`. For local development only, an HTTP listener on `127.0.0.1` or `[::1]` can use `PROJECTS_MCP_ALLOW_LOOPBACK=1` and `PROJECTS_MCP_URL=http://127.0.0.1:8787/api/mcp` with a disposable fixture credential. Never use a production credential with a local listener.
 
 
+## Owner: issue and copy keys in the site
+
+The account owner does not need the operator manifest for new keys. Sign in,
+open **Settings → MCP keys** (`/settings/mcp`, also in the account menu and
+command menu), pick the agent, tick the projects that key may read, and
+**Issue key & copy**. The key is stored encrypted, so **Copy key** on the
+same page copies the existing key again later — no reset or rotation needed
+just to retrieve it. Rotate and revoke are explicit buttons there, and the
+project scope can be changed without rotating. This needs
+`TOKEN_ENCRYPTION_KEY` set (same secret as copyable board tokens) and
+`MCP_ENABLED=true` for keys to work.
+
+Keys issued the old way, through the `MCP_READ_GRANTS` Worker secret below,
+were stored as hashes only. The raw key was never kept, so it cannot be
+shown or copied anywhere — the MCP keys page lists those grants with that
+explanation. Issue a replacement key in the page, update the agent's
+credential store, then remove the old grant from the secret.
+
 ## Operator: enable a restricted pilot
 
 First use a non-production instance with accounts enabled and a database runtime role that cannot bypass account row-level security. The default flag is off; no live tenant is enrolled by deploying the code alone.

@@ -51,6 +51,9 @@ function projectSets(raw: string | undefined): Map<string, ProjectSet> | null {
 }
 
 function grants(raw: string | undefined, rawSets: string | undefined): Grant[] | null {
+  // No manifest is fine now that owner-issued credentials live in the
+  // database (PRJ-1829); a present-but-invalid manifest still fails closed.
+  if (raw === undefined) return projectSets(rawSets) ? [] : null;
   if (!raw || raw.length > 1_000_000) return null;
   let data: unknown;
   try { data = JSON.parse(raw); } catch { return null; }
@@ -88,6 +91,19 @@ function equals(a: string, b: string): boolean {
   return d === 0;
 }
 
+/**
+ * Legacy operator-manifest grants for one account, for the owner credentials
+ * page. Hash-only by construction: the raw key was never stored, so these
+ * can be listed but never copied. Never include the hash in the result.
+ */
+export function legacyMcpGrants(env: Env, accountId: string): { agent: string; projectIds: string[] }[] {
+  const allowed = grants(env.MCP_READ_GRANTS, env.MCP_READ_PROJECT_SETS);
+  if (!allowed) return [];
+  return allowed
+    .filter((grant) => grant.accountId === accountId)
+    .map((grant) => ({ agent: grant.agent, projectIds: grant.projectIds }));
+}
+
 export async function createMcpTools(request: Request, env: Env): Promise<{ call(name: string, args: Record<string, unknown>): Promise<unknown> } | null> {
   if (env.MCP_ENABLED !== "true" || !accountsEnabled(env) || !accountsConfigured(env) || !env.DATABASE_URL) return null;
   const token = bearerToken(request.headers.get("authorization"));
@@ -97,9 +113,23 @@ export async function createMcpTools(request: Request, env: Env): Promise<{ call
   const digest = await hashBoardToken(token);
   let grant: Grant | undefined;
   for (const candidate of allowed) if (equals(candidate.tokenHash, digest)) grant = candidate;
+  const sql = getSql(env.DATABASE_URL);
+  if (!grant) {
+    // Owner-issued credential from Settings > MCP keys (PRJ-1829). The
+    // definer function is the only hash-to-grant path before account scope.
+    const rows = await sql`SELECT account_id, agent, project_ids FROM account_for_mcp_token(${digest})`
+      .catch(() => [] as Row[]);
+    const row = rows[0];
+    const ids = row?.project_ids;
+    if (row && typeof row.account_id === "string" && typeof row.agent === "string" &&
+        canonicalAgentKey(row.agent) === row.agent && row.agent !== "humza" && projectIds(ids, 500)) {
+      grant = { tokenHash: digest, accountId: row.account_id, agent: row.agent, projectIds: ids };
+      await sql`SELECT touch_mcp_token(${digest})`.catch(() => undefined);
+    }
+  }
   if (!grant || !await databaseEnforcesIsolation(env)) return null;
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return scopedTools(grant, key, getSql(env.DATABASE_URL));
+  return scopedTools(grant, key, sql);
 }
 
 function parameters(args: unknown, permitted: string[]): Row {

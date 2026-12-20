@@ -373,9 +373,12 @@ export function ApiDocsPage() {
             onCopy={() => copyText("projects-mcp", `${baseUrl}/api/mcp`, "Projects MCP URL")}
           />
           <p className="text-sm text-muted-foreground">
-            The connector is read-only. Use a dedicated credential from your Projects administrator,
-            not a site sign-in or an admin token. It does not pick up work automatically.
+            The connector is read-only. The account owner issues and copies each agent's dedicated key in
+            Settings → MCP keys — not a site sign-in or an admin token. It does not pick up work automatically.
           </p>
+          <Button size="sm" className="self-start" asChild>
+            <a href="/settings/mcp">Open MCP keys</a>
+          </Button>
           <Button size="sm" variant="outline" className="self-start" asChild>
             <a
               href="https://github.com/Hum2a/project-management/blob/main/docs/projects-mcp-setup.md"

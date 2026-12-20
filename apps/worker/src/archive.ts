@@ -33,7 +33,7 @@ export const ARCHIVE_EXCLUDED_TABLES = [
   "account_suspensions", "auth_identity", "auth_rate", "auth_session",
   "auth_user", "auth_verification",
   // Credentials and replay state, never part of a data backup.
-  "agent_board_tokens", "idempotency_keys", "account_connections",
+  "agent_board_tokens", "mcp_credentials", "idempotency_keys", "account_connections",
   // Outbound webhook subscriptions hold signing secrets; delivery logs hold raw payloads.
   "outbound_webhooks", "outbound_webhook_deliveries",
   // Raw provider payloads (sensitive, ~85 MB): replay window is retention,

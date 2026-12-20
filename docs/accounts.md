@@ -130,6 +130,14 @@ Once signed in, the account menu links to the traditional account pages under
 - **`/settings/appearance`** — the full appearance options: color mode, density,
   accent color, chart palette, navigation layout and page effects. The same
   controls are available in the quick Appearance sheet.
+- **`/settings/mcp`** — MCP keys for the active account (signed-in owner
+  only). Issue a dedicated read-only MCP credential per agent scoped to
+  chosen projects, copy an existing key again without rotating, change its
+  project scope, rotate or revoke. Keys are stored as a SHA-256 hash for
+  auth plus AES-GCM ciphertext (same `TOKEN_ENCRYPTION_KEY` as board tokens)
+  so the owner can copy them later. Legacy `MCP_READ_GRANTS` operator grants
+  are listed hash-only: their raw keys were never stored, so they cannot be
+  copied — issue a key here to replace one.
 - **`/settings/security`** — current session, active sessions, revoke one other
   session or sign out other sessions, and sign out / sign out everywhere. The
   APIs are `GET /api/account/sessions`, `DELETE /api/account/sessions/:id`
