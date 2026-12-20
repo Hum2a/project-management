@@ -3,6 +3,7 @@ import { createMcpTools } from "./mcp-tools.ts";
 import { OWNER_ACCOUNT, currentAccount, withAccount } from "./account-scope.ts";
 import { registerAccountRoutes } from "./accounts/routes.ts";
 import { registerMetaRoutes } from "./routes-meta.ts";
+import { registerHealthRoutes } from "./health-checks.ts";
 import { registerCommsRoutes, ticketListQueryOf } from "./routes-comms.ts";
 import { labelCatalog, receiptStorageId, registerCategoryRoutes, stampForWorkspace } from "./routes-categories.ts";
 import {
@@ -485,6 +486,7 @@ app.use("/api/*", async (c, next) => {
 
 registerAccountRoutes(app);
 registerMetaRoutes(app);
+registerHealthRoutes(app);
 registerCommsRoutes(app);
 registerCategoryRoutes(app);
 registerWebhookRoutes(app);

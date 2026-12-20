@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 284 endpoints · generated from the
+Version v1.0.0 · 286 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,13 +505,13 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (284 endpoints)
+## Full endpoint reference (286 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
 exist — `GET /api` is the machine-readable version of this list.
 
-### Discovery (9)
+### Discovery (11)
 
 #### `GET /api`
 
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 284, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 286, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,41 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 284, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 286, "databaseConfigured": true }
+```
+
+#### `GET /api/health-checks`
+
+System health checks: every integration and surface (database, auth, MCP, Linear/GitHub/Resend/Google live probes, sync, webhooks, cron, R2/backups, Cloudflare bindings, categories/swarm/desk) with green/amber/red, latency, last success, safe detail and history. Secret values are never returned.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `history` (History rows to return (default 100, max 500))
+
+```bash
+curl -sS "https://projects.humza.website/api/health-checks" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/health-checks/run`
+
+Run all health checks, or one check by id; results persist to history.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `checkId?` (string — Single check id to run; omit for all)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/health-checks/run" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"checkId?":"<checkId?>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
 #### `GET /api/version`

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { KeyRound, Palette, ShieldCheck } from "@/components/animate-ui";
+import { Activity, KeyRound, Palette, ShieldCheck } from "@/components/animate-ui";
 import { Settings, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CollapseToggle, Collapsible, CollapsibleContent, useCollapsibleState } from "@/components/ui/collapsible";
@@ -11,6 +11,7 @@ const TABS = [
   { to: "/settings/appearance", label: "Appearance", icon: Palette },
   { to: "/settings/security", label: "Sessions & security", icon: ShieldCheck },
   { to: "/settings/mcp", label: "MCP keys", icon: KeyRound },
+  { to: "/health", label: "Health checks", icon: Activity },
 ] as const;
 
 export function SettingsNav() {

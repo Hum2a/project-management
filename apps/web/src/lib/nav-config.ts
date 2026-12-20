@@ -113,6 +113,7 @@ export const NAV_GROUPS: NavGroup[] = [
     collapsible: true,
     items: [
       { to: "/sources", label: "Sources", icon: CloudDownload, end: false, scoped: true },
+      { to: "/health", label: "Health checks", icon: Activity, end: false, scoped: false },
       { to: "/sync", label: "Sync", icon: RefreshCw, end: false, scoped: true },
       { to: "/api-docs", label: "API docs", icon: BookOpen, end: false, scoped: false },
       { to: "/help", label: "Help", icon: CircleQuestionMark, end: false, scoped: false },
@@ -197,6 +198,7 @@ export const MOBILE_MORE_GROUPS: { label: string; items: { to: string; label: st
     label: "System",
     items: [
       { to: "/sources", label: "Sources" },
+      { to: "/health", label: "Health checks" },
       { to: "/sync", label: "Sync" },
       { to: "/api-docs", label: "API docs" },
       { to: "/help", label: "Help and glossary" },

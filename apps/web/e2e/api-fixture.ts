@@ -671,6 +671,23 @@ export async function fulfillApi(route: Route) {
   if (path === "/api/saved-views/starters" && route.request().method() === "POST") {
     return json(route, { created: [], skipped: [], views: [] });
   }
+  if (path === "/api/health-checks" && route.request().method() === "GET") {
+    const check = (id: string, name: string, status: string) => ({ id, name, group: "Core", description: `${name} description`, status,
+      summary: `${name} summary`, detail: { fixture: true }, error: status === "red" ? "fixture error" : null,
+      latencyMs: 12, checkedAt: "2026-12-20T12:00:00.000Z", lastSuccessAt: "2026-12-20T12:00:00.000Z" });
+    return json(route, { generatedAt: "2026-12-20T12:00:00.000Z",
+      summary: { total: 3, green: 1, amber: 1, red: 1, unknown: 0 },
+      checks: [check("database", "Database", "green"), check("r2-archive", "R2 archive", "amber"), check("mcp", "MCP server", "red")],
+      history: [{ checkId: "database", status: "green", summary: "Database summary", error: null, latencyMs: 12, checkedAt: "2026-12-20T12:00:00.000Z", runId: "run-1" }] });
+  }
+  if (path === "/api/health-checks/run" && route.request().method() === "POST") {
+    const body = JSON.parse(route.request().postData() ?? "{}") as { checkId?: string };
+    const id = body.checkId ?? "database";
+    return json(route, { runId: "run-2", ranAt: "2026-12-20T12:05:00.000Z", persisted: true,
+      summary: { total: 1, green: 1, amber: 0, red: 0, unknown: 0 },
+      checks: [{ id, name: id, group: "Core", description: "d", status: "green", summary: "Now green", detail: {}, error: null,
+        latencyMs: 9, checkedAt: "2026-12-20T12:05:00.000Z", lastSuccessAt: "2026-12-20T12:05:00.000Z" }] });
+  }
   if (path === "/api/sync" && route.request().method() === "GET") {
     return json(route, {
       phase: "done",

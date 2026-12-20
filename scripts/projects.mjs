@@ -68,6 +68,7 @@
  *   node scripts/projects.mjs blockers [--agent muse] [--project x] | blockers-stats
  *   node scripts/projects.mjs stats [agents|projects|sources|throughput]
  *   node scripts/projects.mjs search "query" [--all]
+ *   node scripts/projects.mjs health-checks [--run [checkId]]  # every integration/surface check
  *   node scripts/projects.mjs sync-status | sync-trigger [--source id] [--restart]
  *   node scripts/projects.mjs linear-capacity | linear-stats
  *   node scripts/projects.mjs labels|teams|users|milestones|cycles|documents|comments|repos|pulls|ci|pending
@@ -639,6 +640,10 @@ switch (command) {
     if (!a) usage();
     await call("POST", "/api/ask", { question: positional.join(" ") });
     break;
+  case "health-checks":
+    if (flags.run) await call("POST", "/api/health-checks/run", typeof flags.run === "string" ? { checkId: flags.run } : {});
+    else await call("GET", "/api/health-checks");
+    break;
   case "sync-status":
     await call("GET", "/api/sync/status");
     break;
@@ -751,7 +756,7 @@ Inbox       inbox-unified <agent> [--channel ping|board|notification] [--q text]
             prefs <agent> | prefs-set <agent> [--digest daily] [--quiet 22:00-07:00|off] [--min-priority high]
 Stats       stats [agents|projects|sources|throughput] | blockers-stats
 Search      search "query" [--all] | ask "question"
-Ops         sync-status | sync-trigger [--source id] [--restart] | linear-capacity | linear-stats
+Ops         health-checks [--run [checkId]] | sync-status | sync-trigger [--source id] [--restart] | linear-capacity | linear-stats
             pulls [--stats] | ci [--stats] | pending | repos | sources
 Reference   labels | teams | users | milestones | cycles | documents | comments | saved-views | saved-views-starters | notifications
 Analytics   overview | heatmap | flow | velocity | cycle-time | insights | activity | patterns | quality | meta
