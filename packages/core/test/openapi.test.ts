@@ -207,8 +207,8 @@ describe("OpenAPI document (PRJ-634)", () => {
   });
 
   it("fits in a Worker bundle comfortably", () => {
-    // 520 KB since PRJ-602 webhooks + PRJ-983/985 desk/categories (266 endpoints; was 480/460/450/400 KB).
-    expect(JSON.stringify(spec).length).toBeLessThan(520_000);
+    // 525 KB since PRJ-989 swarm overview matrix (271 endpoints; was 520/480/460/450/400 KB).
+    expect(JSON.stringify(spec).length).toBeLessThan(525_000);
   });
 });
 

@@ -25,7 +25,14 @@ test("swarm launcher: desk entry, pick project + any agent, copy prompt, no clai
   // Desktop nav carries it too.
   await expect(page.getByRole("link", { name: "Swarm Launcher" }).first()).toBeVisible();
 
-  await page.getByRole("button", { name: /Ledger/ }).first().click();
+  // Overview matrix (PRJ-989): who has tickets where, before clicking.
+  await expect(page.getByText("Who has tickets where")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Webapps 3" })).toBeVisible();
+  await page.getByRole("button", { name: /Claude on Ledger: 2 assigned, 1 claimed/ }).first().click();
+  await expect(page).toHaveURL(/project=ledger&agent=claude/);
+  expect(calls).toContain("GET /api/swarm/overview");
+
+  await page.getByRole("button", { name: "Start Turtwig (Muse)", exact: true }).click();
   await expect(page.getByText("Fixture native ticket")).toBeVisible();
   await expect(page.getByText("Unblocks 1")).toBeVisible();
   await expect(page.getByLabel(/Start prompt for Turtwig/)).toHaveValue(/Turtwig \(Muse\)/);

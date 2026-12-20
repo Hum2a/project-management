@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterSwarmProjects, isSwarmAgent, swarmAgentGroups, swarmApiPath, type SwarmProjectSummary } from "./swarm";
+import { filterSwarmOverview, filterSwarmProjects, isSwarmAgent, swarmAgentGroups, swarmApiPath, type SwarmOverview, type SwarmProjectSummary } from "./swarm";
 
 const projects: SwarmProjectSummary[] = [
   {
@@ -38,5 +38,54 @@ describe("swarm web helpers (PRJ-988)", () => {
 
   it("builds the API path", () => {
     expect(swarmApiPath("lifesmart", "dot")).toBe("/api/swarm?project=lifesmart&agent=dot");
+  });
+});
+
+describe("swarm overview matrix filter (PRJ-989)", () => {
+  const cell = (projectId: string, agentKey: string, assigned: number, claimed: number) => ({
+    projectId, agentKey,
+    counts: { assigned, ready: assigned - claimed, claimed, blocked: 0, inProgress: claimed, inReview: 0, backlog: 0 },
+  });
+  const overview = {
+    filters: { q: null, category: null, agent: null, product: null },
+    totals: { open: 9, ready: 5, blocked: 0, inProgress: 4, inReview: 0, backlog: 0, assigned: 9, claimed: 4, projects: 2, agents: 3 },
+    categories: [],
+    agents: [
+      { key: "claude", product: "Claude", nickname: "Claude", displayName: "Claude", counts: cell("x", "claude", 5, 3).counts, projectCount: 2, projects: [] },
+      { key: "grok", product: "Grokbot", nickname: "Mudkip", displayName: "Mudkip (Grokbot)", counts: cell("x", "grok", 2, 0).counts, projectCount: 1, projects: [] },
+      { key: "muse", product: "Muse", nickname: "Turtwig", displayName: "Turtwig (Muse)", counts: cell("x", "muse", 2, 1).counts, projectCount: 1, projects: [] },
+    ],
+    projects: [
+      {
+        id: "p-kart", name: "Kart Party", slug: "kart-party", state: null, url: null, archivedAt: null, repo: null,
+        categories: [{ id: "cat-games", name: "Games", slug: "games", colour: null, icon: null, sortOrder: 5 }],
+        counts: { open: 4, ready: 3, blocked: 0, inProgress: 1, inReview: 0, backlog: 0, assigned: 4, claimed: 1, unassigned: 0 },
+        agents: [cell("p-kart", "claude", 2, 1), cell("p-kart", "grok", 2, 0)],
+      },
+      {
+        id: "p-life", name: "Lifesmart", slug: "lifesmart", state: null, url: null, archivedAt: null, repo: null,
+        categories: [{ id: "cat-webapps", name: "Webapps", slug: "webapps", colour: null, icon: null, sortOrder: 6 }],
+        counts: { open: 5, ready: 2, blocked: 0, inProgress: 3, inReview: 0, backlog: 0, assigned: 5, claimed: 3, unassigned: 0 },
+        agents: [cell("p-life", "claude", 3, 2), cell("p-life", "muse", 2, 1)],
+      },
+    ],
+    cells: [],
+  } satisfies SwarmOverview;
+  const base = { q: "", category: null, agent: null, product: null };
+
+  it("builds rows/columns busiest first", () => {
+    const matrix = filterSwarmOverview(overview, base);
+    expect(matrix.rows.map((row) => row.project.slug)).toEqual(["kart-party", "lifesmart"]);
+    expect(matrix.columns.map((column) => column.key)).toEqual(["claude", "muse", "grok"]);
+    expect(matrix.columns[0]).toMatchObject({ visibleAssigned: 5, visibleClaimed: 3 });
+  });
+
+  it("filters by category, product and agent search", () => {
+    expect(filterSwarmOverview(overview, { ...base, category: "games" }).rows).toHaveLength(1);
+    const grokbot = filterSwarmOverview(overview, { ...base, product: "Grokbot" });
+    expect(grokbot.rows.map((row) => row.project.slug)).toEqual(["kart-party"]);
+    expect(grokbot.columns.map((column) => column.key)).toEqual(["grok"]);
+    expect(filterSwarmOverview(overview, { ...base, q: "turtwig" }).rows.map((row) => row.project.slug))
+      .toEqual(["lifesmart"]);
   });
 });

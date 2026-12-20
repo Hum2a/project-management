@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiCache } from "@/lib/api-cache";
-import type { SwarmProjectsResponse, SwarmResponse } from "@/lib/swarm";
+import type { SwarmOverviewResponse, SwarmProjectsResponse, SwarmResponse } from "@/lib/swarm";
 import { SwarmPage } from "./swarm";
 
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -27,11 +27,51 @@ const projectsBody: SwarmProjectsResponse = {
   ],
 };
 
+const overviewBody: SwarmOverviewResponse = {
+  generatedAt: "2026-12-20T11:00:00.000Z",
+  lastSyncAt: "2026-12-20T11:00:00.000Z",
+  filters: { q: null, category: null, agent: null, product: null },
+  totals: { open: 5, ready: 2, blocked: 2, inProgress: 1, inReview: 0, backlog: 0, assigned: 5, claimed: 1, projects: 2, agents: 2 },
+  categories: [
+    { id: "cat-webapps", name: "Webapps", slug: "webapps", colour: null, icon: null, sortOrder: 6, projectCount: 1,
+      counts: { open: 4, ready: 2, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, assigned: 4, claimed: 1 },
+      agents: [{ agentKey: "claude", assigned: 3, claimed: 1 }] },
+    { id: "cat-games", name: "Games", slug: "games", colour: null, icon: null, sortOrder: 5, projectCount: 1,
+      counts: { open: 1, ready: 0, blocked: 1, inProgress: 0, inReview: 0, backlog: 0, assigned: 1, claimed: 0 },
+      agents: [{ agentKey: "grok", assigned: 1, claimed: 0 }] },
+  ],
+  agents: [
+    { key: "claude", product: "Claude", nickname: "Claude", displayName: "Claude",
+      counts: { assigned: 3, ready: 2, claimed: 1, blocked: 0, inProgress: 1, inReview: 0, backlog: 0 }, projectCount: 1,
+      projects: [{ projectId: "p-life", slug: "lifesmart", name: "Lifesmart", categories: ["Webapps"],
+        counts: { assigned: 3, ready: 2, claimed: 1, blocked: 0, inProgress: 1, inReview: 0, backlog: 0 } }] },
+    { key: "grok", product: "Grokbot", nickname: "Mudkip", displayName: "Mudkip (Grokbot)",
+      counts: { assigned: 1, ready: 0, claimed: 0, blocked: 1, inProgress: 0, inReview: 0, backlog: 0 }, projectCount: 1,
+      projects: [{ projectId: "p-kart", slug: "kart-party", name: "Kart Party", categories: ["Games"],
+        counts: { assigned: 1, ready: 0, claimed: 0, blocked: 1, inProgress: 0, inReview: 0, backlog: 0 } }] },
+  ],
+  projects: [
+    { id: "p-life", name: "Lifesmart", slug: "lifesmart", state: "started", url: null, archivedAt: null, repo: "Hum2a/lifesmart",
+      categories: [{ id: "cat-webapps", name: "Webapps", slug: "webapps", colour: null, icon: null, sortOrder: 6 }],
+      counts: { open: 4, ready: 2, blocked: 1, inProgress: 1, inReview: 0, backlog: 0, assigned: 4, claimed: 1, unassigned: 1 },
+      agents: [{ projectId: "p-life", agentKey: "claude",
+        counts: { assigned: 3, ready: 2, claimed: 1, blocked: 0, inProgress: 1, inReview: 0, backlog: 0 } }] },
+    { id: "p-kart", name: "Kart Party", slug: "kart-party", state: "started", url: null, archivedAt: null, repo: null,
+      categories: [{ id: "cat-games", name: "Games", slug: "games", colour: null, icon: null, sortOrder: 5 }],
+      counts: { open: 1, ready: 0, blocked: 1, inProgress: 0, inReview: 0, backlog: 0, assigned: 1, claimed: 0, unassigned: 0 },
+      agents: [{ projectId: "p-kart", agentKey: "grok",
+        counts: { assigned: 1, ready: 0, claimed: 0, blocked: 1, inProgress: 0, inReview: 0, backlog: 0 } }] },
+  ],
+  cells: [],
+};
+
 function swarmBody(agent: string): SwarmResponse {
   const identity =
     agent === "dot"
       ? { key: "dot", product: "GPT", nickname: "Dot", displayName: "Dot (GPT)" }
-      : { key: "muse", product: "Muse", nickname: "Turtwig", displayName: "Turtwig (Muse)" };
+      : agent === "claude"
+        ? { key: "claude", product: "Claude", nickname: "Claude", displayName: "Claude" }
+        : { key: "muse", product: "Muse", nickname: "Turtwig", displayName: "Turtwig (Muse)" };
   return {
     generatedAt: "2026-12-20T11:00:00.000Z",
     lastSyncAt: "2026-12-20T11:00:00.000Z",
@@ -91,6 +131,7 @@ describe("SwarmPage (PRJ-988)", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       calls.push(url);
+      if (url === "/api/swarm/overview") return jsonResponse(overviewBody);
       if (url === "/api/swarm/projects") return jsonResponse(projectsBody);
       if (url.startsWith("/api/swarm?")) {
         const agent = new URLSearchParams(url.split("?")[1]).get("agent") ?? "muse";
@@ -107,21 +148,35 @@ describe("SwarmPage (PRJ-988)", () => {
       </MemoryRouter>,
     );
 
-    // Project picker with ready counts; search narrows it.
-    expect(await screen.findByText("Lifesmart")).toBeInTheDocument();
-    expect(screen.getByText("2 ready")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Search projects"), { target: { value: "kart" } });
-    await waitFor(() => expect(screen.queryByText("Lifesmart")).not.toBeInTheDocument());
-    fireEvent.change(screen.getByLabelText("Search projects"), { target: { value: "" } });
-    fireEvent.click((await screen.findAllByRole("button", { name: /Lifesmart/ }))[0]!);
+    // Overview matrix (PRJ-989): who has tickets where, category filter,
+    // tap a cell to open that project + agent.
+    expect(await screen.findByText("Who has tickets where")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Claude on Lifesmart: 3 assigned, 1 claimed/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Games 1" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /^Claude on Lifesmart/ })).not.toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /All categories/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Claude on Lifesmart: 3 assigned, 1 claimed/ }));
+    expect(await screen.findByText("Wire the thing")).toBeInTheDocument();
+    expect(calls).toContain("/api/swarm/overview");
 
-    // Queue + claimed + prompt for the default agent.
+    // Project picker with ready counts + agent chips; search narrows it.
+    expect(screen.getAllByText("Lifesmart").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("2 ready").length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText("Search projects"), { target: { value: "kart" } });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /^Claude on Lifesmart/ })).not.toBeInTheDocument(),
+    );
+    fireEvent.change(screen.getByLabelText("Search projects"), { target: { value: "" } });
+
+    // Queue + claimed + prompt for the cell-tapped agent.
     expect(await screen.findByText("Wire the thing")).toBeInTheDocument();
     expect(screen.getByText("Unblocks 1")).toBeInTheDocument();
     expect(screen.getByText("origin MUD-42")).toBeInTheDocument();
     expect(screen.getByText(/Claimed by Claude/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Start prompt for Turtwig/)).toHaveValue(
-      "Start prompt for Turtwig (Muse): work PRJ-42. Copying claimed nothing.",
+    expect(screen.getByLabelText(/Start prompt for Claude/)).toHaveValue(
+      "Start prompt for Claude: work PRJ-42. Copying claimed nothing.",
     );
 
     // Any agent can take it: switch to Dot and the prompt refetches for Dot.

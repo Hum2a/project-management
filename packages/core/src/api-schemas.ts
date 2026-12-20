@@ -900,6 +900,53 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     projects: arr(ref("SwarmProjectSummary"), "Most ready work first"),
     total: int(),
   }),
+  SwarmCellCounts: obj({
+    assigned: int(), ready: int(), claimed: int(),
+    blocked: int(), inProgress: int(), inReview: int(), backlog: int(),
+  }),
+  SwarmCategoryRef: obj({
+    id: str(), name: str(), slug: str(), colour: nul(str()), icon: nul(str()), sortOrder: int(),
+  }),
+  SwarmOverviewCounts: obj({
+    open: int(), ready: int(), blocked: int(), inProgress: int(), inReview: int(), backlog: int(),
+    assigned: int(), claimed: int(),
+  }),
+  SwarmOverviewCell: obj({ projectId: str(), agentKey: str(), counts: ref("SwarmCellCounts") }),
+  SwarmOverviewProject: obj({
+    id: str(), name: nul(str()), slug: nul(str()), state: nul(str()),
+    url: nul(str()), archivedAt: nul(str()), repo: nul(str()),
+    categories: arr(ref("SwarmCategoryRef")),
+    counts: obj({
+      open: int(), ready: int(), blocked: int(), inProgress: int(), inReview: int(), backlog: int(),
+      assigned: int(), claimed: int(), unassigned: int(),
+    }),
+    agents: arr(ref("SwarmOverviewCell")),
+  }),
+  SwarmOverviewAgent: obj({
+    key: str(), product: str(), nickname: str(), displayName: str(),
+    counts: ref("SwarmCellCounts"), projectCount: int(),
+    projects: arr(obj({
+      projectId: str(), slug: nul(str()), name: nul(str()),
+      categories: arr(str()), counts: ref("SwarmCellCounts"),
+    })),
+  }),
+  SwarmOverviewCategory: obj({
+    id: str(), name: str(), slug: str(), colour: nul(str()), icon: nul(str()), sortOrder: int(),
+    projectCount: int(), counts: ref("SwarmOverviewCounts"),
+    agents: arr(obj({ agentKey: str(), assigned: int(), claimed: int() })),
+  }),
+  SwarmOverview: obj({
+    generatedAt: str(), lastSyncAt: nul(str()),
+    filters: obj({ q: nul(str()), category: nul(str()), agent: nul(str()), product: nul(str()) }),
+    totals: obj({
+      open: int(), ready: int(), blocked: int(), inProgress: int(), inReview: int(), backlog: int(),
+      assigned: int(), claimed: int(), projects: int(), agents: int(),
+    }),
+    categories: arr(ref("SwarmOverviewCategory")),
+    agents: arr(ref("SwarmOverviewAgent")),
+    projects: arr(ref("SwarmOverviewProject")),
+    cells: arr(ref("SwarmOverviewCell")),
+  }),
   DeskActionTarget: obj({
     channel: nul(str()), ticketRef: nul(str()), pingId: nul(str()), boardId: nul(str()),
   }, ["channel", "ticketRef", "pingId", "boardId"]),
@@ -2020,6 +2067,12 @@ export const API_EXAMPLES: Record<string, unknown> = {
     truncated: false, fetchTruncated: false, limit: 20,
     prompt: "You are Turtwig (Muse) (agent key `muse`). Start a swarm run on the **project-management** project…",
   },
+  SwarmOverview: {
+    generatedAt: AT, lastSyncAt: AT,
+    filters: { q: null, category: "games", agent: null, product: null },
+    totals: { open: 5, ready: 2, blocked: 1, inProgress: 1, inReview: 1, backlog: 0, assigned: 4, claimed: 2, projects: 1, agents: 2 },
+    categories: [], agents: [], projects: [], cells: [],
+  },
   SwarmProjects: {
     generatedAt: AT, lastSyncAt: AT, total: 1,
     projects: [{
@@ -2396,6 +2449,10 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "GET /api/swarm": {
     ...etagged("Swarm", "Deduped ready queue, claimed work, counts, restriction and copyable start prompt for one project"),
     errors: { "400": "project is required, or bad agent/limit", "404": "Project or agent not found" },
+  },
+  "GET /api/swarm/overview": {
+    ...etagged("SwarmOverview", "Agent x project/category matrix: assigned/ready/claimed/blocked counts per cell, agent chips, category summaries"),
+    errors: { "400": "Bad q, category, agent or product" },
   },
   "GET /api/swarm/projects": {
     ...etagged("SwarmProjects", "Projects with deduped ready/blocked/claimed counts, most ready first"),

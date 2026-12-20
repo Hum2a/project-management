@@ -1,4 +1,4 @@
-# Swarm Launcher — pick a project, pick any agent, copy the start prompt (PRJ-988)
+# Swarm Launcher — who has tickets where, pick a project, pick any agent, copy the start prompt (PRJ-988, PRJ-989)
 
 Humza's swarm model, as clarified 2026-12-20: fly-by-seat. Turn an agent
 on, pick a project, and **any agent can take any ticket** on it.
@@ -6,6 +6,24 @@ Specialists are malleable; there are no rigid lanes, resets, schedules or
 polling. The launcher makes the start one tap: choose the project, choose
 whoever is free, copy the brief into their session, and they work the
 ready queue in order.
+
+## Who has tickets where (overview matrix, PRJ-989)
+
+The top of `/swarm` is an agent × project matrix over deduped open
+tickets, so Humza never has to guess or search which agent holds tickets
+on which project/category before clicking. Each cell shows that agent's
+**assigned** count on the project with **claimed / ready / blocked**
+under it; column headers carry the agent's nickname, product and totals;
+rows carry the project's category and ready count. Filter chips narrow
+by category (his eight: Lifesmart, Bgr8, B8, Aden, Games, Webapps, Npm
+packages, Forgotten) and by product, and the project search also matches
+category and agent names. Tapping a cell opens that project + agent
+queue below. Project cards carry the same information as agent chips
+(`Claude 3 assigned · 1 claimed`), and the agent picker buttons show
+each agent's assigned/claimed totals and project count. Assignment is
+the ticket's `agent_key` (aliases canonicalised, e.g. `mudkip` → `grok`);
+unassigned work is its own bucket. Counts are deduped the same way as
+the queue, so origin copies never double-count.
 
 Entry points: **`/swarm`** in the desktop sidebar (Workspace), the mobile
 More sheet and the command menu, plus a prominent card on
@@ -66,6 +84,10 @@ Both reads need a token or signed-in session and are account-scoped like
 every other read (ETag/`If-None-Match` supported).
 
 ```bash
+# Overview matrix: who has tickets where (filter q/category/agent/product)
+curl -sS "https://projects.humza.website/api/swarm/overview?category=games" \
+  -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+
 # Project picker: deduped ready/blocked/claimed counts, most ready first
 curl -sS "https://projects.humza.website/api/swarm/projects?q=life" \
   -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
@@ -83,20 +105,32 @@ curl -sS "https://projects.humza.website/api/swarm?project=lifesmart&agent=dot&l
 counts are then a floor), and `prompt`. Unknown project/agent is 404;
 missing `project` or a bad `limit` is 400.
 
-CLI: `node scripts/projects.mjs swarm lifesmart --agent dot` and
-`node scripts/projects.mjs swarm-projects [--q life]`.
+`GET /api/swarm/overview` returns `totals`, `categories[]` (project
+count, counts, agent chips), `agents[]` (identity, totals, projectCount,
+per-project counts), `projects[]` (categories, counts incl.
+assigned/claimed/unassigned, agent cells) and sparse `cells[]`.
+Filters: `q` (project/category/agent search), `category` (id/slug/name),
+`agent` (key, aliases ok, `unassigned` for no assignee — only projects
+that agent holds tickets on), `product` (e.g. `Grokbot`).
+
+CLI: `node scripts/projects.mjs swarm lifesmart --agent dot`,
+`node scripts/projects.mjs swarm-projects [--q life]` and
+`node scripts/projects.mjs swarm-overview [--category games] [--agent claude]`.
 Typed client: `client.swarm.get({ project, agent })`,
-`client.swarm.projects()`.
+`client.swarm.projects()`, `client.swarm.overview({ category })`.
 
 ## Tests
 
-- Core (`packages/core/test/swarm.test.ts`): query parsing, origin dedupe
+- Core (`packages/core/test/swarm.test.ts`): overview matrix shaping/
+  filters (PRJ-989), query parsing, origin dedupe
   (Linear + GitHub + mirrors), ordering/counts/claimed, transitive
   unblocks with cycles, prompt content/determinism/restriction warning.
-- Worker (`apps/worker/test/swarm.test.ts`): fake-Sql read shape, dedupe,
+- Worker (`apps/worker/test/swarm.test.ts`): overview aggregate shape,
+  fake-Sql read shape, dedupe,
   restriction surfacing, 404, projects summary, catalog/docs parity.
 - Web (`apps/web/src/views/swarm.test.tsx`, `src/lib/swarm.test.ts`,
-  nav-config): pick project/agent, search, queue rendering, one-tap copy
+  nav-config): matrix render/filter/cell-tap, pick project/agent, search,
+  queue rendering, one-tap copy
   with no claim write; nav/mobile/command entries.
 - E2E (`apps/web/e2e/swarm.spec.ts`): desk entry → pick → switch agent →
   copy, asserting exact API calls and no writes, plus mobile no-overflow.

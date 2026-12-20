@@ -1,4 +1,10 @@
-import { agentIdentity, canonicalAgentKey, type AgentIdentity } from "./agents.ts";
+import {
+  AGENT_IDENTITIES,
+  agentIdentity,
+  canonicalAgentKey,
+  normalizeAgentProduct,
+  type AgentIdentity,
+} from "./agents.ts";
 import { isAgentAllowedForProject } from "./project-restrictions.ts";
 
 /**
@@ -525,4 +531,418 @@ export function swarmRestriction(
 
 export function swarmAgentIdentity(agent: string | null): AgentIdentity | null {
   return agent ? agentIdentity(agent) : null;
+}
+
+/**
+ * Swarm overview matrix (PRJ-989): who has tickets where, before clicking.
+ *
+ * Humza should not have to guess/search which agent holds tickets on which
+ * project/category. The Worker supplies one aggregate row per
+ * (project, assignee) over deduped open tickets; this pure builder shapes
+ * the agent × project matrix, per-project agent chips, per-agent project
+ * lists and per-category summaries, and applies the q/category/agent/
+ * product filters so API, CLI and page agree. Counts are assignment-based:
+ * `assigned` is open tickets whose agent_key is that agent (ready subset
+ * included), `claimed` is the started/in-review subset. A project's
+ * `counts.ready` is the whole ready queue any agent could take.
+ */
+
+export interface SwarmOverviewQuery {
+  q: string | null;
+  category: string | null;
+  agent: string | null;
+  product: string | null;
+}
+
+export function parseSwarmOverviewQuery(input: {
+  q?: string | null;
+  category?: string | null;
+  agent?: string | null;
+  product?: string | null;
+}): { ok: true; value: SwarmOverviewQuery } | { ok: false; status: 400; error: string } {
+  const clean = (value: string | null | undefined, max: number) => {
+    const trimmed = value?.trim() ?? "";
+    return trimmed.length > max ? null : trimmed || null;
+  };
+  const q = clean(input.q, SWARM_LIMITS.maxQueryLength);
+  const category = clean(input.category, 120);
+  const productRaw = clean(input.product, 80);
+  if (q === null && input.q?.trim()) return { ok: false, status: 400, error: "invalid q" };
+  if (category === null && input.category?.trim()) {
+    return { ok: false, status: 400, error: "invalid category" };
+  }
+  if (productRaw === null && input.product?.trim()) {
+    return { ok: false, status: 400, error: "invalid product" };
+  }
+  let agent: string | null = null;
+  const agentRaw = input.agent?.trim() ?? "";
+  if (agentRaw) {
+    if (agentRaw.length > SWARM_LIMITS.maxAgentLength) {
+      return { ok: false, status: 400, error: "invalid agent" };
+    }
+    agent =
+      agentRaw.toLowerCase() === "unassigned" ? "unassigned" : canonicalAgentKey(agentRaw);
+    if (!agent || !/^[a-z0-9][a-z0-9_-]*$/.test(agent)) {
+      return { ok: false, status: 400, error: "invalid agent" };
+    }
+  }
+  return {
+    ok: true,
+    value: {
+      q,
+      category,
+      agent,
+      product: productRaw ? (normalizeAgentProduct(productRaw) ?? productRaw) : null,
+    },
+  };
+}
+
+export interface SwarmCategoryRef {
+  id: string;
+  name: string;
+  slug: string;
+  colour: string | null;
+  icon: string | null;
+  sortOrder: number;
+}
+
+export interface SwarmCellCounts {
+  /** Open deduped tickets assigned to this agent on this project. */
+  assigned: number;
+  /** Assigned subset that is ready (unblocked, unclaimed, not parked). */
+  ready: number;
+  /** Assigned subset started or in review. */
+  claimed: number;
+  blocked: number;
+  inProgress: number;
+  inReview: number;
+  backlog: number;
+}
+
+export interface SwarmOverviewCell {
+  projectId: string;
+  agentKey: string;
+  counts: SwarmCellCounts;
+}
+
+export interface SwarmOverviewProject extends SwarmProjectRef {
+  categories: SwarmCategoryRef[];
+  counts: SwarmCounts & { assigned: number; claimed: number; unassigned: number };
+  /** Agents holding tickets here, most claimed then most assigned first. */
+  agents: SwarmOverviewCell[];
+}
+
+export interface SwarmOverviewAgent extends AgentIdentity {
+  counts: SwarmCellCounts;
+  /** Projects where this agent holds at least one open ticket. */
+  projectCount: number;
+  projects: {
+    projectId: string;
+    slug: string | null;
+    name: string | null;
+    categories: string[];
+    counts: SwarmCellCounts;
+  }[];
+}
+
+export interface SwarmOverviewCategory extends SwarmCategoryRef {
+  projectCount: number;
+  counts: SwarmCounts & { assigned: number; claimed: number };
+  agents: { agentKey: string; assigned: number; claimed: number }[];
+}
+
+export interface SwarmOverview {
+  filters: SwarmOverviewQuery;
+  totals: SwarmCounts & { assigned: number; claimed: number; projects: number; agents: number };
+  categories: SwarmOverviewCategory[];
+  agents: SwarmOverviewAgent[];
+  projects: SwarmOverviewProject[];
+  cells: SwarmOverviewCell[];
+}
+
+/** One Worker aggregate row: deduped open tickets for (project, assignee). */
+export interface SwarmOverviewAggregate {
+  projectId: string;
+  agentKey: string | null;
+  open: number;
+  ready: number;
+  blocked: number;
+  inProgress: number;
+  inReview: number;
+  backlog: number;
+}
+
+const emptyCell = (): SwarmCellCounts => ({
+  assigned: 0,
+  ready: 0,
+  claimed: 0,
+  blocked: 0,
+  inProgress: 0,
+  inReview: 0,
+  backlog: 0,
+});
+
+function addCell(target: SwarmCellCounts, row: SwarmOverviewAggregate): void {
+  target.assigned += row.open;
+  target.ready += row.ready;
+  target.claimed += row.inProgress + row.inReview;
+  target.blocked += row.blocked;
+  target.inProgress += row.inProgress;
+  target.inReview += row.inReview;
+  target.backlog += row.backlog;
+}
+
+export const SWARM_UNASSIGNED: AgentIdentity = {
+  key: "unassigned",
+  product: "Unassigned",
+  nickname: "Unassigned",
+  displayName: "Unassigned",
+};
+
+function overviewIdentity(key: string): AgentIdentity {
+  return key === "unassigned" ? SWARM_UNASSIGNED : (agentIdentity(key) as AgentIdentity);
+}
+
+export function buildSwarmOverview(input: {
+  projects: readonly (SwarmProjectRef & { categories: SwarmCategoryRef[] })[];
+  aggregates: readonly SwarmOverviewAggregate[];
+  query: SwarmOverviewQuery;
+}): SwarmOverview {
+  const { query } = input;
+  // Merge aggregate rows that canonicalise to the same agent (aliases).
+  const cellMap = new Map<string, SwarmOverviewCell>();
+  for (const row of input.aggregates) {
+    if (row.open <= 0) continue;
+    const agentKey = canonicalAgentKey(row.agentKey) ?? "unassigned";
+    const id = `${row.projectId}\n${agentKey}`;
+    const cell = cellMap.get(id) ?? { projectId: row.projectId, agentKey, counts: emptyCell() };
+    addCell(cell.counts, row);
+    cellMap.set(id, cell);
+  }
+  const allCells = [...cellMap.values()];
+
+  const agentMatches = (key: string): boolean => {
+    if (query.agent && key !== query.agent) return false;
+    if (query.product && overviewIdentity(key).product !== query.product) return false;
+    return true;
+  };
+  const categoryMatches = (categories: SwarmCategoryRef[]): boolean => {
+    if (!query.category) return true;
+    const wanted = query.category.toLowerCase();
+    return categories.some(
+      (category) =>
+        category.id.toLowerCase() === wanted ||
+        category.slug.toLowerCase() === wanted ||
+        category.name.toLowerCase() === wanted,
+    );
+  };
+  const q = query.q?.toLowerCase() ?? null;
+  const projectMatchesQ = (
+    project: SwarmProjectRef & { categories: SwarmCategoryRef[] },
+    cells: SwarmOverviewCell[],
+  ): boolean => {
+    if (!q) return true;
+    const fields = [
+      project.name,
+      project.slug,
+      project.repo,
+      ...project.categories.flatMap((category) => [category.name, category.slug]),
+      ...cells.flatMap((cell) => {
+        const identity = overviewIdentity(cell.agentKey);
+        return [identity.key, identity.nickname, identity.product, identity.displayName];
+      }),
+    ];
+    return fields.some((field) => field?.toLowerCase().includes(q));
+  };
+
+  const cellsByProject = new Map<string, SwarmOverviewCell[]>();
+  for (const cell of allCells) {
+    const list = cellsByProject.get(cell.projectId) ?? [];
+    list.push(cell);
+    cellsByProject.set(cell.projectId, list);
+  }
+
+  const projects: SwarmOverviewProject[] = [];
+  for (const project of input.projects) {
+    if (!categoryMatches(project.categories)) continue;
+    const projectCells = (cellsByProject.get(project.id) ?? []).filter((cell) =>
+      agentMatches(cell.agentKey),
+    );
+    // When filtering by agent/product, only projects that agent holds
+    // tickets on survive — that is the "where does X have work" answer.
+    if ((query.agent || query.product) && projectCells.length === 0) continue;
+    if (!projectMatchesQ(project, cellsByProject.get(project.id) ?? [])) continue;
+    const counts = {
+      open: 0,
+      ready: 0,
+      blocked: 0,
+      inProgress: 0,
+      inReview: 0,
+      backlog: 0,
+      assigned: 0,
+      claimed: 0,
+      unassigned: 0,
+    };
+    for (const cell of cellsByProject.get(project.id) ?? []) {
+      counts.open += cell.counts.assigned;
+      counts.ready += cell.counts.ready;
+      counts.blocked += cell.counts.blocked;
+      counts.inProgress += cell.counts.inProgress;
+      counts.inReview += cell.counts.inReview;
+      counts.backlog += cell.counts.backlog;
+      counts.claimed += cell.counts.claimed;
+      if (cell.agentKey === "unassigned") counts.unassigned += cell.counts.assigned;
+      else counts.assigned += cell.counts.assigned;
+    }
+    const agents = [...projectCells].sort(
+      (a, b) =>
+        b.counts.claimed - a.counts.claimed ||
+        b.counts.assigned - a.counts.assigned ||
+        a.agentKey.localeCompare(b.agentKey),
+    );
+    projects.push({ ...project, counts, agents });
+  }
+  projects.sort(
+    (a, b) =>
+      b.counts.ready - a.counts.ready ||
+      b.counts.open - a.counts.open ||
+      (a.name ?? a.slug ?? a.id).localeCompare(b.name ?? b.slug ?? b.id),
+  );
+  const visibleProjectIds = new Set(projects.map((project) => project.id));
+  const cells = allCells
+    .filter((cell) => visibleProjectIds.has(cell.projectId) && agentMatches(cell.agentKey))
+    .sort(
+      (a, b) =>
+        a.projectId.localeCompare(b.projectId) || b.counts.assigned - a.counts.assigned,
+    );
+
+  // Agents: every registry identity (except display-only codex) plus any
+  // unknown key holding tickets, plus Unassigned when it holds tickets.
+  const agentKeys = new Set<string>(
+    AGENT_IDENTITIES.filter((identity) => identity.key !== "codex").map(
+      (identity) => identity.key,
+    ),
+  );
+  for (const cell of cells) agentKeys.add(cell.agentKey);
+  const projectById = new Map(projects.map((project) => [project.id, project]));
+  const agents: SwarmOverviewAgent[] = [...agentKeys]
+    .filter((key) => agentMatches(key))
+    .map((key) => {
+      const own = cells.filter((cell) => cell.agentKey === key);
+      const counts = emptyCell();
+      for (const cell of own) {
+        counts.assigned += cell.counts.assigned;
+        counts.ready += cell.counts.ready;
+        counts.claimed += cell.counts.claimed;
+        counts.blocked += cell.counts.blocked;
+        counts.inProgress += cell.counts.inProgress;
+        counts.inReview += cell.counts.inReview;
+        counts.backlog += cell.counts.backlog;
+      }
+      return {
+        ...overviewIdentity(key),
+        counts,
+        projectCount: own.length,
+        projects: own
+          .map((cell) => {
+            const project = projectById.get(cell.projectId);
+            return {
+              projectId: cell.projectId,
+              slug: project?.slug ?? null,
+              name: project?.name ?? null,
+              categories: (project?.categories ?? []).map((category) => category.name),
+              counts: cell.counts,
+            };
+          })
+          .sort((a, b) => b.counts.assigned - a.counts.assigned),
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.counts.claimed - a.counts.claimed ||
+        b.counts.assigned - a.counts.assigned ||
+        a.nickname.localeCompare(b.nickname),
+    );
+
+  // Category summaries over the visible projects (a project in several
+  // categories counts in each — his filing is exclusive, so no double
+  // count in practice).
+  const categoryMap = new Map<string, SwarmOverviewCategory>();
+  for (const project of projects) {
+    for (const category of project.categories) {
+      const summary =
+        categoryMap.get(category.id) ??
+        ({
+          ...category,
+          projectCount: 0,
+          counts: {
+            open: 0,
+            ready: 0,
+            blocked: 0,
+            inProgress: 0,
+            inReview: 0,
+            backlog: 0,
+            assigned: 0,
+            claimed: 0,
+          },
+          agents: [],
+        } satisfies SwarmOverviewCategory);
+      summary.projectCount += 1;
+      summary.counts.open += project.counts.open;
+      summary.counts.ready += project.counts.ready;
+      summary.counts.blocked += project.counts.blocked;
+      summary.counts.inProgress += project.counts.inProgress;
+      summary.counts.inReview += project.counts.inReview;
+      summary.counts.backlog += project.counts.backlog;
+      summary.counts.assigned += project.counts.assigned;
+      summary.counts.claimed += project.counts.claimed;
+      for (const cell of project.agents) {
+        const chip = summary.agents.find((entry) => entry.agentKey === cell.agentKey);
+        if (chip) {
+          chip.assigned += cell.counts.assigned;
+          chip.claimed += cell.counts.claimed;
+        } else {
+          summary.agents.push({
+            agentKey: cell.agentKey,
+            assigned: cell.counts.assigned,
+            claimed: cell.counts.claimed,
+          });
+        }
+      }
+      categoryMap.set(category.id, summary);
+    }
+  }
+  const categories = [...categoryMap.values()]
+    .map((category) => ({
+      ...category,
+      agents: category.agents.sort(
+        (a, b) => b.claimed - a.claimed || b.assigned - a.assigned,
+      ),
+    }))
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+
+  const totals = {
+    open: 0,
+    ready: 0,
+    blocked: 0,
+    inProgress: 0,
+    inReview: 0,
+    backlog: 0,
+    assigned: 0,
+    claimed: 0,
+    projects: projects.length,
+    agents: agents.filter((agent) => agent.counts.assigned > 0).length,
+  };
+  for (const project of projects) {
+    totals.open += project.counts.open;
+    totals.ready += project.counts.ready;
+    totals.blocked += project.counts.blocked;
+    totals.inProgress += project.counts.inProgress;
+    totals.inReview += project.counts.inReview;
+    totals.backlog += project.counts.backlog;
+    totals.assigned += project.counts.assigned;
+    totals.claimed += project.counts.claimed;
+  }
+
+  return { filters: query, totals, categories, agents, projects, cells };
 }
