@@ -108,7 +108,13 @@ function withIdempotencyHeader(base: HeadersInit, key: string): Headers {
 }
 
 function errorText(caught: unknown, fallback: string): string {
-  if (caught instanceof ApiError) return writeAuthError(caught.status, caught.message);
+  if (caught instanceof ApiError) {
+    const base = writeAuthError(caught.status, caught.message || fallback);
+    if (caught.status && (caught.status >= 500 || !caught.message)) {
+      return `${base} (HTTP ${caught.status})`;
+    }
+    return base;
+  }
   if (caught instanceof Error && caught.message) return caught.message;
   return fallback;
 }
@@ -386,6 +392,21 @@ export function DeskPage() {
   const [helpOpen, setHelpOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const lastGRef = useRef(0);
+  const refreshTimerRef = useRef<number | null>(null);
+
+  function scheduleRefresh() {
+    if (refreshTimerRef.current != null) window.clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
+      refresh();
+    }, 1500);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current != null) window.clearTimeout(refreshTimerRef.current);
+    };
+  }, []);
 
   // Recent updates grouping state.
   const [groupBy, setGroupBy] = useState<DeskUpdatesGroupBy>("day");
@@ -403,7 +424,9 @@ export function DeskPage() {
         method: "POST",
         headers: auth.headers(),
         body: JSON.stringify({ undo }),
+        skipInvalidate: true,
       });
+      scheduleRefresh();
       if (cardId) {
         setDismissedIds((current) =>
           isRedo ? (current.includes(cardId) ? current : [...current, cardId]) : current.filter((id) => id !== cardId),
@@ -438,7 +461,9 @@ export function DeskPage() {
         method: "POST",
         headers: withIdempotencyHeader(auth.headers(), makeDeskIdempotencyKey("desk-action")),
         body: JSON.stringify({ action: entry.action, target: entry.target }),
+        skipInvalidate: true,
       });
+      scheduleRefresh();
       toast.success(
         result.message,
         result.undo
