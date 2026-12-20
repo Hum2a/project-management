@@ -169,6 +169,8 @@ Copy into every PR description; all boxes or an explicit "n/a because…":
 - [ ] Collapsible: new cards/sections use shared `Card` / `CollapsibleSection` /
       `CollapsiblePanel`, toggle works by keyboard and pointer, linked cards
       use the overlay link pattern, and `collapsible.spec.ts` stays green
+- [ ] No native browser dialogs: confirmations use `useConfirmDialog` modal;
+      `no-native-dialogs.test.ts` stays green and e2e asserts modal behavior
 - [ ] Endpoint changes: catalog + schemas + client + guide regenerated
 - [ ] Docs updated: this file if process changed; feature docs
       (`docs/pings.md`, `docs/dialog.md`, `docs/agent-board.md`,

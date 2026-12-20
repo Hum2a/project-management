@@ -67,6 +67,12 @@ test("owner can find, copy and issue MCP keys from Settings", async ({ page, con
     return route.fulfill({ json: { ok: true } });
   });
 
+  const nativeDialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    nativeDialogs.push(dialog.message());
+    void dialog.dismiss();
+  });
+
   await page.goto("/settings/mcp");
   await expect(page.getByRole("heading", { name: "MCP keys" })).toBeVisible();
   await expect(page.getByText(/stored as a hash only, so the existing key cannot be copied or edited/i)).toBeVisible();
@@ -76,8 +82,15 @@ test("owner can find, copy and issue MCP keys from Settings", async ({ page, con
   await page.getByRole("button", { name: /^copy key$/i }).first().click();
   expect(posts.some((post) => post.path === "/api/account/mcp-credentials/cred-1/reveal")).toBe(true);
 
-  page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: /grant all access to all grokbot keys/i }).click();
+  const grantDialog = page.getByRole("dialog", { name: "Grant all access?" });
+  await expect(grantDialog).toBeVisible();
+  await grantDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(grantDialog).toBeHidden();
+  expect(posts.some((post) => post.path === "/api/account/mcp-credentials/grant-all-access")).toBe(false);
+  await page.getByRole("button", { name: /grant all access to all grokbot keys/i }).click();
+  await expect(grantDialog).toBeVisible();
+  await grantDialog.getByRole("button", { name: "Grant all access" }).click();
   await expect(page.getByText("pm_mcp_converted_e2e")).toBeVisible();
   expect(posts).toContainEqual({
     path: "/api/account/mcp-credentials/grant-all-access", method: "POST", body: { product: "Grokbot" },
@@ -92,4 +105,17 @@ test("owner can find, copy and issue MCP keys from Settings", async ({ page, con
     path: "/api/account/mcp-credentials", method: "POST",
     body: { agent: "tepig", projectIds: ["p-two"], capabilities: ["read", "write", "admin", "super_admin"] },
   });
+
+  // Revoking also uses the modal: Cancel sends nothing, Confirm deletes.
+  const museKey = page.getByRole("listitem").filter({ hasText: "laptop" }).first();
+  await museKey.getByRole("button", { name: "Revoke" }).click();
+  const revokeDialog = page.getByRole("dialog", { name: "Revoke MCP key?" });
+  await expect(revokeDialog).toBeVisible();
+  await revokeDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(revokeDialog).toBeHidden();
+  expect(posts.some((post) => post.method === "DELETE" && post.path === "/api/account/mcp-credentials/cred-1")).toBe(false);
+  await museKey.getByRole("button", { name: "Revoke" }).click();
+  await revokeDialog.getByRole("button", { name: "Revoke key" }).click();
+  await expect.poll(() => posts.some((post) => post.method === "DELETE" && post.path === "/api/account/mcp-credentials/cred-1")).toBe(true);
+  expect(nativeDialogs).toEqual([]);
 });

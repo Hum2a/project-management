@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -31,6 +32,7 @@ function splitList(value: string): string[] {
 export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
   const native = issue.native;
   const { refresh } = useRefresh();
+  const { requestConfirm, confirmDialog } = useConfirmDialog();
   const initialRelated = (issue.relations ?? [])
     .filter((row) => row.role === "related")
     .map((row) => row.otherIdentifier ?? "")
@@ -321,8 +323,14 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
             <Button
               variant="destructive"
               disabled={saving}
-              onClick={() => {
-                if (!window.confirm(`Delete ${native.key}? It can be restored from this page.`)) return;
+              onClick={async () => {
+                const confirmed = await requestConfirm({
+                  title: `Delete ${native.key}?`,
+                  description: "It can be restored from this page.",
+                  confirmLabel: "Delete ticket",
+                  destructive: true,
+                });
+                if (!confirmed) return;
                 void run(
                   () => api(`/api/tickets/${native.key}`, { method: "DELETE", headers: headers() }),
                   `${native.key} deleted`,
@@ -334,6 +342,7 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
           ) : null}
         </div>
       </CardContent>
+      {confirmDialog}
     </Card>
   );
 }
@@ -350,6 +359,7 @@ export function NativeCommentActions({
 }) {
   const { refresh } = useRefresh();
   const { signedIn, headers: authHeaders, openSignIn } = useWriteAuth();
+  const { requestConfirm, confirmDialog } = useConfirmDialog();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(body);
   const [saving, setSaving] = useState(false);
@@ -412,8 +422,14 @@ export function NativeCommentActions({
         size="sm"
         variant="ghost"
         disabled={saving}
-        onClick={() => {
-          if (!window.confirm("Delete this comment?")) return;
+        onClick={async () => {
+          const confirmed = await requestConfirm({
+            title: "Delete comment?",
+            description: "This comment will be removed from the ticket.",
+            confirmLabel: "Delete comment",
+            destructive: true,
+          });
+          if (!confirmed) return;
           void act(
             () =>
               api(`/api/tickets/${ticketKey}/comments/${encodeURIComponent(commentId)}`, {
@@ -426,6 +442,7 @@ export function NativeCommentActions({
       >
         Delete comment
       </Button>
+      {confirmDialog}
     </div>
   );
 }

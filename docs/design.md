@@ -68,6 +68,13 @@ only inside avatars/heatmaps where the box is fixed.
 - Radius ladder: cards/panels `rounded-xl`, controls `rounded-lg`, badges pill.
 - Icons: 16px (`size-4`) in nav and buttons, one distinct icon per nav
   destination, always with a text label in navigation.
+- **Never use browser-native dialogs.** No `alert()`, `confirm()`, `prompt()`,
+  `window.alert/confirm/prompt`, or `beforeunload` prompts anywhere in UI code.
+  Confirmations and messages always render as accessible in-app modals using
+  `useConfirmDialog` (`src/components/ui/confirm-dialog.tsx`, returns
+  `requestConfirm` and `confirmDialog` to render) or shadcn `Dialog`.
+  Destructive actions use the modal's `destructive` confirm button; Cancel,
+  Escape and overlay click resolve `false` without calling the API.
 - **Cards and sections collapse by default.** `Card` gets a header chevron
   toggle automatically (unless `collapsible={false}`), keeps its header
   visible while content collapses, and persists open/closed state per route

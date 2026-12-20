@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { McpSettingsPage } from "./settings-mcp";
@@ -104,11 +104,12 @@ describe("McpSettingsPage", () => {
 });
 
 describe("McpSettingsPage all-access controls", () => {
-  it("bulk-grants Grokbot keys only after confirm, and edits label/expiry", async () => {
-    vi.stubGlobal("confirm", vi.fn(() => true));
+  it("bulk-grants Grokbot keys only after modal confirm, and edits label/expiry", async () => {
     render(<MemoryRouter><McpSettingsPage /></MemoryRouter>);
     await screen.findByText(/1 Grokbot key to upgrade/);
     fireEvent.click(screen.getByRole("button", { name: /grant all access to all grokbot keys/i }));
+    const dialog = await screen.findByRole("dialog", { name: "Grant all access?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Grant all access" }));
     await waitFor(() => expect(screen.getByText("pm_mcp_converted_example")).toBeInTheDocument());
     expect(postsShared).toContainEqual({
       path: "/api/account/mcp-credentials/grant-all-access", body: { product: "Grokbot" },

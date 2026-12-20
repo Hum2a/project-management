@@ -10,6 +10,7 @@ import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -69,6 +70,7 @@ export function CategoriesPage() {
   const auditQuery = useApi<unknown>("/api/categories/audit?limit=50");
   const projectsQuery = useApi<{ projects: ProjectRow[] }>("/api/projects");
   const { refresh } = useRefresh();
+  const { requestConfirm, confirmDialog } = useConfirmDialog();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<CategoryFilter>("all");
@@ -229,12 +231,13 @@ export function CategoriesPage() {
   }
 
   async function deleteCategory(category: Category) {
-    if (
-      !window.confirm(
-        `Permanently delete the “${category.name}” folder? Projects inside it are not deleted, and sub-folders move to top level. Archive instead if you might want it back.`,
-      )
-    )
-      return;
+    const confirmed = await requestConfirm({
+      title: "Permanently delete folder?",
+      description: `Permanently delete the “${category.name}” folder? Projects inside it are not deleted, and sub-folders move to top level. Archive instead if you might want it back.`,
+      confirmLabel: "Delete folder",
+      destructive: true,
+    });
+    if (!confirmed) return;
     const ok = await write(
       `delete-${category.id}`,
       () => api(`/api/categories/${encodeURIComponent(category.id)}?hard=1`, { method: "DELETE", headers: agentOrAdminHeaders() }),
@@ -936,6 +939,7 @@ export function CategoriesPage() {
           onSave={() => void saveEditor()}
         />
       ) : null}
+      {confirmDialog}
     </Page>
   );
 }
