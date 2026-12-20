@@ -108,6 +108,18 @@ export function legacyMcpGrants(env: Env, accountId: string): { agent: string; p
     .map((grant) => ({ agent: grant.agent, projectIds: grant.projectIds, capabilities: grant.capabilities }));
 }
 
+export class McpAuthorizeError extends Error {
+  readonly stage: string;
+  constructor(stage: string, cause: unknown) {
+    super(`mcp authorize failed at ${stage}: ${cause instanceof Error ? cause.name : "unknown"}`);
+    this.stage = stage;
+  }
+}
+
+async function stage<T>(name: string, run: () => Promise<T> | T): Promise<T> {
+  try { return await run(); } catch (error) { throw new McpAuthorizeError(name, error); }
+}
+
 export async function createMcpTools(
   request: Request,
   env: Env,
@@ -116,20 +128,21 @@ export async function createMcpTools(
   if (env.MCP_ENABLED !== "true" || !accountsEnabled(env) || !accountsConfigured(env) || !env.DATABASE_URL) return null;
   const token = bearerToken(request.headers.get("authorization"));
   if (!token || !TOKEN.test(token)) return null;
-  const allowed = grants(env.MCP_READ_GRANTS, env.MCP_READ_PROJECT_SETS);
+  const allowed = await stage("manifest", () => grants(env.MCP_READ_GRANTS, env.MCP_READ_PROJECT_SETS));
   if (!allowed) return null;
-  const digest = await hashBoardToken(token);
+  const digest = await stage("hash", () => hashBoardToken(token));
   let grant: Grant | undefined;
   for (const candidate of allowed) if (equals(candidate.tokenHash, digest)) grant = candidate;
-  const sql = getSql(env.DATABASE_URL);
+  const sql = await stage("sql-client", () => getSql(env.DATABASE_URL!));
   if (!grant) {
     // Owner-issued credential from Settings > MCP keys (PRJ-1829). The
     // definer function is the only hash-to-grant path before account scope.
     // Pre-account lookup must use the unscoped client: getSql throws
     // outside an account scope, which surfaced as MCP 503 for every
     // database-issued key (legacy manifest grants skip this lookup).
-    const rows = await getSystemSql(env.DATABASE_URL)`SELECT account_id, agent, project_ids, capabilities, created_by FROM account_for_mcp_token(${digest})`
-      .catch(() => [] as Row[]);
+    const rows = await stage("db-lookup", async () =>
+      await getSystemSql(env.DATABASE_URL!)`SELECT account_id, agent, project_ids, capabilities, created_by FROM account_for_mcp_token(${digest})`
+        .catch(() => [] as Row[]));
     const row = rows[0];
     const ids = row?.project_ids;
     if (row && typeof row.account_id === "string" && typeof row.agent === "string" &&
@@ -146,8 +159,8 @@ export async function createMcpTools(
       await getSystemSql(env.DATABASE_URL)`SELECT touch_mcp_token(${digest})`.catch(() => undefined);
     }
   }
-  if (!grant || !await databaseEnforcesIsolation(env)) return null;
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  if (!grant || !await stage("isolation", () => databaseEnforcesIsolation(env))) return null;
+  const key = await stage("key-import", () => crypto.subtle.importKey("raw", new TextEncoder().encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]));
   return scopedTools(grant, key, sql, env, dispatch);
 }
 

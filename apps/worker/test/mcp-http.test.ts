@@ -65,6 +65,15 @@ describe("Projects MCP stateless HTTP", () => {
     expect(await error.json()).toMatchObject({ result: { isError: true, content: [{ text: "Tool unavailable" }] } });
   });
 
+  it("names the failing authorize stage in the 503 code without leaking detail", async () => {
+    const authorize = async () => { throw Object.assign(new Error("secret detail"), { stage: "db-lookup" }); };
+    const res = await handleProjectsMcp(request(body("tools/list")), { authorize, enabled, siteOrigin });
+    expect(res.status).toBe(503);
+    const payload = await res.json() as Record<string, unknown>;
+    expect(payload).toMatchObject({ error: "MCP unavailable", code: "mcp_db_lookup_failed" });
+    expect(JSON.stringify(payload)).not.toContain("secret detail");
+  });
+
   it("rejects disabled and unauthorized requests, disallowed origins, and oversized bodies", async () => {
     const authorize = vi.fn(async () => null);
     const options = { enabled, authorize, siteOrigin };
