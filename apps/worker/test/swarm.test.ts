@@ -159,7 +159,7 @@ describe("catalog/docs carry the swarm endpoints", () => {
       const entry = API_ENDPOINTS.find((row) => row.method === "GET" && row.path === path);
       expect(entry?.auth, path).toBe("read");
     }
-    expect(API_ENDPOINTS).toHaveLength(271);
+    expect(API_ENDPOINTS).toHaveLength(272);
   });
 
   it("agent guide and llms.txt explain the swarm start", () => {
