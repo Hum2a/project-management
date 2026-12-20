@@ -63,11 +63,34 @@ export function scheduledShouldSync(
   sourceError: boolean,
   nightly: boolean,
   missingPlannedSource = false,
+  unfinishedIncremental = false,
 ): boolean {
   if (nightly) return true;
   if (missingPlannedSource) return true;
+  if (unfinishedIncremental) return true;
   if (cursorPhase !== "done") return true;
   return sourceError;
+}
+
+/** Cursor written when a nightly or restart backfill begins. */
+export function initialBackfillFor(source: { kind: string; config: Record<string, unknown> }): unknown {
+  if (source.kind === "linear") return { ...INITIAL_CURSOR, extras: [] };
+  return initialGithubCursor({
+    owner: typeof source.config.owner === "string" ? source.config.owner : null,
+    repo: typeof source.config.repo === "string" ? source.config.repo : null,
+    mode: typeof source.config.mode === "string" ? source.config.mode : null,
+  });
+}
+
+/** Persist a fresh backfill cursor so a later continuation can visit every source. */
+export function resetSyncState(source: { kind: string; config: Record<string, unknown>; sync_state: Record<string, unknown> }): Record<string, unknown> {
+  return { ...source.sync_state, backfill: initialBackfillFor(source), after: null };
+}
+
+/** Linear API key for a source id, including extra workspaces such as linear:lifesmart. */
+export function linearKeyForSource(env: Env, sourceId: string): string {
+  const spec = linearWorkspaceSpecs(env.LINEAR_WORKSPACES).find((item) => item.id === sourceId);
+  return linearApiKey(spec ? readEnvSecret(env, spec.apiKeyEnv) : sourceId === "linear" ? env.LINEAR_API_KEY : undefined);
 }
 
 /** An unfinished run is stale once it is older than the worker can still be executing it. */
@@ -279,14 +302,26 @@ export async function executeSync(
   const agentMap = parseAgentMap(env.GITHUB_AGENT_MAP);
   const excludeRepos = githubExcludeRepos(env.GITHUB_EXCLUDE_REPOS);
 
+  // Nightly/restart used to reset a source only when the request loop reached
+  // it. Primary Linear can spend the whole 8-request budget, so extra
+  // workspaces never had their backfill cursor rewritten and */15 continuations
+  // treated them as already done. Persist the reset for every targeted source
+  // before that loop.
+  if (options.restart || options.nightly) {
+    for (const source of sources) {
+      const nextState = resetSyncState(source);
+      await sql`UPDATE sources SET sync_state = ${JSON.stringify(nextState)}::jsonb WHERE id = ${source.id}`;
+      source.sync_state = nextState;
+    }
+  }
+
   for (const source of sources) {
     if (requests >= 8) break;
     const provider = providerFor(source.kind);
     if (!provider) continue;
     let linearKey = env.LINEAR_API_KEY;
     if (source.kind === "linear") {
-      const spec = linearWorkspaceSpecs(env.LINEAR_WORKSPACES).find((item) => item.id === source.id);
-      linearKey = linearApiKey(spec ? readEnvSecret(env, spec.apiKeyEnv) : source.id === "linear" ? env.LINEAR_API_KEY : undefined);
+      linearKey = linearKeyForSource(env, source.id);
       if (!linearKey) {
         if (source.id === "linear") noteError(source.id, "LINEAR_API_KEY is required");
         else if (source.last_error) await sql`UPDATE sources SET last_error = NULL WHERE id = ${source.id}`;
@@ -303,13 +338,7 @@ export async function executeSync(
     }
     let backfill = backfillOf(source);
     if (options.restart || options.nightly) {
-      backfill = source.kind === "linear"
-        ? { ...INITIAL_CURSOR, extras: [] }
-        : initialGithubCursor({
-            owner: typeof source.config.owner === "string" ? source.config.owner : null,
-            repo: typeof source.config.repo === "string" ? source.config.repo : null,
-            mode: typeof source.config.mode === "string" ? source.config.mode : null,
-          });
+      backfill = initialBackfillFor(source);
     }
     if (source.kind === "linear") {
       const record = asRecord(backfill);
@@ -475,6 +504,9 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
       WHERE kind = 'linear' AND id <> 'linear'
         AND COALESCE(sync_state->'backfill'->>'phase', '') <> 'done'
       LIMIT 1`;
+    const unfinishedIncremental = await sql`SELECT 1 FROM sources
+      WHERE sync_state->>'after' IS NOT NULL AND sync_state->>'after' <> ''
+      LIMIT 1`;
     const present = await sql`SELECT id FROM sources WHERE kind = 'linear'`;
     const wanted = plannedSources(env).filter((source) => source.kind === "linear").map((source) => source.id);
     const missing = linearSourceMissing(wanted, present.map((row) => String(row.id)));
@@ -483,6 +515,7 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
       errors.length > 0,
       false,
       missing || released > 0,
+      unfinishedIncremental.length > 0,
     );
     if (extraLinear.length === 0 && !should) {
       await reconcileSlice(env, sql);
@@ -528,56 +561,95 @@ const RECONCILE_QUERY = `query Reconcile($after: String) {
   }
 }`;
 
-async function reconcileSlice(env: Env, sql: Sql): Promise<void> {
-  if (!env.LINEAR_API_KEY) return;
-  try {
-    await sql`INSERT INTO reconcile_state (id, after, linear_count, missing_ids, stale_ids)
-      VALUES (1, NULL, 0, '[]'::jsonb, '[]'::jsonb)
-      ON CONFLICT (id) DO NOTHING`;
-    const stateRows = await sql`SELECT after, linear_count, missing_ids, stale_ids FROM reconcile_state WHERE id = 1`;
-    let after = text(stateRows[0]?.after);
-    let linearCount = Number(stateRows[0]?.linear_count ?? 0);
-    let missing = asIdList(stateRows[0]?.missing_ids);
-    let stale = asIdList(stateRows[0]?.stale_ids);
-    let finished = false;
-    for (let page = 0; page < 3; page += 1) {
-      const response = await fetch(LINEAR_GRAPHQL_URL, {
-        method: "POST", signal: AbortSignal.timeout(15_000),
-        headers: { authorization: linearApiKey(env.LINEAR_API_KEY), "content-type": "application/json" },
-        body: JSON.stringify({ query: RECONCILE_QUERY, variables: { after } }),
-      });
-      if (!response.ok) return;
-      const body = await response.json() as { data?: { issues?: { nodes?: { id?: string; updatedAt?: string }[]; pageInfo?: { hasNextPage?: boolean; endCursor?: string | null } } } };
-      const connection = body.data?.issues;
-      const nodes = connection?.nodes ?? [];
-      const ids = nodes.map((node) => node.id).filter((id): id is string => Boolean(id));
-      const archive = ids.length === 0
-        ? []
-        : await sql.query(
-          `SELECT id, updated_at FROM issues WHERE id = ANY($1::text[])`,
-          [ids],
-        );
-      const diff = diffArchive(
-        nodes.filter((node): node is { id: string; updatedAt?: string } => Boolean(node.id)).map((node) => ({ id: node.id, updatedAt: node.updatedAt ?? null })),
-        archive.map((row) => ({ id: String(row.id), updatedAt: text(row.updated_at) })),
-      );
-      missing = [...missing, ...diff.missingIds].slice(0, 20);
-      stale = [...stale, ...diff.staleIds].slice(0, 20);
-      linearCount += nodes.length;
-      const hasNext = connection?.pageInfo?.hasNextPage === true && connection.pageInfo.endCursor;
-      after = hasNext ? connection?.pageInfo?.endCursor ?? null : null;
-      if (!hasNext) {
-        finished = true;
-        break;
-      }
+interface ReconcileWorkspaceResult {
+  finished: boolean;
+  linearCount: number;
+  missing: string[];
+  stale: string[];
+}
+
+async function reconcileWorkspace(
+  sql: Sql,
+  sourceId: string,
+  apiKey: string,
+): Promise<ReconcileWorkspaceResult> {
+  await sql`INSERT INTO reconcile_state (id, source_id, after, linear_count, missing_ids, stale_ids, finished)
+    VALUES (1, ${sourceId}, NULL, 0, '[]'::jsonb, '[]'::jsonb, false)
+    ON CONFLICT (account_id, source_id) DO NOTHING`;
+  const stateRows = await sql`SELECT after, linear_count, missing_ids, stale_ids, finished
+    FROM reconcile_state WHERE source_id = ${sourceId}`;
+  if (stateRows[0]?.finished === true) {
+    return {
+      finished: true,
+      linearCount: Number(stateRows[0]?.linear_count ?? 0),
+      missing: asIdList(stateRows[0]?.missing_ids),
+      stale: asIdList(stateRows[0]?.stale_ids),
+    };
+  }
+  let after = text(stateRows[0]?.after);
+  let linearCount = Number(stateRows[0]?.linear_count ?? 0);
+  let missing = asIdList(stateRows[0]?.missing_ids);
+  let stale = asIdList(stateRows[0]?.stale_ids);
+  let finished = false;
+  for (let page = 0; page < 3; page += 1) {
+    const response = await fetch(LINEAR_GRAPHQL_URL, {
+      method: "POST", signal: AbortSignal.timeout(15_000),
+      headers: { authorization: linearApiKey(apiKey), "content-type": "application/json" },
+      body: JSON.stringify({ query: RECONCILE_QUERY, variables: { after } }),
+    });
+    if (!response.ok) {
+      return { finished: false, linearCount, missing, stale };
     }
-    await sql`UPDATE reconcile_state SET after = ${after}, linear_count = ${linearCount}, missing_ids = ${JSON.stringify(missing)}::jsonb, stale_ids = ${JSON.stringify(stale)}::jsonb, updated_at = now() WHERE id = 1`;
-    if (!finished) return;
+    const body = await response.json() as { data?: { issues?: { nodes?: { id?: string; updatedAt?: string }[]; pageInfo?: { hasNextPage?: boolean; endCursor?: string | null } } } };
+    const connection = body.data?.issues;
+    const nodes = connection?.nodes ?? [];
+    const ids = nodes.map((node) => node.id).filter((id): id is string => Boolean(id));
+    const archive = ids.length === 0
+      ? []
+      : await sql.query(
+        `SELECT id, updated_at FROM issues WHERE id = ANY($1::text[]) AND coalesce(source_id, 'linear') = $2`,
+        [ids, sourceId],
+      );
+    const diff = diffArchive(
+      nodes.filter((node): node is { id: string; updatedAt?: string } => Boolean(node.id)).map((node) => ({ id: node.id, updatedAt: node.updatedAt ?? null })),
+      archive.map((row) => ({ id: String(row.id), updatedAt: text(row.updated_at) })),
+    );
+    missing = [...missing, ...diff.missingIds].slice(0, 20);
+    stale = [...stale, ...diff.staleIds].slice(0, 20);
+    linearCount += nodes.length;
+    const hasNext = connection?.pageInfo?.hasNextPage === true && connection.pageInfo.endCursor;
+    after = hasNext ? connection?.pageInfo?.endCursor ?? null : null;
+    if (!hasNext) {
+      finished = true;
+      break;
+    }
+  }
+  await sql`UPDATE reconcile_state SET after = ${after}, linear_count = ${linearCount}, missing_ids = ${JSON.stringify(missing)}::jsonb, stale_ids = ${JSON.stringify(stale)}::jsonb, finished = ${finished}, updated_at = now() WHERE source_id = ${sourceId}`;
+  return { finished, linearCount, missing, stale };
+}
+
+/** Compare every configured Linear workspace with the archive. Report only. */
+export async function reconcileSlice(env: Env, sql: Sql): Promise<void> {
+  const targets = planLinearSources(env, env.LINEAR_WORKSPACES).filter((source) => source.apiKey);
+  if (targets.length === 0) return;
+  try {
+    let allFinished = true;
+    let linearCount = 0;
+    let missing: string[] = [];
+    let stale: string[] = [];
+    for (const target of targets) {
+      const slice = await reconcileWorkspace(sql, target.id, target.apiKey ?? "");
+      if (!slice.finished) allFinished = false;
+      linearCount += slice.linearCount;
+      missing = [...missing, ...slice.missing].slice(0, 20);
+      stale = [...stale, ...slice.stale].slice(0, 20);
+    }
+    if (!allFinished) return;
     const counts = await sql`SELECT count(*)::int AS archive_count FROM issues WHERE deleted_at IS NULL`;
     const archiveCount = Number(counts[0]?.archive_count ?? 0);
     await sql`INSERT INTO reconciliations (linear_count, archive_count, missing_ids, stale_ids, note)
       VALUES (${linearCount}, ${archiveCount}, ${JSON.stringify(missing)}::jsonb, ${JSON.stringify(stale)}::jsonb, 'report only')`;
-    await sql`UPDATE reconcile_state SET after = NULL, linear_count = 0, missing_ids = '[]'::jsonb, stale_ids = '[]'::jsonb WHERE id = 1`;
+    await sql`UPDATE reconcile_state SET after = NULL, linear_count = 0, missing_ids = '[]'::jsonb, stale_ids = '[]'::jsonb, finished = false`;
   } catch (error) {
     if (!missingRelation(error)) throw error;
   }

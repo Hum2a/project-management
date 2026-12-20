@@ -242,6 +242,80 @@ describe("incremental Linear errors", () => {
     expect(authorization).toBe("lin_api_lifesmart_test");
   });
 
+  it("follows incremental pages up to maxRequests and keeps the after cursor", async () => {
+    const afters: Array<string | null> = [];
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      const payload = JSON.parse(String(init?.body)) as { query: string; variables: { after: string | null; since: string } };
+      expect(payload.query).toBe(ISSUES_SINCE_QUERY);
+      afters.push(payload.variables.after);
+      const page = payload.variables.after == null
+        ? { nodes: [{ ...issueNode("15"), identifier: "ENG-15" }], pageInfo: { hasNextPage: true, endCursor: "page-2" } }
+        : payload.variables.after === "page-2"
+          ? { nodes: [{ ...issueNode("18"), identifier: "ENG-18" }], pageInfo: { hasNextPage: true, endCursor: "page-3" } }
+          : { nodes: [{ ...issueNode("19"), identifier: "ENG-19" }], pageInfo: { hasNextPage: true, endCursor: "page-4" } };
+      return new Response(JSON.stringify({ data: { issues: page } }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const first = await linearProvider.fetchIncremental({
+      source: { id: "linear:lifesmart", kind: "linear", name: "LifeSmart", config: { workspace: "lifesmart" } },
+      cursor: { backfill: { ...INITIAL_CURSOR, phase: "done", extras: [] }, since: "2026-12-01T00:00:00.000Z" },
+      credentials: { apiKey: "lin_api_lifesmart_test" },
+      maxRequests: 1,
+      fetchImpl,
+    });
+    expect(afters).toEqual([null]);
+    expect(first.done).toBe(false);
+    expect(first.requests).toBe(1);
+    expect(first.cursor).toMatchObject({ since: "2026-12-01T00:00:00.000Z", after: "page-2" });
+    expect(first.change.issues.map((issue) => issue.displayId)).toEqual(["linear:lifesmart:ENG-15"]);
+
+    const continued = await linearProvider.fetchIncremental({
+      source: { id: "linear:lifesmart", kind: "linear", name: "LifeSmart", config: { workspace: "lifesmart" } },
+      cursor: first.cursor,
+      credentials: { apiKey: "lin_api_lifesmart_test" },
+      maxRequests: 2,
+      fetchImpl,
+    });
+    expect(afters).toEqual([null, "page-2", "page-3"]);
+    expect(continued.done).toBe(false);
+    expect(continued.requests).toBe(2);
+    expect(continued.cursor).toMatchObject({ after: "page-4" });
+    expect(continued.change.issues.map((issue) => issue.identifier)).toEqual(["ENG-18", "ENG-19"]);
+  });
+
+  it("drains remaining incremental pages in one call when the request budget allows", async () => {
+    let calls = 0;
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      calls += 1;
+      const payload = JSON.parse(String(init?.body)) as { variables: { after: string | null } };
+      if (calls === 1) {
+        expect(payload.variables.after).toBeNull();
+        return new Response(JSON.stringify({
+          data: { issues: { nodes: [{ ...issueNode("15"), identifier: "ENG-15" }], pageInfo: { hasNextPage: true, endCursor: "page-2" } } },
+        }), { status: 200 });
+      }
+      expect(payload.variables.after).toBe("page-2");
+      return new Response(JSON.stringify({
+        data: { issues: { nodes: [{ ...issueNode("19"), identifier: "ENG-19" }], pageInfo: { hasNextPage: false, endCursor: null } } },
+      }), { status: 200 });
+    };
+    const page = await linearProvider.fetchIncremental({
+      source: { id: "linear:lifesmart", kind: "linear", name: "LifeSmart", config: { workspace: "lifesmart" } },
+      cursor: { backfill: { ...INITIAL_CURSOR, phase: "done", extras: [] }, since: "2026-12-01T00:00:00.000Z", after: null },
+      credentials: { apiKey: "lin_api_lifesmart_test" },
+      maxRequests: 4,
+      now: () => Date.parse("2026-12-20T03:00:00.000Z"),
+      fetchImpl,
+    });
+    expect(calls).toBe(2);
+    expect(page.done).toBe(true);
+    expect(page.requests).toBe(2);
+    expect(page.cursor).toMatchObject({ after: null, since: "2026-12-20T03:00:00.000Z" });
+    expect(page.change.issues.map((issue) => issue.displayId)).toEqual([
+      "linear:lifesmart:ENG-15",
+      "linear:lifesmart:ENG-19",
+    ]);
+  });
+
   it("namespaces a second workspace and leaves the original display id alone", async () => {
     let authorization: string | null = null;
     const fetchImpl: typeof fetch = async (_input, init) => {

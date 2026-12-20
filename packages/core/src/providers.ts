@@ -27,26 +27,30 @@ function linearCursor(value: unknown): SyncCursor {
   };
 }
 
+function mergeBatchesInto(change: ReturnType<typeof emptyChangeSet>, batch: ReturnType<typeof emptyChangeSet>): void {
+  change.teams.push(...batch.teams);
+  change.users.push(...batch.users);
+  change.projects.push(...batch.projects);
+  change.milestones.push(...batch.milestones);
+  change.labels.push(...batch.labels);
+  change.cycles.push(...batch.cycles);
+  change.issues.push(...batch.issues);
+  change.comments.push(...batch.comments);
+  change.attachments.push(...batch.attachments);
+  change.projectUpdates.push(...batch.projectUpdates);
+  change.documents.push(...batch.documents);
+  change.events.push(...batch.events);
+  change.relations.push(...batch.relations);
+  change.githubPending.push(...batch.githubPending);
+  change.ticketLinks.push(...batch.ticketLinks);
+  change.commitDays.push(...batch.commitDays);
+  change.repoCi.push(...batch.repoCi);
+}
+
 function mergeBatches(result: { batches: { issues: unknown[] }[] }): ReturnType<typeof emptyChangeSet> {
   const change = emptyChangeSet();
   for (const batch of result.batches) {
-    change.teams.push(...(batch as ReturnType<typeof emptyChangeSet>).teams);
-    change.users.push(...(batch as ReturnType<typeof emptyChangeSet>).users);
-    change.projects.push(...(batch as ReturnType<typeof emptyChangeSet>).projects);
-    change.milestones.push(...(batch as ReturnType<typeof emptyChangeSet>).milestones);
-    change.labels.push(...(batch as ReturnType<typeof emptyChangeSet>).labels);
-    change.cycles.push(...(batch as ReturnType<typeof emptyChangeSet>).cycles);
-    change.issues.push(...(batch as ReturnType<typeof emptyChangeSet>).issues);
-    change.comments.push(...(batch as ReturnType<typeof emptyChangeSet>).comments);
-    change.attachments.push(...(batch as ReturnType<typeof emptyChangeSet>).attachments);
-    change.projectUpdates.push(...(batch as ReturnType<typeof emptyChangeSet>).projectUpdates);
-    change.documents.push(...(batch as ReturnType<typeof emptyChangeSet>).documents);
-    change.events.push(...(batch as ReturnType<typeof emptyChangeSet>).events);
-    change.relations.push(...(batch as ReturnType<typeof emptyChangeSet>).relations);
-    change.githubPending.push(...(batch as ReturnType<typeof emptyChangeSet>).githubPending);
-    change.ticketLinks.push(...(batch as ReturnType<typeof emptyChangeSet>).ticketLinks);
-    change.commitDays.push(...(batch as ReturnType<typeof emptyChangeSet>).commitDays);
-    change.repoCi.push(...(batch as ReturnType<typeof emptyChangeSet>).repoCi);
+    mergeBatchesInto(change, batch as ReturnType<typeof emptyChangeSet>);
   }
   return change;
 }
@@ -90,36 +94,54 @@ export const linearProvider: TicketProvider = {
       return { ...page, cursor: { ...state, backfill: page.cursor } };
     }
     const since = str(state.since) ?? new Date((input.now ?? Date.now)() - 20 * 60_000).toISOString();
-    const after = str(state.after);
+    let after = str(state.after);
     const fetchImpl = input.fetchImpl ?? fetch;
-    const response = await fetchImpl(LINEAR_GRAPHQL_URL, {
-      method: "POST", signal: AbortSignal.timeout(15_000),
-      headers: { authorization: linearApiKey(input.credentials.apiKey), "content-type": "application/json" },
-      body: JSON.stringify({ query: ISSUES_SINCE_QUERY, variables: { after, since } }),
-    });
-    const body: unknown = await response.json().catch(() => null);
-    const data = asRecord(body)?.data;
-    if (!response.ok || data == null) {
-      return {
-        change: emptyChangeSet(),
-        cursor: input.cursor,
-        done: false,
-        paused: false,
-        pauseMs: 0,
-        requests: 1,
-        error: linearErrorMessage(body, response.status),
-      };
+    const maxRequests = Math.max(1, input.maxRequests ?? 6);
+    const change = emptyChangeSet();
+    let requests = 0;
+    while (requests < maxRequests) {
+      const response = await fetchImpl(LINEAR_GRAPHQL_URL, {
+        method: "POST", signal: AbortSignal.timeout(15_000),
+        headers: { authorization: linearApiKey(input.credentials.apiKey), "content-type": "application/json" },
+        body: JSON.stringify({ query: ISSUES_SINCE_QUERY, variables: { after, since } }),
+      });
+      requests += 1;
+      const body: unknown = await response.json().catch(() => null);
+      const data = asRecord(body)?.data;
+      if (!response.ok || data == null) {
+        return {
+          change,
+          cursor: requests === 1 ? input.cursor : { backfill, since, after },
+          done: false,
+          paused: false,
+          pauseMs: 0,
+          requests,
+          error: linearErrorMessage(body, response.status),
+        };
+      }
+      const parsed = parseLinearData("issues", data, input.catalog ?? []);
+      stampLinearSource(parsed.change, linearWorkspaceStamp(input));
+      mergeBatchesInto(change, parsed.change);
+      const done = !parsed.page.hasNextPage;
+      after = done ? null : parsed.page.endCursor;
+      if (done) {
+        return {
+          change,
+          cursor: { backfill, since: new Date((input.now ?? Date.now)()).toISOString(), after: null },
+          done: true,
+          paused: false,
+          pauseMs: 0,
+          requests,
+        };
+      }
     }
-    const parsed = parseLinearData("issues", data, input.catalog ?? []);
-    stampLinearSource(parsed.change, linearWorkspaceStamp(input));
-    const done = !parsed.page.hasNextPage;
     return {
-      change: parsed.change,
-      cursor: { backfill, since: done ? new Date((input.now ?? Date.now)()).toISOString() : since, after: done ? null : parsed.page.endCursor },
-      done,
+      change,
+      cursor: { backfill, since, after },
+      done: false,
       paused: false,
       pauseMs: 0,
-      requests: 1,
+      requests,
     };
   },
   verifyWebhook(rawBody, headers, secret) {
