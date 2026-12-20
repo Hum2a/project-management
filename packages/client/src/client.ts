@@ -279,6 +279,12 @@ export function createClient(options: ClientOptions = {}) {
     deskQuickSubmit: (body: SchemaMap["DeskQuickSubmitRequest"], opts?: RequestOptions) => call("deskQuickSubmit", { body, options: opts }),
     /** GET /api/desk/updates: readable grouped recent updates. */
     deskUpdates: (query?: QueryOf<"deskUpdates">, opts?: RequestOptions) => call("deskUpdates", { query, options: opts }),
+    swarm: {
+      /** GET /api/swarm?project=&agent=: deduped ready queue + copyable start prompt for any agent (PRJ-988). */
+      get: (query: QueryOf<"swarm.get">, opts?: RequestOptions) => call("swarm.get", { query, options: opts }),
+      /** GET /api/swarm/projects: projects with ready/blocked/claimed counts, most ready first. */
+      projects: (query?: QueryOf<"swarm.projects">, opts?: RequestOptions) => call("swarm.projects", { query, options: opts }),
+    },
     preferences: {
       /** GET /api/preferences: shared UI preferences (favourites, columns, layout, appearance). */
       get: (opts?: RequestOptions) => call("preferences.get", { options: opts }),

@@ -100,6 +100,8 @@ export const OPERATIONS = {
   deskUndo: { method: "POST", path: "/api/desk/actions/undo", auth: "agent", response: "DeskUndoResult", query: [], body: "DeskUndoRequest" },
   deskQuickSubmit: { method: "POST", path: "/api/desk/quick-submit", auth: "agent", response: "DeskQuickSubmitResult", query: [], body: "DeskQuickSubmitRequest", status: 201 },
   deskUpdates: { method: "GET", path: "/api/desk/updates", auth: "read", response: "DeskUpdates", query: ["agent", "days", "limit", "groupBy", "scope", "tz"] },
+  "swarm.get": { method: "GET", path: "/api/swarm", auth: "read", response: "Swarm", query: ["project", "agent", "limit"] },
+  "swarm.projects": { method: "GET", path: "/api/swarm/projects", auth: "read", response: "SwarmProjects", query: ["q", "limit"] },
   "agents.unread": { method: "GET", path: "/api/agents/:key/unread", auth: "read", response: "AgentUnread", query: [] },
   "agents.tickets": { method: "GET", path: "/api/agents/:key/tickets", auth: "read", response: "TicketList", query: ["category", "type", "status", "limit", "offset"] },
   "agents.issues": { method: "GET", path: "/api/agents/:key/issues", auth: "read", response: "IssueList", query: ["state", "source", "limit", "page"] },

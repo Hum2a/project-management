@@ -13,4 +13,5 @@ export const seededReads: Record<string, string[]> = {
   "/pending": ["/api/pending"],
   "/recap/2026": ["/api/recap/:id"],
   "/sources": ["/api/repo-maps", "/api/sources"],
+  "/swarm": ["/api/swarm/projects"],
 };

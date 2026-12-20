@@ -18,6 +18,7 @@ const AppearancePage = lazy(() => import("@/views/settings-appearance").then((mo
 const SecurityPage = lazy(() => import("@/views/settings-security").then((module) => ({ default: module.SecurityPage })));
 const OverviewPage = lazy(() => import("@/views/overview").then((module) => ({ default: module.OverviewPage })));
 const DeskPage = lazy(() => import("@/views/desk").then((module) => ({ default: module.DeskPage })));
+const SwarmPage = lazy(() => import("@/views/swarm").then((module) => ({ default: module.SwarmPage })));
 const InboxPage = lazy(() => import("@/views/inbox").then((module) => ({ default: module.InboxPage })));
 const OpsPage = lazy(() => import("@/views/ops").then((module) => ({ default: module.OpsPage })));
 const AgentsPage = lazy(() => import("@/views/agents").then((module) => ({ default: module.AgentsPage })));
@@ -74,6 +75,7 @@ export function App() {
         <Route element={<RequireSession><Suspense fallback={<PageSkeleton />}><Shell /></Suspense></RequireSession>}>
           <Route index element={<PageRoute><OverviewPage /></PageRoute>} />
           <Route path="desk" element={<PageRoute><DeskPage /></PageRoute>} />
+          <Route path="swarm" element={<PageRoute><SwarmPage /></PageRoute>} />
           <Route path="inbox" element={<PageRoute><InboxPage /></PageRoute>} />
           <Route path="ops" element={<PageRoute><OpsPage /></PageRoute>} />
           <Route path="agents" element={<PageRoute><AgentsPage /></PageRoute>} />

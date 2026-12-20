@@ -1,0 +1,142 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { apiCache } from "@/lib/api-cache";
+import type { SwarmProjectsResponse, SwarmResponse } from "@/lib/swarm";
+import { SwarmPage } from "./swarm";
+
+const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { success: toastMocks.success, error: toastMocks.error } }));
+
+const projectsBody: SwarmProjectsResponse = {
+  generatedAt: "2026-12-20T11:00:00.000Z",
+  lastSyncAt: "2026-12-20T11:00:00.000Z",
+  total: 2,
+  projects: [
+    {
+      id: "p-life", name: "Lifesmart", slug: "lifesmart", state: "started", url: null, archivedAt: null,
+      repo: "Hum2a/lifesmart",
+      counts: { open: 4, ready: 2, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 },
+    },
+    {
+      id: "p-kart", name: "Kart Party", slug: "kart-party", state: "started", url: null, archivedAt: null,
+      repo: null,
+      counts: { open: 1, ready: 0, blocked: 1, inProgress: 0, inReview: 0, backlog: 0 },
+    },
+  ],
+};
+
+function swarmBody(agent: string): SwarmResponse {
+  const identity =
+    agent === "dot"
+      ? { key: "dot", product: "GPT", nickname: "Dot", displayName: "Dot (GPT)" }
+      : { key: "muse", product: "Muse", nickname: "Turtwig", displayName: "Turtwig (Muse)" };
+  return {
+    generatedAt: "2026-12-20T11:00:00.000Z",
+    lastSyncAt: "2026-12-20T11:00:00.000Z",
+    project: { id: "p-life", name: "Lifesmart", slug: "lifesmart", state: "started", url: null, archivedAt: null, repo: "Hum2a/lifesmart" },
+    agent: identity,
+    restriction: { restricted: false, allowedAgents: [], agentAllowed: true },
+    counts: { open: 4, ready: 2, blocked: 1, inProgress: 1, inReview: 0, backlog: 0 },
+    queue: [
+      {
+        id: "projects:PRJ-42", key: "PRJ-42", title: "Wire the thing", sourceKind: "projects",
+        stateName: "Todo", stateType: "unstarted", status: "todo", priority: 2, priorityLabel: "High",
+        agentKey: "grok", claimedBy: null, blocked: false, unblocks: 1,
+        createdAt: "2026-12-01T09:00:00.000Z", updatedAt: null, startedAt: null, pickedUpAt: null,
+        url: null, href: "/issues/PRJ-42",
+        origin: { identifier: "MUD-42", repo: null, number: null, url: null },
+      },
+    ],
+    claimed: [
+      {
+        id: "projects:PRJ-43", key: "PRJ-43", title: "Already going", sourceKind: "projects",
+        stateName: "In Progress", stateType: "started", status: "in_progress", priority: 3, priorityLabel: "Medium",
+        agentKey: "claude", claimedBy: "claude", blocked: false, unblocks: 0,
+        createdAt: null, updatedAt: null, startedAt: "2026-12-19T09:00:00.000Z", pickedUpAt: null,
+        url: null, href: "/issues/PRJ-43", origin: null,
+      },
+    ],
+    truncated: false,
+    fetchTruncated: false,
+    limit: 20,
+    prompt: `Start prompt for ${identity.displayName}: work PRJ-42. Copying claimed nothing.`,
+  };
+}
+
+function jsonResponse(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: status === 200 ? "OK" : "Error",
+    headers: new Headers({ "content-type": "application/json" }),
+    json: async () => body,
+  };
+}
+
+describe("SwarmPage (PRJ-988)", () => {
+  beforeEach(() => {
+    apiCache.reset();
+    toastMocks.success.mockReset();
+    toastMocks.error.mockReset();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("picks a project and any agent, shows the queue, copies the prompt without claiming", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url === "/api/swarm/projects") return jsonResponse(projectsBody);
+      if (url.startsWith("/api/swarm?")) {
+        const agent = new URLSearchParams(url.split("?")[1]).get("agent") ?? "muse";
+        return jsonResponse(swarmBody(agent));
+      }
+      return jsonResponse({}, 404);
+    }));
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+
+    render(
+      <MemoryRouter initialEntries={["/swarm"]}>
+        <SwarmPage />
+      </MemoryRouter>,
+    );
+
+    // Project picker with ready counts; search narrows it.
+    expect(await screen.findByText("Lifesmart")).toBeInTheDocument();
+    expect(screen.getByText("2 ready")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search projects"), { target: { value: "kart" } });
+    await waitFor(() => expect(screen.queryByText("Lifesmart")).not.toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText("Search projects"), { target: { value: "" } });
+    fireEvent.click((await screen.findAllByRole("button", { name: /Lifesmart/ }))[0]!);
+
+    // Queue + claimed + prompt for the default agent.
+    expect(await screen.findByText("Wire the thing")).toBeInTheDocument();
+    expect(screen.getByText("Unblocks 1")).toBeInTheDocument();
+    expect(screen.getByText("origin MUD-42")).toBeInTheDocument();
+    expect(screen.getByText(/Claimed by Claude/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Start prompt for Turtwig/)).toHaveValue(
+      "Start prompt for Turtwig (Muse): work PRJ-42. Copying claimed nothing.",
+    );
+
+    // Any agent can take it: switch to Dot and the prompt refetches for Dot.
+    fireEvent.click(screen.getByRole("button", { name: "Start Dot (GPT)" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Start prompt for Dot/)).toHaveValue(
+        "Start prompt for Dot (GPT): work PRJ-42. Copying claimed nothing.",
+      ),
+    );
+    expect(calls).toContain("/api/swarm?project=lifesmart&agent=dot");
+
+    // One-tap copy; no claim/write call is made.
+    fireEvent.click(screen.getByRole("button", { name: /Copy start prompt/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Dot (GPT)")));
+    expect(toastMocks.success).toHaveBeenCalledWith(expect.stringContaining("Nothing is claimed yet"));
+    expect(calls.every((url) => url.startsWith("/api/swarm"))).toBe(true);
+  });
+});

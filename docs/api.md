@@ -421,6 +421,8 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `POST` | `/api/desk/actions/undo` | agent | Undo a desk action/quick-submit from its descriptor (24h, actor-bound; correction follow-up for sent pings/dialogs) |
 | `POST` | `/api/desk/quick-submit` | agent | Title-only ticket create (task/todo, assignee muse for humza) with undo |
 | `GET` | `/api/desk/updates` | public | Readable recent updates, deduped, grouped by day/project/agent |
+| `GET` | `/api/swarm` | read | Swarm Launcher: deduped ready queue for a project + copyable start prompt for any agent (docs/swarm.md) |
+| `GET` | `/api/swarm/projects` | read | Swarm project picker: ready/blocked/claimed counts per project, most ready first |
 | `GET` | `/api/categories` | public | Category folders + uncategorisedProjectIds (docs/categories.md) |
 | `GET` | `/api/categories/assignments` | public | Filing map: folders, assignments, counts, uncategorised projects |
 | `POST` | `/api/categories/assign` | agent | Bulk filing; exclusive (default) moves each project into exactly one folder |

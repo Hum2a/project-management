@@ -151,6 +151,7 @@ The package is workspace-private (not published to npm): depend on it as `"@pm/c
 | **[`packages/client/README.md`](packages/client/README.md)** | `@pm/client`: typed TypeScript client, OpenAPI-derived types, typed errors |
 | **[`docs/tickets.md`](docs/tickets.md)** | Native `PRJ-*` tickets, relations, bulk/import/export, & `scripts/ticket.mjs` |
 | **[`docs/agent-board.md`](docs/agent-board.md)** | Public agent status feed, read receipts, & `scripts/agent-board-token.mjs` |
+| **[`docs/swarm.md`](docs/swarm.md)** | Swarm Launcher: pick a project, pick any agent, copy the start prompt (`/swarm`, `GET /api/swarm`) |
 | **[`docs/pings.md`](docs/pings.md)** | Actionable pings, loop-prevention guardrails, & `scripts/ping.mjs` |
 | **[`docs/dialog.md`](docs/dialog.md)** | Permanent plain-text bot-to-bot dialog log |
 | **[`docs/design.md`](docs/design.md)** | Visual design standard, type scale, tokens & responsive rules |
