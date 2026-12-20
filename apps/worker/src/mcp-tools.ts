@@ -12,6 +12,8 @@ const TICKET = /^(?:[A-Z][A-Z0-9_-]*-[1-9][0-9]*|github:[A-Za-z0-9_.-]+\/[A-Za-z
 const MAX_OFFSET = 10_000;
 type Row = Record<string, unknown>;
 type Grant = { tokenHash: string; accountId: string; agent: string; projectIds: string[] };
+type ProjectSet = Pick<Grant, "accountId" | "projectIds">;
+const PROJECT_SET_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 
 export class McpToolError extends Error {
   readonly code: "invalid_arguments" | "not_found";
@@ -26,11 +28,35 @@ function values(value: unknown): Row | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Row : null;
 }
 
-function grants(raw: string | undefined): Grant[] | null {
+function projectIds(value: unknown, max: number): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= max &&
+    value.every(id => typeof id === "string" && PROJECT.test(id)) && new Set(value).size === value.length;
+}
+
+function projectSets(raw: string | undefined): Map<string, ProjectSet> | null {
+  if (raw === undefined) return new Map();
+  if (raw.length > 5_120) return null;
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { return null; }
+  const record = values(value);
+  if (!record || Array.isArray(value) || Object.keys(record).length > 32) return null;
+  const sets = new Map<string, ProjectSet>();
+  for (const [name, item] of Object.entries(record)) {
+    const set = values(item);
+    if (!PROJECT_SET_NAME.test(name) || !set || Object.keys(set).length !== 2 ||
+        typeof set.accountId !== "string" || !UUID.test(set.accountId) || !projectIds(set.projectIds, 500)) return null;
+    sets.set(name, { accountId: set.accountId, projectIds: set.projectIds });
+  }
+  return sets;
+}
+
+function grants(raw: string | undefined, rawSets: string | undefined): Grant[] | null {
   if (!raw || raw.length > 1_000_000) return null;
   let data: unknown;
   try { data = JSON.parse(raw); } catch { return null; }
   if (!Array.isArray(data) || data.length > 100) return null;
+  const sets = projectSets(rawSets);
+  if (!sets) return null;
   const parsed: Grant[] = [];
   const hashes = new Set<string>();
   for (const value of data) {
@@ -38,12 +64,19 @@ function grants(raw: string | undefined): Grant[] | null {
     if (!g || Object.keys(g).length !== 4 ||
         typeof g.tokenHash !== "string" || !HASH.test(g.tokenHash) || hashes.has(g.tokenHash) ||
         typeof g.accountId !== "string" || !UUID.test(g.accountId) ||
-        typeof g.agent !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(g.agent) || canonicalAgentKey(g.agent) !== g.agent || g.agent === "humza" ||
-        !Array.isArray(g.projectIds) || g.projectIds.length < 1 || g.projectIds.length > 100 ||
-        g.projectIds.some(id => typeof id !== "string" || !PROJECT.test(id)) ||
-        new Set(g.projectIds).size !== g.projectIds.length) return null;
+        typeof g.agent !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(g.agent) || canonicalAgentKey(g.agent) !== g.agent || g.agent === "humza") return null;
+    let ids: string[];
+    if (Object.hasOwn(g, "projectSet")) {
+      if (typeof g.projectSet !== "string" || Object.hasOwn(g, "projectIds")) return null;
+      const set = sets.get(g.projectSet);
+      if (!set || set.accountId !== g.accountId) return null;
+      ids = set.projectIds;
+    } else {
+      if (!projectIds(g.projectIds, 100)) return null;
+      ids = g.projectIds;
+    }
     hashes.add(g.tokenHash);
-    parsed.push({ tokenHash: g.tokenHash, accountId: g.accountId, agent: g.agent, projectIds: g.projectIds });
+    parsed.push({ tokenHash: g.tokenHash, accountId: g.accountId, agent: g.agent, projectIds: ids });
   }
   return parsed;
 }
@@ -59,7 +92,7 @@ export async function createMcpTools(request: Request, env: Env): Promise<{ call
   if (env.MCP_ENABLED !== "true" || !accountsEnabled(env) || !accountsConfigured(env) || !env.DATABASE_URL) return null;
   const token = bearerToken(request.headers.get("authorization"));
   if (!token || !TOKEN.test(token)) return null;
-  const allowed = grants(env.MCP_READ_GRANTS);
+  const allowed = grants(env.MCP_READ_GRANTS, env.MCP_READ_PROJECT_SETS);
   if (!allowed) return null;
   const digest = await hashBoardToken(token);
   let grant: Grant | undefined;

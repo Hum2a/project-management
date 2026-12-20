@@ -44,6 +44,42 @@ describe("scoped Projects MCP tools", () => {
     expect(fake.sql).not.toHaveBeenCalled();
   });
 
+  it("shares more than 100 explicit projects while preserving separate agent identity", async () => {
+    const otherToken = "pm_mcp_" + "b".repeat(64);
+    const ids = Array.from({ length: 125 }, (_, i) => `p-${i}`);
+    const shared = [
+      { tokenHash: await hashBoardToken(token), accountId: account, agent: "dot", projectSet: "shared" },
+      { tokenHash: await hashBoardToken(otherToken), accountId: account, agent: "muse", projectSet: "shared" },
+    ];
+    const env = await configured({
+      MCP_READ_GRANTS: JSON.stringify(shared),
+      MCP_READ_PROJECT_SETS: JSON.stringify({ shared: { accountId: account, projectIds: ids } }),
+    });
+    for (const [credential, agent] of [[token, "dot"], [otherToken, "muse"]] as const) {
+      const registry = (await createMcpTools(request(credential), env))!;
+      fake.sql.mockResolvedValueOnce([{ id: "p-124" }]).mockResolvedValueOnce([]);
+      await registry.call("projects_get_work", { spaceId: "p-124" });
+      expect(fake.sql.mock.lastCall).toContain(JSON.stringify(agent === "muse" ? ["muse", "turtwig"] : ["dot"]));
+      await expect(registry.call("projects_get_work", { spaceId: "p-125" })).rejects.toThrow("Not found");
+    }
+    const revoked = { ...env, MCP_READ_GRANTS: JSON.stringify(shared.slice(1)) };
+    await expect(createMcpTools(request(), revoked)).resolves.toBeNull();
+    await expect(createMcpTools(request(otherToken), revoked)).resolves.not.toBeNull();
+  });
+
+  it("fails closed on missing, malformed, wildcard and cross-account shared sets", async () => {
+    const entry = { tokenHash: await hashBoardToken(token), accountId: account, agent: "dot", projectSet: "shared" };
+    const valid = { shared: { accountId: account, projectIds: ["p-one"] } };
+    const env = await configured({ MCP_READ_GRANTS: JSON.stringify([entry]) });
+    for (const manifest of [undefined, "[]", "{", JSON.stringify({ shared: { ...valid.shared, projectIds: ["*"] } }),
+      JSON.stringify({ shared: { ...valid.shared, accountId: "00000000-0000-4000-8000-000000000003" } })]) {
+      await expect(createMcpTools(request(), { ...env, MCP_READ_PROJECT_SETS: manifest })).resolves.toBeNull();
+    }
+    await expect(createMcpTools(request(), { ...env, MCP_READ_PROJECT_SETS: JSON.stringify(valid),
+      MCP_READ_GRANTS: JSON.stringify([{ ...entry, projectIds: ["p-one"] }]) })).resolves.toBeNull();
+    expect(fake.sql).not.toHaveBeenCalled();
+  });
+
   it("never sends a misrouted MCP credential to GitHub", async () => {
     const send = vi.fn<typeof fetch>();
     await expect(resolveAgentAuth(fake.sql as unknown as Sql, request(), send)).resolves.toMatchObject({ ok: false, status: 401 });
