@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS mcp_credentials (
   token_iv text,
   token_enc_version smallint,
   project_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+  capabilities jsonb NOT NULL DEFAULT '["read","write","admin","super_admin"]'::jsonb,
   created_by text,
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz,
@@ -34,11 +35,11 @@ CREATE POLICY account_isolation ON mcp_credentials
 -- function is the only path from a credential hash to its grant, mirroring
 -- account_for_board_token. It never returns token material.
 CREATE OR REPLACE FUNCTION account_for_mcp_token(p_hash text)
-RETURNS TABLE (account_id uuid, agent text, project_ids jsonb)
+RETURNS TABLE (account_id uuid, agent text, project_ids jsonb, capabilities jsonb, created_by text)
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
-  SELECT t.account_id, t.agent, t.project_ids FROM mcp_credentials t
+  SELECT t.account_id, t.agent, t.project_ids, t.capabilities, t.created_by FROM mcp_credentials t
   WHERE t.token_hash = p_hash AND t.revoked_at IS NULL
     AND (t.expires_at IS NULL OR t.expires_at > now())
   LIMIT 1

@@ -38,7 +38,7 @@ test("owner can find, copy and issue MCP keys from Settings", async ({ page, con
               id: "cred-1", source: "account", agent: "muse", label: "laptop",
               projects: [{ id: "p-one", name: "Postmark Valley" }], status: "active",
               createdAt: "2026-12-20T00:00:00Z", createdBy: "owner@example.test",
-              lastUsedAt: null, expiresAt: null, copyable: true,
+              lastUsedAt: null, expiresAt: null, copyable: true, capabilities: ["read", "write", "admin", "super_admin"],
             },
             {
               id: "legacy:dot:0", source: "operator", agent: "dot", label: null,
@@ -72,6 +72,6 @@ test("owner can find, copy and issue MCP keys from Settings", async ({ page, con
   await expect(page.getByText("pm_mcp_issued_e2e")).toBeVisible();
   expect(posts).toContainEqual({
     path: "/api/account/mcp-credentials", method: "POST",
-    body: { agent: "tepig", projectIds: ["p-two"] },
+    body: { agent: "tepig", projectIds: ["p-two"], capabilities: ["read", "write", "admin", "super_admin"] },
   });
 });

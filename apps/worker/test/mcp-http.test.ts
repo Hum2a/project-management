@@ -12,7 +12,7 @@ describe("Projects MCP stateless HTTP", () => {
   const enabled = true;
   const siteOrigin = "https://projects.example";
 
-  it("initializes, handles notifications and discovers the three real tools", async () => {
+  it("initializes, handles notifications and discovers the six real tools", async () => {
     const authorize = async () => ({ call: vi.fn() });
     const options = { authorize, enabled, siteOrigin };
     const initialized = await handleProjectsMcp(request(body("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "wire-test", version: "1" } })), options);
@@ -26,6 +26,7 @@ describe("Projects MCP stateless HTTP", () => {
     const list = await handleProjectsMcp(request(body("tools/list")), options);
     expect(await list.json()).toMatchObject({ result: { tools: [
       { name: "projects_list_spaces" }, { name: "projects_get_work" }, { name: "projects_get_ticket" },
+      { name: "projects_whoami" }, { name: "projects_list_endpoints" }, { name: "projects_call_endpoint" },
     ] } });
   });
 

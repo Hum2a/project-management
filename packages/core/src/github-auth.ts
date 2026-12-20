@@ -22,7 +22,7 @@ export function githubPermissionAllowsWrite(permission: string | null | undefine
   return WRITE_PERMISSIONS.has(permission.trim().toLowerCase());
 }
 
-export type AgentAuthVia = "board-token" | "github" | "import" | "session";
+export type AgentAuthVia = "board-token" | "github" | "import" | "session" | "mcp";
 
 export interface AgentAuth {
   agent: string;

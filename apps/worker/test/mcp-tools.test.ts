@@ -146,4 +146,38 @@ describe("scoped Projects MCP tools", () => {
     fake.sql.mockResolvedValue([]);
     await expect(createMcpTools(request(), env)).resolves.toBeNull();
   });
+
+  it("exposes every endpoint through projects_call_endpoint, gated by capabilities", async () => {
+    const env = await configured({ MCP_READ_GRANTS: undefined });
+    fake.sql
+      .mockResolvedValueOnce([{
+        account_id: account, agent: "muse", project_ids: ["p-one"],
+        capabilities: ["read", "write", "admin", "super_admin"], created_by: "user-1",
+      }])
+      .mockResolvedValueOnce([]);
+    const seen: string[] = [];
+    const registry = (await createMcpTools(request(), env, async (internal) => {
+      seen.push(`${internal.method} ${new URL(internal.url).pathname}`);
+      return Response.json({ ok: true });
+    }))!;
+    const who = await registry.call("projects_whoami", {}) as { capabilities: string[]; endpointCount: number };
+    expect(who.capabilities).toContain("super_admin");
+    expect(who.endpointCount).toBeGreaterThan(250);
+    const listed = await registry.call("projects_list_endpoints", { q: "swarm assign" }) as { total: number };
+    expect(listed.total).toBeGreaterThan(0);
+    await expect(registry.call("projects_call_endpoint", {
+      method: "POST", path: "/api/swarm/assign", body: { agent: "muse", ticketRefs: [] },
+    })).resolves.toEqual({ status: 200, body: { ok: true } });
+    expect(seen).toEqual(["POST /api/swarm/assign"]);
+    await expect(registry.call("projects_call_endpoint", { method: "GET", path: "/api/nope" }))
+      .rejects.toThrow();
+  });
+
+  it("denies writes for a read-only legacy grant", async () => {
+    const env = await configured();
+    const registry = (await createMcpTools(request(), env, async () => Response.json({ ok: true })))!;
+    await expect(registry.call("projects_call_endpoint", {
+      method: "POST", path: "/api/swarm/assign", body: {},
+    })).resolves.toMatchObject({ status: 403 });
+  });
 });

@@ -1,7 +1,7 @@
-import { agentKeysMatching, bearerToken, canonicalAgentKey, hashBoardToken } from "@pm/core";
+import { API_ENDPOINTS, agentKeysMatching, bearerToken, canonicalAgentKey, hashBoardToken } from "@pm/core";
 import { withAccount } from "./account-scope.ts";
-import { accountsConfigured, accountsEnabled, databaseEnforcesIsolation } from "./accounts/session.ts";
-import { getSql, text, type Sql } from "./db.ts";
+import { accountsConfigured, accountsEnabled, databaseEnforcesIsolation, rememberPrincipal } from "./accounts/session.ts";
+import { getSql, getSystemSql, text, type Sql } from "./db.ts";
 import type { Env } from "./env.ts";
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -11,7 +11,11 @@ const PROJECT = /^[A-Za-z0-9_.:@/-]{1,80}$/;
 const TICKET = /^(?:[A-Z][A-Z0-9_-]*-[1-9][0-9]*|github:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]*)$/;
 const MAX_OFFSET = 10_000;
 type Row = Record<string, unknown>;
-type Grant = { tokenHash: string; accountId: string; agent: string; projectIds: string[] };
+export const MCP_CAPABILITIES = ["read", "write", "admin", "super_admin"] as const;
+type Grant = {
+  tokenHash: string; accountId: string; agent: string; projectIds: string[];
+  capabilities: string[]; createdBy?: string | null;
+};
 type ProjectSet = Pick<Grant, "accountId" | "projectIds">;
 const PROJECT_SET_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 
@@ -79,7 +83,7 @@ function grants(raw: string | undefined, rawSets: string | undefined): Grant[] |
       ids = g.projectIds;
     }
     hashes.add(g.tokenHash);
-    parsed.push({ tokenHash: g.tokenHash, accountId: g.accountId, agent: g.agent, projectIds: ids });
+    parsed.push({ tokenHash: g.tokenHash, accountId: g.accountId, agent: g.agent, projectIds: ids, capabilities: ["read"] });
   }
   return parsed;
 }
@@ -96,15 +100,19 @@ function equals(a: string, b: string): boolean {
  * page. Hash-only by construction: the raw key was never stored, so these
  * can be listed but never copied. Never include the hash in the result.
  */
-export function legacyMcpGrants(env: Env, accountId: string): { agent: string; projectIds: string[] }[] {
+export function legacyMcpGrants(env: Env, accountId: string): { agent: string; projectIds: string[]; capabilities: string[] }[] {
   const allowed = grants(env.MCP_READ_GRANTS, env.MCP_READ_PROJECT_SETS);
   if (!allowed) return [];
   return allowed
     .filter((grant) => grant.accountId === accountId)
-    .map((grant) => ({ agent: grant.agent, projectIds: grant.projectIds }));
+    .map((grant) => ({ agent: grant.agent, projectIds: grant.projectIds, capabilities: grant.capabilities }));
 }
 
-export async function createMcpTools(request: Request, env: Env): Promise<{ call(name: string, args: Record<string, unknown>): Promise<unknown> } | null> {
+export async function createMcpTools(
+  request: Request,
+  env: Env,
+  dispatch?: (internal: Request) => Promise<Response>,
+): Promise<{ call(name: string, args: Record<string, unknown>): Promise<unknown> } | null> {
   if (env.MCP_ENABLED !== "true" || !accountsEnabled(env) || !accountsConfigured(env) || !env.DATABASE_URL) return null;
   const token = bearerToken(request.headers.get("authorization"));
   if (!token || !TOKEN.test(token)) return null;
@@ -117,19 +125,27 @@ export async function createMcpTools(request: Request, env: Env): Promise<{ call
   if (!grant) {
     // Owner-issued credential from Settings > MCP keys (PRJ-1829). The
     // definer function is the only hash-to-grant path before account scope.
-    const rows = await sql`SELECT account_id, agent, project_ids FROM account_for_mcp_token(${digest})`
+    const rows = await sql`SELECT account_id, agent, project_ids, capabilities, created_by FROM account_for_mcp_token(${digest})`
       .catch(() => [] as Row[]);
     const row = rows[0];
     const ids = row?.project_ids;
     if (row && typeof row.account_id === "string" && typeof row.agent === "string" &&
         canonicalAgentKey(row.agent) === row.agent && row.agent !== "humza" && projectIds(ids, 500)) {
-      grant = { tokenHash: digest, accountId: row.account_id, agent: row.agent, projectIds: ids };
+      const caps = Array.isArray(row.capabilities)
+        ? row.capabilities.filter((cap): cap is string =>
+            typeof cap === "string" && (MCP_CAPABILITIES as readonly string[]).includes(cap))
+        : ["read"];
+      grant = {
+        tokenHash: digest, accountId: row.account_id, agent: row.agent, projectIds: ids,
+        capabilities: caps.length ? caps : ["read"],
+        createdBy: typeof row.created_by === "string" ? row.created_by : null,
+      };
       await sql`SELECT touch_mcp_token(${digest})`.catch(() => undefined);
     }
   }
   if (!grant || !await databaseEnforcesIsolation(env)) return null;
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return scopedTools(grant, key, sql);
+  return scopedTools(grant, key, sql, env, dispatch);
 }
 
 function parameters(args: unknown, permitted: string[]): Row {
@@ -162,7 +178,10 @@ function issue(row: Row) {
   };
 }
 
-function scopedTools(grant: Grant, key: CryptoKey, sql: Sql) {
+function scopedTools(
+  grant: Grant, key: CryptoKey, sql: Sql, env: Env,
+  dispatch?: (internal: Request) => Promise<Response>,
+) {
   const account = grant.accountId;
   const signature = async (scope: string, offset: number) => {
     const data = new TextEncoder().encode(JSON.stringify([account, grant.agent, grant.projectIds, scope, offset]));
@@ -252,6 +271,95 @@ function scopedTools(grant: Grant, key: CryptoKey, sql: Sql) {
       return { ...safe, freshness: "snapshot", dependencyScope: "selected space only",
         dependencies: dependencies.map(x => ({ ticketRef: ticketRef(x), state: text(x.state_type), type: text(x.type), direction: text(x.direction), fromTicket: x.from_ticket === true })),
         links: links.map(x => ({ ticketRef: ticketRef(x), state: text(x.state_type), kind: text(x.kind), type: text(x.link_type) })) };
+    }
+    if (name === "projects_whoami") {
+      parameters(args, []);
+      return {
+        agent: grant.agent, accountId: grant.accountId, capabilities: grant.capabilities,
+        projectIds: grant.projectIds, endpointCount: API_ENDPOINTS.length,
+      };
+    }
+    if (name === "projects_list_endpoints") {
+      const input = parameters(args, ["q", "tag", "auth", "limit", "offset"]);
+      const q = typeof input.q === "string" ? input.q.toLowerCase() : "";
+      const tag = typeof input.tag === "string" ? input.tag : "";
+      const auth = typeof input.auth === "string" ? input.auth : "";
+      const limit = typeof input.limit === "number" ? Math.min(300, Math.max(1, Math.floor(input.limit))) : 100;
+      const offset = typeof input.offset === "number" ? Math.max(0, Math.floor(input.offset)) : 0;
+      const all = API_ENDPOINTS.filter((endpoint) =>
+        (!q || `${endpoint.method} ${endpoint.path} ${endpoint.summary} ${endpoint.tag}`.toLowerCase().includes(q)) &&
+        (!tag || endpoint.tag === tag) && (!auth || endpoint.auth === auth));
+      return {
+        total: all.length, limit, offset,
+        endpoints: all.slice(offset, offset + limit).map((endpoint) => ({
+          method: endpoint.method, path: endpoint.path, tag: endpoint.tag,
+          summary: endpoint.summary, auth: endpoint.auth, params: endpoint.params, body: endpoint.body,
+        })),
+      };
+    }
+    if (name === "projects_call_endpoint") {
+      const input = parameters(args, ["method", "path", "query", "body"]);
+      if (!dispatch) throw new McpToolError("invalid_arguments");
+      const method = typeof input.method === "string" ? input.method.toUpperCase() : "";
+      const path = typeof input.path === "string" ? input.path : "";
+      if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method) ||
+          !(path.startsWith("/api/") || path === "/llms.txt") || path.includes("..") || path === "/api/mcp") {
+        throw new McpToolError("invalid_arguments");
+      }
+      const endpoint = API_ENDPOINTS.find((candidate) => candidate.method === method &&
+        new RegExp(`^${candidate.path.replace(/:[A-Za-z]+/g, "[^/]+")}$`).test(path));
+      if (!endpoint) throw new McpToolError("not_found");
+      const caps = grant.capabilities;
+      const needed = endpoint.auth === "public" || endpoint.auth === "read" || endpoint.auth === "source-grant"
+        ? "read"
+        : endpoint.auth === "agent" || endpoint.auth === "agent-or-admin" ? "write"
+        : endpoint.auth === "admin" || endpoint.auth === "logs" ? "admin"
+        : "super_admin"; // session + webhook
+      if (!caps.includes(needed) && !(needed === "admin" && caps.includes("super_admin"))) {
+        return { status: 403, body: { error: `MCP credential lacks ${needed} capability` } };
+      }
+      const url = new URL(path, env.SITE_ORIGIN ?? "https://projects.humza.website");
+      const query = values(input.query) ?? {};
+      for (const [k, v] of Object.entries(query)) {
+        if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") url.searchParams.set(k, String(v));
+      }
+      const headers: Record<string, string> = { "x-agent": grant.agent, "x-projects-origin": "mcp" };
+      let body: string | undefined;
+      if (input.body !== undefined && method !== "GET") {
+        body = JSON.stringify(input.body);
+        headers["content-type"] = "application/json";
+      }
+      const internal = new Request(url, { method, headers, body });
+      if (endpoint.auth === "session") {
+        // Super-admin MCP acts as the account owner who issued the credential.
+        const users = grant.createdBy && env.DATABASE_URL
+          ? await getSystemSql(env.DATABASE_URL)`SELECT id, email, name FROM auth_user WHERE id = ${grant.createdBy}`.catch(() => [] as Row[])
+          : [];
+        const user = users[0];
+        rememberPrincipal(internal, {
+          kind: "session", account: grant.accountId, sessionId: "mcp", role: "owner",
+          userId: user ? String(user.id) : (grant.createdBy ?? "mcp"),
+          email: user ? String(user.email) : "", name: user ? String(user.name ?? "") : grant.agent,
+          accounts: [{ id: grant.accountId, name: "", role: "owner" }],
+        });
+      } else {
+        rememberPrincipal(internal, {
+          kind: "mcp", account: grant.accountId, agent: grant.agent, capabilities: caps,
+        });
+      }
+      const response = await dispatch(internal);
+      const textBody = (await response.text()).slice(0, 200_000);
+      if (method !== "GET" && env.DATABASE_URL) {
+        await getSystemSql(env.DATABASE_URL)`INSERT INTO account_audit
+            (account_id, actor_user, actor_email, action, target, detail)
+          VALUES (${grant.accountId}::uuid, ${grant.createdBy ?? grant.agent}, ${grant.agent},
+                  ${`mcp.call.${method.toLowerCase()}`}, ${`${endpoint.method} ${endpoint.path}`},
+                  ${JSON.stringify({ status: response.status, agent: grant.agent })}::jsonb)`
+          .catch(() => undefined);
+      }
+      let parsed: unknown = textBody;
+      try { parsed = JSON.parse(textBody); } catch { /* plain text endpoint */ }
+      return { status: response.status, body: parsed };
     }
     throw new McpToolError("invalid_arguments");
   }) };

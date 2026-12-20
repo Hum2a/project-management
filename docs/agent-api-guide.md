@@ -1600,10 +1600,10 @@ Response (trimmed):
 
 #### `POST /api/account/mcp-credentials`
 
-Issue a dedicated read-only MCP credential for an agent scoped to chosen projects (owner only). Plaintext returned once and stored encrypted so the owner can copy it later.
+Issue a dedicated MCP credential for an agent scoped to chosen projects with capabilities read/write/admin/super_admin (default all; owner only). Plaintext stored encrypted so the owner can copy it later.
 
 - **Auth:** Signed-in browser session (the site, not bots)
-- **Body (JSON):** `agent` (string — Agent key); `projectIds` (string[] — 1-100 project ids in this account); `label?` (string — Optional label, max 80); `expiresInDays` (integer — Optional 1-3650)
+- **Body (JSON):** `agent` (string — Agent key); `projectIds` (string[] — 1-100 project ids in this account); `label?` (string — Optional label, max 80); `expiresInDays` (integer — Optional 1-3650); `capabilities?` (string[] — Subset of read, write, admin, super_admin; default all)
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/account/mcp-credentials" -H "Content-Type: application/json" -d '{"agent":"<agent>","projectIds":"<projectIds>","label?":"<label?>"}'
@@ -1651,14 +1651,14 @@ Response (trimmed):
 
 #### `PATCH /api/account/mcp-credentials/:id`
 
-Change an MCP credential's project scope or label without rotating the key (owner only).
+Change an MCP credential's project scope, capabilities or label without rotating the key (owner only).
 
 - **Auth:** Signed-in browser session (the site, not bots)
 - **Path params:** `id`
-- **Body (JSON):** `projectIds?` (string[] — 1-100 project ids); `label?` (string — Optional label, max 80)
+- **Body (JSON):** `projectIds?` (string[] — 1-100 project ids); `label?` (string — Optional label, max 80); `capabilities?` (string[] — Subset of read, write, admin, super_admin)
 
 ```bash
-curl -sS -X PATCH "https://projects.humza.website/api/account/mcp-credentials/1" -H "Content-Type: application/json" -d '{"projectIds?":"<projectIds?>","label?":"<label?>"}'
+curl -sS -X PATCH "https://projects.humza.website/api/account/mcp-credentials/1" -H "Content-Type: application/json" -d '{"projectIds?":"<projectIds?>","label?":"<label?>","capabilities?":"<capabilities?>"}'
 ```
 
 Response (trimmed):

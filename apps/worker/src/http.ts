@@ -516,6 +516,7 @@ export async function agentWrite(
 export async function isAdminOrAgent(request: Request, env: Env): Promise<boolean> {
   if (await isAdmin(request, env)) return true;
   if (principalOf(request)?.kind === "session") return true;
+  if (principalOf(request)?.kind === "mcp") return true;
   if (!env.DATABASE_URL || !bearerToken(request.headers.get("authorization"))) return false;
   const auth = await resolveAgentAuth(getSql(env.DATABASE_URL), request);
   return auth.ok;
@@ -527,6 +528,12 @@ export async function isAdmin(request: Request, env: Env): Promise<boolean> {
   // actions (sync, digests, imports). Nobody in another account can.
   const principal = principalOf(request);
   if (principal?.kind === "session") return principal.account === OWNER_ACCOUNT && principal.role === "owner";
+  // MCP credential with admin/super-admin capability, granted by the owner
+  // of the original account (PRJ-1829). Other accounts cannot mint site admin.
+  if (principal?.kind === "mcp") {
+    return principal.account === OWNER_ACCOUNT &&
+      (principal.capabilities.includes("admin") || principal.capabilities.includes("super_admin"));
+  }
   const jwt = request.headers.get("cf-access-jwt-assertion");
   if (!jwt) return false;
   const result = await verifyAccessJwt(jwt, Date.now());

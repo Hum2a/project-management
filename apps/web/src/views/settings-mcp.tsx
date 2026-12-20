@@ -21,6 +21,7 @@ interface Credential {
   lastUsedAt?: string | null;
   createdBy?: string | null;
   copyable?: boolean;
+  capabilities?: string[];
 }
 interface Payload {
   enabled: boolean;
@@ -41,6 +42,14 @@ async function call<T>(path: string, method = "GET", body?: unknown): Promise<T>
   if (!response.ok) throw new Error(json.error ?? "Request failed");
   return json;
 }
+
+const CAPABILITIES = [
+  { key: "read", label: "Read", hint: "every read endpoint + granted-project queue tools" },
+  { key: "write", label: "Write", hint: "every agent write endpoint (tickets, pings, swarm, …)" },
+  { key: "admin", label: "Admin", hint: "admin endpoints + logs (owner account only)" },
+  { key: "super_admin", label: "Super admin", hint: "session/account endpoints as you, incl. issuing keys" },
+] as const;
+const ALL_CAPABILITY_KEYS = CAPABILITIES.map((cap) => cap.key);
 
 const day = (value?: string | null) => (value ? new Date(value).toLocaleDateString() : null);
 
@@ -68,6 +77,9 @@ export function McpSettingsPage() {
   const [revealed, setRevealed] = useState<{ agent: string; token: string } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [editSelected, setEditSelected] = useState<Set<string>>(new Set());
+  const [capabilities, setCapabilities] = useState<Set<string>>(new Set(ALL_CAPABILITY_KEYS));
+  const [boardTokens, setBoardTokens] = useState<{ id: string; agent: string; label?: string | null; copyable?: boolean; lastUsedAt?: string | null }[]>([]);
+  const [boardAgent, setBoardAgent] = useState("tepig");
 
   const signedIn = session.status === "signed-in" ? session : null;
   const owner = signedIn?.account.role === "owner";
@@ -75,6 +87,8 @@ export function McpSettingsPage() {
   const load = useCallback(async () => {
     if (!owner) return;
     setData(await call<Payload>("/api/account/mcp-credentials"));
+    const board = await call<{ tokens: typeof boardTokens }>("/api/account/tokens").catch(() => ({ tokens: [] }));
+    setBoardTokens(board.tokens ?? []);
   }, [owner]);
 
   useEffect(() => {
@@ -130,6 +144,7 @@ export function McpSettingsPage() {
       const issued = await call<{ agent: string; token: string }>("/api/account/mcp-credentials", "POST", {
         agent,
         projectIds: [...selected],
+        capabilities: [...capabilities],
         ...(label ? { label } : {}),
         ...(days ? { expiresInDays: Number(days) } : {}),
       });
@@ -145,13 +160,13 @@ export function McpSettingsPage() {
   return (
     <Page
       title="MCP keys"
-      description="Dedicated read-only keys so each agent can read its Projects queue over MCP. Copy an existing key any time — no need to rotate just to see it again."
+      description="Super-admin credentials for every agent: MCP keys with read / write / admin / super-admin capabilities covering every API endpoint, plus board tokens. Copy an existing key any time — no need to rotate just to see it again."
     >
       <SettingsNav />
       <div className="grid max-w-3xl gap-4">
         <SettingsSection
           title="Connect an agent"
-          description="Point the agent's MCP client at this endpoint with its key as a securely stored bearer header. Keys are read-only and only see the projects you pick."
+          description="Point the agent's MCP client at this endpoint with its key as a securely stored bearer header. Tools: queue reads, projects_whoami, projects_list_endpoints and projects_call_endpoint for every API endpoint, gated by the key's capabilities."
         >
           <div className="flex flex-wrap items-center gap-2">
             <code className="min-w-0 flex-1 break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{endpoint}</code>
@@ -174,7 +189,7 @@ export function McpSettingsPage() {
 
         <SettingsSection
           title="Issue a new key"
-          description="One key per agent installation. It can read only the projects you tick, and you can copy it again from the list below whenever you need it."
+          description="One key per agent installation. Capabilities default to everything; untick to restrict. Queue tools only see the projects you tick. Copy it again from the list below whenever you need it."
         >
           <form className="space-y-3" onSubmit={issue}>
             <div className="flex flex-wrap gap-2">
@@ -231,6 +246,18 @@ export function McpSettingsPage() {
               </ul>
               {visibleProjects.length === 0 && <p className="text-sm text-muted-foreground">No projects match.</p>}
             </div>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Capabilities (all on by default)</legend>
+              <div className="grid gap-1 sm:grid-cols-2">
+                {CAPABILITIES.map((cap) => (
+                  <label key={cap.key} className="flex min-h-11 cursor-pointer items-start gap-2 rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/50">
+                    <input type="checkbox" className="mt-1" checked={capabilities.has(cap.key)}
+                      onChange={() => toggle(capabilities, cap.key, setCapabilities)} />
+                    <span><strong>{cap.label}</strong><span className="block text-muted-foreground">{cap.hint}</span></span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <Button type="submit">Issue key & copy</Button>
           </form>
           {revealed && (
@@ -325,6 +352,29 @@ export function McpSettingsPage() {
                   Reads: {credential.projects.map((p) => p.name).join(", ") || "no projects"}
                 </p>
                 <p className="text-muted-foreground">
+                  Capabilities: {(credential.capabilities ?? ["read"]).join(", ")}
+                </p>
+                {credential.source === "account" && (
+                  <div className="flex flex-wrap gap-1" aria-label={`Capabilities for ${agentLabel(credential.agent)}`}>
+                    {CAPABILITIES.map((cap) => {
+                      const on = (credential.capabilities ?? ["read"]).includes(cap.key);
+                      return (
+                        <Button key={cap.key} size="sm" variant={on ? "default" : "outline"}
+                          aria-pressed={on}
+                          onClick={() => {
+                            const next = new Set(credential.capabilities ?? ["read"]);
+                            if (on) next.delete(cap.key); else next.add(cap.key);
+                            if (next.size === 0) { toast.error("Keep at least one capability, or revoke the key."); return; }
+                            void act(() => call(`/api/account/mcp-credentials/${credential.id}`, "PATCH", { capabilities: [...next] }),
+                              `${cap.label} ${on ? "removed from" : "granted to"} ${agentLabel(credential.agent)}`);
+                          }}>
+                          {cap.label}: {on ? "on" : "off"}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="text-muted-foreground">
                   {credential.source === "operator"
                     ? "Operator grant (Worker secret). It was stored as a hash only, so the existing key cannot be copied — issue a key above to replace it, then ask the operator to remove the old grant."
                     : [
@@ -374,6 +424,43 @@ export function McpSettingsPage() {
                 )}
               </li>
             ))}
+          </ul>
+        </SettingsSection>
+
+        <SettingsSection
+          title="Agent board tokens (REST API)"
+          description="Full-workflow REST tokens for agents that do not use MCP. Issue, copy an existing token again, or revoke — same copy-any-time behaviour."
+        >
+          <div className="flex flex-wrap gap-2">
+            <select aria-label="Board token agent" value={boardAgent} onChange={(event) => setBoardAgent(event.target.value)}
+              className="h-9 min-w-48 flex-1 rounded-md border border-input bg-background px-2 text-sm">
+              {(data?.agents ?? []).map((key) => (<option key={key} value={key}>{agentLabel(key)}</option>))}
+            </select>
+            <Button onClick={() => void act(async () => {
+              const issued = await call<{ agent: string; token: string }>("/api/account/tokens", "POST", { agent: boardAgent });
+              setRevealed(issued);
+              await copyText(issued.token, `Board token for ${agentLabel(issued.agent)} issued and copied`);
+            })}>Issue board token & copy</Button>
+          </div>
+          <ul className="divide-y divide-border">
+            {boardTokens.map((token) => (
+              <li key={token.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+                <span className="min-w-40 flex-1 font-medium">{agentLabel(token.agent)}{token.label ? <span className="font-normal text-muted-foreground"> · {token.label}</span> : null}</span>
+                <span className="text-muted-foreground">{token.lastUsedAt ? `last used ${day(token.lastUsedAt)}` : "never used"}</span>
+                {token.copyable && (
+                  <Button size="sm" onClick={() => void act(async () => {
+                    const revealedToken = await call<{ agent: string; token: string }>(`/api/account/tokens/${token.id}/reveal`, "POST");
+                    setRevealed(revealedToken);
+                    await copyText(revealedToken.token, `Board token for ${agentLabel(revealedToken.agent)} copied`);
+                  })}>Copy token</Button>
+                )}
+                <Button size="sm" variant="ghost" onClick={() => {
+                  if (!window.confirm(`Revoke the board token for ${agentLabel(token.agent)}?`)) return;
+                  void act(() => call(`/api/account/tokens/${token.id}`, "DELETE"), "Board token revoked");
+                }}>Revoke</Button>
+              </li>
+            ))}
+            {boardTokens.length === 0 && <li className="py-2 text-sm text-muted-foreground">No board tokens yet.</li>}
           </ul>
         </SettingsSection>
       </div>

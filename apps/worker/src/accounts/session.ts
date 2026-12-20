@@ -32,6 +32,7 @@ export type Principal =
     }
   | { kind: "session-without-account"; sessionId: string; userId: string; email: string; name: string }
   | { kind: "token"; account: string }
+  | { kind: "mcp"; account: string; agent: string; capabilities: string[] }
   | { kind: "owner"; via: "disabled" | "admin" | "github" | "webhook" };
 
 const principals = new WeakMap<Request, Principal>();

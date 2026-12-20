@@ -777,7 +777,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       requireRole(principal, ["owner"]);
       const { rows, projects } = await withAccount(principal.account, async () => {
         const sql = getSql(c.env.DATABASE_URL!);
-        const rows = await sql`SELECT t.id, t.agent, t.label, t.project_ids, t.created_at, t.expires_at, t.last_used_at, t.token_ciphertext, t.token_iv, u.email AS created_by_email FROM mcp_credentials t LEFT JOIN auth_user u ON u.id = t.created_by WHERE t.revoked_at IS NULL ORDER BY t.agent, t.created_at`;
+        const rows = await sql`SELECT t.id, t.agent, t.label, t.project_ids, t.capabilities, t.created_at, t.expires_at, t.last_used_at, t.token_ciphertext, t.token_iv, u.email AS created_by_email FROM mcp_credentials t LEFT JOIN auth_user u ON u.id = t.created_by WHERE t.revoked_at IS NULL ORDER BY t.agent, t.created_at`;
         const projects = await sql`SELECT id, name FROM projects WHERE archived_at IS NULL ORDER BY name LIMIT 500`;
         return { rows, projects };
       });
@@ -795,13 +795,14 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
           ...rows.map((row) => ({
             id: row.id, source: "account", agent: row.agent, label: row.label,
             projects: describe(row.project_ids), status: "active",
+            capabilities: Array.isArray(row.capabilities) ? row.capabilities : ["read"],
             createdAt: row.created_at, expiresAt: row.expires_at,
             lastUsedAt: row.last_used_at, createdBy: row.created_by_email,
             copyable: Boolean(row.token_ciphertext && row.token_iv),
           })),
           ...legacyMcpGrants(c.env, principal.account).map((grant, index) => ({
             id: `legacy:${grant.agent}:${index}`, source: "operator", agent: grant.agent, label: null,
-            projects: describe(grant.projectIds), status: "active",
+            projects: describe(grant.projectIds), status: "active", capabilities: grant.capabilities,
             createdAt: null, expiresAt: null, lastUsedAt: null, createdBy: null, copyable: false,
           })),
         ],
@@ -824,6 +825,16 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
     return ids;
   };
 
+  const ALL_CAPABILITIES = ["read", "write", "admin", "super_admin"];
+  const parseCapabilities = (value: unknown): string[] => {
+    if (value === undefined) return [...ALL_CAPABILITIES];
+    if (!Array.isArray(value) || value.length < 1 ||
+        value.some((cap) => typeof cap !== "string" || !ALL_CAPABILITIES.includes(cap))) {
+      throw new HttpError(400, "capabilities must be a non-empty subset of read, write, admin, super_admin");
+    }
+    return [...new Set(value as string[])];
+  };
+
   app.post("/api/account/mcp-credentials", async (c) => {
     try {
       const principal = session(c);
@@ -840,16 +851,17 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       }
       const label = typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 80) : null;
       const projectIds = await mcpProjectIds(c, principal.account, body.projectIds);
+      const capabilities = parseCapabilities(body.capabilities);
       const token = newMcpToken();
       const id = crypto.randomUUID();
       const expiresAt = days === null ? null : new Date(Date.now() + days * 86_400_000).toISOString();
       const sealed = await encryptBoardToken(c.env.TOKEN_ENCRYPTION_KEY, token);
       await withAccount(principal.account, async () =>
-        getSql(c.env.DATABASE_URL!)`INSERT INTO mcp_credentials (id, agent, label, token_hash, token_ciphertext, token_iv, token_enc_version, project_ids, created_by, expires_at)
-          VALUES (${id}, ${agent}, ${label}, ${await hashBoardToken(token)}, ${sealed.ciphertext}, ${sealed.iv}, ${sealed.version}, ${JSON.stringify(projectIds)}::jsonb, ${principal.userId}, ${expiresAt}::timestamptz)`,
+        getSql(c.env.DATABASE_URL!)`INSERT INTO mcp_credentials (id, agent, label, token_hash, token_ciphertext, token_iv, token_enc_version, project_ids, capabilities, created_by, expires_at)
+          VALUES (${id}, ${agent}, ${label}, ${await hashBoardToken(token)}, ${sealed.ciphertext}, ${sealed.iv}, ${sealed.version}, ${JSON.stringify(projectIds)}::jsonb, ${JSON.stringify(capabilities)}::jsonb, ${principal.userId}, ${expiresAt}::timestamptz)`,
       );
-      await audit(c, principal, principal.account, "mcp.create", agent, { credentialId: id, projectCount: projectIds.length, expiresAt });
-      return respond(c, { id, agent, token, label, projectIds, expiresAt, copyable: true }, 201);
+      await audit(c, principal, principal.account, "mcp.create", agent, { credentialId: id, projectCount: projectIds.length, capabilities, expiresAt });
+      return respond(c, { id, agent, token, label, projectIds, capabilities, expiresAt, copyable: true }, 201);
     } catch (error) {
       return fail(c, error);
     }
@@ -912,19 +924,21 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       requireRole(principal, ["owner"]);
       const body = await readBody(c);
       const projectIds = body.projectIds === undefined ? null : await mcpProjectIds(c, principal.account, body.projectIds);
+      const capabilities = body.capabilities === undefined ? null : parseCapabilities(body.capabilities);
       const label = body.label === undefined ? undefined
         : typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 80) : null;
       const rows = await withAccount(principal.account, () =>
         getSql(c.env.DATABASE_URL!)`UPDATE mcp_credentials
           SET project_ids = coalesce(${projectIds ? JSON.stringify(projectIds) : null}::jsonb, project_ids),
+              capabilities = coalesce(${capabilities ? JSON.stringify(capabilities) : null}::jsonb, capabilities),
               label = CASE WHEN ${label !== undefined} THEN ${label ?? null} ELSE label END
           WHERE id = ${c.req.param("id")} AND revoked_at IS NULL
-          RETURNING id, agent, label, project_ids`,
+          RETURNING id, agent, label, project_ids, capabilities`,
       );
       if (!rows.length) throw new HttpError(404, "not found");
       await audit(c, principal, principal.account, "mcp.update", String(rows[0]!.id),
         { agent: rows[0]!.agent, projectCount: Array.isArray(rows[0]!.project_ids) ? rows[0]!.project_ids.length : null });
-      return respond(c, { id: rows[0]!.id, agent: rows[0]!.agent, label: rows[0]!.label, projectIds: rows[0]!.project_ids });
+      return respond(c, { id: rows[0]!.id, agent: rows[0]!.agent, label: rows[0]!.label, projectIds: rows[0]!.project_ids, capabilities: rows[0]!.capabilities });
     } catch (error) {
       return fail(c, error);
     }

@@ -84,7 +84,7 @@ describe("McpSettingsPage", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("pm_mcp_issued_example"));
     expect(posts).toContainEqual({
       path: "/api/account/mcp-credentials",
-      body: { agent: "tepig", projectIds: ["p-two"] },
+      body: { agent: "tepig", projectIds: ["p-two"], capabilities: ["read", "write", "admin", "super_admin"] },
     });
   });
 });
