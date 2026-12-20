@@ -6,8 +6,8 @@ import { resolveAgentAuth } from "../src/agent-auth.ts";
 import type { Sql } from "../src/db.ts";
 import { createMcpTools } from "../src/mcp-tools.ts";
 
-const fake = vi.hoisted(() => ({ sql: vi.fn(), isolation: vi.fn() }));
-vi.mock("../src/db.ts", async original => ({ ...(await original<typeof import("../src/db.ts")>()), getSql: () => fake.sql }));
+const fake = vi.hoisted(() => ({ sql: vi.fn(), systemSql: vi.fn(), isolation: vi.fn() }));
+vi.mock("../src/db.ts", async original => ({ ...(await original<typeof import("../src/db.ts")>()), getSql: () => fake.sql, getSystemSql: () => fake.systemSql }));
 vi.mock("../src/accounts/session.ts", async original => ({
   ...(await original<typeof import("../src/accounts/session.ts")>()), databaseEnforcesIsolation: fake.isolation,
 }));
@@ -29,6 +29,7 @@ async function configured(other: Partial<Env> = {}): Promise<Env> {
 
 beforeEach(() => {
   fake.sql.mockReset().mockResolvedValue([]);
+  fake.systemSql.mockReset().mockResolvedValue([]);
   fake.isolation.mockReset().mockResolvedValue(true);
 });
 
@@ -133,23 +134,23 @@ describe("scoped Projects MCP tools", () => {
 
   it("accepts an owner-issued database credential with no env manifest", async () => {
     const env = await configured({ MCP_READ_GRANTS: undefined });
-    fake.sql
+    fake.systemSql
       .mockResolvedValueOnce([{ account_id: account, agent: "muse", project_ids: ["p-one"] }])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: "p-one", name: "One" }]);
+      .mockResolvedValueOnce([]);
+    fake.sql.mockResolvedValueOnce([{ id: "p-one", name: "One" }]);
     const registry = (await createMcpTools(request(), env))!;
     expect(registry).not.toBeNull();
     await expect(registry.call("projects_list_spaces", {})).resolves.toEqual({
       items: [{ spaceId: "p-one", name: "One" }], nextCursor: null,
     });
     // Unknown/revoked database credential resolves to nothing.
-    fake.sql.mockResolvedValue([]);
+    fake.systemSql.mockResolvedValue([]);
     await expect(createMcpTools(request(), env)).resolves.toBeNull();
   });
 
   it("exposes every endpoint through projects_call_endpoint, gated by capabilities", async () => {
     const env = await configured({ MCP_READ_GRANTS: undefined });
-    fake.sql
+    fake.systemSql
       .mockResolvedValueOnce([{
         account_id: account, agent: "muse", project_ids: ["p-one"],
         capabilities: ["read", "write", "admin", "super_admin"], created_by: "user-1",
@@ -171,6 +172,22 @@ describe("scoped Projects MCP tools", () => {
     expect(seen).toEqual(["POST /api/swarm/assign"]);
     await expect(registry.call("projects_call_endpoint", { method: "GET", path: "/api/nope" }))
       .rejects.toThrow();
+  });
+
+  it("resolves database keys pre-account without touching the scoped client (MCP 503 regression)", async () => {
+    const env = await configured({ MCP_READ_GRANTS: undefined });
+    // Production getSql throws synchronously outside an account scope;
+    // the credential lookup runs before any scope exists.
+    fake.sql.mockImplementation(() => { currentAccount(); return Promise.resolve([]); });
+    fake.systemSql
+      .mockResolvedValueOnce([{ account_id: account, agent: "claude", project_ids: ["p-one"] }])
+      .mockResolvedValueOnce([]);
+    const registry = await createMcpTools(request(), env);
+    expect(registry).not.toBeNull();
+    expect(fake.systemSql.mock.calls[0]![0].join("?")).toContain("account_for_mcp_token");
+    // Unknown well-formed key: resolves to null (401), never throws (503).
+    fake.systemSql.mockResolvedValue([]);
+    await expect(createMcpTools(request("pm_mcp_" + "c".repeat(64)), env)).resolves.toBeNull();
   });
 
   it("denies writes for a read-only legacy grant", async () => {

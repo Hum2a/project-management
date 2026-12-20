@@ -125,7 +125,10 @@ export async function createMcpTools(
   if (!grant) {
     // Owner-issued credential from Settings > MCP keys (PRJ-1829). The
     // definer function is the only hash-to-grant path before account scope.
-    const rows = await sql`SELECT account_id, agent, project_ids, capabilities, created_by FROM account_for_mcp_token(${digest})`
+    // Pre-account lookup must use the unscoped client: getSql throws
+    // outside an account scope, which surfaced as MCP 503 for every
+    // database-issued key (legacy manifest grants skip this lookup).
+    const rows = await getSystemSql(env.DATABASE_URL)`SELECT account_id, agent, project_ids, capabilities, created_by FROM account_for_mcp_token(${digest})`
       .catch(() => [] as Row[]);
     const row = rows[0];
     const ids = row?.project_ids;
@@ -140,7 +143,7 @@ export async function createMcpTools(
         capabilities: caps.length ? caps : ["read"],
         createdBy: typeof row.created_by === "string" ? row.created_by : null,
       };
-      await sql`SELECT touch_mcp_token(${digest})`.catch(() => undefined);
+      await getSystemSql(env.DATABASE_URL)`SELECT touch_mcp_token(${digest})`.catch(() => undefined);
     }
   }
   if (!grant || !await databaseEnforcesIsolation(env)) return null;
