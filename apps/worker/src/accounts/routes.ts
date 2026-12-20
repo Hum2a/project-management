@@ -61,11 +61,16 @@ export function landing(origin: string, location: string | null): string {
   return origin + safeNext(url.pathname + url.search);
 }
 
-async function readBody(c: AppContext): Promise<Record<string, unknown>> {
+// Credential issue/scope bodies carry every selected project id: with 119+
+// projects that alone exceeds the small default account-body cap, so owner
+// credential endpoints get a roomy limit instead of "payload too large".
+const CREDENTIAL_BODY_LIMIT = 1_048_576;
+
+async function readBody(c: AppContext, maxBytes = 4000): Promise<Record<string, unknown>> {
   const declared = Number(c.req.raw.headers.get("content-length") ?? 0);
-  if (declared > 4000) throw new HttpError(413, "payload too large");
+  if (declared > maxBytes) throw new HttpError(413, "payload too large");
   const raw = await c.req.raw.text();
-  if (new TextEncoder().encode(raw).byteLength > 4000) throw new HttpError(413, "payload too large");
+  if (new TextEncoder().encode(raw).byteLength > maxBytes) throw new HttpError(413, "payload too large");
   if (!raw.trim()) return {};
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -671,7 +676,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
     try {
       const principal = session(c);
       requireRole(principal, ["owner", "admin"]);
-      const body = await readBody(c);
+      const body = await readBody(c, CREDENTIAL_BODY_LIMIT);
       const agent = boardAgentKey(String(body.agent ?? ""));
       if (!agent) throw new HttpError(400, "unknown agent");
       const days = body.expiresInDays == null ? null : Number(body.expiresInDays);
@@ -778,7 +783,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const { rows, projects } = await withAccount(principal.account, async () => {
         const sql = getSql(c.env.DATABASE_URL!);
         const rows = await sql`SELECT t.id, t.agent, t.label, t.project_ids, t.capabilities, t.created_at, t.expires_at, t.last_used_at, t.token_ciphertext, t.token_iv, u.email AS created_by_email FROM mcp_credentials t LEFT JOIN auth_user u ON u.id = t.created_by WHERE t.revoked_at IS NULL ORDER BY t.agent, t.created_at`;
-        const projects = await sql`SELECT id, name FROM projects WHERE archived_at IS NULL ORDER BY name LIMIT 500`;
+        const projects = await sql`SELECT id, name FROM projects WHERE archived_at IS NULL ORDER BY name LIMIT 10000`;
         return { rows, projects };
       });
       const names = new Map(projects.map((project) => [String(project.id), String(project.name)]));
@@ -813,9 +818,9 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
   });
 
   const mcpProjectIds = async (c: AppContext, account: string, value: unknown): Promise<string[]> => {
-    if (!Array.isArray(value) || value.length < 1 || value.length > 100 ||
-        value.some((id) => typeof id !== "string" || !id) || new Set(value).size !== value.length) {
-      throw new HttpError(400, "choose 1-100 projects for this credential");
+    if (!Array.isArray(value) || value.length < 1 ||
+        value.some((id) => typeof id !== "string" || !id || id.length > 200) || new Set(value).size !== value.length) {
+      throw new HttpError(400, "choose at least one project for this credential");
     }
     const ids = value as string[];
     const found = await withAccount(account, () =>
@@ -842,7 +847,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       if (!tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY)) {
         throw new HttpError(503, "token encryption is not configured, so a new key could not be copied later");
       }
-      const body = await readBody(c);
+      const body = await readBody(c, CREDENTIAL_BODY_LIMIT);
       const agent = boardAgentKey(String(body.agent ?? ""));
       if (!agent || agent === "humza") throw new HttpError(400, "unknown agent");
       const days = body.expiresInDays == null ? null : Number(body.expiresInDays);
@@ -922,7 +927,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
     try {
       const principal = session(c);
       requireRole(principal, ["owner"]);
-      const body = await readBody(c);
+      const body = await readBody(c, CREDENTIAL_BODY_LIMIT);
       const projectIds = body.projectIds === undefined ? null : await mcpProjectIds(c, principal.account, body.projectIds);
       const capabilities = body.capabilities === undefined ? null : parseCapabilities(body.capabilities);
       const label = body.label === undefined ? undefined
