@@ -300,7 +300,7 @@ function PeekQuickActions({ issue, ticketKey }: { issue: IssueDetail; ticketKey:
         <h3 className="text-sm font-medium">Quick triage</h3>
         {busy ? <Loader2 className="size-3.5 animate-spin text-muted-foreground" /> : null}
       </div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="bits-stagger grid grid-cols-1 gap-2 sm:grid-cols-3">
         <label className="grid gap-1 text-xs font-medium text-muted-foreground">
           Status
           <Select

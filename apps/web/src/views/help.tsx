@@ -80,7 +80,7 @@ export function HelpPage() {
       description="Plain-English notes on the pages, terms and actions in this dashboard."
     >
       <Link to="/settings/account" className="underline">Account settings · Members, invitations and agent tokens</Link>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="bits-stagger grid gap-4 md:grid-cols-2">
         <Card id="tour">
           <CardHeader>
             <CardTitle>60-second tour</CardTitle>

@@ -542,7 +542,7 @@ export function ApiDocsPage() {
         </TabsContent>
 
         <TabsContent value="auth" className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-3">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">

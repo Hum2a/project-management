@@ -94,7 +94,7 @@ export function NotificationBell() {
         ) : null}
       </Button>
       {open ? (
-        <div className="absolute right-0 z-30 mt-1 w-80 max-w-[calc(100vw-1.5rem)] rounded-md border bg-popover p-3 text-sm shadow-md">
+        <div className="absolute right-0 z-30 mt-1 w-80 max-w-[calc(100vw-1.5rem)] origin-top-right rounded-md border bg-popover p-3 text-sm shadow-md animate-in fade-in-0 zoom-in-95 duration-150">
           <div className="mb-2 flex items-center justify-between">
             <span className="font-medium">Notifications</span>
             {unread > 0 ? (

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Laptop, Mail, MonitorSmartphone, ShieldCheck, Smartphone } from "lucide-react";
+import { Mail, ShieldCheck } from "@/components/animate-ui";
+import { Laptop, MonitorSmartphone, Smartphone } from "lucide-react";
 import type { SignInMethods } from "@pm/core";
 import { Page } from "@/components/page";
 import { SettingsNav, SettingsSection } from "@/components/settings-shell";
@@ -131,7 +132,7 @@ export function SecurityPage() {
       description="See where you are signed in, end sessions you do not recognise, and sign out."
     >
       <SettingsNav />
-      <div className="grid max-w-4xl gap-4">
+      <div className="bits-stagger grid max-w-4xl gap-4">
         <SettingsSection
           title="Current session"
           description="Sessions last 7 days and refresh with activity and use a secure, HttpOnly cookie. Signing out ends this browser's session."

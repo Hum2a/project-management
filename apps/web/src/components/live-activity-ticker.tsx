@@ -1,13 +1,14 @@
 import { Radio } from "@/components/animate-ui";
 import { ShinyText } from "@/components/react-bits";
+import { useVisualEffects } from "@/components/visual-effects";
 import { useEffect, useState } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { motion, AnimatePresence } from "motion/react";
 import { apiCache } from "@/lib/api-cache";
 import { formatWhenTime } from "@/lib/format";
 import type { ActivityEvent } from "@/lib/types";
 
 export function LiveActivityTicker() {
-  const reduced = useReducedMotion();
+  const animated = useVisualEffects();
   const [events, setEvents] = useState<ActivityEvent[]>([]);
 
   useEffect(() => {
@@ -43,16 +44,20 @@ export function LiveActivityTicker() {
 
   return (
     <div className="rounded-xl border bg-card px-4 py-3" aria-live="polite" aria-label="Recent activity">
-      <p data-motion-target="" className="mb-2 flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"><Radio className="size-4 text-primary" /><ShinyText>Live activity</ShinyText></p>
+      <p data-motion-target="" className="mb-2 flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        <Radio className="size-4 text-primary" />
+        <span className="bits-live-ping" aria-hidden="true" />
+        <ShinyText>Live activity</ShinyText>
+      </p>
       <ul className="flex flex-col gap-1.5 overflow-hidden text-sm">
         <AnimatePresence initial={false}>
           {events.map((event) => (
             <motion.li
               key={event.id}
               layout
-              initial={reduced ? false : { opacity: 0, y: -8 }}
+              initial={animated ? { opacity: 0, y: -8 } : false}
               animate={{ opacity: 1, y: 0 }}
-              exit={reduced ? undefined : { opacity: 0 }}
+              exit={animated ? { opacity: 0 } : undefined}
               className="shrink-0 truncate leading-5 text-muted-foreground"
             >
               <span className="text-foreground">

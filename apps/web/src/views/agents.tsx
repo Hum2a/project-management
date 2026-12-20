@@ -74,7 +74,7 @@ export function AgentsPage() {
     >
       <TimeTravelBar />
       {agents.length > 0 ? (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="bits-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
           <KpiCard compact label="Active agents" value={agents.length} icon={<Users className="size-4" />} tone="info" />
           <KpiCard compact label="Total completed" value={totalDone} icon={<CheckCircle2 className="size-4" />} tone="success" />
           <KpiCard compact label="In flight (WIP)" value={totalWip} icon={<Activity className="size-4" />} tone="warning" />
@@ -149,7 +149,7 @@ export function AgentsPage() {
                 <TableHead className="text-right">PRs</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="bits-stagger">
               {grouped.flatMap((group) => [
                 <TableRow key={`product-${group.product}`} className="bg-muted/40 hover:bg-muted/40">
                   <TableCell colSpan={7} className="py-1.5 text-xs font-semibold tracking-wide uppercase text-muted-foreground">
@@ -174,7 +174,7 @@ export function AgentsPage() {
                       <div className="inline-flex items-center justify-end gap-2">
                         <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-muted sm:inline-block">
                           <span
-                            className="block h-full rounded-full"
+                            className="block h-full rounded-full transition-[width] duration-500 ease-out"
                             style={{ width: `${share}%`, background: agentColor(agent.agentKey) }}
                           />
                         </span>

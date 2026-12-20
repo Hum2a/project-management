@@ -23,7 +23,7 @@ export function IssueBoard({
 }) {
   const columns = groupIssues(issues, "state");
   return (
-    <div className="flex gap-3 overflow-x-auto pb-2" role="region" aria-label="Issue board" data-readonly="true">
+    <div className="bits-stagger flex gap-3 overflow-x-auto pb-2" role="region" aria-label="Issue board" data-readonly="true">
       {columns.map((column) => (
         <section key={column.key} className="flex w-64 shrink-0 flex-col gap-2 rounded-xl border bg-muted/30 p-2">
           <header className="flex items-center justify-between px-1 text-xs font-medium">
@@ -33,7 +33,8 @@ export function IssueBoard({
           {column.issues.map((issue) => (
             <article
               key={issue.id}
-              className={`rounded-lg border bg-background p-2 ${issue.id === selectedId ? "ring-2 ring-ring" : ""}`}
+              data-motion-card=""
+              className={`rounded-lg border bg-background p-2 transition-all duration-200 ${issue.id === selectedId ? "ring-2 ring-ring" : ""}`}
               onClick={() => onSelect(issue)}
             >
               <div className="flex items-center gap-2 text-xs">
@@ -94,7 +95,7 @@ export function IssueGroups({
               <span className="text-xs tabular-nums text-muted-foreground">{group.issues.length}</span>
             </button>
             {open ? (
-              <div className="mt-1 flex flex-col">
+              <div className="bits-stagger mt-1 flex flex-col">
                 {group.issues.map((issue) => (
                   <div
                     key={issue.id}

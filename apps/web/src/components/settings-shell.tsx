@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { Palette, Settings, ShieldCheck, UserRound } from "lucide-react";
+import { Palette, ShieldCheck } from "@/components/animate-ui";
+import { Settings, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -26,7 +27,7 @@ export function SettingsNav() {
             to={tab.to}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active
                 ? "bg-primary text-primary-foreground shadow-xs"
                 : "text-muted-foreground hover:bg-muted hover:text-foreground",

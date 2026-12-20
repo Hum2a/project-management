@@ -85,7 +85,7 @@ export function SyncPage() {
     >
       {empty ? <EmptyState title="No sync yet" description="The archive has no webhook or sync timestamp. Run a sync after the database is migrated." /> : null}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="bits-stagger grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           compact
           label="Freshness"

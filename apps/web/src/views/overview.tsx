@@ -1,4 +1,14 @@
-import { Activity, TriangleAlert as AlertTriangle, CircleCheckBig as CheckCircle2, Clock, Flame, Mail as Inbox, Layers, SlidersHorizontal, Sparkles } from "@/components/animate-ui";
+import {
+  Activity,
+  TriangleAlert as AlertTriangle,
+  CircleCheckBig as CheckCircle2,
+  Clock,
+  Flame,
+  Mail as Inbox,
+  Layers,
+  SlidersHorizontal,
+  Sparkles,
+} from "@/components/animate-ui";
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ArrowUpRight, Ban, GitPullRequest } from "lucide-react";
@@ -53,14 +63,29 @@ export function OverviewPage() {
   }>(at ? null : `/api/quality${query}`);
   if (at) return <HistoricalOverview />;
   if (loading) return <PageSkeleton />;
-  if (error || !data) return <Page title="Overview"><ErrorState message={error ?? "No data"} /></Page>;
+  if (error || !data)
+    return (
+      <Page title="Overview">
+        <ErrorState message={error ?? "No data"} />
+      </Page>
+    );
   const approvalLink = (
     <Button size="sm" variant="outline" asChild>
       <Link to={OPEN_APPROVAL_TICKETS}>Open approvals</Link>
     </Button>
   );
   if (mode === "mobile") {
-    return <MobileOverview data={data} top={<><TimeTravelBar />{approvalLink}</>} />;
+    return (
+      <MobileOverview
+        data={data}
+        top={
+          <>
+            <TimeTravelBar />
+            {approvalLink}
+          </>
+        }
+      />
+    );
   }
   const weeks = data.weeks.map((week) => ({ label: shortDay(week.week), created: week.created, completed: week.completed }));
   const weekDelta = delta(data.compare.thisCompleted, data.compare.lastCompleted);
@@ -78,7 +103,7 @@ export function OverviewPage() {
     "live-activity": <LiveActivityTicker />,
     "stats-primary": (
       <CaptureCard filename="overview-stats.png">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="bits-stagger grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard
             label="Issues"
             value={data.totals.created}
@@ -120,13 +145,8 @@ export function OverviewPage() {
       </CaptureCard>
     ),
     "stats-mini": (
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
-        <KpiCard
-          compact
-          label="Created this week"
-          value={data.compare.thisCreated}
-          hint={<DeltaPill value={createdDelta} />}
-        />
+      <div className="bits-stagger grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
+        <KpiCard compact label="Created this week" value={data.compare.thisCreated} hint={<DeltaPill value={createdDelta} />} />
         <KpiCard
           compact
           label="Blocked"
@@ -163,7 +183,7 @@ export function OverviewPage() {
             <Link
               key={row.sourceKind}
               to={`/issues?source=${encodeURIComponent(row.sourceKind)}`}
-              className="inline-flex items-center gap-2 rounded-full border bg-card px-2.5 py-1 text-xs transition-colors hover:bg-accent/50"
+              className="inline-flex items-center gap-2 rounded-full border bg-card px-2.5 py-1 text-xs transition-all duration-200 hover:bg-accent/50"
             >
               <SourceBadge kind={row.sourceKind} />
               <span className="font-medium tabular-nums">{row.count}</span>
@@ -209,7 +229,7 @@ export function OverviewPage() {
       </CaptureCard>
     ),
     orphans: (
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         <OrphanList title="Tickets with no pull request" issues={data.ticketsWithoutPr ?? []} href="/issues?hasPr=0" />
         <OrphanList title="Pull requests with no ticket" issues={data.prsWithoutTicket ?? []} href="/pulls" />
       </div>
@@ -219,10 +239,11 @@ export function OverviewPage() {
         <CardHeader>
           <CardTitle>Data quality</CardTitle>
           <CardDescription>
-            Click any metric to inspect matching tickets. Known agents include grok, muse, dot, claude, antigravity, masterb8er, bgr8m8, lifesmart-junior, adens-bot, slopbot, opencode, tepig, and humza.
+            Click any metric to inspect matching tickets. Known agents include grok, muse, dot, claude, antigravity, masterb8er, bgr8m8,
+            lifesmart-junior, adens-bot, slopbot, opencode, tepig, and humza.
           </CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <CardContent className="bits-stagger grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <QualityTile label="Completed with no agent" value={quality.data.completedUnattributed} to="/issues?noagent=1" />
           <QualityTile label="Completed with no pickup" value={quality.data.completedNoPickup} to="/issues?nopickup=1" />
           <QualityTile label="Unknown agent" value={quality.data.unknownAgent} to="/issues?unknownagent=1" />
@@ -293,7 +314,7 @@ export function OverviewPage() {
           </Button>
         </div>
       ) : null}
-      <div className="flex flex-col" style={{ gap: "var(--layout-gap)" }}>
+      <div className="bits-stagger flex flex-col" style={{ gap: "var(--layout-gap)" }}>
         <WorkspaceHeatmap />
         {layout.order.map((id) => {
           if (!layout.visible[id]) return null;
@@ -309,7 +330,8 @@ function QualityTile({ label, value, to }: { label: string; value: number; to: s
   return (
     <Link
       to={to}
-      className="group flex items-center justify-between gap-3 rounded-lg border bg-muted/25 px-3 py-2.5 transition-colors hover:bg-accent/50"
+      data-motion-card=""
+      className="group flex items-center justify-between gap-3 rounded-lg border bg-muted/25 px-3 py-2.5 transition-all duration-200 hover:bg-accent/50"
     >
       <span className="min-w-0 truncate text-xs text-muted-foreground group-hover:text-foreground">{label}</span>
       <Badge variant={value > 0 ? "secondary" : "outline"} className="shrink-0 tabular-nums">
@@ -319,21 +341,15 @@ function QualityTile({ label, value, to }: { label: string; value: number; to: s
   );
 }
 
-function OrphanList({
-  title,
-  issues,
-  href,
-}: {
-  title: string;
-  issues: NonNullable<OverviewResponse["ticketsWithoutPr"]>;
-  href: string;
-}) {
+function OrphanList({ title, issues, href }: { title: string; issues: NonNullable<OverviewResponse["ticketsWithoutPr"]>; href: string }) {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle className="flex items-center gap-2">
           <span>{title}</span>
-          <Badge variant="secondary" className="tabular-nums">{issues.length}</Badge>
+          <Badge variant="secondary" className="tabular-nums">
+            {issues.length}
+          </Badge>
         </CardTitle>
         <Button size="xs" variant="ghost" asChild>
           <Link to={href} className="gap-1 text-xs text-muted-foreground">
@@ -342,7 +358,7 @@ function OrphanList({
           </Link>
         </Button>
       </CardHeader>
-      <CardContent className="flex flex-col divide-y">
+      <CardContent className="bits-stagger flex flex-col divide-y">
         {issues.length === 0 ? <p className="py-1 text-muted-foreground">None in this filter.</p> : null}
         {issues.map((issue) => (
           <div key={issue.id} className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0">

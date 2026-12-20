@@ -60,7 +60,7 @@ export function CiPage() {
       title="CI"
       description="Latest check conclusion per repository and historical pass/fail trends."
     >
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="bits-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard compact label="Repositories" value={data.repos.length} icon={<GitBranch className="size-4" />} tone="info" />
         <KpiCard compact label="Passing" value={passingRepos} icon={<CheckCircle2 className="size-4" />} tone="success" />
         <KpiCard compact label="Failing / Other" value={failingRepos} icon={<ShieldAlert className="size-4" />} tone={failingRepos > 0 ? "danger" : "neutral"} />

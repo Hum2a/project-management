@@ -471,7 +471,7 @@ export function SwarmPage() {
               description="Clear the search to see every project with its ready count."
             />
           ) : (
-            <div className="grid max-h-96 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="bits-stagger grid max-h-96 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
               {projects.map((project) => {
                 const selected = selectedProject?.id === project.id;
                 const detail = overviewByProject.get(project.id);

@@ -139,7 +139,7 @@ function AgentSection({
           </Link>
         ) : null}
       </div>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle><h3>Your next moves</h3></CardTitle>
@@ -245,7 +245,7 @@ export function BlockersPage() {
       description="Trace every blocked open ticket back to the root work that unblocks the rest."
       actions={<QuickAddTicket />}
     >
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="bits-stagger grid gap-3 sm:grid-cols-3">
         <KpiCard
           label="Open blocked"
           value={body.totals.blocked}
@@ -351,7 +351,7 @@ export function BlockersPage() {
         </Card>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Card>
           <CardHeader>
             <CardTitle>Top root blockers</CardTitle>

@@ -1,7 +1,7 @@
-import { CheckCheck, ChevronDown, ChevronUp, RefreshCw, Search } from "@/components/animate-ui";
+import { Check, CheckCheck, ChevronDown, ChevronUp, RefreshCw, Search } from "@/components/animate-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Ban, Check } from "lucide-react";
+import { Ban } from "lucide-react";
 import { toast } from "sonner";
 import { AgentMark } from "@/components/agent-mark";
 import { FilterChip } from "@/components/filter-chip";
@@ -484,7 +484,7 @@ export function InboxPage() {
         ) : (
           <>
             {groups.map((group) => (
-              <section key={group.label || "all"} aria-label={group.label || undefined} className="flex flex-col gap-3">
+              <section key={group.label || "all"} aria-label={group.label || undefined} className="bits-stagger flex flex-col gap-3">
                 {group.label ? (
                   <h2 className="flex items-center gap-2 text-sm font-semibold capitalize">
                     {group.label}
@@ -497,7 +497,7 @@ export function InboxPage() {
               </section>
             ))}
             {autoItems.length > 0 ? (
-              <section aria-label="Automatic blocker pings" className="flex flex-col gap-3 rounded-xl border border-dashed p-3">
+              <section aria-label="Automatic blocker pings" className="bits-stagger flex flex-col gap-3 rounded-xl border border-dashed p-3">
                 <button
                   type="button"
                   className="flex min-w-0 flex-wrap items-center gap-2 text-left"

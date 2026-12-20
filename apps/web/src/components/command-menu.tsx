@@ -1,5 +1,5 @@
-import { Clock, Download, Palette, RefreshCw, Sun } from "@/components/animate-ui";
-import { Settings, ShieldCheck, UserRound } from "lucide-react";
+import { Clock, Download, Palette, RefreshCw, ShieldCheck, Sun } from "@/components/animate-ui";
+import { Settings, UserRound } from "lucide-react";
 import { createElement, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useTheme } from "next-themes";

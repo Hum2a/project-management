@@ -306,7 +306,7 @@ function Dashboard({ token, lock }: { token: string; lock: () => void }) {
           <div className="text-xs text-muted-foreground">
             {stamp(data.from)} – {stamp(data.to)} UTC · Compared with the preceding equal period
           </div>
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <div className="bits-stagger grid grid-cols-2 gap-2 lg:grid-cols-4">
             {(["calls", "errors", "p95", "p99"] as const).map((key, i) => {
               const value = total?.[key] ?? 0,
                 prev = prior?.[key] ?? 0;
