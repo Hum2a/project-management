@@ -48,12 +48,18 @@ export function savedViewHeaders(): HeadersInit {
  * so mounted `useApi` hooks refetch and the UI updates without every
  * caller remembering to refresh. Mutations themselves are never cached.
  */
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
+export interface ApiRequestInit extends RequestInit {
+  /** Skip global cache invalidation so batched UI actions can debounce one refresh. */
+  skipInvalidate?: boolean;
+}
+
+export async function api<T>(path: string, init?: ApiRequestInit): Promise<T> {
+  const { skipInvalidate, ...fetchInit } = init ?? {};
+  const response = await fetch(path, fetchInit);
   const body = (await response.json().catch(() => ({}))) as { error?: string };
   if (!response.ok) throw new ApiError(response.status, body.error ?? response.statusText);
-  const method = (init?.method ?? "GET").toUpperCase();
-  if (method !== "GET" && method !== "HEAD") apiCache.invalidateAll();
+  const method = (fetchInit.method ?? "GET").toUpperCase();
+  if (!skipInvalidate && method !== "GET" && method !== "HEAD") apiCache.invalidateAll();
   return body as T;
 }
 
