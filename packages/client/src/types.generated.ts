@@ -151,6 +151,56 @@ export type Version = {
   endpoints: number;
 };
 
+export type HealthCheck = {
+  id: string;
+  name: string;
+  group: string;
+  description: string;
+  status: "green" | "amber" | "red" | "unknown";
+  summary: string;
+  detail: Record<string, unknown>;
+  error: string | null;
+  latencyMs: number | null;
+  checkedAt: string | null;
+  lastSuccessAt: string | null;
+};
+
+export type HealthCheckSummary = {
+  total: number;
+  green: number;
+  amber: number;
+  red: number;
+  unknown: number;
+};
+
+export type HealthChecks = {
+  generatedAt: string;
+  summary: HealthCheckSummary;
+  checks: HealthCheck[];
+  history: Array<{
+    checkId: string;
+    status: string;
+    summary: string;
+    error: string | null;
+    latencyMs: number;
+    checkedAt: string | null;
+    runId: string;
+  }>;
+};
+
+export type HealthCheckRunRequest = {
+  /** Single check id; omit or null for all */
+  checkId?: string | null;
+};
+
+export type HealthCheckRun = {
+  runId: string;
+  ranAt: string;
+  persisted: boolean;
+  summary: HealthCheckSummary;
+  checks: HealthCheck[];
+};
+
 export type AgentIdentity = {
   /** Stable canonical agent key, e.g. muse (never changes) */
   key: string;
@@ -3050,6 +3100,11 @@ export interface SchemaMap {
   Health: Health;
   Traffic: Traffic;
   Version: Version;
+  HealthCheck: HealthCheck;
+  HealthCheckSummary: HealthCheckSummary;
+  HealthChecks: HealthChecks;
+  HealthCheckRunRequest: HealthCheckRunRequest;
+  HealthCheckRun: HealthCheckRun;
   AgentIdentity: AgentIdentity;
   AgentIdentityGroup: AgentIdentityGroup;
   AgentIdentities: AgentIdentities;
