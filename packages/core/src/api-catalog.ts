@@ -315,6 +315,13 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "note:string:Optional note appended to the recorded/sent message (<=2000 chars)",
     "blocker:string:Unblock only: the one blocker ref to remove (omit to remove all)",
   ]),
+  e("POST", "/api/desk/actions/approve-all", "Agents", "Approve every pending My Desk decision card that offers Approve, in one call. Reuses the same per-item approve path as POST /api/desk/actions (self-approve matrix, inbox mark-read, audit). Optional filters match the desk UI: agent, kind, query, cardIds. Empty queue returns count 0. Per-item failures are listed in failed[] and never dropped. Caps at 50 cards; remaining counts any overflow. Each approved item carries its own undo descriptor. Idempotency-Key honoured", "agent", [], [
+    "agent:string:Whose desk to read (default: the authenticated actor)",
+    "kind:string:all (default) | decision | blocked | review | mention | message",
+    "query:string:Same case-insensitive card search as the desk UI (<=200 chars)",
+    "cardIds:array:Optional allow-list of decision-card ids currently shown (max 50)",
+    "note:string:Optional note appended to each recorded/sent approval (<=2000 chars)",
+  ]),
   e("POST", "/api/desk/actions/undo", "Agents", "Undo a desk action or quick-submit from its descriptor (PRJ-983): restores ticket status/blockers, soft-deletes recorded comments, expires board replies, restores inbox read/archive state, deletes a quick-submitted ticket. A sent ping/dialog cannot be unsent — undo sends a correction follow-up and says so. 409 if the ticket changed since (undo never clobbers), 403 for another agent, 400 after the 24h window. Returns a redo descriptor when the steps are reversible", "agent", [], [
     "undo:object:The undo descriptor returned by the action (or the descriptor as the whole body)",
   ]),

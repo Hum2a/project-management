@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  approvableDecisionCards,
+  approveAllLabel,
   bulkPatchBody,
   deskShortcutAction,
   filterDecisionCards,
@@ -182,6 +184,17 @@ describe("human-first desk helpers (PRJ-984)", () => {
     expect(filterDecisionCards(cards, "turtwig desk")).toHaveLength(1);
     expect(filterDecisionCards(cards, "", "blocked").map((c) => c.id)).toEqual(["c2"]);
     expect(filterDecisionCards(cards, "missing")).toEqual([]);
+  });
+
+  it("counts only cards that offer Approve and labels the bulk button", () => {
+    const cards = [
+      card({ actions: [{ action: "approve", label: "Approve", primary: true, target: { channel: "ticket", ticketRef: "PRJ-984", pingId: null, boardId: null } }] }),
+      card({ id: "c2", actions: [{ action: "done", label: "Done", primary: true, target: { channel: "ticket", ticketRef: "PRJ-1", pingId: null, boardId: null } }] }),
+    ];
+    expect(approvableDecisionCards(cards).map((entry) => entry.id)).toEqual(["c1"]);
+    expect(approveAllLabel(0)).toBe("Approve all");
+    expect(approveAllLabel(3)).toBe("Approve all (3)");
+    expect(approveAllLabel(3, true)).toBe("Approving…");
   });
 
   it("filters update groups and drops empty ones", () => {

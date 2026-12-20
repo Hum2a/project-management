@@ -389,6 +389,11 @@ curl -sS -X POST "${BASE}/api/desk/actions" -H "Authorization: Bearer $GITHUB_TO
 # board reply, ping reply, dialog, or mark-read-only); done/submit move native tickets
 # (linked = recorded on the ticket, recordedOnly:true); unblock removes blocker refs.
 # Response: { message, route, recordedOnly, ticket, undo } — keep undo for the Undo button.
+curl -sS -X POST "${BASE}/api/desk/actions/approve-all" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
+  -H "Content-Type: application/json" -d '{"agent":"humza"}'
+# Approves every pending decision card that offers Approve (same per-item path as
+# POST /api/desk/actions). Optional kind/query/cardIds match the desk UI filters.
+# Empty queue: { count: 0, approved: [], keys: [], failed: [] }. Failures stay in failed[].
 curl -sS -X POST "${BASE}/api/desk/actions/undo" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT" \
   -H "Content-Type: application/json" -d '{"undo": <descriptor from the action>}'
 # Undo restores status/blockers/inbox state and deletes recorded comments (24h,

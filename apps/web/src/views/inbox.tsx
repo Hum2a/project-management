@@ -1,7 +1,7 @@
 import { CheckCheck, ChevronDown, ChevronUp, RefreshCw, Search } from "@/components/animate-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Ban } from "lucide-react";
+import { Ban, Check } from "lucide-react";
 import { toast } from "sonner";
 import { AgentMark } from "@/components/agent-mark";
 import { FilterChip } from "@/components/filter-chip";
@@ -19,7 +19,15 @@ import { Input } from "@/components/ui/input";
 import { api, useApi } from "@/lib/api";
 import { agentLabel } from "@/lib/agents";
 import { AgentOptions } from "@/components/agent-options";
-import type { DeskResponse } from "@/lib/desk";
+import {
+  approvableDecisionCards,
+  approveAllLabel,
+  makeDeskIdempotencyKey,
+  type DeskApproveAllResponse,
+  type DeskResponse,
+  type DeskUndo,
+  type DeskUndoApiResponse,
+} from "@/lib/desk";
 import { formatWhenTime } from "@/lib/format";
 import {
   EMPTY_FILTERS,
@@ -72,6 +80,7 @@ export function InboxPage() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [focusIndex, setFocusIndex] = useState(-1);
   const [busy, setBusy] = useState(false);
+  const [approveAllBusy, setApproveAllBusy] = useState(false);
   const cardRefs = useRef(new Map<string, HTMLElement>());
 
   const channel = params.get("channel") ?? "all";
@@ -126,6 +135,15 @@ export function InboxPage() {
   const unreadCount = all.filter((item) => item.unread && !doneIds.has(item.id) && !isHidden(item, localState)).length;
   const hiddenCount = all.filter((item) => isHidden(item, localState)).length;
   const decisionCount = items.filter((item) => needsDecision(item)).length;
+  const approvableInboxCards = useMemo(() => {
+    const visibleIds = new Set(items.map((item) => item.id));
+    const visibleTickets = new Set(items.map((item) => item.ticketRef).filter((ref): ref is string => Boolean(ref)));
+    return approvableDecisionCards(data?.decisionCards ?? []).filter(
+      (card) =>
+        card.sources.some((id) => visibleIds.has(id)) ||
+        Boolean(card.ticket?.ref && visibleTickets.has(card.ticket.ref)),
+    );
+  }, [data, items]);
 
   function setParam(key: string, value: string) {
     const next = new URLSearchParams(params);
@@ -153,6 +171,66 @@ export function InboxPage() {
       setParams(nextParams, { replace: true });
       return next;
     });
+  }
+
+  async function undoApprovals(undos: DeskUndo[]) {
+    let restored = 0;
+    for (const undo of undos) {
+      try {
+        await api<DeskUndoApiResponse>("/api/desk/actions/undo", {
+          method: "POST",
+          headers: auth.headers(),
+          body: JSON.stringify({ undo }),
+        });
+        restored += 1;
+      } catch (caught) {
+        toast.error(caught instanceof Error ? caught.message : "Undo failed");
+      }
+    }
+    if (restored > 0) {
+      toast.success(`Undid ${restored} approval${restored === 1 ? "" : "s"}`);
+      refresh();
+    }
+  }
+
+  async function approveAllVisible() {
+    if (approvableInboxCards.length === 0 || approveAllBusy) return;
+    if (!auth.signedIn) {
+      toast.error("Sign in as Humza first so approve-all clears Humza's queue.");
+      auth.openSignIn();
+      return;
+    }
+    setApproveAllBusy(true);
+    try {
+      const result = await api<DeskApproveAllResponse>("/api/desk/actions/approve-all", {
+        method: "POST",
+        headers: {
+          ...auth.headers(),
+          "Idempotency-Key": makeDeskIdempotencyKey("inbox-approve-all"),
+        },
+        body: JSON.stringify({
+          agent: "humza",
+          cardIds: approvableInboxCards.map((card) => card.id),
+        }),
+      });
+      if (result.failed.length > 0) {
+        toast.error(`${result.message}: ${result.failed.map((entry) => `${entry.key ?? entry.id} (${entry.error})`).join("; ")}`);
+      }
+      const undos = result.results.filter((entry) => entry.ok && entry.undo).map((entry) => entry.undo!);
+      if (result.count > 0 || result.failed.length === 0) {
+        toast.success(
+          result.message,
+          undos.length > 0
+            ? { action: { label: "Undo", onClick: () => void undoApprovals(undos) } }
+            : undefined,
+        );
+      }
+      refresh();
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "Approve all failed");
+    } finally {
+      setApproveAllBusy(false);
+    }
   }
 
   async function bulkMarkRead(targets: QolInboxItem[]) {
@@ -378,6 +456,14 @@ export function InboxPage() {
               onClick={() => void bulkMarkRead(items.filter((item) => item.unread))}
             >
               <CheckCheck className="size-3.5" /> Mark all shown read
+            </Button>
+            <Button
+              size="sm"
+              disabled={approveAllBusy || approvableInboxCards.length === 0}
+              onClick={() => void approveAllVisible()}
+            >
+              <Check className="size-3.5" />
+              {approveAllLabel(approvableInboxCards.length, approveAllBusy)}
             </Button>
           </div>
           <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2.5">

@@ -1720,6 +1720,52 @@ export type DeskActionResult = {
   undo: DeskUndo;
 };
 
+export type DeskApproveAllRequest = {
+  /** Whose desk to read; default the authenticated actor */
+  agent?: string | null;
+  /** all | decision | blocked | review | mention | message */
+  kind?: string | null;
+  /** Desk card search, same as the UI */
+  query?: string | null;
+  cardIds?: string[];
+  note?: string | null;
+};
+
+export type DeskApproveAllItem = {
+  id: string;
+  key: string | null;
+  ok: boolean;
+  message?: string | null;
+  route?: string | null;
+  recordedOnly?: boolean | null;
+  undo?: DeskUndo | null;
+  error?: string | null;
+  status?: number | null;
+};
+
+export type DeskApproveAllResult = {
+  /** False when any item failed or a requested card id was missing */
+  ok: boolean;
+  /** Number of cards approved */
+  count: number;
+  /** Approved decision-card ids */
+  approved: string[];
+  /** Ticket keys for approved cards that have one */
+  keys: string[];
+  results: DeskApproveAllItem[];
+  failed: Array<{
+    id: string;
+    key: string | null;
+    error: string;
+    status: number;
+  }>;
+  /** Approvable cards beyond the 50-card cap */
+  remaining: number;
+  /** Filtered cards that do not offer Approve */
+  skipped: number;
+  message: string;
+};
+
 export type DeskUndoRequest = {
   undo: DeskUndo;
 };
@@ -3119,6 +3165,9 @@ export interface SchemaMap {
   DeskUndoStep: DeskUndoStep;
   DeskUndo: DeskUndo;
   DeskActionResult: DeskActionResult;
+  DeskApproveAllRequest: DeskApproveAllRequest;
+  DeskApproveAllItem: DeskApproveAllItem;
+  DeskApproveAllResult: DeskApproveAllResult;
   DeskUndoRequest: DeskUndoRequest;
   DeskUndoResult: DeskUndoResult;
   DeskQuickSubmitRequest: DeskQuickSubmitRequest;

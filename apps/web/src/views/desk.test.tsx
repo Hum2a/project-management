@@ -245,7 +245,8 @@ describe("DeskPage", () => {
     expect(screen.getByText("PRJ-983")).toBeInTheDocument();
     expect(screen.getByText("PRJ-985")).toBeInTheDocument();
     expect(screen.getByText("CI success")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Approve$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve all (1)" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Reject" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
 
@@ -288,7 +289,7 @@ describe("DeskPage", () => {
 
     renderDesk();
 
-    const approveButton = await screen.findByRole("button", { name: "Approve" });
+    const approveButton = await screen.findByRole("button", { name: /^Approve$/ });
     fireEvent.click(approveButton);
 
     // Card is optimistically removed right away.
@@ -458,7 +459,7 @@ describe("DeskPage", () => {
 
     const { auth } = renderDesk({ signedIn: false, identity: null });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Approve$/ }));
 
     expect(auth.openSignIn).toHaveBeenCalledTimes(1);
     expect(toastMocks.error).toHaveBeenCalled();
@@ -511,5 +512,86 @@ describe("DeskPage", () => {
     fireEvent.keyDown(window, { key: "d" });
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]).toMatchObject({ action: "done" });
+  });
+
+  it("approves every visible card from Approve all and undoes from the toast", async () => {
+    const calls: { url: string; method: string; body: unknown }[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      calls.push({ url, method, body });
+      if (url.startsWith("/api/desk?agent=humza")) return jsonResponse(makeDeskResponse());
+      if (url === "/api/desk/actions/approve-all" && method === "POST") {
+        return jsonResponse({
+          ok: true,
+          count: 1,
+          approved: ["ticket:PRJ-984"],
+          keys: ["PRJ-984"],
+          results: [
+            {
+              id: "ticket:PRJ-984",
+              key: "PRJ-984",
+              ok: true,
+              message: "Approved — recorded on PRJ-984",
+              route: "native-comment",
+              recordedOnly: false,
+              undo: sampleUndo,
+              error: null,
+              status: 200,
+            },
+          ],
+          failed: [],
+          remaining: 0,
+          skipped: 0,
+          message: "Approved 1 item",
+        });
+      }
+      if (url === "/api/desk/actions/undo" && method === "POST") {
+        return jsonResponse({ ok: true, undone: "approve", message: "Undid approve", redo: null });
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDesk();
+
+    const approveAll = await screen.findByRole("button", { name: "Approve all (1)" });
+    expect(approveAll).toBeEnabled();
+    fireEvent.click(approveAll);
+
+    await waitFor(() => {
+      expect(screen.queryByText("PRJ-984: Ship human-first My Desk")).not.toBeInTheDocument();
+    });
+    expect(calls.find((entry) => entry.url === "/api/desk/actions/approve-all")).toEqual({
+      url: "/api/desk/actions/approve-all",
+      method: "POST",
+      body: { agent: "humza", kind: "all", cardIds: ["ticket:PRJ-984"] },
+    });
+    await waitFor(() => {
+      expect(toastMocks.success).toHaveBeenCalledWith(
+        "Approved 1 item",
+        expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
+      );
+    });
+
+    const toastOptions = toastMocks.success.mock.calls[0]?.[1] as { action: { onClick: () => void } };
+    toastOptions.action.onClick();
+    await waitFor(() => {
+      expect(screen.getByText("PRJ-984: Ship human-first My Desk")).toBeInTheDocument();
+    });
+  });
+
+  it("disables Approve all when the queue is empty", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("/api/desk?agent=humza")) {
+        return jsonResponse(makeDeskResponse({ decisionCards: [], counts: { ...makeDeskResponse().counts, decisionCards: 0 } }));
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderDesk();
+    expect(await screen.findByRole("button", { name: "Approve all" })).toBeDisabled();
   });
 });

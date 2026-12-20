@@ -418,6 +418,7 @@ Generated from `packages/core/src/api-catalog.ts` — the same source as `GET /a
 | `GET` | `/api/agents/:key/work` | public | Prioritised next-actions queue: ranked next work with reasons, inProgress, inReview, blocked (root blockers owned + waiting on others), unread pings/board, open PRs with CI/review state and review requests, recentlyCompleted, counts (bounded, ETag/304) |
 | `GET` | `/api/desk` | public | My Desk: decisionCards (deduped, full context, one-tap actions) + grouped updates, owner tickets, PR buckets, blocked waiting on you, unified inbox, CI, stale/recent (docs/my-desk.md) |
 | `POST` | `/api/desk/actions` | agent | One-tap done/approve/reject/unblock/submit, executed server-side; returns message, route, undo descriptor |
+| `POST` | `/api/desk/actions/approve-all` | agent | Approve every pending desk card that offers Approve; optional kind/query/cardIds filters; returns count, approved ids/keys, failed[] |
 | `POST` | `/api/desk/actions/undo` | agent | Undo a desk action/quick-submit from its descriptor (24h, actor-bound; correction follow-up for sent pings/dialogs) |
 | `POST` | `/api/desk/quick-submit` | agent | Title-only ticket create (task/todo, assignee muse for humza) with undo |
 | `GET` | `/api/desk/updates` | public | Readable recent updates, deduped, grouped by day/project/agent |

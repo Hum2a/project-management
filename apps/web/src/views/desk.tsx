@@ -32,6 +32,8 @@ import { agentLabel, agentNicknameLabel } from "@/lib/agents";
 import { ApiError, api, useApi } from "@/lib/api";
 import {
   DESK_CARD_KIND_META,
+  approvableDecisionCards,
+  approveAllLabel,
   deskPriorityLabel,
   deskShortcutAction,
   filterDecisionCards,
@@ -40,6 +42,7 @@ import {
   makeDeskIdempotencyKey,
   type DecisionCard,
   type DeskActionApiResponse,
+  type DeskApproveAllResponse,
   type DeskCardAction,
   type DeskIssue,
   type DeskPull,
@@ -375,6 +378,7 @@ export function DeskPage() {
   // Decision cards optimistic dismissal + busy tracking.
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [busyCardIds, setBusyCardIds] = useState<string[]>([]);
+  const [approveAllBusy, setApproveAllBusy] = useState(false);
 
   // Quick submit state.
   const [quickTitle, setQuickTitle] = useState("");
@@ -483,6 +487,86 @@ export function DeskPage() {
     }
   }
 
+  async function runApproveAllUndos(undos: { undo: DeskUndo; cardId: string }[]) {
+    const restored: string[] = [];
+    for (const entry of undos) {
+      try {
+        await api<DeskUndoApiResponse>("/api/desk/actions/undo", {
+          method: "POST",
+          headers: auth.headers(),
+          body: JSON.stringify({ undo: entry.undo }),
+          skipInvalidate: true,
+        });
+        restored.push(entry.cardId);
+      } catch (caught) {
+        toast.error(errorText(caught, `Undo failed for ${entry.cardId}`));
+      }
+    }
+    if (restored.length > 0) {
+      setDismissedIds((current) => current.filter((id) => !restored.includes(id)));
+      scheduleRefresh();
+      toast.success(`Undid ${restored.length} approval${restored.length === 1 ? "" : "s"}`);
+    }
+  }
+
+  async function handleApproveAll(cards: DecisionCard[]) {
+    if (cards.length === 0 || approveAllBusy) return;
+    if (!auth.signedIn) {
+      toast.error("Sign in to write first — one sign-in covers one-tap desk actions.");
+      auth.openSignIn();
+      return;
+    }
+    const ids = cards.map((card) => card.id);
+    setApproveAllBusy(true);
+    setDismissedIds((current) => [...new Set([...current, ...ids])]);
+    setBusyCardIds((current) => [...new Set([...current, ...ids])]);
+    try {
+      const result = await api<DeskApproveAllResponse>("/api/desk/actions/approve-all", {
+        method: "POST",
+        headers: withIdempotencyHeader(auth.headers(), makeDeskIdempotencyKey("desk-approve-all")),
+        body: JSON.stringify({
+          agent: "humza",
+          kind: kindFilter,
+          query: query.trim() || undefined,
+          cardIds: ids,
+        }),
+        skipInvalidate: true,
+      });
+      const failedIds = result.failed.map((entry) => entry.id);
+      if (failedIds.length > 0) {
+        setDismissedIds((current) => current.filter((id) => !failedIds.includes(id)));
+      }
+      scheduleRefresh();
+      const undos = result.results
+        .filter((entry) => entry.ok && entry.undo)
+        .map((entry) => ({ undo: entry.undo!, cardId: entry.id }));
+      if (result.failed.length > 0) {
+        toast.error(
+          `${result.message}: ${result.failed.map((entry) => `${entry.key ?? entry.id} (${entry.error})`).join("; ")}`,
+        );
+      }
+      if (result.count > 0 || result.failed.length === 0) {
+        toast.success(
+          result.message,
+          undos.length > 0
+            ? {
+                action: {
+                  label: "Undo",
+                  onClick: () => void runApproveAllUndos(undos),
+                },
+              }
+            : undefined,
+        );
+      }
+    } catch (caught) {
+      setDismissedIds((current) => current.filter((id) => !ids.includes(id)));
+      toast.error(errorText(caught, "Approve all failed — cards restored."));
+    } finally {
+      setBusyCardIds((current) => current.filter((id) => !ids.includes(id)));
+      setApproveAllBusy(false);
+    }
+  }
+
   async function handleQuickSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const title = quickTitle.trim();
@@ -530,6 +614,7 @@ export function DeskPage() {
   const allCards = data?.decisionCards ?? [];
   const unfilteredCards = allCards.filter((card) => !dismissedIds.includes(card.id));
   const visibleCards = filterDecisionCards(unfilteredCards, query, kindFilter);
+  const approvableVisible = approvableDecisionCards(visibleCards);
   const selectedCard = visibleCards[Math.min(selectedIndex, Math.max(visibleCards.length - 1, 0))];
 
   useEffect(() => {
@@ -753,6 +838,16 @@ export function DeskPage() {
             <Badge variant={visibleCards.length > 0 ? "default" : "outline"} className="tabular-nums">
               {visibleCards.length}
             </Badge>
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-11"
+              disabled={approvableVisible.length === 0 || approveAllBusy}
+              onClick={() => void handleApproveAll(approvableVisible)}
+            >
+              <Check className="size-3.5" />
+              {approveAllLabel(approvableVisible.length, approveAllBusy)}
+            </Button>
             <Button
               type="button"
               size="sm"

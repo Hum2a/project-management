@@ -159,7 +159,7 @@ import {
   storeWeek,
 } from "./narratives.ts";
 import { OPEN_API_PATHS, SIGN_IN_API_PATH } from "@pm/core";
-import { filterInbox, filterProjects, parseDeskAction, parseDeskUndo, parseDeskUpdatesQuery, parseInboxQuery, parseProjectListQuery, parseQuickSubmit, parseSwarmAssignRequest, parseSwarmOverviewQuery, parseSwarmProjectsQuery, parseSwarmQuery, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
+import { filterInbox, filterProjects, parseDeskAction, parseDeskApproveAll, parseDeskUndo, parseDeskUpdatesQuery, parseInboxQuery, parseProjectListQuery, parseQuickSubmit, parseSwarmAssignRequest, parseSwarmOverviewQuery, parseSwarmProjectsQuery, parseSwarmQuery, parseUnblockBody, planSelfMessageSuppression, planUnblock, ticketAgentPrompt } from "@pm/core";
 import { ANALYTICS_METRICS, ANALYTICS_QUERY, analyticsMetric, computeAchievements, isMonday, mondayOf, parsePreferencesPatch, projectCharts, widenProjectIssues } from "@pm/core";
 import { readFilter } from "./filter.ts";
 import { heatmap, insights, projectInsights } from "./insights.ts";
@@ -169,7 +169,7 @@ import { exportArchiveStream } from "./archive.ts";
 import { boardInbox, boardUnreadCount, createBoardPost, getBoardPost, listBoardPosts, markBoardRead } from "./board.ts";
 import { listChanges } from "./changes.ts";
 import { desk } from "./desk.ts";
-import { DeskActionError, deskUpdates, quickSubmit, runDeskAction, runDeskUndo } from "./desk-actions.ts";
+import { DeskActionError, deskUpdates, quickSubmit, runDeskAction, runDeskApproveAll, runDeskUndo } from "./desk-actions.ts";
 import { swarm, swarmAssign, swarmOverview, swarmProjects } from "./swarm.ts";
 import { sweepBlockerPingsSafe } from "./blocker-pings.ts";
 import { agentWork, ticketContext } from "./agent-work.ts";
@@ -505,6 +505,20 @@ app.post("/api/desk/actions", (c) => agentWrite(c, "desk-action", 60, async (sql
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   try {
     const result = await runDeskAction(sql, parsed.value, auth);
+    await sweepBlockerPingsSafe(sql);
+    return { status: 200, body: result };
+  } catch (error) {
+    if (error instanceof DeskActionError) {
+      return { status: error.status, body: { error: error.message, undo: error.undo } };
+    }
+    throw error;
+  }
+}));
+app.post("/api/desk/actions/approve-all", (c) => agentWrite(c, "desk-approve-all", 20, async (sql, _agent, body, auth) => {
+  const parsed = parseDeskApproveAll(body);
+  if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
+  try {
+    const result = await runDeskApproveAll(sql, parsed.value, auth, desk);
     await sweepBlockerPingsSafe(sql);
     return { status: 200, body: result };
   } catch (error) {

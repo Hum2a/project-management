@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { makeDeskUndo, parseDeskAction } from "@pm/core";
+import { makeDeskUndo, parseDeskAction, parseDeskApproveAll, type DecisionCard } from "@pm/core";
 import type { Sql } from "../src/db.ts";
-import { DeskActionError, runDeskAction, runDeskUndo } from "../src/desk-actions.ts";
+import { DeskActionError, runDeskAction, runDeskApproveAll, runDeskUndo } from "../src/desk-actions.ts";
 
 /**
  * PRJ-983 worker side: one-tap desk actions against a recording fake Sql.
@@ -198,5 +198,96 @@ describe("runDeskAction", () => {
     const undo = makeDeskUndo("done", "muse", [{ kind: "comment", commentId: "comment-1", ticketKey: null }]);
     await expect(runDeskUndo(sql, undo, { agent: "grok", login: null, via: "board" } as never)).rejects.toMatchObject({ status: 403 });
     await expect(runDeskUndo(sql, undo, humza)).resolves.toMatchObject({ ok: true });
+  });
+});
+
+function approveCard(id: string, ticketRef: string): DecisionCard {
+  return {
+    id,
+    kind: "decision",
+    title: `${ticketRef}: Approve me`,
+    summary: "Needs a call",
+    why: "Assigned to you",
+    from: "humza",
+    fromLabel: "Humza",
+    projectName: "Projects",
+    priority: 2,
+    createdAt: null,
+    updatedAt: null,
+    dueDate: null,
+    href: `/issues/${ticketRef}`,
+    ticket: {
+      ref: ticketRef,
+      title: "Approve me",
+      status: "Todo",
+      agent: "humza",
+      projectName: "Projects",
+      blocked: false,
+      blockedBy: [],
+      blocks: [],
+      pullRequests: [],
+      href: `/issues/${ticketRef}`,
+    },
+    recommendedAction: "approve",
+    actions: [
+      {
+        action: "approve",
+        label: "Approve",
+        primary: true,
+        target: { channel: "ticket", ticketRef, pingId: null, boardId: null },
+      },
+    ],
+    sources: [id],
+  };
+}
+
+describe("runDeskApproveAll", () => {
+  it("returns an empty result when nothing is pending", async () => {
+    const { sql } = fakeSql({});
+    const parsed = parseDeskApproveAll({});
+    if (!parsed.ok) throw new Error(parsed.error);
+    const result = await runDeskApproveAll(sql, parsed.value, humza, async () => ({ decisionCards: [] }));
+    expect(result).toMatchObject({ ok: true, count: 0, approved: [], keys: [], failed: [], remaining: 0 });
+    expect(result.message).toContain("Nothing pending");
+  });
+
+  it("approves multiple cards through the single-item path and lists keys", async () => {
+    const { sql, statements } = fakeSql({ issue: ownLinkedIssue });
+    const parsed = parseDeskApproveAll({ agent: "humza" });
+    if (!parsed.ok) throw new Error(parsed.error);
+    const cards = [approveCard("ticket:MUD-4", "MUD-4"), approveCard("ticket:MUD-5", "MUD-4")];
+    const result = await runDeskApproveAll(sql, parsed.value, humza, async () => ({ decisionCards: cards }));
+    expect(result.count).toBe(2);
+    expect(result.approved).toEqual(["ticket:MUD-4", "ticket:MUD-5"]);
+    expect(result.keys).toEqual(["MUD-4", "MUD-4"]);
+    expect(result.failed).toEqual([]);
+    expect(result.results.every((item) => item.ok && item.undo)).toBe(true);
+    expect(statements.filter((entry) => entry.text.includes("INSERT INTO comments")).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("records per-item failures instead of dropping them", async () => {
+    const { sql } = fakeSql({
+      ping: { id: "ping-1", sender: "grok", recipient: "dot", ticket: null, read_at: null, archived_at: null },
+    });
+    const parsed = parseDeskApproveAll({ cardIds: ["ticket:missing", "ping:ping-1"] });
+    if (!parsed.ok) throw new Error(parsed.error);
+    const card: DecisionCard = {
+      ...approveCard("ping:ping-1", "MUD-4"),
+      ticket: null,
+      actions: [
+        {
+          action: "approve",
+          label: "Approve",
+          primary: true,
+          target: { channel: "ping", ticketRef: null, pingId: "ping-1", boardId: null },
+        },
+      ],
+    };
+    const result = await runDeskApproveAll(sql, parsed.value, muse, async () => ({ decisionCards: [card] }));
+    expect(result.ok).toBe(false);
+    expect(result.count).toBe(0);
+    expect(result.failed.map((entry) => entry.id).sort()).toEqual(["ping:ping-1", "ticket:missing"]);
+    expect(result.failed.some((entry) => entry.status === 403)).toBe(true);
+    expect(result.failed.some((entry) => entry.error.includes("no longer pending"))).toBe(true);
   });
 });

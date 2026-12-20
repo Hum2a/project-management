@@ -136,6 +136,86 @@ export function parseDeskAction(body: unknown): DeskResult<DeskActionRequest> {
   };
 }
 
+// ---- approve-all ------------------------------------------------------------
+
+export const DESK_CARD_KINDS = ["decision", "blocked", "review", "mention", "message"] as const;
+export type DeskCardKind = (typeof DESK_CARD_KINDS)[number];
+export type DeskCardKindFilter = "all" | DeskCardKind;
+
+/** Same cap as GET /api/desk decisionCards (slice 0..50). */
+export const DESK_APPROVE_ALL_LIMIT = 50;
+
+export interface DeskApproveAllRequest {
+  /** Whose desk to read; null = the authenticated actor. */
+  agent: string | null;
+  kind: DeskCardKindFilter;
+  query: string | null;
+  /** Optional allow-list of decision-card ids currently shown in the UI. */
+  cardIds: string[] | null;
+  note: string | null;
+}
+
+/**
+ * Parse `{ agent?, kind?, query?, cardIds?, note? }`. Empty body approves
+ * every pending decision card that offers Approve on the caller's desk.
+ */
+export function parseDeskApproveAll(body: unknown): DeskResult<DeskApproveAllRequest> {
+  if (body == null) body = {};
+  if (!isRecord(body)) return { ok: false, status: 400, error: "body must be an object" };
+
+  let agent: string | null = null;
+  if (body.agent != null && body.agent !== "") {
+    if (typeof body.agent !== "string") return { ok: false, status: 400, error: "agent must be an agent key" };
+    const resolved = boardAgentKey(body.agent);
+    if (!resolved) return { ok: false, status: 400, error: "unknown agent" };
+    agent = resolved;
+  }
+
+  let kind: DeskCardKindFilter = "all";
+  if (body.kind != null && body.kind !== "") {
+    if (typeof body.kind !== "string") return { ok: false, status: 400, error: "kind must be a card kind" };
+    const raw = body.kind.trim().toLowerCase();
+    if (raw !== "all" && !(DESK_CARD_KINDS as readonly string[]).includes(raw)) {
+      return { ok: false, status: 400, error: `kind must be all, ${DESK_CARD_KINDS.join(", ")}` };
+    }
+    kind = raw as DeskCardKindFilter;
+  }
+
+  let query: string | null = null;
+  if (body.query != null && body.query !== "") {
+    if (typeof body.query !== "string" || body.query.trim().length > 200) {
+      return { ok: false, status: 400, error: "query must be at most 200 characters" };
+    }
+    query = body.query.trim() || null;
+  }
+
+  let cardIds: string[] | null = null;
+  if (body.cardIds != null) {
+    if (!Array.isArray(body.cardIds)) return { ok: false, status: 400, error: "cardIds must be an array of card ids" };
+    if (body.cardIds.length > DESK_APPROVE_ALL_LIMIT) {
+      return { ok: false, status: 400, error: `at most ${DESK_APPROVE_ALL_LIMIT} cardIds per approve-all` };
+    }
+    const ids: string[] = [];
+    for (const entry of body.cardIds) {
+      if (typeof entry !== "string" || !entry.trim() || entry.trim().length > 200) {
+        return { ok: false, status: 400, error: "cardIds must be an array of card ids" };
+      }
+      ids.push(entry.trim());
+    }
+    cardIds = [...new Set(ids)];
+  }
+
+  let note: string | null = null;
+  if (body.note != null && body.note !== "") {
+    if (typeof body.note !== "string" || body.note.trim().length > 2_000) {
+      return { ok: false, status: 400, error: "note must be at most 2000 characters" };
+    }
+    note = body.note.trim();
+  }
+
+  return { ok: true, value: { agent, kind, query, cardIds, note } };
+}
+
 /** The recorded text for an action; note appended, never replacing the verb. */
 export function deskActionMessage(action: DeskAction, note: string | null): string {
   const base = {
@@ -492,6 +572,80 @@ export function buildDecisionCards(inputs: readonly DecisionCardInput[]): Decisi
       sources: input.sources,
     };
   });
+}
+
+/** Case-insensitive search across everything a decision card shows. */
+export function filterDecisionCards(
+  cards: readonly DecisionCard[],
+  query: string,
+  kind: DeskCardKindFilter = "all",
+): DecisionCard[] {
+  const needle = query.trim().toLowerCase();
+  return cards.filter((card) => {
+    if (kind !== "all" && card.kind !== kind) return false;
+    if (!needle) return true;
+    const haystack = [
+      card.title,
+      card.summary,
+      card.why,
+      card.fromLabel ?? "",
+      card.from ?? "",
+      card.projectName ?? "",
+      card.ticket?.ref ?? "",
+      card.ticket?.title ?? "",
+      ...(card.ticket?.blockedBy.map((ref) => `${ref.key} ${ref.title ?? ""}`) ?? []),
+      ...(card.ticket?.blocks.map((ref) => `${ref.key} ${ref.title ?? ""}`) ?? []),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return needle.split(/\s+/).every((word) => haystack.includes(word));
+  });
+}
+
+export function cardApproveAction(card: DecisionCard): DeskCardAction | null {
+  return card.actions.find((entry) => entry.action === "approve") ?? null;
+}
+
+export interface ApproveAllSelection {
+  selected: DecisionCard[];
+  remaining: DecisionCard[];
+  missingIds: string[];
+  skipped: DecisionCard[];
+}
+
+/**
+ * Cards approve-all will act on: pending desk cards that offer Approve,
+ * after the same kind/search filters as the UI, optionally narrowed to
+ * `cardIds`. Caps at DESK_APPROVE_ALL_LIMIT and reports the rest.
+ */
+export function selectApproveAllCards(
+  cards: readonly DecisionCard[],
+  request: Pick<DeskApproveAllRequest, "kind" | "query" | "cardIds">,
+): ApproveAllSelection {
+  const filtered = filterDecisionCards(cards, request.query ?? "", request.kind);
+  const byId = new Map(filtered.map((card) => [card.id, card]));
+  const missingIds: string[] = [];
+  let pool = filtered;
+  if (request.cardIds) {
+    pool = [];
+    for (const id of request.cardIds) {
+      const card = byId.get(id);
+      if (!card) missingIds.push(id);
+      else pool.push(card);
+    }
+  }
+  const skipped: DecisionCard[] = [];
+  const approvable: DecisionCard[] = [];
+  for (const card of pool) {
+    if (cardApproveAction(card)) approvable.push(card);
+    else skipped.push(card);
+  }
+  return {
+    selected: approvable.slice(0, DESK_APPROVE_ALL_LIMIT),
+    remaining: approvable.slice(DESK_APPROVE_ALL_LIMIT),
+    missingIds,
+    skipped,
+  };
 }
 
 // ---- readable grouped updates ----------------------------------------------

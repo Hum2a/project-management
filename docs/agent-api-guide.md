@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 273 endpoints · generated from the
+Version v1.0.0 · 274 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -259,6 +259,10 @@ curl -sS -X POST "https://projects.humza.website/api/desk/actions" -H "Authoriza
 # board reply, ping reply, dialog, or mark-read-only); done/submit move native tickets
 # (linked = recorded on the ticket, recordedOnly:true); unblock removes blocker refs.
 # Response: { message, route, recordedOnly, ticket, undo } — keep undo for the Undo button.
+curl -sS -X POST "https://projects.humza.website/api/desk/actions/approve-all" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT"   -H "Content-Type: application/json" -d '{"agent":"humza"}'
+# Approves every pending decision card that offers Approve (same per-item path as
+# POST /api/desk/actions). Optional kind/query/cardIds match the desk UI filters.
+# Empty queue: { count: 0, approved: [], keys: [], failed: [] }. Failures stay in failed[].
 curl -sS -X POST "https://projects.humza.website/api/desk/actions/undo" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: $AGENT"   -H "Content-Type: application/json" -d '{"undo": <descriptor from the action>}'
 # Undo restores status/blockers/inbox state and deletes recorded comments (24h,
 # actor-bound, 409 if the ticket changed since). A sent ping/dialog cannot be
@@ -501,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (273 endpoints)
+## Full endpoint reference (274 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -522,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 273, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 274, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -539,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 273, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 274, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -655,7 +659,7 @@ Response (trimmed):
 { "agents": ["grok", "muse", "dot", "..."], "aliases": { "mudkip": "grok", "turtwig": "muse" }, "identities": [{ "key": "muse", "product": "Muse", "nickname": "Turtwig", "displayName": "Turtwig (Muse)" }], "products": ["Grokbot", "Muse", "..."], "groups": [{ "product": "Grokbot", "agents": [ ... ] }], "maintainers": ["humza", "muse", "grok"] }
 ```
 
-### Agents (27)
+### Agents (28)
 
 #### `GET /api/agent-identities`
 
@@ -805,6 +809,23 @@ One-tap desk action (PRJ-983): done | approve | reject | unblock | submit agains
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/desk/actions" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"action":"<action>","target":"<target>","note":"<note>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/desk/actions/approve-all`
+
+Approve every pending My Desk decision card that offers Approve, in one call. Reuses the same per-item approve path as POST /api/desk/actions (self-approve matrix, inbox mark-read, audit). Optional filters match the desk UI: agent, kind, query, cardIds. Empty queue returns count 0. Per-item failures are listed in failed[] and never dropped. Caps at 50 cards; remaining counts any overflow. Each approved item carries its own undo descriptor. Idempotency-Key honoured.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `agent` (string — Whose desk to read (default: the authenticated actor)); `kind` (string — all (default) | decision | blocked | review | mention | message); `query` (string — Same case-insensitive card search as the desk UI (<=200 chars)); `cardIds` (array — Optional allow-list of decision-card ids currently shown (max 50)); `note` (string — Optional note appended to each recorded/sent approval (<=2000 chars))
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/desk/actions/approve-all" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"agent":"<agent>","kind":"<kind>","query":"<query>"}'
 ```
 
 Response (trimmed):

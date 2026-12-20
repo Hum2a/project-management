@@ -8,6 +8,7 @@
  * trusted from the request body.
  */
 import {
+  cardApproveAction,
   classifyTicketRef,
   deskActionMessage,
   groupDeskUpdates,
@@ -16,8 +17,11 @@ import {
   parseTicketPatch,
   planDecisionReply,
   planUnblock,
+  selectApproveAllCards,
   type AgentAuth,
+  type DecisionCard,
   type DeskActionRequest,
+  type DeskApproveAllRequest,
   type DeskUndo,
   type DeskUndoStep,
   type DeskUpdatesQuery,
@@ -426,6 +430,150 @@ export async function runDeskAction(sql: Sql, request: DeskActionRequest, auth: 
     recordedOnly,
     ticket,
     undo: makeDeskUndo(request.action, actor, steps),
+  };
+}
+
+export interface DeskApproveAllItem {
+  id: string;
+  key: string | null;
+  ok: boolean;
+  message: string | null;
+  route: string | null;
+  recordedOnly: boolean | null;
+  undo: DeskUndo | null;
+  error: string | null;
+  status: number | null;
+}
+
+export interface DeskApproveAllResult {
+  ok: boolean;
+  count: number;
+  approved: string[];
+  keys: string[];
+  results: DeskApproveAllItem[];
+  failed: { id: string; key: string | null; error: string; status: number }[];
+  remaining: number;
+  skipped: number;
+  message: string;
+}
+
+export type DeskSnapshotLoader = (sql: Sql, agent: string) => Promise<{ decisionCards: DecisionCard[] }>;
+
+function cardKey(card: DecisionCard): string | null {
+  return card.ticket?.ref ?? card.actions[0]?.target.ticketRef ?? null;
+}
+
+/**
+ * Approve every pending decision card that offers Approve. Each card
+ * goes through `runDeskAction` so routing, side effects and undo stay
+ * identical to a single tap. Per-item errors are collected, never dropped.
+ */
+export async function runDeskApproveAll(
+  sql: Sql,
+  request: DeskApproveAllRequest,
+  auth: AgentAuth,
+  loadDesk: DeskSnapshotLoader,
+): Promise<DeskApproveAllResult> {
+  const agent = request.agent ?? auth.agent;
+  const snapshot = await loadDesk(sql, agent);
+  const selection = selectApproveAllCards(snapshot.decisionCards, request);
+  const results: DeskApproveAllItem[] = [];
+  const failed: DeskApproveAllResult["failed"] = [];
+
+  for (const id of selection.missingIds) {
+    const item: DeskApproveAllItem = {
+      id,
+      key: null,
+      ok: false,
+      message: null,
+      route: null,
+      recordedOnly: null,
+      undo: null,
+      error: "card is no longer pending",
+      status: 404,
+    };
+    results.push(item);
+    failed.push({ id, key: null, error: item.error!, status: 404 });
+  }
+
+  for (const card of selection.selected) {
+    const approve = cardApproveAction(card);
+    const key = cardKey(card);
+    if (!approve) {
+      const item: DeskApproveAllItem = {
+        id: card.id,
+        key,
+        ok: false,
+        message: null,
+        route: null,
+        recordedOnly: null,
+        undo: null,
+        error: "card does not offer Approve",
+        status: 400,
+      };
+      results.push(item);
+      failed.push({ id: card.id, key, error: item.error!, status: 400 });
+      continue;
+    }
+    try {
+      const outcome = await runDeskAction(
+        sql,
+        { action: "approve", target: approve.target, note: request.note, blocker: null },
+        auth,
+      );
+      results.push({
+        id: card.id,
+        key,
+        ok: true,
+        message: outcome.message,
+        route: outcome.route,
+        recordedOnly: outcome.recordedOnly,
+        undo: outcome.undo,
+        error: null,
+        status: 200,
+      });
+    } catch (error) {
+      const status = error instanceof DeskActionError ? error.status : 500;
+      const message = error instanceof Error ? error.message : "approve failed";
+      results.push({
+        id: card.id,
+        key,
+        ok: false,
+        message: null,
+        route: null,
+        recordedOnly: null,
+        undo: error instanceof DeskActionError ? error.undo : null,
+        error: message,
+        status,
+      });
+      failed.push({ id: card.id, key, error: message, status });
+    }
+  }
+
+  const approvedItems = results.filter((item) => item.ok);
+  const approved = approvedItems.map((item) => item.id);
+  const keys = approvedItems.map((item) => item.key).filter((key): key is string => Boolean(key));
+  const remaining = selection.remaining.length;
+  const skipped = selection.skipped.length;
+  const count = approved.length;
+  let message =
+    count === 0 && failed.length === 0
+      ? "Nothing pending to approve"
+      : failed.length === 0
+        ? `Approved ${count} item${count === 1 ? "" : "s"}`
+        : `Approved ${count} item${count === 1 ? "" : "s"}, ${failed.length} failed`;
+  if (remaining > 0) message += `; ${remaining} still pending (cap ${selection.selected.length})`;
+
+  return {
+    ok: failed.length === 0,
+    count,
+    approved,
+    keys,
+    results,
+    failed,
+    remaining,
+    skipped,
+    message,
   };
 }
 

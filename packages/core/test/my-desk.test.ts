@@ -4,12 +4,16 @@ import {
   buildDecisionCards,
   deskActionMessage,
   describeDeskUpdate,
+  filterDecisionCards,
   groupDeskUpdates,
   makeDeskUndo,
   parseDeskAction,
+  parseDeskApproveAll,
   parseDeskUndo,
   parseDeskUpdatesQuery,
   parseQuickSubmit,
+  selectApproveAllCards,
+  type DecisionCard,
   type DecisionCardInput,
   type DeskUpdateInput,
 } from "../src/my-desk.ts";
@@ -174,6 +178,57 @@ describe("buildDecisionCards", () => {
       cardInput({ kind: "blocked", ticket: null, target: { channel: "ping", ticketRef: null, pingId: "p-9", boardId: null } }),
     ]);
     expect(cards[0]!.actions.map((entry) => entry.action)).toEqual(["approve", "done"]);
+  });
+});
+
+describe("parseDeskApproveAll + selectApproveAllCards", () => {
+  it("accepts an empty body and optional desk filters", () => {
+    const empty = parseDeskApproveAll({});
+    expect(empty.ok && empty.value).toEqual({ agent: null, kind: "all", query: null, cardIds: null, note: null });
+    const filtered = parseDeskApproveAll({ agent: "turtwig", kind: "decision", query: " layout ", cardIds: ["ticket:1"], note: " ship it " });
+    expect(filtered.ok && filtered.value).toEqual({
+      agent: "muse",
+      kind: "decision",
+      query: "layout",
+      cardIds: ["ticket:1"],
+      note: "ship it",
+    });
+  });
+
+  it("rejects unknown agents, kinds and oversized cardIds", () => {
+    expect(parseDeskApproveAll({ agent: "not-an-agent" }).ok).toBe(false);
+    expect(parseDeskApproveAll({ kind: "yolo" }).ok).toBe(false);
+    expect(parseDeskApproveAll({ cardIds: "ticket:1" }).ok).toBe(false);
+    expect(parseDeskApproveAll({ query: "x".repeat(201) }).ok).toBe(false);
+  });
+
+  it("selects only cards that offer Approve and reports missing ids", () => {
+    const cards = buildDecisionCards([
+      cardInput({ id: "ticket:1", title: "Decide the desk layout" }),
+      cardInput({
+        id: "ticket:2",
+        kind: "blocked",
+        title: "Kart cache",
+        ticket: { ...cardInput({}).ticket!, ref: "PRJ-2", title: "Kart cache" },
+        target: { channel: "ticket", ticketRef: "PRJ-2", pingId: null, boardId: null },
+      }),
+    ]);
+    expect(filterDecisionCards(cards, "desk layout")).toHaveLength(1);
+    const selected = selectApproveAllCards(cards, { kind: "all", query: null, cardIds: [cards[0]!.id, "missing"] });
+    expect(selected.selected.map((card) => card.id)).toEqual([cards[0]!.id]);
+    expect(selected.missingIds).toEqual(["missing"]);
+    const none = selectApproveAllCards(cards, { kind: "message", query: null, cardIds: null });
+    expect(none.selected).toEqual([]);
+  });
+
+  it("caps selection at 50 and reports the remainder", () => {
+    const cards: DecisionCard[] = Array.from({ length: 52 }, (_, index) => ({
+      ...buildDecisionCards([cardInput({ id: `ticket:${index}` })])[0]!,
+      id: `ticket:${index}`,
+    }));
+    const selected = selectApproveAllCards(cards, { kind: "all", query: null, cardIds: null });
+    expect(selected.selected).toHaveLength(50);
+    expect(selected.remaining).toHaveLength(2);
   });
 });
 
