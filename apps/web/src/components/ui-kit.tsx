@@ -32,20 +32,10 @@ const TONE_BORDER: Record<StatusTone, string> = {
   info: "border-l-2 border-l-[var(--status-info)]",
 };
 
-export function StatusDot({
-  tone = "neutral",
-  pulse = false,
-  className,
-}: {
-  tone?: StatusTone;
-  pulse?: boolean;
-  className?: string;
-}) {
+export function StatusDot({ tone = "neutral", pulse = false, className }: { tone?: StatusTone; pulse?: boolean; className?: string }) {
   return (
     <span className={cn("relative inline-flex size-2 shrink-0", className)} aria-hidden="true">
-      {pulse ? (
-        <span className={cn("absolute inline-flex h-full w-full animate-ping rounded-full opacity-50", TONE_DOT[tone])} />
-      ) : null}
+      {pulse ? <span className={cn("absolute inline-flex h-full w-full animate-ping rounded-full opacity-50", TONE_DOT[tone])} /> : null}
       <span className={cn("relative inline-flex size-2 rounded-full", TONE_DOT[tone])} />
     </span>
   );
@@ -90,7 +80,7 @@ export function KpiCard({
       onPointerMove={spotlight}
       size={compact ? "sm" : "default"}
       className={cn(
-        "bits-kpi bits-spotlight h-full transition-colors",
+        "bits-kpi bits-spotlight h-full transition-all duration-200",
         href ? "hover:bg-accent/35 hover:ring-ring/40" : "",
         tone !== "neutral" && compact ? TONE_BORDER[tone] : "",
         className,
@@ -98,9 +88,7 @@ export function KpiCard({
     >
       <CardHeader className={cn(compact ? "gap-1 pb-0.5" : "gap-1.5 pb-1")}>
         <div className="flex items-center justify-between gap-2">
-          <CardDescription className="truncate text-xs font-medium tracking-wide uppercase">
-            {labelNode}
-          </CardDescription>
+          <CardDescription className="truncate text-xs font-medium tracking-wide uppercase">{labelNode}</CardDescription>
           {icon ? (
             <span className={cn("bits-kpi-icon flex size-7 shrink-0 items-center justify-center rounded-lg", TONE_ICON_BG[tone])}>
               {icon}
@@ -133,22 +121,9 @@ export function KpiCard({
   );
 }
 
-export function ToolbarCard({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
+export function ToolbarCard({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div
-      className={cn(
-        "surface-card flex flex-col gap-3 rounded-xl border bg-card/90 p-3 backdrop-blur-xs",
-        className,
-      )}
-    >
-      {children}
-    </div>
+    <div className={cn("surface-card flex flex-col gap-3 rounded-xl border bg-card/90 p-3 backdrop-blur-xs", className)}>{children}</div>
   );
 }
 

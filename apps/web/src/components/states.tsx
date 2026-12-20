@@ -9,7 +9,8 @@ export function PageSkeleton() {
     <div
       className="mx-auto flex w-full max-w-[var(--page-max-width)] flex-col p-4 md:p-[var(--page-padding)]"
       style={{ gap: "var(--layout-gap)" }}
-      role="status" aria-busy="true"
+      role="status"
+      aria-busy="true"
       aria-label="Loading"
     >
       <div className="flex flex-col gap-2">
@@ -28,7 +29,7 @@ export function PageSkeleton() {
 
 export function ErrorState({ message }: { message: string }) {
   return (
-    <Empty data-motion-target="" className="bits-empty min-h-48 border">
+    <Empty data-motion="error" data-motion-target="" className="bits-empty min-h-48 border">
       <EmptyHeader>
         <CircleAlert className="size-7 text-destructive" />
         <EmptyTitle>Could not load this view</EmptyTitle>
@@ -50,7 +51,7 @@ export function EmptyState({
   help?: string;
 }) {
   return (
-    <Empty data-motion-target="" className="bits-empty min-h-48 border">
+    <Empty data-motion="empty" data-motion-target="" className="bits-empty min-h-48 border">
       <EmptyHeader>
         <Sparkles className="size-7 text-primary" />
         <EmptyTitle>{title}</EmptyTitle>

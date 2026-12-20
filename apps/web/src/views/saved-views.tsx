@@ -90,14 +90,15 @@ export function SavedViewsPage() {
           }
         />
       ) : (
-        <div className="grid max-w-4xl grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="bits-stagger grid max-w-4xl grid-cols-1 gap-3 sm:grid-cols-2">
           {views.map((view) => {
             const entries = [...new URLSearchParams(view.query ?? "").entries()];
             return (
               <Link
                 key={view.id}
+                data-motion-card=""
                 to={view.query ? `/issues?${view.query}` : "/issues"}
-                className="surface-card group flex flex-col gap-2 rounded-xl border bg-card p-4 text-sm transition-all hover:bg-accent/40 hover:ring-ring/40"
+                className="surface-card group flex flex-col gap-2 rounded-xl border bg-card p-4 text-sm transition-all duration-200 hover:bg-accent/40 hover:ring-ring/40"
               >
                 <div className="flex items-center gap-2">
                   <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-sm">

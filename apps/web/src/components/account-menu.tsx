@@ -1,4 +1,5 @@
-import { Check, KeyRound, LogOut, Palette, Settings, ShieldCheck, UserRound } from "lucide-react";
+import { Check, KeyRound, Palette, ShieldCheck } from "@/components/animate-ui";
+import { LogOut, Settings, UserRound } from "lucide-react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";

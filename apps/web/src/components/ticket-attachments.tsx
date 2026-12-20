@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { ClipboardCopy, Download, FileText, Paperclip, Trash2 } from "lucide-react";
+import { Download, FileText } from "@/components/animate-ui";
+import { ClipboardCopy, Paperclip, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ATTACHMENT_ACCEPT, ATTACHMENT_LIMITS, isImageContentType } from "@pm/core";
 import { useWriteAuth } from "@/components/write-auth-context";

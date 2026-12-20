@@ -2,8 +2,9 @@ import { ChevronLeft, ChevronRight, Download } from "@/components/animate-ui";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toPng } from "html-to-image";
-import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { motion, AnimatePresence } from "motion/react";
 import { AnimatedNumber } from "@/components/animated-number";
+import { useVisualEffects } from "@/components/visual-effects";
 import { Page } from "@/components/page";
 import { ErrorState, PageSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,7 @@ export function RecapPage() {
   const { data, error, loading } = useApi<RecapResponse>(`/api/recap/${year}`);
   const [slide, setSlide] = useState(0);
   const captureRef = useRef<HTMLDivElement>(null);
-  const reduced = useReducedMotion();
+  const animated = useVisualEffects();
 
   const slides = data ? buildSlides(data) : [];
 
@@ -41,7 +42,12 @@ export function RecapPage() {
   }, [slides.length]);
 
   if (loading) return <PageSkeleton />;
-  if (error || !data) return <Page title="Recap"><ErrorState message={error ?? "No recap data"} /></Page>;
+  if (error || !data)
+    return (
+      <Page title="Recap">
+        <ErrorState message={error ?? "No recap data"} />
+      </Page>
+    );
 
   const current = slides[slide] ?? slides[0];
 
@@ -60,7 +66,14 @@ export function RecapPage() {
       description="Step through highlights from your synced archive. Use arrow keys or buttons to navigate."
       actions={
         <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={() => { setSlide(0); navigate(`/recap/${data.year - 1}`); }}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setSlide(0);
+              navigate(`/recap/${data.year - 1}`);
+            }}
+          >
             {data.year - 1}
           </Button>
           <Button size="sm" variant="outline" onClick={() => void exportSlide()}>
@@ -77,9 +90,9 @@ export function RecapPage() {
         <AnimatePresence mode="wait">
           <motion.div
             key={current?.title}
-            initial={reduced ? false : { opacity: 0, x: 24 }}
+            initial={animated ? { opacity: 0, x: 24 } : false}
             animate={{ opacity: 1, x: 0 }}
-            exit={reduced ? undefined : { opacity: 0, x: -24 }}
+            exit={animated ? { opacity: 0, x: -24 } : undefined}
             className="flex min-h-56 flex-col justify-center gap-3"
           >
             <p className="text-xs font-medium tracking-wider uppercase text-muted-foreground tabular-nums">
@@ -101,7 +114,11 @@ export function RecapPage() {
             <ChevronLeft className="size-4" />
             Previous
           </Button>
-          <Button size="sm" disabled={slide >= slides.length - 1} onClick={() => setSlide((index) => Math.min(slides.length - 1, index + 1))}>
+          <Button
+            size="sm"
+            disabled={slide >= slides.length - 1}
+            onClick={() => setSlide((index) => Math.min(slides.length - 1, index + 1))}
+          >
             Next
             <ChevronRight className="size-4" />
           </Button>

@@ -7,6 +7,7 @@ import { ThemePreferencesProvider } from "@/components/theme-preferences-provide
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "@/index.css";
 import "@/components/react-bits/effects.css";
+import "@/motion.css";
 
 // Decorative/toast layers load after first paint (PRJ-759 entry trim).
 const ClickSpark = lazy(() =>

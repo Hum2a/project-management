@@ -72,7 +72,7 @@ export function AgentPage() {
         </div>
       }
     >
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="bits-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard compact label="Completed" value={data.done} icon={<CheckCircle2 className="size-4" />} tone="success" />
         <KpiCard compact label="In flight" value={data.wip} icon={<Activity className="size-4" />} tone="warning" />
         <KpiCard
@@ -97,7 +97,7 @@ export function AgentPage() {
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Throughput</CardTitle>
@@ -158,12 +158,12 @@ export function AgentPage() {
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         <IssueList title="Current work" issues={data.wipItems} />
         <IssueList title="Recent completions" issues={data.recentCompletions} />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">

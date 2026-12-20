@@ -186,9 +186,9 @@ export function MobileIssues({
           action={hasSearch ? <Button variant="outline" onClick={clearFilters}>Reset search and filters</Button> : undefined}
         />
       ) : null}
-      <div className="flex flex-col gap-3">
+      <div className="bits-stagger flex flex-col gap-3">
         {issues.map((issue) => (
-          <div key={issue.id} className="flex min-w-0 items-start gap-2.5 rounded-xl border p-3">
+          <div key={issue.id} className="flex min-w-0 items-start gap-2.5 rounded-xl border p-3 transition-all duration-200">
             {bulkIds && onBulkToggle ? (
               <span className="flex min-h-11 items-center">
                 <IssueSelectCheckbox issue={issue} checked={bulkIds.has(issue.id)} onToggle={(event) => onBulkToggle(issue, event)} />

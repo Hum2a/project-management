@@ -57,7 +57,7 @@ export function SourcesPage() {
 
   return (
     <Page title="Sources" description="Connected trackers and repository mappings. Each source syncs on its own cursor.">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="bits-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard compact label="Sources" value={data.sources.length} icon={<Database className="size-4" />} tone="info" />
         <KpiCard compact label="Synced issues" value={totalIssues} icon={<Layers className="size-4" />} />
         <KpiCard compact label="Synced PRs" value={totalPrs} icon={<GitPullRequest className="size-4" />} tone="success" />

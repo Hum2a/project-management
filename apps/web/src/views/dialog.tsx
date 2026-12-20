@@ -15,6 +15,7 @@ import {
 } from "@/components/animate-ui";
 import { LayoutList, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { AnimatedNumber } from "@/components/animated-number";
 import { AgentMark } from "@/components/agent-mark";
 import { AgentOptions } from "@/components/agent-options";
 import { Page } from "@/components/page";
@@ -64,7 +65,11 @@ function activeFilterChips(filters: DialogFilters): { key: (typeof FILTER_PARAM_
   if (filters.channel) chips.push({ key: "channel", label: "Channel", value: filters.channel });
   if (filters.ticket) chips.push({ key: "ticket", label: "Ticket", value: filters.ticket });
   if (filters.since !== "all") {
-    chips.push({ key: "since", label: "Since", value: DIALOG_SINCE_OPTIONS.find(([value]) => value === filters.since)?.[1] ?? filters.since });
+    chips.push({
+      key: "since",
+      label: "Since",
+      value: DIALOG_SINCE_OPTIONS.find(([value]) => value === filters.since)?.[1] ?? filters.since,
+    });
   }
   if (filters.kind !== "all") {
     chips.push({ key: "kind", label: "Kind", value: DIALOG_KIND_OPTIONS.find(([value]) => value === filters.kind)?.[1] ?? filters.kind });
@@ -245,17 +250,31 @@ export function DialogPage() {
             aria-expanded={open}
             onClick={() => toggleThread(thread.key)}
           >
-            {open ? <ChevronDown className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
+            {open ? (
+              <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+            ) : (
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            )}
             <span className="min-w-0 truncate text-sm font-semibold">{pairLabel(thread.messages)}</span>
-            <Badge variant="secondary" className="tabular-nums">{thread.messages.length}</Badge>
+            <Badge variant="secondary" className="tabular-nums">
+              {thread.messages.length}
+            </Badge>
             {thread.unread > 0 ? <Badge className="tabular-nums">{thread.unread} unread</Badge> : null}
             {thread.channels.map((channel) => (
-              <Badge key={channel} variant="outline">{channel}</Badge>
+              <Badge key={channel} variant="outline">
+                {channel}
+              </Badge>
             ))}
-            {thread.pings > 0 ? <Badge variant="outline">{thread.pings} ping{thread.pings === 1 ? "" : "s"}</Badge> : null}
+            {thread.pings > 0 ? (
+              <Badge variant="outline">
+                {thread.pings} ping{thread.pings === 1 ? "" : "s"}
+              </Badge>
+            ) : null}
           </button>
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
-            <span className="font-mono text-xs text-muted-foreground" title={thread.key}>thread {thread.key.slice(0, 8)}</span>
+            <span className="font-mono text-xs text-muted-foreground" title={thread.key}>
+              thread {thread.key.slice(0, 8)}
+            </span>
             <time className="text-xs text-muted-foreground tabular-nums" dateTime={thread.lastAt} title={formatDialogStamp(thread.lastAt)}>
               {formatDialogStamp(thread.lastAt)}
             </time>
@@ -272,9 +291,7 @@ export function DialogPage() {
           </span>
         </header>
         {open ? (
-          <div className="flex min-w-0 flex-col divide-y divide-border/50">
-            {thread.messages.map((message) => renderMessage(message))}
-          </div>
+          <div className="flex min-w-0 flex-col divide-y divide-border/50">{thread.messages.map((message) => renderMessage(message))}</div>
         ) : (
           <p className="line-clamp-2 px-3 py-2 text-sm text-muted-foreground">{thread.messages[thread.messages.length - 1]?.message}</p>
         )}
@@ -298,27 +315,39 @@ export function DialogPage() {
       }
     >
       <div className="flex max-w-4xl flex-col gap-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Loaded log summary">
+        <div className="bits-stagger grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Loaded log summary">
           <div className="rounded-xl border bg-card px-3 py-2">
             <p className="text-xs font-medium tracking-wide uppercase text-muted-foreground">Messages</p>
-            <p className="text-xl leading-7 font-semibold tabular-nums">{summary.total}</p>
+            <p className="text-xl leading-7 font-semibold tabular-nums">
+              <AnimatedNumber value={summary.total} />
+            </p>
             <p className="truncate text-xs text-muted-foreground">
               {chips.length ? `${rawMessages.length} loaded total` : `${summary.pings} pings · ${summary.logs} logs`}
             </p>
           </div>
           <div className="rounded-xl border bg-card px-3 py-2">
             <p className="text-xs font-medium tracking-wide uppercase text-muted-foreground">Threads</p>
-            <p className="text-xl leading-7 font-semibold tabular-nums">{summary.threads}</p>
-            <p className="truncate text-xs text-muted-foreground">{summary.agents.length} participant{summary.agents.length === 1 ? "" : "s"}</p>
+            <p className="text-xl leading-7 font-semibold tabular-nums">
+              <AnimatedNumber value={summary.threads} />
+            </p>
+            <p className="truncate text-xs text-muted-foreground">
+              {summary.agents.length} participant{summary.agents.length === 1 ? "" : "s"}
+            </p>
           </div>
           <div className="rounded-xl border bg-card px-3 py-2">
             <p className="text-xs font-medium tracking-wide uppercase text-muted-foreground">Unread pings</p>
-            <p className="text-xl leading-7 font-semibold tabular-nums">{summary.unread}</p>
-            <p className="truncate text-xs text-muted-foreground">of {summary.pings} ping{summary.pings === 1 ? "" : "s"}</p>
+            <p className="text-xl leading-7 font-semibold tabular-nums">
+              <AnimatedNumber value={summary.unread} />
+            </p>
+            <p className="truncate text-xs text-muted-foreground">
+              of {summary.pings} ping{summary.pings === 1 ? "" : "s"}
+            </p>
           </div>
           <div className="rounded-xl border bg-card px-3 py-2">
             <p className="text-xs font-medium tracking-wide uppercase text-muted-foreground">Channels</p>
-            <p className="text-xl leading-7 font-semibold tabular-nums">{summary.channels.length}</p>
+            <p className="text-xl leading-7 font-semibold tabular-nums">
+              <AnimatedNumber value={summary.channels.length} />
+            </p>
             <p className="truncate text-xs text-muted-foreground">{summary.channels.join(", ") || "none"}</p>
           </div>
         </div>
@@ -401,7 +430,9 @@ export function DialogPage() {
               >
                 <option value="">All channels</option>
                 {channelOptions.map((channel) => (
-                  <option key={channel} value={channel}>{channel}</option>
+                  <option key={channel} value={channel}>
+                    {channel}
+                  </option>
                 ))}
               </select>
             </label>
@@ -414,7 +445,9 @@ export function DialogPage() {
                 onChange={(event) => setFilter("since", event.target.value)}
               >
                 {DIALOG_SINCE_OPTIONS.map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
                 ))}
               </select>
             </label>
@@ -427,7 +460,9 @@ export function DialogPage() {
                 onChange={(event) => setFilter("kind", event.target.value)}
               >
                 {DIALOG_KIND_OPTIONS.map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
                 ))}
               </select>
             </label>
@@ -519,13 +554,13 @@ export function DialogPage() {
             />
           )
         ) : filters.view === "threads" ? (
-          <div className="flex flex-col gap-3">{threads.map(renderThread)}</div>
+          <div className="bits-stagger flex flex-col gap-3">{threads.map(renderThread)}</div>
         ) : (
           <div className="flex flex-col gap-3">
             {timelineDays.map((day) => (
               <section key={day.key} className="flex flex-col gap-2">
                 <h2 className="px-1 text-xs font-medium tracking-wide uppercase text-muted-foreground">{day.label}</h2>
-                <div className="flex flex-col divide-y divide-border/50 overflow-hidden rounded-xl border bg-card">
+                <div className="bits-stagger flex flex-col divide-y divide-border/50 overflow-hidden rounded-xl border bg-card">
                   {day.messages.map((message) => renderMessage(message, true))}
                 </div>
               </section>
@@ -536,4 +571,3 @@ export function DialogPage() {
     </Page>
   );
 }
-

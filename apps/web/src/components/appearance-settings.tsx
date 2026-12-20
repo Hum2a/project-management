@@ -143,7 +143,7 @@ export function AppearanceSettings() {
 
       <div className="flex flex-col gap-2">
         <Label><Sparkles /> Page effects</Label>
-        <p className="text-xs text-muted-foreground">Animated icons, header waves, card highlights and click effects. Respects reduced motion.</p>
+        <p className="text-xs text-muted-foreground">Animated icons, header waves, smooth transitions, card highlights and click effects. Respects reduced motion.</p>
         <ToggleGroup
           type="single"
           variant="outline"

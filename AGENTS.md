@@ -44,6 +44,15 @@ Read this before changing anything. `CLAUDE.md` points here.
 
 ## Code rules
 - shadcn/Linear-styled UI (`docs/design.md`); no `@hum2a/playground`.
+- **Motion is part of every UI edit.** Whenever you add or change any UI
+  element, give it (or repair) its transition/animation on the way: hover,
+  focus, press, enter/stagger, icon or state feedback using the shared motion
+  layer and tokens (`apps/web/src/motion.css`, `src/components/react-bits/effects.css`,
+  `--motion-*` in `src/index.css`). Use `.bits-stagger` on lists/grids,
+  `data-motion-card` on clickable card surfaces, Animate UI icons and
+  `useVisualEffects` for JS motion. Never ship a static control, card, row,
+  panel or state you touched, and always honour Appearance → Page effects and
+  reduced motion. See [docs/design.md](docs/design.md#motion-and-interaction).
 - Endpoint catalog (`packages/core/src/api-catalog.ts`) is the source of truth:
   regenerate docs/client (`scripts/generate-agent-guide.mjs`) when routes change;
   contract tests fail on drift.

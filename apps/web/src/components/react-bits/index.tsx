@@ -39,7 +39,7 @@ export function ClickSpark() {
         !(event.target instanceof Element) ||
         !event.detail ||
         !event.target.closest(
-          "button[aria-pressed], [data-spark], [data-slot=tabs-trigger], [data-slot=toggle-group-item]",
+          "button[aria-pressed], [data-spark], [data-slot=tabs-trigger], [data-slot=toggle-group-item], [data-slot=filter-chip], [data-slot=button][data-variant=default], [aria-current=page][data-slot=filter-chip]",
         )
       )
         return;
@@ -78,13 +78,7 @@ export function ClickSpark() {
     };
   }, [enabled]);
   return enabled ? (
-    <canvas
-      aria-hidden
-      className="pointer-events-none fixed -top-24 z-[100] size-20 text-primary"
-      ref={ref}
-      width={160}
-      height={160}
-    />
+    <canvas aria-hidden className="pointer-events-none fixed -top-24 z-[100] size-20 text-primary" ref={ref} width={160} height={160} />
   ) : null;
 }
 

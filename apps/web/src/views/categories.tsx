@@ -1,6 +1,6 @@
-import { Archive, Check, FolderOpen, Layers, Plus, RotateCcw, Search, ShieldCheck, Sparkles } from "@/components/animate-ui";
+import { Archive, ArrowDown, Check, ExternalLink, FolderOpen, Layers, Plus, RotateCcw, Search, ShieldCheck, Sparkles } from "@/components/animate-ui";
 import { AGENT_IDENTITIES, AGENT_PRODUCTS } from "@pm/core";
-import { ArrowDown, ArrowUp, ExternalLink, FolderPlus, GripVertical, Pencil, Trash2, X } from "lucide-react";
+import { ArrowUp, FolderPlus, GripVertical, Pencil, Trash2, X } from "lucide-react";
 import { useMemo, useState, type DragEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -566,7 +566,7 @@ export function CategoriesPage() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="bits-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard
           compact
           label="Folders"
@@ -862,7 +862,7 @@ export function CategoriesPage() {
           ) : visible.length === 0 ? (
             <EmptyState title="No matching folders" description="Try clearing the search or choosing a different filter." />
           ) : (
-            <section aria-label="Category folders" className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <section aria-label="Category folders" className="bits-stagger grid grid-cols-1 gap-4 md:grid-cols-2">
               {tree.map(renderNode)}
             </section>
           )}

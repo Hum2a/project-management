@@ -20,7 +20,7 @@ export function MobileOverview({ data, top }: { data: OverviewResponse; top?: Re
   return (
     <MobileFrame title="Overview" description={`Sync ${data.sync.phase}`}>
       {top ? <div className="mb-3">{top}</div> : null}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="bits-stagger grid grid-cols-2 gap-3">
         {stats.map((stat) => (
           <KpiCard key={stat.label} {...stat} icon={<stat.icon className="size-4" />} />
         ))}
@@ -43,7 +43,7 @@ export function MobileOverview({ data, top }: { data: OverviewResponse; top?: Re
       <div className="mt-4">
         <WorkspaceHeatmap />
       </div>
-      <div className="mt-4 flex flex-col gap-2">
+      <div className="bits-stagger mt-4 flex flex-col gap-2">
         <Jump to="/desk" label="Your desk" value={data.totals.blocked + data.totals.stale} hint="needs you" />
         <Jump to="/issues?blocked=1" label="Blocked" value={data.totals.blocked} />
         <Jump to="/issues?stale=1" label="Stale" value={data.totals.stale} />
@@ -56,7 +56,7 @@ export function MobileOverview({ data, top }: { data: OverviewResponse; top?: Re
 
 function Jump({ to, label, value, hint }: { to: string; label: string; value: number; hint?: string }) {
   return (
-    <Link to={to} className="flex min-h-14 items-center justify-between rounded-xl border px-4">
+    <Link to={to} data-motion-card="" className="flex min-h-14 items-center justify-between rounded-xl border px-4">
       <span className="flex items-center gap-2 font-medium"><ArrowRight />{label}</span>
       <span className="text-muted-foreground tabular-nums">
         {value}

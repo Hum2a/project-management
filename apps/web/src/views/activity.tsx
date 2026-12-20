@@ -33,7 +33,7 @@ export function ActivityPage() {
 
   return (
     <Page title="Activity" description="Live stream of workspace events and time-of-day activity rhythms (Europe/London).">
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Hour of day</CardTitle>

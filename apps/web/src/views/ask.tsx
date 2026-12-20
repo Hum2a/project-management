@@ -86,7 +86,7 @@ export function AskPage() {
               </div>
               <Button type="submit" disabled={busy}>{busy ? "Asking…" : "Ask"}</Button>
             </form>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="bits-stagger flex flex-wrap gap-1.5">
               {STARTER_PROMPTS.map((prompt) => (
                 <button
                   key={prompt}
@@ -95,7 +95,7 @@ export function AskPage() {
                     setQuestion(prompt);
                     void submit(prompt);
                   }}
-                  className="rounded-full border bg-muted/40 px-2.5 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  className="rounded-full border bg-muted/40 px-2.5 py-1 text-left text-xs text-muted-foreground transition-all duration-200 hover:border-primary/40 hover:bg-accent hover:text-foreground"
                 >
                   {prompt}
                 </button>
@@ -123,7 +123,7 @@ export function AskPage() {
                   <li key={example}>
                     <button
                       type="button"
-                      className="rounded-lg border bg-muted/30 px-3 py-2 text-left transition-colors hover:bg-accent"
+                      className="rounded-lg border bg-muted/30 px-3 py-2 text-left transition-all duration-200 hover:border-primary/40 hover:bg-accent"
                       onClick={() => {
                         setQuestion(example);
                         void submit(example);

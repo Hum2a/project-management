@@ -358,7 +358,7 @@ function Relations({ relations, ticketKey }: { relations: NonNullable<IssueDetai
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {blocks.length > 0 || blockedBy.length > 0 ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start" role="region" aria-label="Dependency graph">
+          <div className="bits-stagger grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start" role="region" aria-label="Dependency graph">
             <RelationList title="Blocked by" rows={blockedBy} unblockFrom={ticketKey} />
             <RelationList title="Blocks" rows={blocks} />
           </div>

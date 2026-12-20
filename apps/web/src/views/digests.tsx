@@ -38,11 +38,12 @@ export function DigestsPage() {
       {data.weeks.length === 0 ? (
         <EmptyState title="No weeks stored yet" description="The Monday job writes the previous week." />
       ) : (
-        <ul className="grid max-w-3xl grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <ul className="bits-stagger grid max-w-3xl grid-cols-1 gap-2.5 sm:grid-cols-2">
           {data.weeks.map((week) => (
             <li key={week.weekStart}>
               <Link
-                className="surface-card group flex items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3.5 text-sm transition-all hover:bg-accent/40 hover:ring-ring/40"
+                data-motion-card=""
+                className="surface-card group flex items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3.5 text-sm transition-all duration-200 hover:bg-accent/40 hover:ring-ring/40"
                 to={`/digests/${week.weekStart}`}
               >
                 <div className="flex min-w-0 items-center gap-2.5">

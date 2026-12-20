@@ -1,6 +1,6 @@
-import { Archive, Check, FolderOpen, Layers, Plus, RotateCcw, Search, ShieldCheck, Sparkles } from "@/components/animate-ui";
+import { Archive, ArrowDown, Check, ExternalLink, FolderOpen, Layers, Plus, RotateCcw, Search, ShieldCheck, Sparkles } from "@/components/animate-ui";
 import { AGENT_IDENTITIES, AGENT_PRODUCTS } from "@pm/core";
-import { ArrowDown, ArrowUp, ExternalLink, FolderPlus, GripVertical, Pencil, Trash2, X } from "lucide-react";
+import { ArrowUp, FolderPlus, GripVertical, Pencil, Trash2, X } from "lucide-react";
 import { useMemo, useState, type DragEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -290,7 +290,7 @@ export function ToggleChips({
               aria-pressed={active}
               onClick={() => onToggle(option.value)}
               className={cn(
-                "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "rounded-full border px-2.5 py-1 text-xs font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 active ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted",
               )}
             >
@@ -397,7 +397,7 @@ export function EditorDialog({
           </TabsList>
 
           <TabsContent value="details" className="flex flex-col gap-4 pt-3">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="bits-stagger grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="category-name">Name</Label>
                 <Input id="category-name" autoFocus value={draft.name} placeholder="e.g. Games" onChange={(event) => set({ name: event.target.value })} />
@@ -453,7 +453,7 @@ export function EditorDialog({
                 <Input aria-label="Custom folder icon" className="w-20" maxLength={4} value={draft.icon} onChange={(event) => set({ icon: event.target.value })} />
               </div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="bits-stagger grid gap-4 sm:grid-cols-3">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="category-parent">Parent folder</Label>
                 <select id="category-parent" value={draft.parentId} onChange={(event) => set({ parentId: event.target.value })}>
