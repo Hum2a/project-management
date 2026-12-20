@@ -4,11 +4,13 @@
  * so the selection/filter/request logic is unit-tested without a DOM.
  */
 import {
+  filterDecisionCards,
   nativeTicketKey,
   type DecisionCard,
   type DeskAction,
   type DeskActionTarget,
   type DeskCardAction,
+  type DeskCardKindFilter,
   type DeskCardTicket,
   type DeskUndo,
   type DeskUpdate,
@@ -22,12 +24,15 @@ export type {
   DeskAction,
   DeskActionTarget,
   DeskCardAction,
+  DeskCardKindFilter,
   DeskCardTicket,
   DeskUndo,
   DeskUpdate,
   DeskUpdateGroup,
   DeskUpdatesGroupBy,
 };
+
+export { filterDecisionCards };
 
 export interface DeskUpdatesResponse {
   agent: string;
@@ -67,6 +72,30 @@ export interface DeskQuickSubmitResponse {
     agent?: string | null;
   };
   undo: DeskUndo | null;
+}
+
+export interface DeskApproveAllItem {
+  id: string;
+  key: string | null;
+  ok: boolean;
+  message: string | null;
+  route: string | null;
+  recordedOnly: boolean | null;
+  undo: DeskUndo | null;
+  error: string | null;
+  status: number | null;
+}
+
+export interface DeskApproveAllResponse {
+  ok: boolean;
+  count: number;
+  approved: string[];
+  keys: string[];
+  results: DeskApproveAllItem[];
+  failed: { id: string; key: string | null; error: string; status: number }[];
+  remaining: number;
+  skipped: number;
+  message: string;
 }
 
 export const DESK_CARD_KIND_META: Record<
@@ -292,30 +321,14 @@ export function bulkPatchBody(
 
 // ---- Human-first desk search / shortcuts (PRJ-984) --------------------------
 
-export type DeskCardKindFilter = "all" | DecisionCard["kind"];
+/** Cards that currently offer a one-tap Approve action. */
+export function approvableDecisionCards(cards: readonly DecisionCard[]): DecisionCard[] {
+  return cards.filter((card) => card.actions.some((entry) => entry.action === "approve"));
+}
 
-/** Case-insensitive search across everything a decision card shows. */
-export function filterDecisionCards(cards: readonly DecisionCard[], query: string, kind: DeskCardKindFilter = "all"): DecisionCard[] {
-  const needle = query.trim().toLowerCase();
-  return cards.filter((card) => {
-    if (kind !== "all" && card.kind !== kind) return false;
-    if (!needle) return true;
-    const haystack = [
-      card.title,
-      card.summary,
-      card.why,
-      card.fromLabel ?? "",
-      card.from ?? "",
-      card.projectName ?? "",
-      card.ticket?.ref ?? "",
-      card.ticket?.title ?? "",
-      ...(card.ticket?.blockedBy.map((ref) => `${ref.key} ${ref.title ?? ""}`) ?? []),
-      ...(card.ticket?.blocks.map((ref) => `${ref.key} ${ref.title ?? ""}`) ?? []),
-    ]
-      .join(" ")
-      .toLowerCase();
-    return needle.split(/\s+/).every((word) => haystack.includes(word));
-  });
+export function approveAllLabel(count: number, busy = false): string {
+  if (busy) return "Approving…";
+  return count > 0 ? `Approve all (${count})` : "Approve all";
 }
 
 /** Filter grouped recent updates by the same search box; empty groups drop out. */

@@ -97,6 +97,7 @@ export const OPERATIONS = {
   "preferences.update": { method: "PATCH", path: "/api/preferences", auth: "agent-or-admin", response: "JsonObject", query: [] },
   desk: { method: "GET", path: "/api/desk", auth: "read", response: "Desk", query: ["agent", "channel", "project", "unread", "maxAgeDays"] },
   deskAction: { method: "POST", path: "/api/desk/actions", auth: "agent", response: "DeskActionResult", query: [], body: "DeskActionRequest" },
+  deskApproveAll: { method: "POST", path: "/api/desk/actions/approve-all", auth: "agent", response: "DeskApproveAllResult", query: [], body: "DeskApproveAllRequest" },
   deskUndo: { method: "POST", path: "/api/desk/actions/undo", auth: "agent", response: "DeskUndoResult", query: [], body: "DeskUndoRequest" },
   deskQuickSubmit: { method: "POST", path: "/api/desk/quick-submit", auth: "agent", response: "DeskQuickSubmitResult", query: [], body: "DeskQuickSubmitRequest", status: 201 },
   deskUpdates: { method: "GET", path: "/api/desk/updates", auth: "read", response: "DeskUpdates", query: ["agent", "days", "limit", "groupBy", "scope", "tz"] },

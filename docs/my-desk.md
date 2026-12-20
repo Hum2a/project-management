@@ -82,6 +82,28 @@ recorded on MUD-4, no self-message"). `route` names how it landed
 `ping-reply`, `dialog`, `mark-read-only`, `inbox-archive`,
 `ticket-unblock`).
 
+## Approve all: `POST /api/desk/actions/approve-all` (agent auth, 20/min)
+
+Approves every pending decision card that offers Approve. Each card is
+executed through the same `POST /api/desk/actions` approve path, so the
+self-approve matrix, inbox mark-read, comments/pings and undo descriptors
+stay identical to a single tap.
+
+```jsonc
+{ "agent": "humza", "kind": "decision", "query": "layout",
+  "cardIds": ["ticket:PRJ-615"], "note": "optional" }
+```
+
+Empty body approves the caller's pending queue. `kind` / `query` match the
+desk UI filters; `cardIds` limits the call to the cards currently shown.
+An empty queue returns `{ count: 0, approved: [], keys: [], failed: [] }`.
+Per-item failures stay in `failed[]` (`id`, `key`, `error`, `status`) and
+are never dropped. Caps at 50 cards; `remaining` counts overflow.
+
+Response: `{ ok, count, approved, keys, results, failed, remaining, skipped, message }`.
+`results[]` carries each item's `undo` so the UI can offer Undo for the batch.
+`Idempotency-Key` is honoured.
+
 ## Undo: `POST /api/desk/actions/undo`
 
 POST `{ "undo": <descriptor> }` (or the descriptor as the whole body).
@@ -140,6 +162,9 @@ Categories tap chips (`/categories`, PRJ-985) are ≥44px targets.
    `message` with an **Undo** button holding `undo`; Undo →
    `POST /api/desk/actions/undo`, toast again with `redo` if present.
    Optimistically remove the card; on error, put it back with the error.
+   **Approve all (N)** posts `POST /api/desk/actions/approve-all` with the
+   visible card ids (and current kind/search filters), stays disabled when
+   N is 0 or a batch is in flight, and toasts the count with Undo.
 3. Quick-submit box at the top: one input, Enter →
    `POST /api/desk/quick-submit { title }`, toast + Undo.
 4. `updates.groups[]` as the "Recent updates" column; group-by toggle
@@ -147,6 +172,6 @@ Categories tap chips (`/categories`, PRJ-985) are ≥44px targets.
 5. Keep the classic sections below the fold (review buckets, CI,
    watching) — they are still in the payload.
 
-CLI: `projects.mjs desk | desk-action | desk-undo | desk-quick-submit |
-desk-updates`. Client: `deskAction/deskUndo/deskQuickSubmit/deskUpdates` in
+CLI: `projects.mjs desk | desk-action | desk-approve-all | desk-undo | desk-quick-submit |
+desk-updates`. Client: `deskAction/deskApproveAll/deskUndo/deskQuickSubmit/deskUpdates` in
 `@pm/client`.

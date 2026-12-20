@@ -8,7 +8,7 @@ const seeded = new Set(Object.values(seededReads).flat());
 // Explicit actions only. Never replay writes while inventorying view code.
 const actions = new Set([
   "POST /api/ask", "POST /api/board/read", "POST /api/dialog", "POST /api/digest/preview",
-  "POST /api/desk/actions", "POST /api/desk/actions/undo", "POST /api/desk/quick-submit",
+  "POST /api/desk/actions", "POST /api/desk/actions/approve-all", "POST /api/desk/actions/undo", "POST /api/desk/quick-submit",
   "POST /api/swarm/assign",
   "POST /api/links", "DELETE /api/links", "POST /api/pings", "POST /api/pings/read",
   "POST /api/repo-maps", "POST /api/saved-views/starters", "POST /api/sources/:id/sync",

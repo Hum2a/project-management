@@ -22,6 +22,7 @@ export const IDEMPOTENT_SCOPES = new Set([
   "ping-post",
   "dialog-post",
   "desk-action",
+  "desk-approve-all",
   "desk-quick-submit",
 ]);
 

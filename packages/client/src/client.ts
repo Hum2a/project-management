@@ -273,6 +273,8 @@ export function createClient(options: ClientOptions = {}) {
     desk: (query?: QueryOf<"desk">, opts?: RequestOptions) => call("desk", { query, options: opts }),
     /** POST /api/desk/actions: one-tap done/approve/reject/unblock/submit (PRJ-983). */
     deskAction: (body: SchemaMap["DeskActionRequest"], opts?: RequestOptions) => call("deskAction", { body, options: opts }),
+    /** POST /api/desk/actions/approve-all: approve every pending desk card that offers Approve. */
+    deskApproveAll: (body: SchemaMap["DeskApproveAllRequest"], opts?: RequestOptions) => call("deskApproveAll", { body, options: opts }),
     /** POST /api/desk/actions/undo: reverse a desk action from its descriptor. */
     deskUndo: (body: SchemaMap["DeskUndoRequest"], opts?: RequestOptions) => call("deskUndo", { body, options: opts }),
     /** POST /api/desk/quick-submit: title-only ticket create with undo. */

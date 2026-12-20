@@ -13,6 +13,7 @@
  *   node scripts/projects.mjs work muse [--limit 5] [--include next,pulls,unread]
  *   node scripts/projects.mjs desk [humza]         # decision cards + grouped updates + inbox
  *   node scripts/projects.mjs desk-action approve --ticket PRJ-1 [--ping <id>|--board <id>] [--note x] [--blocker PRJ-2]
+ *   node scripts/projects.mjs desk-approve-all [--agent humza] [--kind decision] [--query x] [--card-ids id1,id2] [--note x]
  *   node scripts/projects.mjs desk-undo '<undo-json>'   # descriptor from desk-action/quick-submit
  *   node scripts/projects.mjs desk-quick-submit "Title" [--agent muse] [--project x] [--body x]
  *   node scripts/projects.mjs desk-updates [--agent humza] [--days 7] [--group-by day|project|agent] [--scope mine]
@@ -204,6 +205,16 @@ switch (command) {
     if (flags.note) body.note = String(flags.note);
     if (flags.blocker) body.blocker = String(flags.blocker);
     await call("POST", "/api/desk/actions", body);
+    break;
+  }
+  case "desk-approve-all": {
+    const body = {};
+    if (flags.agent) body.agent = String(flags.agent);
+    if (flags.kind) body.kind = String(flags.kind);
+    if (flags.query) body.query = String(flags.query);
+    if (typeof flags["card-ids"] === "string") body.cardIds = flags["card-ids"].split(",").map((v) => v.trim()).filter(Boolean);
+    if (flags.note) body.note = String(flags.note);
+    await call("POST", "/api/desk/actions/approve-all", body);
     break;
   }
   case "desk-undo": {
@@ -701,6 +712,7 @@ Base: ${base} (PM_BASE_URL overrides)
 Discovery   endpoints | health | whoami | agent-keys | agent-identities [--product Grokbot] [--q turtwig]
 Pickup      work <agent> [--limit 5] [--include next,pulls] | inbox <agent> | unread <agent> | blockers [--agent x]
 Desk        desk [humza] | desk-action done|approve|reject|unblock|submit --ticket PRJ-1 [--ping id|--board id] [--note x]
+            desk-approve-all [--agent humza] [--kind decision] [--query x] [--card-ids id1,id2] [--note x]
             desk-undo '<undo-json>' | desk-quick-submit "Title" [--agent muse] | desk-updates [--group-by day|project|agent]
 Swarm       swarm <project> [--agent dot] | swarm-projects [--q life] | swarm-overview [--category games] [--agent claude]
             swarm-assign <project> --agent dot --tickets id1,id2 | --unassign  (bulk assign/unassign, undo in response)

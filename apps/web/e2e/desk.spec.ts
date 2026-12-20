@@ -30,9 +30,10 @@ test("your desk groups decisions, inbox, PRs, blockers and CI (PRJ-615)", async 
   await expect(page.getByRole("heading", { name: "Quick submit" })).toBeVisible();
   await expect(page.getByText("Recent updates", { exact: true })).toBeVisible();
   // Huge one-tap action buttons (min 48px) on the decision card.
-  const approve = page.getByRole("button", { name: "Approve" }).first();
+  const approve = page.getByRole("button", { name: "Approve", exact: true }).first();
   await expect(approve).toBeVisible();
   expect((await approve.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(48);
+  await expect(page.getByRole("button", { name: "Approve all (1)" })).toBeEnabled();
   // Search + kind filter + shortcut help.
   await page.getByLabel("Search desk").fill("no-such-card");
   await expect(page.getByText("Nothing matches")).toBeVisible();
@@ -57,6 +58,60 @@ test("your desk groups decisions, inbox, PRs, blockers and CI (PRJ-615)", async 
   await expectNoOverflow(page);
 });
 
+test("your desk approve-all posts the visible card ids and toasts the count", async ({ page }) => {
+  const calls: { path: string; body: unknown }[] = [];
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/desk/actions/approve-all" && route.request().method() === "POST") {
+      calls.push({ path: url.pathname, body: route.request().postDataJSON() });
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ok: true,
+          count: 1,
+          approved: ["ticket:PRJ-615"],
+          keys: ["PRJ-615"],
+          results: [{
+            id: "ticket:PRJ-615",
+            key: "PRJ-615",
+            ok: true,
+            message: "Approved — recorded on PRJ-615",
+            route: "native-comment",
+            recordedOnly: false,
+            undo: { v: 1, action: "approve", actor: "muse", at: "2026-12-16T01:00:00.000Z", expiresAt: "2026-12-17T01:00:00.000Z", steps: [] },
+            error: null,
+            status: 200,
+          }],
+          failed: [],
+          remaining: 0,
+          skipped: 0,
+          message: "Approved 1 item",
+        }),
+      });
+    }
+    if (url.pathname === "/api/desk/actions/undo" && route.request().method() === "POST") {
+      calls.push({ path: url.pathname, body: route.request().postDataJSON() });
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, undone: "approve", message: "Undid approve", redo: null }),
+      });
+    }
+    return fulfillApi(route);
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/desk");
+  await signIn(page);
+  await page.getByRole("button", { name: "Approve all (1)" }).click();
+  await expect.poll(() => calls.map((call) => call.path)).toEqual(["/api/desk/actions/approve-all"]);
+  expect(calls[0]?.body).toMatchObject({ agent: "humza", kind: "all", cardIds: ["ticket:PRJ-615"] });
+  await expect(page.getByText("Approved 1 item")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => calls.map((call) => call.path)).toEqual(["/api/desk/actions/approve-all", "/api/desk/actions/undo"]);
+  await expectNoOverflow(page);
+});
+
 test("needs humza inbox replies on the ticket and marks the ping read (PRJ-616)", async ({ page }) => {
   const calls: { path: string; body: unknown }[] = [];
   await page.route("**/api/**", async (route) => {
@@ -71,6 +126,7 @@ test("needs humza inbox replies on the ticket and marks the ping read (PRJ-616)"
   await page.goto("/inbox");
   await expect(page.getByRole("heading", { name: "Needs Humza" })).toBeVisible();
   await expect(page.getByText("Which layout do you want?")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Approve all/ })).toBeVisible();
 
   await signIn(page);
   await page.getByRole("button", { name: "Detail + actions" }).first().click();
