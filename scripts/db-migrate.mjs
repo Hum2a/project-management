@@ -67,7 +67,7 @@ function splitSql(source) {
   return statements;
 }
 
-await sql`CREATE TABLE IF NOT EXISTS schema_migrations (
+await sql`CREATE TABLE IF NOT EXISTS public.schema_migrations (
   id text PRIMARY KEY,
   applied_at timestamptz NOT NULL DEFAULT now()
 )`;
@@ -83,7 +83,7 @@ const files = (await readdir(directory)).filter((name) => name.endsWith(".sql"))
 // path ran statements one by one, so CI did not test production shape).
 const LOCK_KEY = 727_001;
 for (const file of files) {
-  const applied = await sql`SELECT id FROM schema_migrations WHERE id = ${file}`;
+  const applied = await sql`SELECT id FROM public.schema_migrations WHERE id = ${file}`;
   if (applied.length > 0) {
     console.log(`skip ${file}`);
     continue;
@@ -94,11 +94,12 @@ for (const file of files) {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query("SET LOCAL search_path TO public");
       await client.query("SELECT pg_advisory_xact_lock($1)", [LOCK_KEY]);
-      const again = await client.query("SELECT id FROM schema_migrations WHERE id = $1", [file]);
+      const again = await client.query("SELECT id FROM public.schema_migrations WHERE id = $1", [file]);
       if (again.rows.length === 0) {
         for (const statement of statements) await client.query(statement);
-        await client.query("INSERT INTO schema_migrations (id) VALUES ($1)", [file]);
+        await client.query("INSERT INTO public.schema_migrations (id) VALUES ($1)", [file]);
       }
       await client.query("COMMIT");
     } catch (error) {
@@ -109,9 +110,10 @@ for (const file of files) {
     }
   } else {
     await sql.transaction([
+      sql.query("SET LOCAL search_path TO public"),
       sql.query("SELECT pg_advisory_xact_lock($1)", [LOCK_KEY]),
       ...statements.map((statement) => sql.query(statement)),
-      sql.query("INSERT INTO schema_migrations (id) VALUES ($1) ON CONFLICT (id) DO NOTHING", [file]),
+      sql.query("INSERT INTO public.schema_migrations (id) VALUES ($1) ON CONFLICT (id) DO NOTHING", [file]),
     ]);
   }
   console.log(`applied ${file}`);
