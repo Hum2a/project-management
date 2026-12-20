@@ -34,7 +34,8 @@ describe("parseDeskAction", () => {
   it("rejects nowhere-to-land, bad actions and misplaced blocker", () => {
     expect(parseDeskAction({ action: "done", target: {} }).ok).toBe(false);
     expect(parseDeskAction({ action: "yolo", ticketRef: "PRJ-1" }).ok).toBe(false);
-    expect(parseDeskAction({ action: "unblock", pingId: "p-1" }).ok).toBe(false);
+    // Unblock on a ping/board item is valid: ticket resolves server-side.
+    expect(parseDeskAction({ action: "unblock", pingId: "p-1" }).ok).toBe(true);
     expect(parseDeskAction({ action: "submit", boardId: "b-1" }).ok).toBe(false);
     expect(parseDeskAction({ action: "done", ticketRef: "PRJ-1", blocker: "PRJ-2" }).ok).toBe(false);
     expect(parseDeskAction({ action: "done", ticketRef: "PRJ-1", note: "x".repeat(2001) }).ok).toBe(false);
@@ -166,6 +167,13 @@ describe("buildDecisionCards", () => {
       }),
     ]);
     expect(waiting[0]!.actions.map((entry) => entry.action)).toEqual(["unblock", "approve", "done"]);
+  });
+
+  it("blocked ping with no ticket does not offer Unblock (it 400'd and bounced back)", () => {
+    const cards = buildDecisionCards([
+      cardInput({ kind: "blocked", ticket: null, target: { channel: "ping", ticketRef: null, pingId: "p-9", boardId: null } }),
+    ]);
+    expect(cards[0]!.actions.map((entry) => entry.action)).toEqual(["approve", "done"]);
   });
 });
 

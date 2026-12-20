@@ -67,8 +67,13 @@ Semantics:
   identity, aliases included.** Approve does not also move the ticket —
   it is a decision, not a completion. Inbox item marked read.
 - **Unblock** — native → blocker refs removed via `planUnblock` (one
-  named `blocker`, or all), optimistic-concurrency checked; linked →
-  recorded comment only, the synced relation is not faked away.
+  named `blocker`, or all), optimistic-concurrency checked, and clearing
+  all also clears the manual blocked label (`raw.blockedLabel`) so a
+  flag-only blocked ticket actually unblocks; linked → blocker relations
+  and the blocked flag are cleared in Projects plus a recorded comment
+  (upstream is not written back, so sync may re-add a relation that still
+  exists there); a blocked ping/board item with no ticket attached
+  mark-reads instead of erroring, and such cards don't offer Unblock.
 
 Response: `{ ok, action, message, route, recordedOnly, ticket, undo }`.
 `message` is the human headline for a toast ("PRJ-615 done", "Approved —

@@ -168,6 +168,31 @@ describe("runDeskAction", () => {
     ).rejects.toBeInstanceOf(DeskActionError);
   });
 
+  it("unblock a blocked ping with no ticket: mark-read success, not a 400 bounce-back", async () => {
+    const { sql } = fakeSql({
+      ping: { id: "ping-1", sender: "muse", recipient: "humza", ticket: null, read_at: null, archived_at: null },
+    });
+    const result = await runDeskAction(
+      sql,
+      action({ action: "unblock", target: { channel: "ping", pingId: "ping-1" } }),
+      humza,
+    );
+    expect(result).toMatchObject({ ok: true, route: "mark-read-only" });
+    expect(result.message).toContain("no ticket attached");
+  });
+
+  it("unblock linked ticket clears relations + blocked flag, not just a comment", async () => {
+    const { sql, statements } = fakeSql({ issue: ownLinkedIssue });
+    const result = await runDeskAction(
+      sql,
+      action({ action: "unblock", target: { ticketRef: "MUD-4" } }),
+      humza,
+    );
+    expect(result.message).toContain("unblocked in Projects");
+    expect(statements.some((s) => s.text.includes("DELETE FROM issue_relations"))).toBe(true);
+    expect(statements.some((s) => s.text.includes("blocked = false"))).toBe(true);
+  });
+
   it("undo is actor-bound (humza excepted)", async () => {
     const { sql } = fakeSql({});
     const undo = makeDeskUndo("done", "muse", [{ kind: "comment", commentId: "comment-1", ticketKey: null }]);
