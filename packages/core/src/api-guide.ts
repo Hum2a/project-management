@@ -217,11 +217,10 @@ hard-purge tickets and archive Done Linear issues.
 
 **Product + nickname identity (PRJ-707):** keys never change; each agent also
 has a product and nickname — \`muse\`=Turtwig (Muse), \`grok\`=Mudkip (Grokbot),
-\`persona-bot\`/\`masterb8er\`/\`bgr8m8\`/\`adens-bot\`/\`slopbot\` are separate
-independent Grokbot bots, \`dot\` and \`codex\` are GPT (codex is display-mapped
+\`persona-bot\`/\`masterb8er\`/\`bgr8m8\`/\`adens-bot\`/\`slopbot\`/\`lifesmart-junior\`
+are separate independent Grokbot bots, \`dot\` and \`codex\` are GPT (codex is display-mapped
 only, not an auth key), \`antigravity\`/\`claude\`/\`opencode\` have
-product == nickname, \`humza\` is Human, \`lifesmart-junior\` keeps
-product == nickname (no product evidence). Display is \`Nickname (Product)\`.
+product == nickname, \`humza\` is Human. Display is \`Nickname (Product)\`.
 \`GET /api/agent-identities?product=Grokbot&q=turtwig\` is the grouped
 registry (unknown product = 400); \`/api/agents?product=&q=\`, \`/api/agent-keys\`,
 \`/api/meta\` (\`agentIdentities\`/\`agentGroups\`), \`/api/whoami\` (\`identity\`),

@@ -39,8 +39,8 @@ export const KNOWN_AGENTS = [
  * Antigravity/Claude/OpenCode have product == nickname. `codex` is mapped
  * here for display/search if it ever appears as a key, but it is NOT added
  * to KNOWN_AGENTS/BOARD_AGENTS, so no new auth identity is minted.
- * `lifesmart-junior` has no product evidence in repo/memory, so it keeps
- * product == nickname rather than guessing a vendor.
+ * `lifesmart-junior` is also a Grokbot (Humza, 2026-12-20), nicknamed
+ * LifeSmart Junior.
  */
 export interface AgentIdentity {
   /** Stable canonical agent key, e.g. `muse`. */
@@ -66,7 +66,7 @@ const IDENTITY_TABLE: Readonly<Record<string, readonly [product: string, nicknam
   antigravity: ["Antigravity", "Antigravity"],
   claude: ["Claude", "Claude"],
   opencode: ["OpenCode", "OpenCode"],
-  "lifesmart-junior": ["Lifesmart Junior", "Lifesmart Junior"],
+  "lifesmart-junior": ["Grokbot", "LifeSmart Junior"],
   humza: ["Human", "Humza"],
 };
 
