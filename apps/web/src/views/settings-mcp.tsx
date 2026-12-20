@@ -50,6 +50,7 @@ const CAPABILITIES = [
   { key: "super_admin", label: "Super admin", hint: "session/account endpoints as you, incl. issuing keys" },
 ] as const;
 const ALL_CAPABILITY_KEYS = CAPABILITIES.map((cap) => cap.key);
+const GROKBOT_AGENTS = ["grok", "persona-bot", "masterb8er", "bgr8m8", "adens-bot", "slopbot", "lifesmart-junior"];
 
 const day = (value?: string | null) => (value ? new Date(value).toLocaleDateString() : null);
 
@@ -77,6 +78,9 @@ export function McpSettingsPage() {
   const [revealed, setRevealed] = useState<{ agent: string; token: string } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [editSelected, setEditSelected] = useState<Set<string>>(new Set());
+  const [editLabel, setEditLabel] = useState("");
+  const [editExpiry, setEditExpiry] = useState("");
+  const [convertedKeys, setConvertedKeys] = useState<{ agent: string; token: string }[]>([]);
   const [capabilities, setCapabilities] = useState<Set<string>>(new Set(ALL_CAPABILITY_KEYS));
   const [boardTokens, setBoardTokens] = useState<{ id: string; agent: string; label?: string | null; copyable?: boolean; lastUsedAt?: string | null }[]>([]);
   const [boardAgent, setBoardAgent] = useState("tepig");
@@ -275,6 +279,54 @@ export function McpSettingsPage() {
         </SettingsSection>
 
         <SettingsSection
+          title="Grant all access"
+          description="Optional bulk action — nothing changes until you tap it. Every existing Grokbot key (Mudkip, Persona Bot, Masterb8er, Bgr8m8, Adens Bot, Slopbot, LifeSmart Junior) gets all capabilities, every project and no expiry. Legacy operator grants for them are converted to copyable keys you can copy below."
+        >
+          {(() => {
+            const grokKeys = (data?.credentials ?? []).filter((c) => GROKBOT_AGENTS.includes(c.agent));
+            const dbCount = grokKeys.filter((c) => c.source === "account").length;
+            const legacyCount = grokKeys.filter((c) => c.source === "operator").length;
+            return (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-muted-foreground">
+                  {dbCount} Grokbot key{dbCount === 1 ? "" : "s"} to upgrade
+                  {legacyCount ? ` · ${legacyCount} legacy grant${legacyCount === 1 ? "" : "s"} to convert` : ""}
+                </span>
+                <Button
+                  disabled={!data || grokKeys.length === 0}
+                  onClick={() => {
+                    if (!window.confirm("Grant all access to all Grokbot keys? Every capability, every project, no expiry. Legacy grants become new copyable keys.")) return;
+                    void act(async () => {
+                      const result = await call<{ updated: unknown[]; converted: { agent: string; token: string }[] }>(
+                        "/api/account/mcp-credentials/grant-all-access", "POST", { product: "Grokbot" },
+                      );
+                      setConvertedKeys(result.converted ?? []);
+                      toast.success(`All access granted: ${result.updated.length} key(s) upgraded, ${(result.converted ?? []).length} legacy grant(s) converted`);
+                    });
+                  }}
+                >
+                  Grant all access to all Grokbot keys
+                </Button>
+              </div>
+            );
+          })()}
+          {convertedKeys.length > 0 && (
+            <div role="status" className="space-y-2 rounded-md border border-border bg-muted p-3 text-sm">
+              <p>Converted legacy keys — copy each into that agent's credential store, then ask the operator to remove the old grant.</p>
+              {convertedKeys.map((key) => (
+                <div key={key.agent} className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-40 flex-1 font-medium">{agentLabel(key.agent)}</span>
+                  <code className="min-w-0 flex-1 break-all font-mono text-xs">{key.token}</code>
+                  <Button size="sm" variant="outline" onClick={() => void copyText(key.token, `MCP key for ${agentLabel(key.agent)} copied`)}>
+                    Copy key
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </SettingsSection>
+
+        <SettingsSection
           title="Existing keys"
           description="Every MCP key for this account. Copy reuses the same key; rotate replaces it (the old key stops working); revoke switches it off."
         >
@@ -291,6 +343,23 @@ export function McpSettingsPage() {
                     {credential.label ? <span className="font-normal text-muted-foreground"> · {credential.label}</span> : null}
                   </span>
                   <span className="capitalize text-muted-foreground">{credential.status}</span>
+                  {credential.source === "operator" && (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        if (!window.confirm(`Convert the legacy grant for ${agentLabel(credential.agent)} into a copyable key with all access? The old grant keeps working until the operator removes it.`)) return;
+                        void act(async () => {
+                          const issued = await call<{ agent: string; token: string }>(
+                            "/api/account/mcp-credentials/legacy/convert", "POST", { legacyId: credential.id },
+                          );
+                          setRevealed(issued);
+                          await copyText(issued.token, `Converted MCP key for ${agentLabel(issued.agent)} copied — update its credential store`);
+                        });
+                      }}
+                    >
+                      Convert to all-access key & copy
+                    </Button>
+                  )}
                   {credential.source === "account" && credential.copyable && (
                     <Button
                       size="sm"
@@ -315,9 +384,25 @@ export function McpSettingsPage() {
                         onClick={() => {
                           setEditing(editing === credential.id ? null : credential.id);
                           setEditSelected(new Set(credential.projects.map((p) => p.id)));
+                          setEditLabel(credential.label ?? "");
+                          setEditExpiry("keep");
                         }}
                       >
-                        Projects
+                        Edit key
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          if (!window.confirm(`Grant all access to ${agentLabel(credential.agent)}'s key? Every capability, every project, no expiry.`)) return;
+                          void act(() => call(`/api/account/mcp-credentials/${credential.id}`, "PATCH", {
+                            capabilities: [...ALL_CAPABILITY_KEYS],
+                            projectIds: (data?.projects ?? []).map((p) => p.id),
+                            expiresInDays: null,
+                          }), `All access granted to ${agentLabel(credential.agent)}`);
+                        }}
+                      >
+                        Grant all access
                       </Button>
                       <Button
                         size="sm"
@@ -376,7 +461,7 @@ export function McpSettingsPage() {
                 )}
                 <p className="text-muted-foreground">
                   {credential.source === "operator"
-                    ? "Operator grant (Worker secret). It was stored as a hash only, so the existing key cannot be copied — issue a key above to replace it, then ask the operator to remove the old grant."
+                    ? "Operator grant (Worker secret). It was stored as a hash only, so the existing key cannot be copied or edited — convert it above into a copyable all-access key, update the agent's credential store, then ask the operator to remove the old grant."
                     : [
                         day(credential.createdAt) && `created ${day(credential.createdAt)}`,
                         credential.createdBy && `by ${credential.createdBy}`,
@@ -387,7 +472,28 @@ export function McpSettingsPage() {
                 </p>
                 {editing === credential.id && (
                   <div className="space-y-2 rounded-md border border-border p-3">
-                    <p className="font-medium">Projects this key can read ({editSelected.size} selected)</p>
+                    <p className="font-medium">Edit key — label, expiry and projects ({editSelected.size} selected)</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Label htmlFor={`mcp-edit-label-${credential.id}`} className="sr-only">Label</Label>
+                      <Input id={`mcp-edit-label-${credential.id}`} value={editLabel} maxLength={80}
+                        placeholder="Label (empty clears)" className="min-w-40 flex-1"
+                        onChange={(event) => setEditLabel(event.target.value)} />
+                      <select aria-label="Key expiry" value={editExpiry} onChange={(event) => setEditExpiry(event.target.value)}
+                        className="h-9 rounded-md border border-input bg-background px-2 text-sm">
+                        <option value="keep">Keep expiry</option>
+                        <option value="">No expiry</option>
+                        <option value="30">Expires in 30 days</option>
+                        <option value="90">Expires in 90 days</option>
+                        <option value="365">Expires in 1 year</option>
+                      </select>
+                      <Button type="button" size="sm" variant="ghost"
+                        onClick={() => setEditSelected(new Set((data?.projects ?? []).map((p) => p.id)))}>
+                        Select all projects
+                      </Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setEditSelected(new Set())}>
+                        Clear
+                      </Button>
+                    </div>
                     <ul className="grid max-h-56 gap-1 overflow-y-auto pr-1 sm:grid-cols-2">
                       {(data?.projects ?? []).map((project) => (
                         <li key={project.id}>
@@ -411,12 +517,16 @@ export function McpSettingsPage() {
                             return;
                           }
                           void act(async () => {
-                            await call(`/api/account/mcp-credentials/${credential.id}`, "PATCH", { projectIds: [...editSelected] });
+                            await call(`/api/account/mcp-credentials/${credential.id}`, "PATCH", {
+                              projectIds: [...editSelected],
+                              label: editLabel.trim(),
+                              ...(editExpiry === "keep" ? {} : { expiresInDays: editExpiry === "" ? null : Number(editExpiry) }),
+                            });
                             setEditing(null);
-                          }, "Project scope updated — same key, no rotation needed");
+                          }, "Key updated — same key, no rotation needed");
                         }}
                       >
-                        Save projects
+                        Save key
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
                     </div>

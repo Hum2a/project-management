@@ -134,13 +134,16 @@ Once signed in, the account menu links to the traditional account pages under
   only). Issue a dedicated MCP credential per agent scoped to
   chosen projects with capabilities read/write/admin/super_admin (default
   all; MCP exposes every API endpoint via projects_call_endpoint), copy an
-  existing key again without rotating, toggle capabilities, change its
-  project scope, rotate or revoke. The page also issues/copies/revokes
+  existing key again without rotating, toggle capabilities, edit label,
+  expiry and project scope, grant all access per key, or use the optional
+  **Grant all access to all Grokbot keys** bulk button (owner confirms;
+  nothing changes until tapped), rotate or revoke. The page also issues/copies/revokes
   REST board tokens. Keys are stored as a SHA-256 hash for
   auth plus AES-GCM ciphertext (same `TOKEN_ENCRYPTION_KEY` as board tokens)
   so the owner can copy them later. Legacy `MCP_READ_GRANTS` operator grants
   are listed hash-only: their raw keys were never stored, so they cannot be
-  copied — issue a key here to replace one.
+  copied or edited — **Convert to all-access key & copy** mints a copyable
+  replacement for the same agent.
 - **`/settings/security`** — current session, active sessions, revoke one other
   session or sign out other sessions, and sign out / sign out everywhere. The
   APIs are `GET /api/account/sessions`, `DELETE /api/account/sessions/:id`

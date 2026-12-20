@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 282 endpoints · generated from the
+Version v1.0.0 · 284 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (282 endpoints)
+## Full endpoint reference (284 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 282, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 284, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 282, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 284, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -1147,7 +1147,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (43)
+### Accounts (45)
 
 #### `GET /api/auth/methods`
 
@@ -1655,10 +1655,44 @@ Change an MCP credential's project scope, capabilities or label without rotating
 
 - **Auth:** Signed-in browser session (the site, not bots)
 - **Path params:** `id`
-- **Body (JSON):** `projectIds?` (string[] — Project ids (no count cap; select-all supported)); `label?` (string — Optional label, max 80); `capabilities?` (string[] — Subset of read, write, admin, super_admin)
+- **Body (JSON):** `projectIds?` (string[] — Project ids (no count cap; select-all supported)); `label?` (string — Optional label, max 80 (empty clears)); `capabilities?` (string[] — Subset of read, write, admin, super_admin); `expiresInDays?` (integer|null — 1-3650, or null for no expiry)
 
 ```bash
 curl -sS -X PATCH "https://projects.humza.website/api/account/mcp-credentials/1" -H "Content-Type: application/json" -d '{"projectIds?":"<projectIds?>","label?":"<label?>","capabilities?":"<capabilities?>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/account/mcp-credentials/legacy/convert`
+
+Convert a legacy operator MCP grant into a copyable DB key for the same agent with all capabilities and every project (owner only); old grant works until operator removes it.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Body (JSON):** `legacyId` (string — Legacy grant id from the credentials list)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/account/mcp-credentials/legacy/convert" -H "Content-Type: application/json" -d '{"legacyId":"<legacyId>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/account/mcp-credentials/grant-all-access`
+
+Bulk grant all access: every existing MCP key for a product agents gets all capabilities, every project and no expiry; legacy grants for those agents are converted and returned copyable (owner only, explicit action).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Body (JSON):** `product` (string — Agent product, e.g. Grokbot)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/account/mcp-credentials/grant-all-access" -H "Content-Type: application/json" -d '{"product":"<product>"}'
 ```
 
 Response (trimmed):

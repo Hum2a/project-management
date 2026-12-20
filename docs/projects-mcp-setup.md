@@ -62,7 +62,11 @@ The account owner does not need the operator manifest for new keys. Sign in,
 open **Settings → MCP keys** (`/settings/mcp`, also in the account menu and
 command menu), pick the agent, tick the projects and capabilities (all
 capabilities on by default), and **Issue key & copy**. The same page toggles
-capabilities per key and issues/copies/revokes REST board tokens. The key is stored encrypted, so **Copy key** on the
+capabilities per key, edits label/expiry/project scope (**Edit key**),
+grants all access per key, and issues/copies/revokes REST board tokens.
+**Grant all access to all Grokbot keys** is an optional bulk button on the
+same page: nothing changes until the owner taps it and confirms, then every
+existing Grokbot key gets all capabilities, every project and no expiry. The key is stored encrypted, so **Copy key** on the
 same page copies the existing key again later — no reset or rotation needed
 just to retrieve it. Rotate and revoke are explicit buttons there, and the
 project scope can be changed without rotating. This needs
@@ -71,9 +75,12 @@ project scope can be changed without rotating. This needs
 
 Keys issued the old way, through the `MCP_READ_GRANTS` Worker secret below,
 were stored as hashes only. The raw key was never kept, so it cannot be
-shown or copied anywhere — the MCP keys page lists those grants with that
-explanation. Issue a replacement key in the page, update the agent's
-credential store, then remove the old grant from the secret.
+shown or copied anywhere and they cannot be edited. The MCP keys page lists
+those grants with **Convert to all-access key & copy**: one tap mints a
+copyable DB key for the same agent with all capabilities and every project.
+Update the agent's credential store with it, then remove the old grant from
+the secret (it keeps working until then). The Grokbot bulk button converts
+legacy Grokbot grants the same way and shows each new key to copy.
 
 ## Operator: enable a restricted pilot
 
