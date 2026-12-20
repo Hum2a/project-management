@@ -110,7 +110,10 @@ function withIdempotencyHeader(base: HeadersInit, key: string): Headers {
 function errorText(caught: unknown, fallback: string): string {
   if (caught instanceof ApiError) {
     const base = writeAuthError(caught.status, caught.message || fallback);
-    return caught.status ? `${base} (HTTP ${caught.status})` : base;
+    if (caught.status && (caught.status >= 500 || !caught.message)) {
+      return `${base} (HTTP ${caught.status})`;
+    }
+    return base;
   }
   if (caught instanceof Error && caught.message) return caught.message;
   return fallback;
