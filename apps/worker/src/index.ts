@@ -214,6 +214,7 @@ import {
   patchTicket,
   purgeTicket,
   restoreTicket,
+  setManualBlocked,
   setTicketWatch,
   ticketsToCsv,
 } from "./tickets.ts";
@@ -1076,12 +1077,25 @@ app.post("/api/tickets/:key/unblock", (c) => agentWrite(c, "ticket-patch", 60, a
   if (!current) return { status: 404, body: { error: "not found" } };
   const plan = planUnblock(current.blockedBy.map((ref) => ref.key), input.blocker);
   if (!plan.ok) return { status: plan.status, body: { error: plan.error, blockedBy: current.blockedBy.map((ref) => ref.key) } };
-  if (plan.removed.length === 0) return { status: 200, body: { ticket: current, removed: [], blockedBy: [] } };
+  if (plan.removed.length === 0) {
+    // Blocked flag with no relations (manual/imported blocked label):
+    // clearing all blockers must clear the flag too, or it bounces back.
+    if (!input.blocker && current.blocked) {
+      await setManualBlocked(sql, current.id, false);
+      const ticket = (await getTicket(sql, number)) ?? current;
+      return { status: 200, body: { ticket, removed: [], blockedBy: [] } };
+    }
+    return { status: 200, body: { ticket: current, removed: [], blockedBy: [] } };
+  }
   const parsed = parseTicketPatch({ blockedBy: plan.keep }, agent);
   if (!parsed.ok) return { status: parsed.status, body: { error: parsed.error } };
   try {
     // Precondition on what we just read, so a concurrent relation edit is a 409, not lost.
-    const ticket = await patchTicket(sql, number, parsed.value, auth, current.updatedAt);
+    let ticket = await patchTicket(sql, number, parsed.value, auth, current.updatedAt);
+    if (!input.blocker && ticket.blocked) {
+      await setManualBlocked(sql, ticket.id, false);
+      ticket = (await getTicket(sql, number)) ?? ticket;
+    }
     if (!isWebhookOriginated(c.req.raw.headers)) {
       await sweepBlockerPingsSafe(sql);
       scheduleOutboundEvent(c, { eventType: "ticket.updated", eventId: ticket.key, data: ticket });

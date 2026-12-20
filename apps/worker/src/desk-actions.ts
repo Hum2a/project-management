@@ -39,6 +39,7 @@ import {
   getTicket,
   patchTicket,
   restoreTicket,
+  setManualBlocked,
 } from "./tickets.ts";
 
 export class DeskActionError extends Error {
@@ -224,20 +225,70 @@ export async function runDeskAction(sql: Sql, request: DeskActionRequest, auth: 
         } else {
           ticket = current;
         }
+        // Clearing every blocker also clears the manual blocked label
+        // (imported tickets can be blocked=true with no relations at
+        // all); without this the recompute re-derives blocked and the
+        // card comes straight back.
+        if (!request.blocker && current.blocked) {
+          await setManualBlocked(sql, current.id, false);
+          steps.push({ kind: "ticket-blocked-flag", key: classified.key, from: true, to: false });
+          ticket = (await getTicket(sql, nativeNumber)) ?? ticket;
+        }
         route = "ticket-unblock";
         headline = plan.removed.length
           ? `${classified.key} unblocked (removed ${plan.removed.join(", ")})`
-          : `${classified.key} was not blocked`;
+          : current.blocked
+            ? `${classified.key} unblocked (cleared blocked flag)`
+            : `${classified.key} was not blocked`;
         if (request.note) {
           const comment = await addTicketComment(sql, nativeNumber, request.note, auth);
           steps.push({ kind: "comment", commentId: comment.id, ticketKey: classified.key });
         }
       } else if (classified.kind === "linked" && classified.issueId && classified.key) {
+        // Actually clear the blocker state in Projects (relations + flag),
+        // not just a comment — a comment-only "unblock" left the card in
+        // the pile forever. Upstream (Linear/GitHub) is not written back;
+        // if the relation still exists there, sync may re-add it, and the
+        // comment records Humza's call either way.
+        const variants = [...new Set([classified.issueId, classified.key])];
+        const found = await sql.query(
+          `SELECT id FROM issues WHERE deleted_at IS NULL
+             AND (id = ANY($1::text[]) OR identifier = ANY($1::text[]) OR display_id = ANY($1::text[]))
+           ORDER BY CASE WHEN display_id = ANY($1::text[]) THEN 0 WHEN identifier = ANY($1::text[]) THEN 1 ELSE 2 END
+           LIMIT 1`,
+          [variants],
+        );
+        const issueId = (found[0] as Record<string, unknown> | undefined)?.id;
+        if (issueId) {
+          await sql.query(
+            `DELETE FROM issue_relations
+              WHERE lower(type) = 'blocks'
+                AND (CASE WHEN direction = 'incoming' THEN issue_id ELSE related_issue_id END) = $1`,
+            [String(issueId)],
+          );
+          await sql.query(
+            `UPDATE issues SET blocked = false,
+               raw = jsonb_set(coalesce(raw, '{}'::jsonb), '{blockedLabel}', 'false'::jsonb),
+               labels = coalesce((
+                 SELECT jsonb_agg(label) FROM jsonb_array_elements(
+                   CASE WHEN jsonb_typeof(labels) = 'array' THEN labels ELSE '[]'::jsonb END
+                 ) AS label
+                 WHERE lower(coalesce(label->>'name', trim(both '"' FROM label::text))) <> 'blocked'
+               ), '[]'::jsonb)
+             WHERE id = $1`,
+            [String(issueId)],
+          );
+        }
         const comment = await addIssueComment(sql, classified.issueId, message, auth);
         steps.push({ kind: "comment", commentId: comment.id, ticketKey: null });
         route = "linked-comment";
         recordedOnly = true;
-        headline = `Recorded unblock on ${classified.key} (blocker relation lives upstream)`;
+        headline = `${classified.key} unblocked in Projects (upstream relation unchanged)`;
+      } else if (context.ping || context.board) {
+        // Blocked ping/board item with no ticket attached: nothing to
+        // unblock, but the tap must not 400 and bounce the card back.
+        route = "mark-read-only";
+        headline = "Marked read — no ticket attached to unblock";
       } else {
         throw new DeskActionError(400, "unblock needs a ticketRef");
       }
@@ -407,6 +458,13 @@ async function applyUndoStep(sql: Sql, step: DeskUndoStep, auth: AgentAuth): Pro
       if (!parsed.ok) throw new DeskActionError(parsed.status, parsed.error);
       await patchTicket(sql, number, parsed.value, auth, current.updatedAt);
       return { kind: "ticket-blocked-by", key: step.key, from: step.to, to: step.from };
+    }
+    case "ticket-blocked-flag": {
+      const number = Number(step.key.slice(4));
+      const current = await getTicket(sql, number);
+      if (!current) throw new DeskActionError(404, "ticket not found");
+      await setManualBlocked(sql, current.id, step.from);
+      return { kind: "ticket-blocked-flag", key: step.key, from: step.to, to: step.from };
     }
     case "comment": {
       const rows = await sql`UPDATE comments

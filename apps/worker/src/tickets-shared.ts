@@ -600,6 +600,21 @@ export async function notifyWatchers(
  * ticket (used after sync, when a Linear/GitHub blocker may have closed).
  */
 
+/**
+ * Set/clear the manual blocked label (`raw.blockedLabel`, set at import
+ * when the origin ticket carried a blocked label but no blocker relation).
+ * Unblocking must clear it or `recomputeNativeBlocked` re-derives
+ * blocked=true and the ticket bounces straight back onto the desk.
+ */
+export async function setManualBlocked(sql: Sql, issueId: string, blocked: boolean): Promise<void> {
+  await sql.query(
+    `UPDATE issues SET raw = jsonb_set(coalesce(raw, '{}'::jsonb), '{blockedLabel}', $2::jsonb)
+     WHERE id = $1`,
+    [issueId, JSON.stringify(blocked)],
+  );
+  await recomputeNativeBlocked(sql, [issueId]);
+}
+
 export async function recomputeNativeBlocked(sql: Sql, issueIds: readonly string[] | null = null): Promise<void> {
   const scope = issueIds ? `AND i.id = ANY($1::text[])` : "";
   const params = issueIds ? [[...new Set(issueIds)]] : [];
