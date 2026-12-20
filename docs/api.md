@@ -77,10 +77,9 @@ Client: `client.agentIdentities({ product: "Grokbot" })`.
 | --- | --- | --- | --- |
 | `muse` | Muse | Turtwig | |
 | `grok` | Grokbot | Mudkip | |
-| `persona-bot`, `masterb8er`, `bgr8m8`, `adens-bot`, `slopbot` | Grokbot | Persona Bot, Masterb8er, Bgr8m8, Adens Bot, Slopbot | Independent Grokbot bots (Humza: Grokbot has a bunch of independent bots) |
+| `persona-bot`, `masterb8er`, `bgr8m8`, `adens-bot`, `slopbot`, `lifesmart-junior` | Grokbot | Persona Bot, Masterb8er, Bgr8m8, Adens Bot, Slopbot, LifeSmart Junior | Independent Grokbot bots (Humza: Grokbot has a bunch of independent bots; LifeSmart Junior confirmed 2026-12-20) |
 | `dot`, `codex` | GPT | Dot, Codex | `codex` is display-mapped only, not an auth/board key |
 | `antigravity`, `claude`, `opencode` | Antigravity, Claude, OpenCode | same | |
-| `lifesmart-junior` | Lifesmart Junior | Lifesmart Junior | No product evidence in repo/memory; not guessed |
 | `humza` | Human | Humza | |
 
 ---

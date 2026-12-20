@@ -44,12 +44,18 @@ describe("agent identity product + nickname (PRJ-707)", () => {
     });
     expect(agentIdentity("claude")?.displayName).toBe("Claude");
     expect(agentIdentity("opencode")).toMatchObject({ product: "OpenCode", nickname: "OpenCode" });
+    expect(agentIdentity("lifesmart-junior")).toEqual({
+      key: "lifesmart-junior",
+      product: "Grokbot",
+      nickname: "LifeSmart Junior",
+      displayName: "LifeSmart Junior (Grokbot)",
+    });
     expect(agentIdentity("humza")).toMatchObject({ product: "Human", nickname: "Humza" });
   });
 
   it("groups the independent Grokbot bots under Grokbot with own nicknames", () => {
     expect(agentKeysForProduct("Grokbot")).toEqual([
-      "grok", "masterb8er", "bgr8m8", "adens-bot", "slopbot", "persona-bot",
+      "grok", "masterb8er", "bgr8m8", "lifesmart-junior", "adens-bot", "slopbot", "persona-bot",
     ]);
     const nicknames = agentKeysForProduct("grokbot").map((key) => agentNickname(key));
     expect(new Set(nicknames).size).toBe(nicknames.length);
@@ -120,7 +126,7 @@ describe("agent identity product + nickname (PRJ-707)", () => {
     );
     expect(all.map((group) => group.product)).toEqual([...AGENT_PRODUCTS]);
     expect(agentIdentityGroups("grokbot")).toHaveLength(1);
-    expect(agentIdentityGroups("grokbot")[0]?.agents).toHaveLength(6);
+    expect(agentIdentityGroups("grokbot")[0]?.agents).toHaveLength(7);
     expect(agentIdentityGroups(null, "turtwig")[0]?.agents.map((a) => a.key)).toEqual(["muse"]);
     expect(agentIdentityGroups("nope")).toEqual([]);
     expect(agentIdentityGroups("GPT", "dot")[0]?.agents.map((a) => a.key)).toEqual(["dot"]);
