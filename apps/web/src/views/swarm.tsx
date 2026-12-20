@@ -17,7 +17,6 @@ import {
   filterSwarmProjects,
   isSwarmAgent,
   swarmAgentGroups,
-  swarmApiPath,
   type SwarmProjectsResponse,
   type SwarmResponse,
   type SwarmTicket,
@@ -82,7 +81,9 @@ export function SwarmPage() {
       (project) => project.slug === projectParam || project.id === projectParam,
     ) ?? null;
   const swarmQuery = useApi<SwarmResponse>(
-    selectedProject ? swarmApiPath(selectedProject.slug ?? selectedProject.id, agent) : null,
+    selectedProject
+      ? `/api/swarm?project=${encodeURIComponent(selectedProject.slug ?? selectedProject.id)}&agent=${encodeURIComponent(agent)}`
+      : null,
     { keepPrevious: true },
   );
   const swarm = swarmQuery.data;
