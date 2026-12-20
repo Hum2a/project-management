@@ -164,9 +164,12 @@ export function createClient(options: ClientOptions = {}) {
         ? { options: query as RequestOptions }
         : { query: query as QueryOf<"health"> | undefined, options: opts }),
     /** GET /api/health-checks: every integration/surface check with history. */
-    healthChecks: (query?: QueryOf<"healthChecks">, opts?: RequestOptions) => call("healthChecks", { query, options: opts }),
-    /** POST /api/health-checks/run: run all checks, or one by checkId. */
-    runHealthChecks: (body?: HealthCheckRunRequest, opts?: RequestOptions) => call("healthChecks.run", { body: body ?? {}, options: opts }),
+    healthChecks: {
+      /** GET /api/health-checks: every integration/surface check with history. */
+      list: (query?: QueryOf<"healthChecks.list">, opts?: RequestOptions) => call("healthChecks.list", { query, options: opts }),
+      /** POST /api/health-checks/run: run all checks, or one by checkId. */
+      run: (body?: HealthCheckRunRequest, opts?: RequestOptions) => call("healthChecks.run", { body: body ?? {}, options: opts }),
+    },
     /** GET /api/version */
     version: (opts?: RequestOptions) => call("version", o(opts)),
     /** GET /api/whoami: which agent does this token resolve to? Throws `UnauthorizedError` for a bad token. */

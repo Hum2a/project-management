@@ -24,6 +24,6 @@ including the smallest outside integrations.
 - Results persist to `health_check_results` (account-scoped, RLS) and the
   page shows recent history. API parity: `GET /api/health-checks`,
   `POST /api/health-checks/run` (`{checkId}` for one), typed client
-  `healthChecks()` / `runHealthChecks()`, CLI
+  `healthChecks.list()` / `healthChecks.run()`, CLI
   `node scripts/projects.mjs health-checks [--run [checkId]]`, and MCP via
   `projects_call_endpoint`.

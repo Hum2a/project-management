@@ -443,13 +443,13 @@ export async function healthCheckState(env: Env, historyLimit = 100) {
 }
 
 export function registerHealthRoutes(app: Hono<{ Bindings: Env }>): void {
-  app.get("/api/health-checks", async (c) => {
+app.get("/api/health-checks", async (c) => {
     c.header("cache-control", "private, no-store");
     if (await limited(c.req.raw, c.env, "health-checks-read", 60)) return c.json({ error: "rate limited" }, 429);
     const limit = Number(c.req.query("history") ?? 100);
     return c.json(await healthCheckState(c.env, Number.isFinite(limit) ? limit : 100));
   });
-  app.post("/api/health-checks/run", (c) => agentWrite(c, "health-checks-run", 10, async (_sql, _agent, body) => {
+app.post("/api/health-checks/run", (c) => agentWrite(c, "health-checks-run", 10, async (_sql, _agent, body) => {
     const checkId = body && typeof body === "object" && "checkId" in body ? String((body as { checkId?: unknown }).checkId ?? "") || null : null;
     const result = await runHealthChecks(c.env, { checkId });
     if (!result) return { status: 404, body: { error: `unknown check "${checkId}"` } };
