@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { Page } from "@/components/page";
 import { SettingsNav } from "@/components/settings-shell";
 import { Button } from "@/components/ui/button";
@@ -49,13 +50,20 @@ async function call<T>(path: string, method = "GET", body?: unknown): Promise<T>
 
 function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-      <header>
-        <h2 className="text-base font-semibold">{title}</h2>
-        {description && <p className="text-sm text-muted-foreground">{description}</p>}
-      </header>
+    <CollapsibleSection
+      title={title}
+      collapseKey={`account:${title}`}
+      className="rounded-xl border border-border bg-card p-4"
+      contentClassName="space-y-3"
+      header={
+        <header className="min-w-0 flex-1">
+          <h2 className="text-base font-semibold">{title}</h2>
+          {description && <p className="text-sm text-muted-foreground">{description}</p>}
+        </header>
+      }
+    >
       {children}
-    </section>
+    </CollapsibleSection>
   );
 }
 

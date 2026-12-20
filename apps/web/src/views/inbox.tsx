@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import { Ban } from "lucide-react";
 import { toast } from "sonner";
 import { AgentMark } from "@/components/agent-mark";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { FilterChip } from "@/components/filter-chip";
 import { ItemActions, useLocalItemState } from "@/components/item-actions";
 import { Markdown } from "@/components/markdown";
@@ -484,17 +485,22 @@ export function InboxPage() {
         ) : (
           <>
             {groups.map((group) => (
-              <section key={group.label || "all"} aria-label={group.label || undefined} className="bits-stagger flex flex-col gap-3">
-                {group.label ? (
-                  <h2 className="flex items-center gap-2 text-sm font-semibold capitalize">
-                    {group.label}
+              <CollapsibleSection
+                key={group.label || "all"}
+                aria-label={group.label || "Inbox items"}
+                collapseKey={`inbox:${group.label || "all"}`}
+                contentClassName="bits-stagger gap-3"
+                header={
+                  <h2 className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold capitalize">
+                    {group.label || "Inbox"}
                     <Badge variant={group.unread > 0 ? "default" : "outline"} className="tabular-nums">
                       {group.items.length}{group.unread > 0 ? ` · ${group.unread} unread` : ""}
                     </Badge>
                   </h2>
-                ) : null}
+                }
+              >
                 {group.items.map(renderItem)}
-              </section>
+              </CollapsibleSection>
             ))}
             {autoItems.length > 0 ? (
               <section aria-label="Automatic blocker pings" className="bits-stagger flex flex-col gap-3 rounded-xl border border-dashed p-3">

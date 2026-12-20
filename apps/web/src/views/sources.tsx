@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Database, GitPullRequest } from "lucide-react";
 import { toast } from "sonner";
 import { Page } from "@/components/page";
+import { CollapsiblePanel } from "@/components/collapsible-section";
 import { SourceBadge } from "@/components/source-badge";
 import { KpiCard, StatusDot } from "@/components/ui-kit";
 import { ErrorState, PageSkeleton } from "@/components/states";
@@ -64,7 +65,7 @@ export function SourcesPage() {
         <KpiCard compact label="Errors" value={errored} icon={<RefreshCw className="size-4" />} tone={errored > 0 ? "danger" : "neutral"} />
       </div>
 
-      <div className="surface-card overflow-hidden rounded-xl border bg-card">
+      <CollapsiblePanel label="Connected sources" className="surface-card overflow-hidden rounded-xl border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
@@ -104,7 +105,7 @@ export function SourcesPage() {
             ))}
           </TableBody>
         </Table>
-      </div>
+      </CollapsiblePanel>
       <RepoMap />
     </Page>
   );

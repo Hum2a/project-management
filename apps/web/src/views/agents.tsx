@@ -6,6 +6,7 @@ import { HistoricalAgents } from "@/components/historical";
 import { TimeTravelBar } from "@/components/time-travel-bar";
 import { MobileAgents } from "@/components/mobile/agents";
 import { AgentMark } from "@/components/agent-mark";
+import { CollapsiblePanel } from "@/components/collapsible-section";
 import { SourceBadge } from "@/components/source-badge";
 import { DeltaPill, KpiCard, ToolbarCard } from "@/components/ui-kit";
 import { useLayoutMode } from "@/hooks/use-layout";
@@ -136,7 +137,10 @@ export function AgentsPage() {
       {data.agents.length === 0 ? (
         <EmptyState title="No agent labels yet" description="Issues pick up an agent when Linear adds an agent:* label or a pickup comment." />
       ) : (
-        <div className="surface-card overflow-hidden rounded-xl border bg-card">
+        <CollapsiblePanel
+          label="Agent performance"
+          className="surface-card overflow-hidden rounded-xl border bg-card"
+        >
           <Table>
             <TableHeader>
               <TableRow>
@@ -202,7 +206,7 @@ export function AgentsPage() {
               ])}
             </TableBody>
           </Table>
-        </div>
+        </CollapsiblePanel>
       )}
     </Page>
   );

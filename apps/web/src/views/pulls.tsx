@@ -15,6 +15,7 @@ import { GitMerge, GitPullRequest, GitPullRequestDraft } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { issueHref } from "@/components/source-badge";
 import { Page } from "@/components/page";
+import { CollapsiblePanel } from "@/components/collapsible-section";
 import { BucketChart, TrendChart } from "@/components/series-chart";
 import { KpiCard, ToolbarCard } from "@/components/ui-kit";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
@@ -194,7 +195,7 @@ export function PullsPage() {
           ))}
         </div>
       ) : (
-        <div className="surface-card overflow-hidden rounded-xl border bg-card">
+        <CollapsiblePanel label="Pull requests" className="surface-card overflow-hidden rounded-xl border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
@@ -268,7 +269,7 @@ export function PullsPage() {
               ))}
             </TableBody>
           </Table>
-        </div>
+        </CollapsiblePanel>
       )}
     </Page>
   );

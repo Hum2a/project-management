@@ -1,4 +1,5 @@
 import { TicketTypePicker } from "@/components/ticket-type-picker";
+import { CollapsiblePanel } from "@/components/collapsible-section";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { applySearchToParams, groupIssues, isIssueGroup, priorityLabel, SEARCH_HINTS, type IssueGroupBy } from "@pm/core";
@@ -132,7 +133,7 @@ export function IssueTable({
 }) {
   const visible = COLUMNS.filter((column) => column.key === "title" || columns.includes(column.key));
   return (
-    <div className="surface-card overflow-hidden rounded-xl border bg-card">
+    <CollapsiblePanel label="Issue table" className="surface-card overflow-hidden rounded-xl border bg-card">
       <Table>
         <TableHeader>
           <TableRow>
@@ -183,7 +184,7 @@ export function IssueTable({
           ))}
         </TableBody>
       </Table>
-    </div>
+    </CollapsiblePanel>
   );
 }
 

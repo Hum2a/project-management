@@ -68,6 +68,18 @@ only inside avatars/heatmaps where the box is fixed.
 - Radius ladder: cards/panels `rounded-xl`, controls `rounded-lg`, badges pill.
 - Icons: 16px (`size-4`) in nav and buttons, one distinct icon per nav
   destination, always with a text label in navigation.
+- **Cards and sections collapse by default.** `Card` gets a header chevron
+  toggle automatically (unless `collapsible={false}`), keeps its header
+  visible while content collapses, and persists open/closed state per route
+  in `localStorage`. Use `CollapsibleSection` (`components/collapsible-section.tsx`)
+  for titled page sections and `CollapsiblePanel` for custom labelled
+  surfaces such as tables, graphs and canvases; `ToolbarCard` and
+  `SettingsSection` are collapsible too. Toggles are real buttons with
+  `aria-expanded`/`aria-controls` (Radix Collapsible), keyboard-operable and
+  stop propagation inside clickable cards. Linked cards use a stretched
+  `overlay` link (`data-card-link`) instead of wrapping the Card in `<a>`, so
+  the toggle never nests inside an anchor. New custom cards/sections should
+  reuse these primitives rather than hand-rolling a collapse state.
 
 ## Motion and interaction
 

@@ -6,15 +6,61 @@
    `transition-colors`) on elements that also move or lift. */
 
 @layer components {
+  /* Collapsible cards, sections and panels. Structure works without motion;
+     transitions are added below only when Page effects allow them. */
+  .bits-collapse {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .bits-collapse[data-state="closed"] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .bits-collapse > * {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  [data-collapse-trigger] svg {
+    rotate: 0deg;
+  }
+
+  [data-collapse-trigger][aria-expanded="true"] svg {
+    rotate: 180deg;
+  }
+
+  [data-slot="collapsible-panel"][data-state="closed"] [data-slot="collapsible-panel-header"] {
+    border-bottom-width: 0;
+  }
+
   /* Card links move the ring to the card surface and keep it visible. */
   a[href]:focus-visible > [data-slot="card"],
-  a[data-slot="card"]:focus-visible {
+  a[data-slot="card"]:focus-visible,
+  [data-slot="card"]:has([data-card-link]:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 
   @media (prefers-reduced-motion: no-preference) {
     html[data-page-effects="on"] {
+      .bits-collapse {
+        transition:
+          grid-template-rows var(--motion-base) var(--motion-ease),
+          opacity var(--motion-fast) var(--motion-ease);
+      }
+
+      [data-collapse-trigger] svg {
+        transition: rotate var(--motion-base) var(--motion-ease);
+      }
+
+      [data-slot="card"]:has([data-card-link]) {
+        cursor: pointer;
+      }
+
       /* Theme / accent switches fade surfaces instead of snapping. */
       :where(body, [data-slot="sidebar-inner"], [data-slot="sidebar-inset"]) {
         transition:
@@ -365,6 +411,7 @@
 
         :where(a[href]) > [data-slot="card"]:hover,
         a[data-slot="card"]:hover,
+        [data-slot="card"]:has([data-card-link]:hover),
         [data-motion-card]:hover {
           --tw-shadow: 0 12px 30px -16px color-mix(in oklch, var(--primary) 55%, transparent);
           translate: 0 -2px;
@@ -449,7 +496,8 @@
         transition-duration: 80ms;
       }
 
-      a[href]:has(> [data-slot="card"]):active {
+      a[href]:has(> [data-slot="card"]):active,
+      [data-slot="card"]:has([data-card-link]:active) {
         scale: 0.99;
       }
 

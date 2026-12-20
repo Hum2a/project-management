@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router";
 import { KeyRound, Palette, ShieldCheck } from "@/components/animate-ui";
 import { Settings, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CollapseToggle, Collapsible, CollapsibleContent, useCollapsibleState } from "@/components/ui/collapsible";
 
 const TABS = [
   { to: "/settings/profile", label: "Profile", icon: UserRound },
@@ -48,22 +49,37 @@ export function SettingsSection({
   description,
   action,
   children,
+  collapseKey,
+  defaultOpen = true,
 }: {
   title: string;
   description?: string;
   action?: ReactNode;
   children: ReactNode;
+  collapseKey?: string;
+  defaultOpen?: boolean;
 }) {
+  const [open, setOpen] = useCollapsibleState(collapseKey ?? `settings:${title}`, defaultOpen);
   return (
-    <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-xs sm:p-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold tracking-tight">{title}</h2>
-          {description && <p className="mt-1 text-sm leading-5 text-muted-foreground">{description}</p>}
-        </div>
-        {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
-      </header>
-      {children}
-    </section>
+    <Collapsible asChild open={open} onOpenChange={setOpen}>
+      <section
+        data-slot="settings-section"
+        className="rounded-xl border border-border bg-card p-4 shadow-xs sm:p-5"
+      >
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+            {description && <p className="mt-1 text-sm leading-5 text-muted-foreground">{description}</p>}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {action}
+            <CollapseToggle open={open} label={title} />
+          </div>
+        </header>
+        <CollapsibleContent inert={!open} aria-hidden={!open} innerClassName="space-y-4 pt-4">
+          {children}
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
   );
 }

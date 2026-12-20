@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { spotlight } from "@/components/react-bits";
 import { AgentMark } from "@/components/agent-mark";
 import { AgentOptions } from "@/components/agent-options";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { Page } from "@/components/page";
 import { QuickAddTicket } from "@/components/quick-add-ticket";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
@@ -699,7 +700,7 @@ export function DeskPage() {
       }
     >
       {/* Swarm Launcher entry (PRJ-988): turn any agent on a project */}
-      <Card className="border-primary/30 shadow-sm">
+      <Card className="border-primary/30 shadow-sm" collapseLabel="Swarm Launcher">
         <CardContent className="flex flex-wrap items-center gap-3 p-3 sm:p-4">
           <Play className="size-5 shrink-0 text-primary" />
           <div className="min-w-48 flex-1">
@@ -718,7 +719,7 @@ export function DeskPage() {
       </Card>
 
       {/* Quick submit — prominent, one line, Enter to file */}
-      <Card className="border-primary/30 shadow-sm">
+      <Card className="border-primary/30 shadow-sm" collapseLabel="Quick submit">
         <CardContent className="p-3 sm:p-4">
           <form onSubmit={(event) => void handleQuickSubmit(event)} className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -830,43 +831,51 @@ export function DeskPage() {
 
       {/* Primary human-first workspace: Decision cards + Recent updates */}
       <div className="bits-stagger grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
-        <section aria-labelledby="desk-decisions-heading" className="flex min-w-0 flex-col gap-3 xl:col-span-7">
-          <div data-motion-target="" className="flex flex-wrap items-center gap-2">
-            <ListTodo className="size-4 text-primary" />
-            <h2 id="desk-decisions-heading" className="text-base font-semibold tracking-tight">
-              Needs your decision
-            </h2>
-            <Badge variant={visibleCards.length > 0 ? "default" : "outline"} className="tabular-nums">
-              {visibleCards.length}
-            </Badge>
-            <Button
-              type="button"
-              size="sm"
-              className="min-h-11"
-              disabled={approvableVisible.length === 0 || approveAllBusy}
-              onClick={() => void handleApproveAll(approvableVisible)}
-            >
-              <Check className="size-3.5" />
-              {approveAllLabel(approvableVisible.length, approveAllBusy)}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="ml-auto min-h-11"
-              aria-expanded={helpOpen}
-              aria-label="Keyboard shortcuts help"
-              onClick={() => setHelpOpen((open) => !open)}
-            >
-              ? Shortcuts
-            </Button>
-            <Button size="sm" variant="ghost" className="min-h-11" asChild>
-              <Link to="/inbox">
-                Open inbox
-                <ArrowRight />
-              </Link>
-            </Button>
-          </div>
+        <CollapsibleSection
+          aria-labelledby="desk-decisions-heading"
+          collapseKey="desk:decisions"
+          className="min-w-0 gap-3 xl:col-span-7"
+          contentClassName="gap-3"
+          headerClassName="items-start"
+          header={
+            <div data-motion-target="" className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <ListTodo className="size-4 text-primary" />
+              <h2 id="desk-decisions-heading" className="text-base font-semibold tracking-tight">
+                Needs your decision
+              </h2>
+              <Badge variant={visibleCards.length > 0 ? "default" : "outline"} className="tabular-nums">
+                {visibleCards.length}
+              </Badge>
+              <Button
+                type="button"
+                size="sm"
+                className="min-h-11"
+                disabled={approvableVisible.length === 0 || approveAllBusy}
+                onClick={() => void handleApproveAll(approvableVisible)}
+              >
+                <Check className="size-3.5" />
+                {approveAllLabel(approvableVisible.length, approveAllBusy)}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="ml-auto min-h-11"
+                aria-expanded={helpOpen}
+                aria-label="Keyboard shortcuts help"
+                onClick={() => setHelpOpen((open) => !open)}
+              >
+                ? Shortcuts
+              </Button>
+              <Button size="sm" variant="ghost" className="min-h-11" asChild>
+                <Link to="/inbox">
+                  Open inbox
+                  <ArrowRight />
+                </Link>
+              </Button>
+            </div>
+          }
+        >
 
           {helpOpen ? (
             <div className="rounded-xl border bg-muted/40 p-3 text-sm" role="note" aria-label="Desk shortcuts">
@@ -929,7 +938,7 @@ export function DeskPage() {
           </div>
 
           {visibleCards.length === 0 ? (
-            <Card>
+            <Card collapseLabel="Decisions">
               <CardContent className="p-4">
                 {unfilteredCards.length > 0 ? (
                   <EmptyState
@@ -958,9 +967,9 @@ export function DeskPage() {
               ))}
             </div>
           )}
-        </section>
+        </CollapsibleSection>
 
-        <Card className="min-w-0 xl:col-span-5">
+        <Card className="min-w-0 xl:col-span-5" collapseLabel="Recent updates">
           <CardHeader data-motion-target="" className="pb-2">
             <div className="flex flex-wrap items-center gap-2">
               <Activity className="size-4 text-primary" />
