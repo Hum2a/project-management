@@ -1603,7 +1603,7 @@ Response (trimmed):
 Issue a dedicated MCP credential for an agent scoped to chosen projects with capabilities read/write/admin/super_admin (default all; owner only). Plaintext stored encrypted so the owner can copy it later.
 
 - **Auth:** Signed-in browser session (the site, not bots)
-- **Body (JSON):** `agent` (string — Agent key); `projectIds` (string[] — 1-100 project ids in this account); `label?` (string — Optional label, max 80); `expiresInDays` (integer — Optional 1-3650); `capabilities?` (string[] — Subset of read, write, admin, super_admin; default all)
+- **Body (JSON):** `agent` (string — Agent key); `projectIds` (string[] — Project ids in this account (no count cap; select-all supported)); `label?` (string — Optional label, max 80); `expiresInDays` (integer — Optional 1-3650); `capabilities?` (string[] — Subset of read, write, admin, super_admin; default all)
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/account/mcp-credentials" -H "Content-Type: application/json" -d '{"agent":"<agent>","projectIds":"<projectIds>","label?":"<label?>"}'
@@ -1655,7 +1655,7 @@ Change an MCP credential's project scope, capabilities or label without rotating
 
 - **Auth:** Signed-in browser session (the site, not bots)
 - **Path params:** `id`
-- **Body (JSON):** `projectIds?` (string[] — 1-100 project ids); `label?` (string — Optional label, max 80); `capabilities?` (string[] — Subset of read, write, admin, super_admin)
+- **Body (JSON):** `projectIds?` (string[] — Project ids (no count cap; select-all supported)); `label?` (string — Optional label, max 80); `capabilities?` (string[] — Subset of read, write, admin, super_admin)
 
 ```bash
 curl -sS -X PATCH "https://projects.humza.website/api/account/mcp-credentials/1" -H "Content-Type: application/json" -d '{"projectIds?":"<projectIds?>","label?":"<label?>","capabilities?":"<capabilities?>"}'
