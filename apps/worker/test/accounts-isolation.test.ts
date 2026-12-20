@@ -339,6 +339,7 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     expect(patched.status).toBe(200);
     expect(patched.body.projectIds).toHaveLength(150);
     expect((await friend.json(`/api/account/mcp-credentials/${issued.body.id}`, { method: "DELETE" })).status).toBe(200);
+    await admin.query("DELETE FROM projects WHERE id = ANY($1)", [ids]);
   });
 
   it("lets an account owner invite a collaborator into that account only", async () => {
