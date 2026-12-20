@@ -379,7 +379,10 @@ app.use("*", async (c, next) => {
 app.get("/api/logs", async (c) => {
   c.header("cache-control", "private, no-store");
   if (await limited(c.req.raw, c.env, "logs", 30)) return c.json({ error: "rate limited" }, 429);
-  if (!adminTokenMatches(bearerToken(c.req.header("authorization") ?? null), c.env.LOG_READ_TOKEN)) {
+  const mcpPrincipal = principalOf(c.req.raw);
+  const mcpAdmin = mcpPrincipal?.kind === "mcp" &&
+    (mcpPrincipal.capabilities.includes("admin") || mcpPrincipal.capabilities.includes("super_admin"));
+  if (!mcpAdmin && !adminTokenMatches(bearerToken(c.req.header("authorization") ?? null), c.env.LOG_READ_TOKEN)) {
     return c.json({ error: "Log reader token required" }, 401);
   }
   if (!c.env.LOG_DATABASE_URL) return c.json({ error: "Log storage is not configured" }, 503);
@@ -406,6 +409,9 @@ function denied(status: 401 | 429 | 503, error: string): Response {
  * null for a public or sign-in route (no data access), or the principal.
  */
 async function authenticate(request: Request, env: Env, path: string): Promise<Principal | Response | null> {
+  // Internal MCP dispatch (PRJ-1829) carries an already-verified principal.
+  const remembered = principalOf(request);
+  if (remembered) return remembered;
   if (!accountsEnabled(env)) {
     if (!PUBLIC_PATHS.has(path) && !(await ownerModeIsSafe(env))) {
       return denied(503, "the database role would expose other accounts");
@@ -445,7 +451,7 @@ app.all("/api/mcp", async (c) => {
   return handleProjectsMcp(c.req.raw, {
     enabled: c.env.MCP_ENABLED === "true",
     siteOrigin: c.env.SITE_ORIGIN,
-    authorize: (request) => createMcpTools(request, c.env),
+    authorize: (request) => createMcpTools(request, c.env, async (internal) => app.fetch(internal, c.env)),
   });
 });
 const EXPENSIVE_READS = /^\/api\/(search(\/all)?|insights|analytics(\/[^/]+)?|archive\.jsonl|issues\.csv|tickets\/export)$/;
@@ -469,7 +475,7 @@ app.use("/api/*", async (c, next) => {
   if (principal instanceof Response) return principal;
   if (principal) rememberPrincipal(c.req.raw, principal);
   const account =
-    principal?.kind === "session" || principal?.kind === "token" ? principal.account
+    principal?.kind === "session" || principal?.kind === "token" || principal?.kind === "mcp" ? principal.account
       : principal?.kind === "owner" ? OWNER_ACCOUNT
         : null;
   // No account: only sign-in and public routes run, and any data query throws.

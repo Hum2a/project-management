@@ -19,6 +19,7 @@ import { publicError, type Env } from "../env.ts";
 import { ARCHIVE_TABLES } from "../archive.ts";
 import { deleteConnection, encryptCredential, listConnections, upsertConnection, type ConnectionProvider } from "../connections.ts";
 import { decryptBoardToken, encryptBoardToken, tokenEncryptionConfigured } from "../token-crypto.ts";
+import { legacyMcpGrants } from "../mcp-tools.ts";
 import { alertHumza } from "../alerts.ts";
 import { eligible, makeAuth, type Auth, type AuthMailHooks } from "./auth.ts";
 import { linkMail } from "./mail.ts";
@@ -172,6 +173,11 @@ async function sendInvite(env: Env, email: string, account: string): Promise<boo
   } catch {
     return false;
   }
+}
+
+function newMcpToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return "pm_mcp_" + Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function newBoardToken(): string {
@@ -618,9 +624,14 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const rows = await getSystemSql(c.env.DATABASE_URL!)`DELETE FROM account_members
         WHERE account_id = ${principal.account}::uuid AND user_id = ${target} AND role <> 'owner' RETURNING user_id`;
       if (!rows.length) throw new HttpError(404, "not found");
-      const revoked = await withAccount(principal.account, () =>
-        getSql(c.env.DATABASE_URL!)`UPDATE agent_board_tokens SET revoked_at = now()
-          WHERE created_by = ${target} AND revoked_at IS NULL RETURNING id`);
+      const revoked = await withAccount(principal.account, async () => {
+        const sql = getSql(c.env.DATABASE_URL!);
+        const board = await sql`UPDATE agent_board_tokens SET revoked_at = now()
+          WHERE created_by = ${target} AND revoked_at IS NULL RETURNING id`;
+        const mcp = await sql`UPDATE mcp_credentials SET revoked_at = now()
+          WHERE created_by = ${target} AND revoked_at IS NULL RETURNING id`;
+        return [...board, ...mcp];
+      });
       await audit(c, principal, principal.account, leaving ? "member.leave" : "member.remove", target, { tokensRevoked: revoked.length });
       return respond(c, { ok: true, tokensRevoked: revoked.length });
     } catch (error) {
@@ -753,6 +764,201 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
     }
   });
 
+
+
+  // MCP credentials for this account (PRJ-1829). Owner-only throughout:
+  // hash stays the auth path; ciphertext lets the owner copy an existing key
+  // later instead of rotating. Legacy MCP_READ_GRANTS entries are hash-only
+  // operator grants: listed for visibility, never copyable, revoked by the
+  // operator editing the Worker secret.
+  app.get("/api/account/mcp-credentials", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner"]);
+      const { rows, projects } = await withAccount(principal.account, async () => {
+        const sql = getSql(c.env.DATABASE_URL!);
+        const rows = await sql`SELECT t.id, t.agent, t.label, t.project_ids, t.capabilities, t.created_at, t.expires_at, t.last_used_at, t.token_ciphertext, t.token_iv, u.email AS created_by_email FROM mcp_credentials t LEFT JOIN auth_user u ON u.id = t.created_by WHERE t.revoked_at IS NULL ORDER BY t.agent, t.created_at`;
+        const projects = await sql`SELECT id, name FROM projects WHERE archived_at IS NULL ORDER BY name LIMIT 500`;
+        return { rows, projects };
+      });
+      const names = new Map(projects.map((project) => [String(project.id), String(project.name)]));
+      const describe = (ids: unknown) => (Array.isArray(ids) ? ids : []).map((id) => ({
+        id: String(id), name: names.get(String(id)) ?? String(id),
+      }));
+      return respond(c, {
+        enabled: c.env.MCP_ENABLED === "true",
+        endpoint: "/api/mcp",
+        agents: BOARD_AGENTS.filter((agent) => agent !== "humza"),
+        encryptionConfigured: tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY),
+        projects: projects.map((project) => ({ id: project.id, name: project.name })),
+        credentials: [
+          ...rows.map((row) => ({
+            id: row.id, source: "account", agent: row.agent, label: row.label,
+            projects: describe(row.project_ids), status: "active",
+            capabilities: Array.isArray(row.capabilities) ? row.capabilities : ["read"],
+            createdAt: row.created_at, expiresAt: row.expires_at,
+            lastUsedAt: row.last_used_at, createdBy: row.created_by_email,
+            copyable: Boolean(row.token_ciphertext && row.token_iv),
+          })),
+          ...legacyMcpGrants(c.env, principal.account).map((grant, index) => ({
+            id: `legacy:${grant.agent}:${index}`, source: "operator", agent: grant.agent, label: null,
+            projects: describe(grant.projectIds), status: "active", capabilities: grant.capabilities,
+            createdAt: null, expiresAt: null, lastUsedAt: null, createdBy: null, copyable: false,
+          })),
+        ],
+      });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  const mcpProjectIds = async (c: AppContext, account: string, value: unknown): Promise<string[]> => {
+    if (!Array.isArray(value) || value.length < 1 || value.length > 100 ||
+        value.some((id) => typeof id !== "string" || !id) || new Set(value).size !== value.length) {
+      throw new HttpError(400, "choose 1-100 projects for this credential");
+    }
+    const ids = value as string[];
+    const found = await withAccount(account, () =>
+      getSql(c.env.DATABASE_URL!)`SELECT id FROM projects WHERE archived_at IS NULL
+        AND id IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`);
+    if (found.length !== ids.length) throw new HttpError(400, "one of those projects is not in this account");
+    return ids;
+  };
+
+  const ALL_CAPABILITIES = ["read", "write", "admin", "super_admin"];
+  const parseCapabilities = (value: unknown): string[] => {
+    if (value === undefined) return [...ALL_CAPABILITIES];
+    if (!Array.isArray(value) || value.length < 1 ||
+        value.some((cap) => typeof cap !== "string" || !ALL_CAPABILITIES.includes(cap))) {
+      throw new HttpError(400, "capabilities must be a non-empty subset of read, write, admin, super_admin");
+    }
+    return [...new Set(value as string[])];
+  };
+
+  app.post("/api/account/mcp-credentials", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner"]);
+      if (!tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY)) {
+        throw new HttpError(503, "token encryption is not configured, so a new key could not be copied later");
+      }
+      const body = await readBody(c);
+      const agent = boardAgentKey(String(body.agent ?? ""));
+      if (!agent || agent === "humza") throw new HttpError(400, "unknown agent");
+      const days = body.expiresInDays == null ? null : Number(body.expiresInDays);
+      if (days !== null && (!Number.isInteger(days) || days < 1 || days > 3650)) {
+        throw new HttpError(400, "expiresInDays must be 1-3650 or omitted");
+      }
+      const label = typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 80) : null;
+      const projectIds = await mcpProjectIds(c, principal.account, body.projectIds);
+      const capabilities = parseCapabilities(body.capabilities);
+      const token = newMcpToken();
+      const id = crypto.randomUUID();
+      const expiresAt = days === null ? null : new Date(Date.now() + days * 86_400_000).toISOString();
+      const sealed = await encryptBoardToken(c.env.TOKEN_ENCRYPTION_KEY, token);
+      await withAccount(principal.account, async () =>
+        getSql(c.env.DATABASE_URL!)`INSERT INTO mcp_credentials (id, agent, label, token_hash, token_ciphertext, token_iv, token_enc_version, project_ids, capabilities, created_by, expires_at)
+          VALUES (${id}, ${agent}, ${label}, ${await hashBoardToken(token)}, ${sealed.ciphertext}, ${sealed.iv}, ${sealed.version}, ${JSON.stringify(projectIds)}::jsonb, ${JSON.stringify(capabilities)}::jsonb, ${principal.userId}, ${expiresAt}::timestamptz)`,
+      );
+      await audit(c, principal, principal.account, "mcp.create", agent, { credentialId: id, projectCount: projectIds.length, capabilities, expiresAt });
+      return respond(c, { id, agent, token, label, projectIds, capabilities, expiresAt, copyable: true }, 201);
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/account/mcp-credentials/:id/reveal", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner"]);
+      if (!tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY)) {
+        throw new HttpError(503, "token encryption is not configured");
+      }
+      const rows = await withAccount(principal.account, () =>
+        getSql(c.env.DATABASE_URL!)`SELECT id, agent, token_ciphertext, token_iv, token_enc_version
+          FROM mcp_credentials WHERE id = ${c.req.param("id")} AND revoked_at IS NULL`,
+      );
+      const row = rows[0];
+      if (!row) throw new HttpError(404, "not found");
+      if (!row.token_ciphertext || !row.token_iv) {
+        throw new HttpError(409, "this key was stored as a hash only; rotate it once to make it copyable");
+      }
+      const token = await decryptBoardToken(
+        c.env.TOKEN_ENCRYPTION_KEY, String(row.token_ciphertext), String(row.token_iv),
+        Number(row.token_enc_version ?? 1),
+      );
+      await audit(c, principal, principal.account, "mcp.reveal", String(row.id), { agent: row.agent });
+      return respond(c, { id: row.id, agent: row.agent, token });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.post("/api/account/mcp-credentials/:id/rotate", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner"]);
+      if (!tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY)) {
+        throw new HttpError(503, "token encryption is not configured");
+      }
+      const token = newMcpToken();
+      const sealed = await encryptBoardToken(c.env.TOKEN_ENCRYPTION_KEY, token);
+      const rows = await withAccount(principal.account, async () =>
+        getSql(c.env.DATABASE_URL!)`UPDATE mcp_credentials
+          SET token_hash = ${await hashBoardToken(token)}, token_ciphertext = ${sealed.ciphertext},
+              token_iv = ${sealed.iv}, token_enc_version = ${sealed.version}
+          WHERE id = ${c.req.param("id")} AND revoked_at IS NULL
+          RETURNING id, agent`,
+      );
+      if (!rows.length) throw new HttpError(404, "not found");
+      await audit(c, principal, principal.account, "mcp.rotate", String(rows[0]!.id), { agent: rows[0]!.agent });
+      return respond(c, { id: rows[0]!.id, agent: rows[0]!.agent, token, copyable: true });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.patch("/api/account/mcp-credentials/:id", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner"]);
+      const body = await readBody(c);
+      const projectIds = body.projectIds === undefined ? null : await mcpProjectIds(c, principal.account, body.projectIds);
+      const capabilities = body.capabilities === undefined ? null : parseCapabilities(body.capabilities);
+      const label = body.label === undefined ? undefined
+        : typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 80) : null;
+      const rows = await withAccount(principal.account, () =>
+        getSql(c.env.DATABASE_URL!)`UPDATE mcp_credentials
+          SET project_ids = coalesce(${projectIds ? JSON.stringify(projectIds) : null}::jsonb, project_ids),
+              capabilities = coalesce(${capabilities ? JSON.stringify(capabilities) : null}::jsonb, capabilities),
+              label = CASE WHEN ${label !== undefined} THEN ${label ?? null} ELSE label END
+          WHERE id = ${c.req.param("id")} AND revoked_at IS NULL
+          RETURNING id, agent, label, project_ids, capabilities`,
+      );
+      if (!rows.length) throw new HttpError(404, "not found");
+      await audit(c, principal, principal.account, "mcp.update", String(rows[0]!.id),
+        { agent: rows[0]!.agent, projectCount: Array.isArray(rows[0]!.project_ids) ? rows[0]!.project_ids.length : null });
+      return respond(c, { id: rows[0]!.id, agent: rows[0]!.agent, label: rows[0]!.label, projectIds: rows[0]!.project_ids, capabilities: rows[0]!.capabilities });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
+  app.delete("/api/account/mcp-credentials/:id", async (c) => {
+    try {
+      const principal = session(c);
+      requireRole(principal, ["owner"]);
+      const rows = await withAccount(principal.account, () =>
+        getSql(c.env.DATABASE_URL!)`UPDATE mcp_credentials SET revoked_at = now()
+          WHERE id = ${c.req.param("id")} AND revoked_at IS NULL RETURNING id, agent`,
+      );
+      if (!rows.length) throw new HttpError(404, "not found");
+      await audit(c, principal, principal.account, "mcp.revoke", String(rows[0]!.id), { agent: rows[0]!.agent });
+      return respond(c, { ok: true });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
 
   // ------------------------------------------------- connections (PRJ-770)
   app.get("/api/account/connections", async (c) => {

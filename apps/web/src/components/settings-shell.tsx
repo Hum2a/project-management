@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { Palette, Settings, ShieldCheck, UserRound } from "lucide-react";
+import { KeyRound, Palette, Settings, ShieldCheck, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -8,6 +8,7 @@ const TABS = [
   { to: "/settings/account", label: "Account", icon: Settings },
   { to: "/settings/appearance", label: "Appearance", icon: Palette },
   { to: "/settings/security", label: "Sessions & security", icon: ShieldCheck },
+  { to: "/settings/mcp", label: "MCP keys", icon: KeyRound },
 ] as const;
 
 export function SettingsNav() {

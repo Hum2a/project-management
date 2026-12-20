@@ -109,6 +109,9 @@ async function checkAgent(
 ): Promise<AgentAuthResult> {
   // A signed-in person writes from the web app as the human seat of their account.
   const principal = principalOf(request);
+  if (principal?.kind === "mcp") {
+    return { ok: true, value: { agent: principal.agent, via: "mcp", login: null } };
+  }
   if (principal?.kind === "session") {
     return { ok: true, value: { agent: SESSION_AGENT, via: "session", login: principal.email, person: { id: principal.userId, email: principal.email, name: principal.name } } };
   }

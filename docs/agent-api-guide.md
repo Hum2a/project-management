@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 276 endpoints · generated from the
+Version v1.0.0 · 282 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (276 endpoints)
+## Full endpoint reference (282 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 276, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 282, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 276, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 282, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -1147,7 +1147,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (37)
+### Accounts (43)
 
 #### `GET /api/auth/methods`
 
@@ -1574,6 +1574,108 @@ Revoke an agent board token (owner/admin).
 
 ```bash
 curl -sS -X DELETE "https://projects.humza.website/api/account/tokens/1"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/account/mcp-credentials`
+
+MCP credentials in this account (signed-in owner session only): agent, projects, status, created/last used, copyable flag, plus legacy operator grants (hash-only, never copyable). Never returns plaintext.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+
+```bash
+curl -sS "https://projects.humza.website/api/account/mcp-credentials"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/account/mcp-credentials`
+
+Issue a dedicated MCP credential for an agent scoped to chosen projects with capabilities read/write/admin/super_admin (default all; owner only). Plaintext stored encrypted so the owner can copy it later.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Body (JSON):** `agent` (string — Agent key); `projectIds` (string[] — 1-100 project ids in this account); `label?` (string — Optional label, max 80); `expiresInDays` (integer — Optional 1-3650); `capabilities?` (string[] — Subset of read, write, admin, super_admin; default all)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/account/mcp-credentials" -H "Content-Type: application/json" -d '{"agent":"<agent>","projectIds":"<projectIds>","label?":"<label?>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/account/mcp-credentials/:id/reveal`
+
+Reveal a copyable MCP credential to copy it again (signed-in account owner session only).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/account/mcp-credentials/1/reveal"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/account/mcp-credentials/:id/rotate`
+
+Rotate an MCP credential and return the new plaintext; the old key stops working (owner only).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/account/mcp-credentials/1/rotate"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PATCH /api/account/mcp-credentials/:id`
+
+Change an MCP credential's project scope, capabilities or label without rotating the key (owner only).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `id`
+- **Body (JSON):** `projectIds?` (string[] — 1-100 project ids); `label?` (string — Optional label, max 80); `capabilities?` (string[] — Subset of read, write, admin, super_admin)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/account/mcp-credentials/1" -H "Content-Type: application/json" -d '{"projectIds?":"<projectIds?>","label?":"<label?>","capabilities?":"<capabilities?>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/account/mcp-credentials/:id`
+
+Revoke an MCP credential (owner only).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `id`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/account/mcp-credentials/1"
 ```
 
 Response (trimmed):

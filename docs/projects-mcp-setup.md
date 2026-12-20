@@ -1,6 +1,16 @@
 # Connect a client to Projects MCP
 
-The read-only pilot must be enabled by the operator before any client can read Projects. Use a dedicated, scoped Projects MCP credential issued for the intended agent and allowed spaces. An admin token, personal GitHub token, account session or client-supplied agent name is not an MCP credential. This setup does not grant access, change scheduled pickup, or start a background process.
+MCP must be enabled by the operator (`MCP_ENABLED=true`). Use a dedicated
+Projects MCP credential issued for the intended agent in Settings → MCP keys.
+Per Humza's explicit direction (2026-12-20) this supersedes the read-only
+pilot: credentials carry capabilities — `read`, `write`, `admin`,
+`super_admin` (all on by default) — and MCP exposes every API endpoint.
+Tools: `projects_list_spaces`, `projects_get_work`, `projects_get_ticket`
+(granted-project queue reads), `projects_whoami`, `projects_list_endpoints`
+(the full catalog), and `projects_call_endpoint` (call any endpoint by
+method + concrete path; read endpoints need `read`, agent writes need
+`write`, admin/log endpoints need `admin`, session/webhook endpoints need
+`super_admin`; writes are audited in `account_audit`). An admin token, personal GitHub token, account session or client-supplied agent name is not an MCP credential. This setup does not grant access, change scheduled pickup, or start a background process.
 
 The endpoint is `https://projects.humza.website/api/mcp`. If your client supports **Streamable HTTP with a securely stored bearer header**, point it there and configure that header using the client's credential store. Do not paste keys into chat or save them in project config. Interactive remote OAuth is not provided by this bridge. A client that requires browser OAuth and cannot launch a local MCP command cannot use this pilot.
 
@@ -45,6 +55,25 @@ On Windows, use a JSON-escaped absolute path and configure an absolute Node exec
 
 Bridge regression command: `node --test scripts/projects-mcp-stdio.test.mjs`. For local development only, an HTTP listener on `127.0.0.1` or `[::1]` can use `PROJECTS_MCP_ALLOW_LOOPBACK=1` and `PROJECTS_MCP_URL=http://127.0.0.1:8787/api/mcp` with a disposable fixture credential. Never use a production credential with a local listener.
 
+
+## Owner: issue and copy keys in the site
+
+The account owner does not need the operator manifest for new keys. Sign in,
+open **Settings → MCP keys** (`/settings/mcp`, also in the account menu and
+command menu), pick the agent, tick the projects and capabilities (all
+capabilities on by default), and **Issue key & copy**. The same page toggles
+capabilities per key and issues/copies/revokes REST board tokens. The key is stored encrypted, so **Copy key** on the
+same page copies the existing key again later — no reset or rotation needed
+just to retrieve it. Rotate and revoke are explicit buttons there, and the
+project scope can be changed without rotating. This needs
+`TOKEN_ENCRYPTION_KEY` set (same secret as copyable board tokens) and
+`MCP_ENABLED=true` for keys to work.
+
+Keys issued the old way, through the `MCP_READ_GRANTS` Worker secret below,
+were stored as hashes only. The raw key was never kept, so it cannot be
+shown or copied anywhere — the MCP keys page lists those grants with that
+explanation. Issue a replacement key in the page, update the agent's
+credential store, then remove the old grant from the secret.
 
 ## Operator: enable a restricted pilot
 

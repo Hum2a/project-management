@@ -207,8 +207,8 @@ describe("OpenAPI document (PRJ-634)", () => {
   });
 
   it("fits in a Worker bundle comfortably", () => {
-    // 535 KB since desk approve-all (276 endpoints; was 530/525/520/480/460/450/400 KB).
-    expect(JSON.stringify(spec).length).toBeLessThan(535_000);
+    // 545 KB since MCP credentials (282 endpoints; was 535/530/525/520/480/460/450/400 KB).
+    expect(JSON.stringify(spec).length).toBeLessThan(545_000);
   });
 });
 
