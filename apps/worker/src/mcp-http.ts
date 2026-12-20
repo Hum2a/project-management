@@ -52,8 +52,13 @@ export async function handleProjectsMcp(request: Request, options: McpHttpOption
   let executor: McpTools | null;
   try {
     executor = await options.authorize(request);
-  } catch {
-    return problem(503, "MCP unavailable");
+  } catch (error) {
+    const stageName = error !== null && typeof error === "object" && "stage" in error
+      ? String((error as { stage: unknown }).stage) : "authorize";
+    console.error(JSON.stringify({ event: "mcp.authorize_failed", stage: stageName,
+      name: error instanceof Error ? error.name : "unknown" }));
+    return Response.json({ error: "MCP unavailable", code: `mcp_${stageName.replace(/-/g, "_")}_failed` },
+      { status: 503, headers: PRIVATE });
   }
   if (!executor) return problem(401, "invalid agent credential", { "www-authenticate": 'Bearer realm="projects-mcp"' });
 
@@ -102,8 +107,11 @@ export async function handleProjectsMcp(request: Request, options: McpHttpOption
     const headers = new Headers(response.headers);
     for (const [name, value] of Object.entries(PRIVATE)) headers.set(name, value);
     return new Response(response.body, { status: response.status, headers });
-  } catch {
-    return problem(503, "MCP unavailable");
+  } catch (error) {
+    console.error(JSON.stringify({ event: "mcp.transport_failed",
+      name: error instanceof Error ? error.name : "unknown" }));
+    return Response.json({ error: "MCP unavailable", code: "mcp_transport_failed" },
+      { status: 503, headers: PRIVATE });
   } finally {
     await server?.close().catch(() => {});
   }
