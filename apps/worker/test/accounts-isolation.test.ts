@@ -29,7 +29,7 @@ const DATA_TABLES = [
   "ticket_attachments", "ticket_links", "users", "webhook_receipts", "weekly_digest_sends", "weekly_digests",
 ];
 
-const mail: { to: string; url: string }[] = [];
+const mail: { to: string; url: string; code: string }[] = [];
 let ip = 0;
 
 function env(overrides: Record<string, unknown> = {}) {
@@ -41,7 +41,7 @@ function env(overrides: Record<string, unknown> = {}) {
     SITE_ORIGIN: ORIGIN,
     OWNER_EMAIL: OWNER,
     LINK_MAIL: {
-      link: async (to: string, url: string) => void mail.push({ to, url }),
+      link: async (to: string, url: string, code: string) => void mail.push({ to, url, code }),
       invite: async () => undefined,
     },
     ASSETS: { fetch: () => Promise.resolve(new Response("asset")) },
@@ -248,6 +248,20 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     const replay = new Browser();
     expect((await replay.json("/api/auth/magic", { method: "POST", body: { token } })).status).toBe(401);
     expect(replay.cookies.size).toBe(0);
+    // The emailed 6-digit code signs in on its own, and an unexpired code is not stored in plain text.
+    const coded = new Browser();
+    const before = mail.length;
+    expect(await coded.json("/api/auth/link", { method: "POST", body: { email: OWNER } })).toEqual({ status: 200, body: { ok: true } });
+    const message = mail.slice(before).find((m) => m.to === OWNER)!;
+    expect(message.code).toMatch(/^\d{6}$/);
+    const stored = await admin.query("SELECT value FROM auth_verification WHERE identifier = $1", [`sign-in-otp-${OWNER}`]);
+    expect(stored.rows[0]?.value).not.toContain(message.code);
+    const wrong = message.code === "000000" ? "111111" : "000000";
+    expect((await coded.json("/api/auth/code", { method: "POST", body: { email: OWNER, code: wrong } })).status).toBe(401);
+    expect((await coded.json("/api/auth/code", { method: "POST", body: { email: OWNER, code: message.code } })).status).toBe(200);
+    expect((await coded.json("/api/auth/me")).status).toBe(200);
+    // The code also works once.
+    expect((await new Browser().json("/api/auth/code", { method: "POST", body: { email: OWNER, code: message.code } })).status).toBe(401);
   });
 
   it("gives an invited friend a new, empty account that cannot see the owner's data", async () => {

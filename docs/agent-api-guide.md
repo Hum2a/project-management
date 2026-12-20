@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 270 endpoints · generated from the
+Version v1.0.0 · 271 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -491,7 +491,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (270 endpoints)
+## Full endpoint reference (271 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -512,7 +512,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 270, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 271, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -529,7 +529,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 270, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 271, "databaseConfigured": true }
 ```
 
 #### `GET /api/version`
@@ -1082,7 +1082,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (34)
+### Accounts (35)
 
 #### `GET /api/auth/methods`
 
@@ -1118,7 +1118,7 @@ Response (trimmed):
 
 #### `POST /api/auth/link`
 
-Email a one-use sign-in link (15 min). Always answers ok, invited or not.
+Email a one-use sign-in link and 6-digit code (15 min). Always answers ok, invited or not.
 
 - **Auth:** Public (no token)
 - **Body (JSON):** `email` (string — Address); `next` (string — Same-origin path to land on)
@@ -1142,6 +1142,23 @@ Spend a sign-in link token from the /login#magic= fragment; sets the session coo
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/auth/magic" -H "Content-Type: application/json" -d '{"token":"<token>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/auth/code`
+
+Sign in with the 6-digit code from the sign-in email; sets the session cookie.
+
+- **Auth:** Public (no token)
+- **Body (JSON):** `email` (string — Address); `code` (string — 6 digits)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/auth/code" -H "Content-Type: application/json" -d '{"email":"<email>","code":"<code>"}'
 ```
 
 Response (trimmed):

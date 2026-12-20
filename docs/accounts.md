@@ -6,8 +6,8 @@ friend gets their own, empty account. Nobody sees another account's projects,
 tickets, board, pings, digests or settings.
 
 - `/` sends signed-out visitors to `/login` and signed-in people to the site.
-- Sign-in is invite-only: an email link (one use, 15 minutes) or Continue
-  with Google.
+- Sign-in is invite-only: an email link or a 6-digit code from the same email
+  (each one use, 15 minutes) or Continue with Google.
 - One person can belong to several accounts and switch between them from the
   account menu.
 
@@ -24,7 +24,7 @@ was switched on, kept for rollback and re-provisioning.
 | Database role | The Worker connects as `pm_app`: not a superuser, no `BYPASSRLS`, owns no tables. Sign-in refuses to open (503) if the role could bypass the policy. |
 | Worker | Each request decides its account first (session cookie, account agent token, or the original account for the admin token, GitHub collaborator tokens, webhooks and cron jobs). Every query then runs in a transaction that sets `app.account`. A query outside an account throws. |
 | Agent tokens | A board token belongs to the account that issued it. The database function `account_for_board_token` is the only lookup across accounts. |
-| Sign-in | Better Auth sessions (rolling 7 days, refreshed after a day of activity, HttpOnly, SameSite=Strict cookies; sign out everywhere revokes all). Links and Google need an open invitation, existing membership, or the owner's address. Signing in never grants access to an account by itself. |
+| Sign-in | Better Auth sessions (rolling 7 days, refreshed after a day of activity, HttpOnly, SameSite=Strict cookies; sign out everywhere revokes all). Email links/codes and Google need an open invitation, existing membership, or the owner's address. Signing in never grants access to an account by itself. |
 
 Background work (Linear and GitHub sync, digests, crons, webhooks) runs for
 the original account only.
@@ -87,12 +87,14 @@ touched by the workflow.
      `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 6. **Site origin:** `"SITE_ORIGIN": "https://projects.humza.website"` is in
    `vars` in `apps/worker/wrangler.jsonc` (done).
-7. **Sign-in mail (Resend).** The Worker sends only two fixed templates (a
-   sign-in link to `/login`, an invitation notice) through Resend with its
-   existing `RESEND_API_KEY` secret, from `SIGNIN_MAIL_FROM`
-   (`signin@humza.website`, a var; the domain is verified in Resend). Without
-   the key or the var, magic links fail closed (no mail is sent). Google
-   sign-in needs no mail at all.
+7. **Sign-in mail (Resend).** The Worker sends only two fixed templates (one
+   sign-in email carrying a `/login` link and a 6-digit code, and an
+   invitation notice) through Resend with its existing `RESEND_API_KEY`
+   secret, from `SIGNIN_MAIL_FROM` (`signin@humza.website`, a var; the domain
+   is verified in Resend). `SIGNIN_MAIL_REPLY_TO` is an optional monitored
+   reply-to address on the verified domain. Without the key or the var,
+   magic links and codes fail closed (no mail is sent). Google sign-in needs
+   no mail at all.
 8. **Deploy:** any push to `main` deploys. Sign-in is still off.
 9. **Switch it on last:** add `"ACCOUNTS_ENABLED": "true"` to `vars` and push
    to `main`.
@@ -145,15 +147,20 @@ Once signed in, the account menu links to the traditional account pages under
 
 ## Sign-in mail design and deliverability
 
-The sign-in link and invitation templates in
+The sign-in link-and-code and invitation templates in
 `apps/worker/src/accounts/mail.ts` are transactional, self-contained HTML
-with a full plain-text part. They use the website's violet/neutral visual
-language in a compact card with one action, inline styles for older clients,
-table layout for Outlook, a preheader, and responsive + dark-mode media
-queries. There are no remote images, web fonts, tracking pixels, extra links,
-URL shorteners or attachments, which keeps the message light and reduces
-content-based spam signals. Both templates send `Content-Language: en` and
-`X-Auto-Response-Suppress: All`, and the Resend request forwards those headers;
+with a full plain-text part. The sign-in email carries both a one-use magic
+link and a 6-digit code; the code is stored only as an HMAC hash in
+`auth_verification`, works once and expires with the link after 15 minutes.
+The HTML uses the website's violet/neutral visual language in a compact card
+with one primary action and a clearly labelled code block, inline styles for
+older clients, table layout for Outlook, a preheader, and responsive +
+dark-mode media queries. There are no remote images, web fonts, tracking
+pixels, extra links, URL shorteners or attachments, which keeps the message
+light and reduces content-based spam signals. Both templates send
+`Content-Language: en`, `X-Auto-Response-Suppress: All` and
+`Auto-Submitted: auto-generated`; an optional `SIGNIN_MAIL_REPLY_TO` adds a
+monitored Reply-To on the verified domain. Resend forwards those headers;
 they are not marked as bulk mail.
 
 No template can guarantee the main inbox, because placement also depends on
@@ -167,7 +174,7 @@ domain reputation and authentication. Keep the mail path healthy:
    consistent (`Projects`). Never switch sign-in mail to a personal or shared
    marketing sender.
 3. Only mail invited or existing addresses. The invite-only gate, per-address
-   rate limits and one-time links in `/api/auth/link` already prevent the most
+   rate limits and one-time links/codes in `/api/auth/link` already prevent the most
    common complaint sources; keep it that way.
 4. Test with a fresh sign-in email at a Gmail/Outlook address before a launch
    or after changing the template, and watch bounces/complaints in Resend. A

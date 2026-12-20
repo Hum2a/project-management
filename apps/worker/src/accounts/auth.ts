@@ -1,12 +1,23 @@
 import { betterAuth } from "better-auth";
 import { magicLink } from "better-auth/plugins/magic-link";
+import { emailOTP } from "better-auth/plugins/email-otp";
 import { MAGIC_LINK_SECONDS, SESSION_COOKIE_PREFIX, SESSION_SECONDS, SESSION_UPDATE_SECONDS, magicLinkUrl, safeNext, signInMethods } from "@pm/core";
 import type pg from "pg";
 import { OWNER_ACCOUNT } from "../account-scope.ts";
 import type { Env } from "../env.ts";
-import { linkMail } from "./mail.ts";
-import { alertHumza } from "../alerts.ts";
-import { publicError } from "../env.ts";
+
+/** Test/route hooks for the two pieces of one combined sign-in email. */
+export interface AuthMailHooks {
+  onMagicLink?: (email: string, url: string) => Promise<void>;
+  onSignInCode?: (email: string, code: string) => Promise<void>;
+}
+
+/** Hashes a 6-digit code with the installation secret before it is stored. */
+async function hashCode(secret: string, code: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`sign-in-code:${code}`));
+  return [...new Uint8Array(signature)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 type Queryable = Pick<pg.Pool, "query"> | Pick<pg.ClientBase, "query">;
 
@@ -89,10 +100,11 @@ export async function acceptInvitations(db: pg.PoolClient, env: Env, userId: str
   }
 }
 
-export function makeAuth(env: Env, pool: pg.Pool) {
+export function makeAuth(env: Env, pool: pg.Pool, hooks: AuthMailHooks = {}) {
   const origin = env.SITE_ORIGIN!;
   const secure = origin.startsWith("https:");
   const methods = signInMethods(env);
+  const codeSecret = env.AUTH_SECRET ?? "";
   return betterAuth({
     database: pool,
     baseURL: origin,
@@ -177,16 +189,26 @@ export function makeAuth(env: Env, pool: pg.Pool) {
         expiresIn: MAGIC_LINK_SECONDS,
         storeToken: "hashed",
         async sendMagicLink({ email, token, metadata }) {
-          const mail = linkMail(env);
-          if (!mail) throw new Error("mail unavailable");
           const next = metadata && typeof metadata.next === "string" ? safeNext(metadata.next) : undefined;
-          try {
-            await mail.link(email, magicLinkUrl(origin, token, next));
-          } catch (error) {
-            // Never log the recipient or link; alert on the failure only.
-            await alertHumza(env, "signin-mail", publicError(error));
-            throw error;
+          const url = magicLinkUrl(origin, token, next);
+          if (hooks.onMagicLink) {
+            await hooks.onMagicLink(email, url);
+            return;
           }
+          // A bare magic-link call (outside /api/auth/link) is not a route we expose.
+          throw new Error("sign-in mail unavailable");
+        },
+      }),
+      emailOTP({
+        otpLength: 6,
+        expiresIn: MAGIC_LINK_SECONDS,
+        allowedAttempts: 5,
+        storeOTP: { hash: (otp) => hashCode(codeSecret, otp) },
+        resendStrategy: "rotate",
+        async sendVerificationOTP({ email, otp, type }) {
+          if (type !== "sign-in") throw new Error("unsupported sign-in code type");
+          if (!hooks.onSignInCode) throw new Error("sign-in mail unavailable");
+          await hooks.onSignInCode(email, otp);
         },
       }),
     ],

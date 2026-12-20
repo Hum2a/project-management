@@ -77,7 +77,7 @@ What to do per alert:
   Backups below.
 - **signin-mail**: Resend refused or timed out. Check the Resend
   dashboard and that `RESEND_API_KEY`/`SIGNIN_MAIL_FROM` are still valid;
-  sign-in links fail until mail works.
+  sign-in links and codes fail until mail works.
 
 ## Backups and rollback (PRJ-734/745)
 

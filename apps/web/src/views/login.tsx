@@ -152,6 +152,7 @@ export function LoginPage() {
   const [methods, setMethods] = useState<SignInMethods | null>(null);
   const [problem, setProblem] = useState("");
   const [sentTo, setSentTo] = useState("");
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -239,6 +240,16 @@ export function LoginPage() {
     void run(async () => {
       await post("/api/auth/link", { email, next });
       setSentTo(email);
+      setCode("");
+    });
+  };
+
+  const signInWithCode = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (code.length !== 6) return;
+    void run(async () => {
+      await post("/api/auth/code", { email: sentTo, code });
+      await reload();
     });
   };
 
@@ -248,7 +259,7 @@ export function LoginPage() {
     <LoginLayout>
       <AuthHeader
         kicker="Invite-only access"
-        subtitle="Use the email address your invitation was sent to. We will send a one-time link — no password needed."
+        subtitle="Use the email address your invitation was sent to. We will send a one-time link and 6-digit code - no password needed."
       />
 
       <div className="mt-7 space-y-4">
@@ -298,30 +309,63 @@ export function LoginPage() {
 
             {methods.link &&
               (sentTo ? (
-                <div role="status" className="login-status">
-                  <div className="flex items-start gap-3">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <Mail className="size-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="font-medium text-foreground">Check your inbox</p>
-                      <p className="mt-1 text-muted-foreground">
-                        If <strong className="break-all font-medium text-foreground">{sentTo}</strong> is invited, a
-                        sign-in link is on its way. It works once, for 15 minutes.
-                      </p>
-                      <button
-                        type="button"
-                        className="mt-2.5 text-xs font-semibold text-primary underline underline-offset-4 hover:opacity-80"
-                        onClick={() => {
-                          setSentTo("");
-                          setProblem("");
-                        }}
-                      >
-                        Use another address
-                      </button>
+                <>
+                  <div role="status" className="login-status">
+                    <div className="flex items-start gap-3">
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                        <Mail className="size-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-medium text-foreground">Check your inbox</p>
+                        <p className="mt-1 text-muted-foreground">
+                          If <strong className="break-all font-medium text-foreground">{sentTo}</strong> is invited, a
+                          sign-in link and 6-digit code are on their way. Use the link, or enter the code below. Each
+                          works once, for 15 minutes.
+                        </p>
+                        <button
+                          type="button"
+                          className="mt-2.5 text-xs font-semibold text-primary underline underline-offset-4 hover:opacity-80"
+                          onClick={() => {
+                            setSentTo("");
+                            setCode("");
+                            setProblem("");
+                          }}
+                        >
+                          Use another address
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
+                  <form className="login-form mt-4" onSubmit={signInWithCode}>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="login-code">Sign-in code</Label>
+                      <Input
+                        id="login-code"
+                        name="code"
+                        value={code}
+                        onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                        autoComplete="one-time-code"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={12}
+                        placeholder="123456"
+                        required
+                        className="login-input h-11 rounded-lg text-center font-mono text-lg tracking-[0.35em]"
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Copy and paste the 6-digit code from the email, or open the sign-in link on this device.
+                      </p>
+                    </div>
+                    <Button
+                      type="submit"
+                      className="login-primary-button h-11 w-full"
+                      disabled={busy || code.length !== 6}
+                    >
+                      <span>Sign in with code</span>
+                      <ArrowRight className="size-4" />
+                    </Button>
+                  </form>
+                </>
               ) : (
                 <form className="login-form" onSubmit={sendLink}>
                   <div className="grid gap-1.5">
@@ -338,7 +382,7 @@ export function LoginPage() {
                     />
                   </div>
                   <Button type="submit" className="login-primary-button h-11 w-full" disabled={busy}>
-                    <span>Email me a sign-in link</span>
+                    <span>Email me a sign-in link and code</span>
                     <ArrowRight className="size-4" />
                   </Button>
                 </form>
@@ -355,7 +399,7 @@ export function LoginPage() {
 
       <p className="login-security">
         <ShieldCheck className="size-3.5 text-primary" />
-        <span>One-time link · expires in 15 minutes · no password stored</span>
+        <span>One-time link or code · expires in 15 minutes · no password stored</span>
       </p>
     </LoginLayout>
   );

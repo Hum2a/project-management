@@ -175,8 +175,9 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   // ---- Sign-in and accounts (browser session; ACCOUNTS_ENABLED) ------------
   e("GET", "/api/auth/methods", "Accounts", "Whether sign-in is on and which methods are offered (email link, Google)"),
   e("GET", "/api/auth/me", "Accounts", "The signed-in person, their current account and every account they belong to", "session"),
-  e("POST", "/api/auth/link", "Accounts", "Email a one-use sign-in link (15 min). Always answers ok, invited or not", "public", [], ["email:string:Address", "next:string:Same-origin path to land on"]),
+  e("POST", "/api/auth/link", "Accounts", "Email a one-use sign-in link and 6-digit code (15 min). Always answers ok, invited or not", "public", [], ["email:string:Address", "next:string:Same-origin path to land on"]),
   e("POST", "/api/auth/magic", "Accounts", "Spend a sign-in link token from the /login#magic= fragment; sets the session cookie", "public", [], ["token:string:32 letters"]),
+  e("POST", "/api/auth/code", "Accounts", "Sign in with the 6-digit code from the sign-in email; sets the session cookie", "public", [], ["email:string:Address", "code:string:6 digits"]),
   e("POST", "/api/auth/google", "Accounts", "Start Continue with Google; returns the Google URL", "public", [], ["next:string:Same-origin path to land on"]),
   e("GET", "/api/auth/callback/google", "Accounts", "Google OAuth redirect target; sets the session cookie and returns to the site"),
   e("POST", "/api/auth/logout", "Accounts", "End this session", "session"),
@@ -931,7 +932,7 @@ export function openApiSpec(version: string) {
           description: "Agent key. Required with a GitHub token; a board token already identifies its agent.",
         },
         AdminAuth: { type: "http", scheme: "bearer", description: "ADMIN_TOKEN bearer token or Cloudflare Access JWT." },
-        SessionCookie: { type: "apiKey", in: "cookie", name: "__Secure-pm.session_token", description: "Signed-in browser session (HttpOnly, SameSite=Strict). Set by /api/auth/magic or the Google callback." },
+        SessionCookie: { type: "apiKey", in: "cookie", name: "__Secure-pm.session_token", description: "Signed-in browser session (HttpOnly, SameSite=Strict). Set by /api/auth/magic, /api/auth/code or the Google callback." },
       },
       schemas: API_SCHEMAS,
       examples: Object.fromEntries(
