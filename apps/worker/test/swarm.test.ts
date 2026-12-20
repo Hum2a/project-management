@@ -1,13 +1,13 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import { API_ENDPOINTS } from "@pm/core";
 import type { Sql } from "../src/db.ts";
 import { swarm, swarmProjects } from "../src/swarm.ts";
 import { AGENT_GUIDE_MD, LLMS_TXT } from "../src/api-docs.ts";
 
 /**
- * PRJ-988 worker side: fake Sql proves the read shape — project resolution,
+ * PRJ-988 worker side: fake Sql proves the read shape â€” project resolution,
  * dedupe of origin copies, ready ordering, claimed/restriction surfacing and
- * the prompt — without a database. Route auth/account scope is the global
+ * the prompt â€” without a database. Route auth/account scope is the global
  * middleware every read shares; DB behaviour is covered in CI.
  */
 
@@ -155,7 +155,7 @@ describe("catalog/docs carry the swarm endpoints", () => {
       const entry = API_ENDPOINTS.find((row) => row.method === "GET" && row.path === path);
       expect(entry?.auth, path).toBe("read");
     }
-    expect(API_ENDPOINTS).toHaveLength(270);
+    expect(API_ENDPOINTS).toHaveLength(271);
   });
 
   it("agent guide and llms.txt explain the swarm start", () => {
