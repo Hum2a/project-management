@@ -223,8 +223,10 @@ test("native ticket editor saves fields, comments, archives and restores", async
   await page.getByRole("button", { name: "Save comment" }).click();
   await expect(page.getByText("E2E comment edited")).toBeVisible();
 
-  page.on("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Delete comment" }).click();
+  const deleteCommentDialog = page.getByRole("dialog", { name: "Delete comment?" });
+  await expect(deleteCommentDialog).toBeVisible();
+  await deleteCommentDialog.getByRole("button", { name: "Delete comment" }).click();
   // Toast + timeline event both read "Comment deleted".
   await expect(page.getByText("Comment deleted").first()).toBeVisible();
   // Soft-delete: the comment stays in the audit view struck through,

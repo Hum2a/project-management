@@ -83,6 +83,7 @@ async function installApi(page: Page) {
   ];
   const created: Array<Record<string, unknown>> = [];
   const assigned: Array<Record<string, unknown>> = [];
+  const deleted: string[] = [];
 
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -151,10 +152,17 @@ async function installApi(page: Page) {
       const category = categories.find((entry) => entry.id === detail[1]);
       return category ? json({ category, projects: category.projectIds, audit: [] }) : json({ error: "not found" }, 404);
     }
+    if (detail && request.method() === "DELETE") {
+      const id = detail[1]!;
+      deleted.push(id);
+      const index = categories.findIndex((entry) => entry.id === id);
+      if (index >= 0) categories.splice(index, 1);
+      return json({ ok: true, deleted: id });
+    }
     return fulfillApi(route);
   });
 
-  return { categories, created, assigned };
+  return { categories, created, assigned, deleted };
 }
 
 test("categories page loads and shows the folders (PRJ-708)", async ({ page }) => {
@@ -188,6 +196,30 @@ test("creating a folder posts to the API and it appears (PRJ-708)", async ({ pag
   await expect(page.getByText("Shipped", { exact: true }).first()).toBeVisible();
   expect(created).toHaveLength(1);
   expect(created[0]).toMatchObject({ name: "Shipped" });
+});
+
+test("deleting a folder confirms in a modal, never a native dialog", async ({ page }) => {
+  const { deleted } = await installApi(page);
+  const nativeDialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    nativeDialogs.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await page.goto("/categories");
+  await expect(page.getByText("Apps & Tools", { exact: true }).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Delete Apps & Tools" }).click();
+  const modal = page.getByRole("dialog", { name: "Permanently delete folder?" });
+  await expect(modal).toBeVisible();
+  await modal.getByRole("button", { name: "Cancel" }).click();
+  await expect(modal).toBeHidden();
+  expect(deleted).toEqual([]);
+
+  await page.getByRole("button", { name: "Delete Apps & Tools" }).click();
+  await expect(modal).toBeVisible();
+  await modal.getByRole("button", { name: "Delete folder" }).click();
+  await expect.poll(() => deleted).toEqual(["cat-apps-tools"]);
+  expect(nativeDialogs).toEqual([]);
 });
 
 test("tap chips file a project in one tap, no modal or drag (PRJ-985)", async ({ page }) => {

@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { Page } from "@/components/page";
 import { SettingsNav, SettingsSection } from "@/components/settings-shell";
 import { Button } from "@/components/ui/button";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { agentLabel } from "@/lib/agents";
@@ -73,6 +74,7 @@ async function copyText(text: string, done: string) {
  */
 export function McpSettingsPage() {
   const { session } = useSession();
+  const { requestConfirm, confirmDialog } = useConfirmDialog();
   const [data, setData] = useState<Payload | null>(null);
   const [agent, setAgent] = useState("muse");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -169,6 +171,7 @@ export function McpSettingsPage() {
       description="Super-admin credentials for every agent: MCP keys with read / write / admin / super-admin capabilities covering every API endpoint, plus board tokens. Copy an existing key any time — no need to rotate just to see it again."
     >
       <SettingsNav />
+      {confirmDialog}
       <div className="grid max-w-3xl gap-4">
         <SettingsSection
           title="Connect an agent"
@@ -296,8 +299,13 @@ export function McpSettingsPage() {
                 </span>
                 <Button
                   disabled={!data || grokKeys.length === 0}
-                  onClick={() => {
-                    if (!window.confirm("Grant all access to all Grokbot keys? Every capability, every project, no expiry. Legacy grants become new copyable keys.")) return;
+                  onClick={async () => {
+                    const confirmed = await requestConfirm({
+                      title: "Grant all access?",
+                      description: "Every capability, every project, no expiry, for every Grokbot key. Legacy grants become new copyable keys.",
+                      confirmLabel: "Grant all access",
+                    });
+                    if (!confirmed) return;
                     void act(async () => {
                       const result = await call<{ updated: unknown[]; converted: { agent: string; token: string }[] }>(
                         "/api/account/mcp-credentials/grant-all-access", "POST", { product: "Grokbot" },
@@ -350,8 +358,13 @@ export function McpSettingsPage() {
                   {credential.source === "operator" && !credential.superseded && (
                     <Button
                       size="sm"
-                      onClick={() => {
-                        if (!window.confirm(`Convert the legacy grant for ${agentLabel(credential.agent)} into a copyable key with all access? The old grant keeps working until the operator removes it.`)) return;
+                      onClick={async () => {
+                        const confirmed = await requestConfirm({
+                          title: "Convert legacy grant?",
+                          description: `Convert the legacy grant for ${agentLabel(credential.agent)} into a copyable key with all access? The old grant keeps working until the operator removes it.`,
+                          confirmLabel: "Convert & copy",
+                        });
+                        if (!confirmed) return;
                         void act(async () => {
                           const issued = await call<{ agent: string; token: string }>(
                             "/api/account/mcp-credentials/legacy/convert", "POST", { legacyId: credential.id },
@@ -397,8 +410,13 @@ export function McpSettingsPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => {
-                          if (!window.confirm(`Grant all access to ${agentLabel(credential.agent)}'s key? Every capability, every project, no expiry.`)) return;
+                        onClick={async () => {
+                          const confirmed = await requestConfirm({
+                            title: "Grant all access?",
+                            description: `Grant all access to ${agentLabel(credential.agent)}'s key? Every capability, every project, no expiry.`,
+                            confirmLabel: "Grant all access",
+                          });
+                          if (!confirmed) return;
                           void act(() => call(`/api/account/mcp-credentials/${credential.id}`, "PATCH", {
                             capabilities: [...ALL_CAPABILITY_KEYS],
                             projectIds: (data?.projects ?? []).map((p) => p.id),
@@ -411,8 +429,14 @@ export function McpSettingsPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => {
-                          if (!window.confirm(`Rotate the MCP key for ${agentLabel(credential.agent)}? The old key stops working immediately.`)) return;
+                        onClick={async () => {
+                          const confirmed = await requestConfirm({
+                            title: "Rotate MCP key?",
+                            description: `Rotate the MCP key for ${agentLabel(credential.agent)}? The old key stops working immediately.`,
+                            confirmLabel: "Rotate key",
+                            destructive: true,
+                          });
+                          if (!confirmed) return;
                           void act(async () => {
                             const rotated = await call<{ agent: string; token: string }>(
                               `/api/account/mcp-credentials/${credential.id}/rotate`, "POST",
@@ -427,8 +451,14 @@ export function McpSettingsPage() {
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => {
-                          if (!window.confirm(`Revoke the MCP key for ${agentLabel(credential.agent)}? That agent loses MCP access.`)) return;
+                        onClick={async () => {
+                          const confirmed = await requestConfirm({
+                            title: "Revoke MCP key?",
+                            description: `Revoke the MCP key for ${agentLabel(credential.agent)}? That agent loses MCP access.`,
+                            confirmLabel: "Revoke key",
+                            destructive: true,
+                          });
+                          if (!confirmed) return;
                           void act(() => call(`/api/account/mcp-credentials/${credential.id}`, "DELETE"), "MCP key revoked");
                         }}
                       >
@@ -570,8 +600,14 @@ export function McpSettingsPage() {
                     await copyText(revealedToken.token, `Board token for ${agentLabel(revealedToken.agent)} copied`);
                   })}>Copy token</Button>
                 )}
-                <Button size="sm" variant="ghost" onClick={() => {
-                  if (!window.confirm(`Revoke the board token for ${agentLabel(token.agent)}?`)) return;
+                <Button size="sm" variant="ghost" onClick={async () => {
+                  const confirmed = await requestConfirm({
+                    title: "Revoke board token?",
+                    description: `Revoke the board token for ${agentLabel(token.agent)}?`,
+                    confirmLabel: "Revoke token",
+                    destructive: true,
+                  });
+                  if (!confirmed) return;
                   void act(() => call(`/api/account/tokens/${token.id}`, "DELETE"), "Board token revoked");
                 }}>Revoke</Button>
               </li>

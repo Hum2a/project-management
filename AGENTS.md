@@ -44,6 +44,11 @@ Read this before changing anything. `CLAUDE.md` points here.
 
 ## Code rules
 - shadcn/Linear-styled UI (`docs/design.md`); no `@hum2a/playground`.
+- **Never use native browser dialogs.** `alert()`, `confirm()`, `prompt()`,
+  `window.alert/confirm/prompt` and `beforeunload` prompts are forbidden in UI
+  code. Every confirmation or message is an accessible in-app modal — use
+  `useConfirmDialog` (`apps/web/src/components/ui/confirm-dialog.tsx`) or
+  shadcn `Dialog`. `apps/web/src/lib/no-native-dialogs.test.ts` enforces this.
 - **Motion is part of every UI edit.** Whenever you add or change any UI
   element, give it (or repair) its transition/animation on the way: hover,
   focus, press, enter/stagger, icon or state feedback using the shared motion
