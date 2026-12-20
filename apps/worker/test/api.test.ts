@@ -87,6 +87,7 @@ describe("ticket deep links and sync retry", () => {
     expect(scheduledShouldSync("issues", false, false)).toBe(true);
     expect(scheduledShouldSync("done", false, true)).toBe(true);
     expect(scheduledShouldSync("done", false, false, true)).toBe(true);
+    expect(scheduledShouldSync("done", false, false, false, true)).toBe(true);
   });
 
   it("treats an unfinished run as stale only after the worker can no longer be running it", () => {

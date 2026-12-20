@@ -37,10 +37,12 @@ The original webhook above is unchanged. LifeSmart is a second workspace (`linea
 3. Webhook URL: `https://projects.humza.website/api/linear/webhook/lifesmart`. Signing secret name: `LINEAR_WEBHOOK_SECRET_LIFESMART`. Same data types as the original webhook. Create the webhook only after the secret is stored; until then the route returns 503.
 4. Issues are stored as source `linear:lifesmart` with display id `linear:lifesmart:ENG-15`.
 5. A scheduled run that does not finish within 16 minutes is marked failed (`sync run timed out before it finished`) and the next quarter-hour cron starts another slice. Setting `LINEAR_API_KEY_LIFESMART` is enough for that cron to create the `linear:lifesmart` source; it does not wait for the nightly job. A failure for this workspace is stored on the source and shown on `/api/sync`. The personal API key is sent as the raw `authorization` value, without a `Bearer` prefix.
+6. Nightly and restart syncs write `backfill` back to the teams phase for every targeted source before the 8-request slice loop, so `linear:lifesmart` is not left on a finished cursor when primary Linear spends the budget. Quarter-hour continuations then resume that backfill.
+7. Incremental Linear sync stores `after` on the source when a `updatedAt` page has another page. The quarter-hour cron resumes that cursor, and one slice may fetch several pages while request budget remains.
 
 ## Reconciliation drift
 
-`/sync` shows the latest `linear_count`, `archive_count`, and sample ids. Drift is a report. The job does not delete rows. A missing id usually means a webhook was dropped; the next full sync or a receipt replay should fill it. History gaps are queued automatically during the issue-extras phase.
+`/sync` shows the latest `linear_count`, `archive_count`, and sample ids. Drift is a report. The job does not delete rows. A missing id usually means a webhook was dropped; the next full sync or a receipt replay should fill it. History gaps are queued automatically during the issue-extras phase. Reconciliation walks every configured Linear workspace with that workspace's API key (`linear` and `linear:lifesmart` when `LINEAR_API_KEY_LIFESMART` is set) and compares ids against archive rows for the same `source_id`.
 
 ## Access
 
