@@ -17,7 +17,7 @@ auth and are audited.
 | 2 ([PRJ-1836](https://projects.humza.website/issues/PRJ-1836)) | Content pages: dashboard, pipeline board and list, item detail, platform accounts | Shipped |
 | 3 ([PRJ-1837](https://projects.humza.website/issues/PRJ-1837)) | Library: file, folder and link import, gallery and list, playback, search and filters, versions, collections, tag tidy-up, frame-rate and rights flags | Shipped |
 | 4 ([PRJ-1838](https://projects.humza.website/issues/PRJ-1838)) | Character sheets: turnarounds, expressions, palette, voice, personality, relationships, reference pack | Shipped |
-| 5 | Takes and versions, side-by-side compare, animation archive entries | Planned |
+| 5 ([PRJ-1839](https://projects.humza.website/issues/PRJ-1839)) | Takes compare (side by side, keep / maybe / reject, choose with a reason) and finished work (the animation archive and the story behind each piece) | Shipped |
 | 6 | Approvals, rights/IP records, review checklists, My Desk cards | Planned |
 | 7 | Captions per platform, export packages, manual publish with URL capture | Planned |
 | 8 onward | Calendar, series, campaigns, templates, prompts, providers, costs, analytics, official API adapters | Planned |
@@ -146,6 +146,23 @@ name; everything else is optional.
   publishing), high IP risk and blocked rights. Fan-inspired characters can never
   be IP risk none.
 
+## Takes and finished work
+
+**Compare takes** (`/content/library/:id/takes`, or "Compare takes" on any file
+with more than one version) shows the takes of one shot side by side, with
+"Play together" for videos and a table of length, size, frame rate, file
+size, maker, cost and things to check, with the rows that differ highlighted.
+
+- Each take gets a verdict, **keep**, **maybe** or **reject**, and a note.
+  Rejecting never deletes or hides the file.
+- **Choose this take** asks *why it wins*. The winner becomes the current
+  version (and the final one if ticked), is marked keep, and the reason is kept.
+- **Finished work** (`/content/archive`) lists every final, live file with its
+  content item, how many takes were tried and the reason, filterable by year,
+  series and character. An entry keeps the story: the prompt, every take with
+  its verdict and note, what was chosen and why, the characters' sheets and
+  the history of the whole family.
+
 ## API
 
 `GET /api/content/types` · `GET /api/content/summary` · `GET /api/content`
@@ -163,6 +180,11 @@ series, collection, item, role, current, archived) ·
 `POST /api/content/library/:id/current` · `/final` · `/archive` · `/restore` ·
 `GET|POST /api/content/collections` · `PUT /api/content/collections/:id/assets`
 (replace with `assets`, or `add` and `remove`) · `POST /api/content/tags/rename`.
+
+Takes: `GET /api/content/library/:id/takes` · `POST /api/content/library/:id/review`
+(verdict keep, maybe, reject or null, and/or note) · `POST /api/content/library/:id/choose`
+(reason, optional final) · `GET /api/content/archive` (filters: year, series, character, q)
+· `GET /api/content/archive/:id` (404 with a reason until the file is final).
 
 Characters: `GET|POST /api/content/characters` (filters: q, series, archived) ·
 `GET|PATCH /api/content/characters/:id` (id, number or exact name) ·
@@ -202,3 +224,11 @@ lookup by name, optimistic edits, rename across files and items, archive and
 history, against Postgres in CI), `apps/web/src/lib/content-characters.test.ts`
 and `apps/web/e2e/content-characters.spec.ts` (sheet, slots, pack, rename,
 archive, 375px phone).
+
+Takes: `packages/core/test/content-takes.test.ts` (review and choice parsing,
+compare rows, archive filters, the story), `apps/worker/test/content-takes.test.ts`
+(reviews merge and audit, choosing needs a reason and makes the take current and
+final, archive list, facets and entry, archived takes cannot be chosen, against
+Postgres in CI), `apps/web/src/lib/content-takes.test.ts` and
+`apps/web/e2e/content-takes.spec.ts` (compare, verdicts, notes, choose, finished
+work, 375px phone).

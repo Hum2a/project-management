@@ -893,3 +893,17 @@ export {
   referencePackText,
 } from "./content-characters.ts";
 export type { CharacterDraft, PackAsset, PackCharacter, PaletteColour, ReferenceInput, ReferenceSlot, Relationship } from "./content-characters.ts";
+export {
+  TAKE_LIMITS,
+  TAKE_VERDICTS,
+  VERDICT_LABEL,
+  compareTakes,
+  parseArchiveQuery,
+  parseTakeChoice,
+  parseTakeReview,
+  takeStory,
+  type ArchiveQuery,
+  type CompareRow,
+  type CompareTake,
+  type TakeVerdict,
+} from "./content-takes.ts";

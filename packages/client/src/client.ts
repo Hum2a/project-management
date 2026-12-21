@@ -364,6 +364,17 @@ export function createClient(options: ClientOptions = {}) {
       tags: {
         rename: (body: SchemaMap["ContentTagRename"], opts?: RequestOptions) => call("content.tags.rename", { body, options: opts }),
       },
+      /** Takes compare (PRJ-1839): reviews, the chosen take and why. */
+      takes: {
+        list: (id: string, opts?: RequestOptions) => call("content.takes.list", { path: [id], options: opts }),
+        review: (id: string, body: SchemaMap["ContentTakeReviewBody"], opts?: RequestOptions) => call("content.takes.review", { path: [id], body, options: opts }),
+        choose: (id: string, body: SchemaMap["ContentTakeChoiceBody"], opts?: RequestOptions) => call("content.takes.choose", { path: [id], body, options: opts }),
+      },
+      /** The animation archive (PRJ-1839): final files and the story behind them. Named `finished` because `archive` archives an item. */
+      finished: {
+        list: (query?: QueryOf<"content.finished.list">, opts?: RequestOptions) => call("content.finished.list", { query, options: opts }),
+        get: (id: string, opts?: RequestOptions) => call("content.finished.get", { path: [id], options: opts }),
+      },
       /** Character sheets (PRJ-1838): sheets, reference slots and the reference pack. */
       characters: {
         list: (query?: QueryOf<"content.characters.list">, opts?: RequestOptions) => call("content.characters.list", { query, options: opts }),

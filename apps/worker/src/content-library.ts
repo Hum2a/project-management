@@ -54,7 +54,7 @@ export interface Asset {
   version: number; createdBy: string; createdAt: string | null; updatedAt: string | null; archivedAt: string | null;
 }
 
-const COLUMNS = `id, number, title, kind, role, storage, filename, content_type, size_bytes, sha256, url, link_host, description, tags, characters,
+export const COLUMNS = `id, number, title, kind, role, storage, filename, content_type, size_bytes, sha256, url, link_host, description, tags, characters,
   franchises, series, item_id, family_id, is_current, is_final, provider, model, prompt, cost_pence, rights_origin, rights_status, ip_risk,
   ai_generated, owner, media, notes, version, created_by, created_at, updated_at, archived_at`;
 

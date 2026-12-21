@@ -229,7 +229,7 @@ export function ContentAssetPage() {
         <div className="space-y-4">
           <Card collapseKey="content-asset-versions">
             <CardHeader><CardTitle>Versions</CardTitle><CardDescription>Every take of this file, oldest first.</CardDescription></CardHeader>
-            <CardContent>
+            <CardContent className="space-y-2">
               <ol className="bits-stagger space-y-1 text-sm">
                 {detail.versions.map((v) => (
                   <li key={v.id} className={`flex flex-wrap items-center gap-2 rounded-md px-2 py-1 transition-colors hover:bg-muted/40 ${v.id === asset.id ? "bg-muted/60" : ""}`}>
@@ -239,6 +239,10 @@ export function ContentAssetPage() {
                   </li>
                 ))}
               </ol>
+              <div className="flex flex-wrap gap-2">
+                {detail.versions.length > 1 ? <Button asChild variant="outline" size="sm" className="h-11 transition-all active:scale-95 sm:h-8"><Link to={`/content/library/${asset.id}/takes`}>Compare takes</Link></Button> : null}
+                {asset.isFinal && !asset.archivedAt ? <Button asChild variant="ghost" size="sm" className="h-11 transition-all active:scale-95 sm:h-8"><Link to={`/content/archive/${asset.id}`}>See it in finished work</Link></Button> : null}
+              </div>
             </CardContent>
           </Card>
 
