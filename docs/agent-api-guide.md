@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 357 endpoints · generated from the
+Version v1.0.0 · 366 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (357 endpoints)
+## Full endpoint reference (366 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 357, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 366, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 357, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 366, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -3154,7 +3154,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Content (71)
+### Content (80)
 
 #### `GET /api/content/types`
 
@@ -4218,6 +4218,161 @@ Create a content item from a template: its defaults plus your title (and optiona
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/content/templates/1/use" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"title":"<title>","dueAt":"<dueAt>","owner":"<owner>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/prompts`
+
+Prompt library: saved prompts for video, image, voice, music and text, newest first. Never holds keys.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `q` (Search title, wording or a tag); `kind` (video, image, voice, music, text or other); `archived` (true to include archived)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/prompts" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/prompts`
+
+Save a prompt (PRM-n). Anything that looks like a key or token is refused.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `title` (string — Required); `body` (string — Required, the prompt wording); `kind` (string); `tags` (array); `characters` (array); `series` (string); `provider` (string); `model` (string); `notes` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/prompts" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"title":"<title>","body":"<body>","kind":"<kind>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/prompts/:id`
+
+One prompt with every earlier wording (versions) and the costs recorded against it.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/prompts/1" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PATCH /api/content/prompts/:id`
+
+Edit or archive a prompt. Changing the wording makes a new version and keeps the old one.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `title` (string); `body` (string); `kind` (string); `tags` (array); `characters` (array); `series` (string); `provider` (string); `model` (string); `notes` (string); `archived` (boolean)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/content/prompts/1" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"title":"<title>","body":"<body>","kind":"<kind>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/providers`
+
+Provider registry: each AI or tool provider, its plan (free or paid), the name of the Worker secret holding its key (never the key), its monthly budget and this month's spend with warnings.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `archived` (true to include archived)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/providers" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/providers`
+
+Add a provider. Free with no budget unless a signed-in person sets otherwise: agents get 403 for paid or a budget above 0. credentialRef is a Worker secret name like KLING_API_KEY, never the key.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `key` (string — Required, short name like kling); `name` (string — Required); `kind` (string); `website` (string); `plan` (string — free or paid (paid needs a person)); `credentialRef` (string); `monthlyBudgetPence` (number — Above 0 needs a person); `notes` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/providers" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"key":"<key>","name":"<name>","kind":"<kind>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PATCH /api/content/providers/:key`
+
+Edit or archive a provider. Making it paid or raising its budget needs a signed-in person (agents get 403); lowering or returning to free does not.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `key`
+- **Body (JSON):** `name` (string); `kind` (string); `website` (string); `plan` (string); `credentialRef` (string); `monthlyBudgetPence` (number); `notes` (string); `archived` (boolean)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/content/providers/PRJ-601" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"name":"<name>","kind":"<kind>","website":"<website>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/costs`
+
+Costs for a date range (default this month, at most a year): each entry, totals by provider and by month, plus costs typed on library assets shown apart.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `from` (Start date YYYY-MM-DD); `to` (End date YYYY-MM-DD); `provider` (Provider key); `item` (Content id like CNT-12)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/costs" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/costs`
+
+Record money already spent with a provider, optionally against an item, asset or prompt. Bookkeeping only: it spends nothing. Over budget, or spend on a free-only provider, is flagged in the reply.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `provider` (string — Required, a registry key); `amountPence` (number — Required, whole pence); `spentOn` (string — Date, default today, not in the future); `itemId` (string); `assetId` (string); `promptId` (string); `note` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/costs" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"provider":"<provider>","amountPence":1,"spentOn":"<spentOn>"}'
 ```
 
 Response (trimmed):

@@ -409,6 +409,24 @@ export function createClient(options: ClientOptions = {}) {
         update: (id: string, body: SchemaMap["ContentTemplateBody"], opts?: RequestOptions) => call("content.templates.update", { path: [id], body, options: opts }),
         use: (id: string, body: SchemaMap["ContentTemplateUseBody"], opts?: RequestOptions) => call("content.templates.use", { path: [id], body, options: opts }),
       },
+      /** Prompt library (PRJ-1846). Wording changes keep earlier versions. Keys are refused. */
+      prompts: {
+        list: (query?: QueryOf<"content.prompts.list">, opts?: RequestOptions) => call("content.prompts.list", { query, options: opts }),
+        create: (body: SchemaMap["ContentPromptBody"], opts?: RequestOptions) => call("content.prompts.create", { body, options: opts }),
+        get: (id: string, opts?: RequestOptions) => call("content.prompts.get", { path: [id], options: opts }),
+        update: (id: string, body: SchemaMap["ContentPromptBody"], opts?: RequestOptions) => call("content.prompts.update", { path: [id], body, options: opts }),
+      },
+      /** Provider registry (PRJ-1846). Stores a Worker secret's name, never a key. Paid or a budget needs a person. */
+      providers: {
+        list: (query?: QueryOf<"content.providers.list">, opts?: RequestOptions) => call("content.providers.list", { query, options: opts }),
+        create: (body: SchemaMap["ContentProviderBody"], opts?: RequestOptions) => call("content.providers.create", { body, options: opts }),
+        update: (key: string, body: SchemaMap["ContentProviderBody"], opts?: RequestOptions) => call("content.providers.update", { path: [key], body, options: opts }),
+      },
+      /** Costs (PRJ-1846): bookkeeping of money already spent; over-budget spend is flagged. */
+      costs: {
+        list: (query?: QueryOf<"content.costs.list">, opts?: RequestOptions) => call("content.costs.list", { query, options: opts }),
+        record: (body: SchemaMap["ContentCostBody"], opts?: RequestOptions) => call("content.costs.record", { body, options: opts }),
+      },
       /** Captions, export packages and manual publish (PRJ-1841). Projects never posts: `record` logs a post made by hand. */
       publishing: {
         get: (id: string, opts?: RequestOptions) => call("content.publishing.get", { path: [id], options: opts }),

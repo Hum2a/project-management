@@ -972,3 +972,21 @@ export {
   type TemplateCaption,
   type TemplateInput,
 } from "./content-planning.ts";
+export {
+  CREDENTIAL_REF,
+  PROMPT_KINDS,
+  PROMPT_KIND_LABEL,
+  PROVIDER_PLANS,
+  allowsSpend,
+  budgetStatus,
+  formatPence,
+  looksLikeSecret,
+  parseCost,
+  parsePrompt,
+  parseProvider,
+  type CostInput,
+  type PromptInput,
+  type PromptKind,
+  type ContentProviderInput,
+  type ProviderPlan,
+} from "./content-costs.ts";
