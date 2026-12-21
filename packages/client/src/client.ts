@@ -329,6 +329,28 @@ export function createClient(options: ClientOptions = {}) {
       updateNotificationPreferences: (key: string, body: SchemaMap["NotificationPreferencesUpdate"], opts?: RequestOptions) => call("agents.updateNotificationPreferences", { path: [key], body, options: opts }),
     },
 
+    /** Content management (PRJ-1834): items, stages, platform accounts and the publish dry run. */
+    content: {
+      types: (opts?: RequestOptions) => call("content.types", { options: opts }),
+      summary: (opts?: RequestOptions) => call("content.summary", { options: opts }),
+      list: (query?: QueryOf<"content.list">, opts?: RequestOptions) => call("content.list", { query, options: opts }),
+      create: (body: SchemaMap["ContentCreate"], opts?: RequestOptions) => call("content.create", { body, options: opts }),
+      get: (id: string, opts?: RequestOptions) => call("content.get", { path: [id], options: opts }),
+      update: (id: string, body: SchemaMap["ContentPatch"], opts?: RequestOptions) => call("content.update", { path: [id], body, options: opts }),
+      stage: (id: string, body: SchemaMap["ContentStageRequest"], opts?: RequestOptions) => call("content.stage", { path: [id], body, options: opts }),
+      archive: (id: string, opts?: RequestOptions) => call("content.archive", { path: [id], options: opts }),
+      restore: (id: string, opts?: RequestOptions) => call("content.restore", { path: [id], options: opts }),
+      duplicate: (id: string, opts?: RequestOptions) => call("content.duplicate", { path: [id], options: opts }),
+      targets: (id: string, body: SchemaMap["ContentTargetsRequest"], opts?: RequestOptions) => call("content.targets", { path: [id], body, options: opts }),
+      link: (id: string, body: SchemaMap["ContentLinkRequest"], opts?: RequestOptions) => call("content.link", { path: [id], body, options: opts }),
+      unlink: (id: string, ticket: string, opts?: RequestOptions) => call("content.unlink", { path: [id, ticket], options: opts }),
+      publishCheck: (id: string, body: SchemaMap["PublishCheckRequest"], opts?: RequestOptions) => call("content.publishCheck", { path: [id], body, options: opts }),
+      accounts: {
+        list: (query?: QueryOf<"content.accounts.list">, opts?: RequestOptions) => call("content.accounts.list", { query, options: opts }),
+        create: (body: SchemaMap["PlatformAccountCreate"], opts?: RequestOptions) => call("content.accounts.create", { body, options: opts }),
+        update: (key: string, body: SchemaMap["PlatformAccountPatch"], opts?: RequestOptions) => call("content.accounts.update", { path: [key], body, options: opts }),
+      },
+    },
     categories: {
       list: (query?: QueryOf<"categories.list">, opts?: RequestOptions) => call("categories.list", { query, options: opts }),
       create: (body: SchemaMap["CategoryCreate"], opts?: RequestOptions) => call("categories.create", { body, options: opts }),

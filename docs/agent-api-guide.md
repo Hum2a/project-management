@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 286 endpoints · generated from the
+Version v1.0.0 · 303 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (286 endpoints)
+## Full endpoint reference (303 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 286, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 303, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 286, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 303, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -3146,6 +3146,301 @@ Unpin a project from favourites; returns the full favourites list.
 
 ```bash
 curl -sS -X DELETE "https://projects.humza.website/api/projects/1/favourite" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+### Content (17)
+
+#### `GET /api/content/types`
+
+Content registry: every content type (required fields, pipeline stages, review and rights checklists, export presets, platforms), stage list, platforms, rights/IP enumerations and the permanent system platform rules.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/types" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/content/summary`
+
+Dashboard counts: total, by stage, by type, waiting for approval, blocked, on hold, due within a week and the 10 latest audited actions. Surfaces not built yet (scheduled, publish failures, cost) are null, never zero.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/summary" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/content`
+
+List content items, newest change first, with filters.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `type` (Content type key (see /api/content/types)); `stage` (Stage key); `project` (Project id); `owner` (Agent key (owner or assignee)); `series` (Series name); `tag` (One tag); `character` (One character name or sheet id); `q` (Search title, summary and tags); `archived` (hide (default) | only | include); `limit` (Page size (default 50, max 200)); `offset` (Pagination offset)
+
+```bash
+curl -sS "https://projects.humza.website/api/content" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content`
+
+Create a content item (CNT-n). Audited; targets must be registered platform accounts. Fan-inspired content can never be IP risk none.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `title` (string); `type` (string — Content type key); `summary?` (string); `projectId?` (string); `series?` (string); `owner?` (string — Agent key); `assignees?` (array); `priority?` (integer — 0 none to 4 low); `dueAt?` (string — ISO date); `timezone?` (string — Default Europe/London); `language?` (string — Default en-GB); `tags?` (array); `topics?` (array); `franchises?` (array); `characters?` (array); `collaborators?` (array); `rightsOrigin?` (string); `rightsStatus?` (string); `ipRisk?` (string); `licenceNotes?` (string); `aiGenerated?` (boolean); `parentId?` (string); `metadata?` (object); `targets?` (array — Platform account keys)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"title":"<title>","type":"<type>","summary?":"<summary?>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/platform-accounts`
+
+Registered platform accounts with posting rules, connection state, credential reference names (never values) and the system rules that apply to each.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `archived` (include to list archived accounts too)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/platform-accounts" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/platform-accounts`
+
+Register a platform account (key is <platform>-<handle>). credentialRef is the NAME of a Worker secret, never the secret.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `platform` (string); `handle` (string); `label?` (string); `owner?` (string); `purpose?` (string); `rules?` (object); `credentialRef?` (string); `connection?` (string — unknown | not-connected | manual | connected | error)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/platform-accounts" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"platform":"<platform>","handle":"<handle>","label?":"<label?>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PATCH /api/content/platform-accounts/:key`
+
+Edit a platform account's label, owner, purpose, rules, credential reference or connection state (platform and handle never change). System rules cannot be edited.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `key`
+- **Body (JSON):** `label?` (string); `owner?` (string); `purpose?` (string); `rules?` (object); `credentialRef?` (string); `connection?` (string)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/content/platform-accounts/PRJ-601" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"label?":"<label?>","owner?":"<owner?>","purpose?":"<purpose?>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/:id`
+
+One content item (CNT-n, number or slug) with targets and their warnings, ticket links, children, checklists and the latest 100 audit events.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/1" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PATCH /api/content/:id`
+
+Edit an item. expectedVersion is required; a stale version is a 409 so edits never overwrite each other silently. Audited with before/after.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `expectedVersion` (integer); `title?` (string); `type?` (string); `summary?` (string); `projectId?` (string); `series?` (string); `owner?` (string); `assignees?` (array); `priority?` (integer); `dueAt?` (string); `tags?` (array); `characters?` (array); `rightsOrigin?` (string); `rightsStatus?` (string); `ipRisk?` (string); `metadata?` (object)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/content/1" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"expectedVersion":1,"title?":"<title?>","type?":"<type?>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/:id/stage`
+
+Move an item to a stage. Going back needs a reason; blocked needs blocker.kind + blocker.note; rejected/cancelled need a reason; approval needs the type's required fields; scheduled and later need a recorded approval (409 until approvals exist).
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `to` (string — Stage key); `reason?` (string); `blocker?` (object — { kind, note, ref }); `expectedVersion?` (integer)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/1/stage" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"to":"<to>","reason?":"<reason?>","blocker?":"<blocker?>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/:id/archive`
+
+Archive an item (hidden from lists, restorable). Audited.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/1/archive" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/:id/restore`
+
+Restore an archived item. Audited.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/1/restore" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/:id/duplicate`
+
+Copy an item as a new idea (rights reset to unchecked). Audited on both.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/1/duplicate" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PUT /api/content/:id/targets`
+
+Replace the item's target platform accounts. Publishing or published targets cannot be removed.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `accounts` (array — Platform account keys)
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/content/1/targets" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"accounts":[]}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/:id/links`
+
+Link a ticket (PRJ-123, linear:MUD-12 or owner/repo#12).
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `ticket` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/1/links" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"ticket":"<ticket>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/content/:id/links/:ticket`
+
+Remove a ticket link (URL-encode the ticket ref).
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`, `ticket`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/content/1/links/:ticket" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/:id/publish-check`
+
+Dry run: may the calling agent publish this item to this platform account now? Returns every blocking rule (system rules marked system) and warnings. Nothing is posted. Every check is audited; system-rule hits are recorded as rule_blocked.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `platformAccount` (string — Platform account key)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/1/publish-check" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"platformAccount":"<platformAccount>"}'
 ```
 
 Response (trimmed):

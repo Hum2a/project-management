@@ -437,6 +437,45 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("DELETE", "/api/projects/:slug/restrictions", "Projects", "Remove per-project agent write restriction so all agents can write again (maintainers humza/muse/grok or account owner only)", "agent"),
 
   // ---- Categories (project organiser folders, PRJ-708) --------------------
+  // ---- Content management (PRJ-1834) ---------------------------------------
+  // Content items move through a pipeline; nothing publishes without a recorded
+  // approval for that exact version and platform (phase 4). See docs/content.md.
+  // Static segments (types, summary, platform-accounts) register before :id.
+  e("GET", "/api/content/types", "Content", "Content registry: every content type (required fields, pipeline stages, review and rights checklists, export presets, platforms), stage list, platforms, rights/IP enumerations and the permanent system platform rules"),
+  e("GET", "/api/content/summary", "Content", "Dashboard counts: total, by stage, by type, waiting for approval, blocked, on hold, due within a week and the 10 latest audited actions. Surfaces not built yet (scheduled, publish failures, cost) are null, never zero"),
+  e("GET", "/api/content", "Content", "List content items, newest change first, with filters", "public", [
+    "type=Content type key (see /api/content/types)", "stage=Stage key", "project=Project id", "owner=Agent key (owner or assignee)",
+    "series=Series name", "tag=One tag", "character=One character name or sheet id", "q=Search title, summary and tags",
+    "archived=hide (default) | only | include", ...PAGE,
+  ]),
+  e("POST", "/api/content", "Content", "Create a content item (CNT-n). Audited; targets must be registered platform accounts. Fan-inspired content can never be IP risk none", "agent", [], [
+    "title:string", "type:string:Content type key", "summary?:string", "projectId?:string", "series?:string", "owner?:string:Agent key",
+    "assignees?:array", "priority?:integer:0 none to 4 low", "dueAt?:string:ISO date", "timezone?:string:Default Europe/London", "language?:string:Default en-GB",
+    "tags?:array", "topics?:array", "franchises?:array", "characters?:array", "collaborators?:array",
+    "rightsOrigin?:string", "rightsStatus?:string", "ipRisk?:string", "licenceNotes?:string", "aiGenerated?:boolean", "parentId?:string", "metadata?:object", "targets?:array:Platform account keys",
+  ]),
+  e("GET", "/api/content/platform-accounts", "Content", "Registered platform accounts with posting rules, connection state, credential reference names (never values) and the system rules that apply to each", "public", ["archived=include to list archived accounts too"]),
+  e("POST", "/api/content/platform-accounts", "Content", "Register a platform account (key is <platform>-<handle>). credentialRef is the NAME of a Worker secret, never the secret", "agent", [], [
+    "platform:string", "handle:string", "label?:string", "owner?:string", "purpose?:string", "rules?:object", "credentialRef?:string", "connection?:string:unknown | not-connected | manual | connected | error",
+  ]),
+  e("PATCH", "/api/content/platform-accounts/:key", "Content", "Edit a platform account's label, owner, purpose, rules, credential reference or connection state (platform and handle never change). System rules cannot be edited", "agent", [], [
+    "label?:string", "owner?:string", "purpose?:string", "rules?:object", "credentialRef?:string", "connection?:string",
+  ]),
+  e("GET", "/api/content/:id", "Content", "One content item (CNT-n, number or slug) with targets and their warnings, ticket links, children, checklists and the latest 100 audit events"),
+  e("PATCH", "/api/content/:id", "Content", "Edit an item. expectedVersion is required; a stale version is a 409 so edits never overwrite each other silently. Audited with before/after", "agent", [], [
+    "expectedVersion:integer", "title?:string", "type?:string", "summary?:string", "projectId?:string", "series?:string", "owner?:string", "assignees?:array",
+    "priority?:integer", "dueAt?:string", "tags?:array", "characters?:array", "rightsOrigin?:string", "rightsStatus?:string", "ipRisk?:string", "metadata?:object",
+  ]),
+  e("POST", "/api/content/:id/stage", "Content", "Move an item to a stage. Going back needs a reason; blocked needs blocker.kind + blocker.note; rejected/cancelled need a reason; approval needs the type's required fields; scheduled and later need a recorded approval (409 until approvals exist)", "agent", [], [
+    "to:string:Stage key", "reason?:string", "blocker?:object:{ kind, note, ref }", "expectedVersion?:integer",
+  ]),
+  e("POST", "/api/content/:id/archive", "Content", "Archive an item (hidden from lists, restorable). Audited", "agent"),
+  e("POST", "/api/content/:id/restore", "Content", "Restore an archived item. Audited", "agent"),
+  e("POST", "/api/content/:id/duplicate", "Content", "Copy an item as a new idea (rights reset to unchecked). Audited on both", "agent"),
+  e("PUT", "/api/content/:id/targets", "Content", "Replace the item's target platform accounts. Publishing or published targets cannot be removed", "agent", [], ["accounts:array:Platform account keys"]),
+  e("POST", "/api/content/:id/links", "Content", "Link a ticket (PRJ-123, linear:MUD-12 or owner/repo#12)", "agent", [], ["ticket:string"]),
+  e("DELETE", "/api/content/:id/links/:ticket", "Content", "Remove a ticket link (URL-encode the ticket ref)", "agent"),
+  e("POST", "/api/content/:id/publish-check", "Content", "Dry run: may the calling agent publish this item to this platform account now? Returns every blocking rule (system rules marked system) and warnings. Nothing is posted. Every check is audited; system-rule hits are recorded as rule_blocked", "agent", [], ["platformAccount:string:Platform account key"]),
   // Not ticket categories (/api/tickets/types): nestable folders grouping
   // projects, with auto-assign rules and per-agent/product permissions that
   // inherit down the tree. Writes need agent auth AND manage on the folder

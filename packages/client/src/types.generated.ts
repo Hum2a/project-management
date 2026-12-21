@@ -145,6 +145,257 @@ export type Traffic = {
   }>;
 };
 
+export type ContentBlocker = {
+  kind: "person" | "agent" | "decision" | "asset" | "rights" | "platform" | "money" | "other";
+  note: string;
+  ref: string | null;
+};
+
+export type ContentItem = {
+  /** CNT-n */
+  id: string;
+  number: number;
+  slug: string;
+  title: string;
+  /** Content type key */
+  type: string;
+  typeLabel: string;
+  /** Stage key */
+  stage: string;
+  resumeStage: string | null;
+  /** The one-tap next stage in this type's pipeline */
+  nextStage: string | null;
+  blocker: ContentBlocker | null;
+  stageReason: string | null;
+  summary: string | null;
+  projectId: string | null;
+  series: string | null;
+  owner: string | null;
+  assignees: string[];
+  priority: number;
+  dueAt: string | null;
+  timezone: string;
+  language: string;
+  tags: string[];
+  topics: string[];
+  franchises: string[];
+  characters: string[];
+  collaborators: string[];
+  rightsOrigin: string;
+  rightsStatus: string;
+  ipRisk: string;
+  ipFlags: string[];
+  licenceNotes: string | null;
+  aiGenerated: boolean | null;
+  parentId: string | null;
+  metadata: Record<string, unknown>;
+  /** Send as expectedVersion when editing */
+  version: number;
+  createdBy: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  archivedAt: string | null;
+};
+
+export type ContentDetail = {
+  item: ContentItem;
+  targets: Array<{
+    platformAccount: string;
+    platform: string;
+    handle: string;
+    label: string | null;
+    publishState: string;
+    postUrl: string | null;
+    updatedAt: string | null;
+    warnings: string[];
+  }>;
+  links: Array<{
+    ticket: string;
+    createdBy: string;
+    createdAt: string | null;
+    url: string | null;
+  }>;
+  children: {
+    id: string;
+    title: string;
+    type: string;
+    stage: string;
+  }[];
+  events: Array<{
+    id: string;
+    actor: string;
+    via: "ui" | "api" | "mcp" | "system";
+    action: string;
+    before: unknown;
+    after: unknown;
+    note: string | null;
+    at: string | null;
+  }>;
+  checklists: {
+    review: string[];
+    rights: string[];
+  };
+};
+
+export type ContentList = {
+  items: ContentItem[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type ContentSummary = {
+  total: number;
+  byStage: Record<string, number>;
+  byType: Record<string, number>;
+  needsApproval: number;
+  blocked: number;
+  onHold: number;
+  dueWithinWeek: number;
+  /** Null until scheduling exists */
+  scheduledThisWeek: number | null;
+  /** Null until publishing exists */
+  publishFailures: number | null;
+  /** Null until cost tracking exists */
+  costThisMonth: number | null;
+  recent: Array<{
+    itemId: string | null;
+    title: string | null;
+    actor: string;
+    via: string;
+    action: string;
+    note: string | null;
+    at: string | null;
+  }>;
+};
+
+export type PlatformRules = {
+  allowedTypes: string[];
+  blockedActors: string[];
+  allowedActors: string[];
+  maxPostsPerDay: number | null;
+  minMinutesBetweenPosts: number | null;
+  quietHours: {
+    /** HH:MM */
+    start: string;
+    /** HH:MM */
+    end: string;
+  } | null;
+  aiDisclosureRequired: boolean;
+  notes: string | null;
+};
+
+export type SystemPlatformRule = {
+  id: string;
+  actors: string[];
+  platform: string;
+  handle: string;
+  types: string[];
+  seriesMatch: string | null;
+  reason: string;
+  decidedBy: string;
+  decidedOn: string;
+};
+
+export type PlatformAccount = {
+  key: string;
+  platform: string;
+  handle: string;
+  label: string | null;
+  owner: string | null;
+  purpose: string | null;
+  rules: PlatformRules;
+  /** Name of a Worker secret; never the value */
+  credentialRef: string | null;
+  connection: "unknown" | "not-connected" | "manual" | "connected" | "error";
+  connectionCheckedAt: string | null;
+  systemRules: SystemPlatformRule[];
+  createdAt: string | null;
+  updatedAt: string | null;
+  archivedAt: string | null;
+};
+
+export type PlatformAccounts = {
+  accounts: PlatformAccount[];
+  systemRules: SystemPlatformRule[];
+};
+
+export type PublishCheck = {
+  item: string;
+  platformAccount: string;
+  actor: string;
+  allowed: boolean;
+  blocks: {
+    rule: string;
+    reason: string;
+    system: boolean;
+  }[];
+  warnings: string[];
+  systemRuleHit: string | null;
+};
+
+export type ContentCreate = {
+  title: string;
+  type: string;
+  summary?: string;
+  series?: string;
+  owner?: string;
+  tags?: string[];
+  characters?: string[];
+  rightsOrigin?: string;
+  metadata?: Record<string, unknown>;
+  targets?: string[];
+};
+
+export type ContentPatch = {
+  expectedVersion: number;
+  title?: string;
+  summary?: string | null;
+  tags?: string[];
+  rightsStatus?: string;
+  ipRisk?: string;
+  metadata?: Record<string, unknown>;
+};
+
+export type ContentStageRequest = {
+  to: string;
+  reason?: string;
+  blocker?: ContentBlocker;
+  expectedVersion?: number;
+};
+
+export type ContentTargetsRequest = {
+  accounts: string[];
+};
+
+export type ContentLinkRequest = {
+  ticket: string;
+};
+
+export type PlatformAccountCreate = {
+  platform: string;
+  handle: string;
+  label?: string;
+  owner?: string;
+  purpose?: string;
+  rules?: Record<string, unknown>;
+  credentialRef?: string;
+  connection?: string;
+};
+
+export type PlatformAccountPatch = {
+  label?: string | null;
+  owner?: string | null;
+  purpose?: string | null;
+  rules?: Record<string, unknown>;
+  credentialRef?: string | null;
+  connection?: string;
+};
+
+export type PublishCheckRequest = {
+  platformAccount: string;
+};
+
 export type Version = {
   version: string;
   time: string;
@@ -3099,6 +3350,24 @@ export interface SchemaMap {
   JsonObject: JsonObject;
   Health: Health;
   Traffic: Traffic;
+  ContentBlocker: ContentBlocker;
+  ContentItem: ContentItem;
+  ContentDetail: ContentDetail;
+  ContentList: ContentList;
+  ContentSummary: ContentSummary;
+  PlatformRules: PlatformRules;
+  SystemPlatformRule: SystemPlatformRule;
+  PlatformAccount: PlatformAccount;
+  PlatformAccounts: PlatformAccounts;
+  PublishCheck: PublishCheck;
+  ContentCreate: ContentCreate;
+  ContentPatch: ContentPatch;
+  ContentStageRequest: ContentStageRequest;
+  ContentTargetsRequest: ContentTargetsRequest;
+  ContentLinkRequest: ContentLinkRequest;
+  PlatformAccountCreate: PlatformAccountCreate;
+  PlatformAccountPatch: PlatformAccountPatch;
+  PublishCheckRequest: PublishCheckRequest;
   Version: Version;
   HealthCheck: HealthCheck;
   HealthCheckSummary: HealthCheckSummary;
