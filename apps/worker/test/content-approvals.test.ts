@@ -90,11 +90,11 @@ describe.skipIf(!enabled)("approvals against Postgres (PRJ-1840)", () => {
 
       // A person's approval (recorded directly here: the browser session is covered by the web tests).
       await client.query(`INSERT INTO content_approvals (account_id, id, number, item_id, item_version, platform_account, decision, decided_by, via)
-        SELECT account_id, $2, 900000 + floor(random() * 99999)::int, id, $3, $4, 'approved', 'humza', 'ui' FROM content_items WHERE id = $1`, [id, `APR-T${suffix}`, contentVersion, key]);
+        SELECT account_id, $2, 900000 + floor(random() * 99999)::int, id, $3, $4, 'approved', 'humza', 'ui' FROM content_items WHERE id = $1`, [id, `APR-T${suffix.toUpperCase()}`, contentVersion, key]);
       const ready = await call(`/api/content/${id}/approvals`, { token: claude });
       expect(ready.body).toMatchObject({ canSchedule: true, approvals: { ready: true, missing: [] } });
       const check = await call(`/api/content/${id}/publish-check`, { token: claude, json: { platformAccount: key } });
-      expect(check.body).toMatchObject({ allowed: true, approvalId: `APR-T${suffix}` });
+      expect(check.body).toMatchObject({ allowed: true, approvalId: `APR-T${suffix.toUpperCase()}` });
 
       // A real content edit makes the approval and the ticks stale.
       const latest = (await call(`/api/content/${id}`, { token: claude })).body.item;
@@ -107,8 +107,8 @@ describe.skipIf(!enabled)("approvals against Postgres (PRJ-1840)", () => {
       expect((await call(`/api/content/${id}/publish-check`, { token: claude, json: { platformAccount: key } })).body.blocks.map((b: { rule: string }) => b.rule)).toContain("approval-required");
 
       // Anyone may withdraw an approval, with a reason.
-      expect((await call(`/api/content/${id}/approvals/APR-T${suffix}/revoke`, { token: claude, json: {} })).status).toBe(400);
-      const revoked = await call(`/api/content/${id}/approvals/APR-T${suffix}/revoke`, { token: claude, json: { reason: "Title changed after approval" } });
+      expect((await call(`/api/content/${id}/approvals/APR-T${suffix.toUpperCase()}/revoke`, { token: claude, json: {} })).status).toBe(400);
+      const revoked = await call(`/api/content/${id}/approvals/APR-T${suffix.toUpperCase()}/revoke`, { token: claude, json: { reason: "Title changed after approval" } });
       expect(revoked.status).toBe(200);
       expect(revoked.body.approval.revokedAt).toBeTruthy();
 
