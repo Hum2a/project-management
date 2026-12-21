@@ -19,7 +19,7 @@ auth and are audited.
 | 4 ([PRJ-1838](https://projects.humza.website/issues/PRJ-1838)) | Character sheets: turnarounds, expressions, palette, voice, personality, relationships, reference pack | Shipped |
 | 5 ([PRJ-1839](https://projects.humza.website/issues/PRJ-1839)) | Takes compare (side by side, keep / maybe / reject, choose with a reason) and finished work (the animation archive and the story behind each piece) | Shipped |
 | 6 ([PRJ-1840](https://projects.humza.website/issues/PRJ-1840)) | Approvals per platform and version, review and rights checklists, rights/IP records, Humza's IP decisions, My Desk card | Shipped |
-| 7 | Captions per platform, export packages, manual publish with URL capture | Planned |
+| 7 | Captions per platform, export packages, manual publish with URL capture | Shipped ([PRJ-1841](https://projects.humza.website/issues/PRJ-1841)) |
 | 8 onward | Calendar, series, campaigns, templates, prompts, providers, costs, analytics, official API adapters | Planned |
 
 ## Rules that are code, not notes
@@ -194,6 +194,32 @@ The item page has three cards:
 **My Desk** shows "Content waiting for approval" on Humza's desk: each item
 waiting, and which platforms still need a decision.
 
+## Publishing
+
+Projects never posts to a platform. The **Publishing** card on the item page
+has one row per platform account:
+
+- **Write caption**: text, title, hashtags, alt text and the platform's
+  AI-generated label. Each platform's limits are checked (X 280 characters,
+  Threads 500, Instagram 2,200 and 30 hashtags, YouTube needs a title of at
+  most 100, Reddit 300, and so on; the table is `CAPTION_LIMITS` in
+  `packages/core/src/content-publishing.ts`). Problems are shown, and the
+  caption still saves. AI-generated work must have the label on. A caption is
+  part of what gets published, so changing it raises the content version:
+  earlier approvals and checklist ticks go stale.
+- **Export package**: the approved file (with its measured frame rate), the
+  caption as you paste it, the title, alt text, AI label and who approved it,
+  as copyable text. It says "Do not post yet" and why while anything is
+  missing.
+- **I posted it**: after posting by hand, paste the live post's link. It must
+  be an https link on that platform's own site. Recording needs a live
+  approval for this exact content version and account, passes every platform
+  rule (Turtwig on Instagram @bounceyballer gets 403 and a `rule_blocked`
+  audit entry) and a caption with no problems. There is one record per item,
+  account and version: sending the same link again returns the first record,
+  and a different link is refused. Once every platform has a post the item
+  moves to Published.
+
 ## API
 
 `GET /api/content/types` · `GET /api/content/summary` · `GET /api/content`
@@ -222,6 +248,10 @@ Approvals: `GET /api/content/approvals` (the queue) · `GET /api/content/:id/app
 the contentVersion you looked at; person only) · `POST /api/content/:id/approvals/:approval/revoke`
 (reason) · `PUT /api/content/:id/checks` (list, label, checked) · `GET|POST /api/content/rights`
 (filters: item, asset, kind, revoked) · `POST /api/content/rights/:id/revoke` (reason).
+
+Publishing: `GET /api/content/:id/publishing` · `PUT /api/content/:id/captions/:account`
+(text, title, hashtags, altText, aiLabel) · `GET /api/content/:id/package/:account` ·
+`POST /api/content/:id/publish` (platformAccount, postUrl, optional postedAt and note).
 
 Characters: `GET|POST /api/content/characters` (filters: q, series, archived) ·
 `GET|PATCH /api/content/characters/:id` (id, number or exact name) ·
@@ -279,3 +309,9 @@ passes only with a live approval, an edit making it stale, withdrawing, and
 rights records, against Postgres in CI), `apps/web/src/lib/content-approvals.test.ts`
 and `apps/web/e2e/content-approvals.spec.ts` (tick, ask for changes, history,
 a rights record, a 375px phone, and no publish call).
+
+Publishing: `packages/core/test/content-publishing.test.ts` (platform limits,
+hashtags, the AI label, post links, the export package),
+`apps/worker/test/content-publishing.test.ts` (captions raise the version, no
+post without approval, link checks, one record per version, Published), and
+`apps/web/e2e/content-publishing.spec.ts` (caption, package, refused post, 375px).

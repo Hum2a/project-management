@@ -383,6 +383,13 @@ export function createClient(options: ClientOptions = {}) {
         revoke: (id: string, approval: string, body: SchemaMap["ContentReasonBody"], opts?: RequestOptions) => call("content.approvals.revoke", { path: [id, approval], body, options: opts }),
         check: (id: string, body: SchemaMap["ContentCheckBody"], opts?: RequestOptions) => call("content.approvals.check", { path: [id], body, options: opts }),
       },
+      /** Captions, export packages and manual publish (PRJ-1841). Projects never posts: `record` logs a post made by hand. */
+      publishing: {
+        get: (id: string, opts?: RequestOptions) => call("content.publishing.get", { path: [id], options: opts }),
+        caption: (id: string, account: string, body: SchemaMap["ContentCaptionBody"], opts?: RequestOptions) => call("content.publishing.caption", { path: [id, account], body, options: opts }),
+        package: (id: string, account: string, opts?: RequestOptions) => call("content.publishing.package", { path: [id, account], options: opts }),
+        record: (id: string, body: SchemaMap["ContentPublishBody"], opts?: RequestOptions) => call("content.publishing.record", { path: [id], body, options: opts }),
+      },
       /** Rights and IP records (PRJ-1840). IP decisions are person-only. */
       rights: {
         list: (query?: QueryOf<"content.rights.list">, opts?: RequestOptions) => call("content.rights.list", { query, options: opts }),

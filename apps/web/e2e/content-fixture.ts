@@ -2,6 +2,7 @@ import type { Route } from "@playwright/test";
 import { fulfillCharacters, newCharacterState, type CharacterState } from "./content-characters-fixture";
 import { fulfillTakes, newTakesState, type TakesState } from "./content-takes-fixture";
 import { fulfillApprovals, newApprovalsState, type ApprovalsState } from "./content-approvals-fixture";
+import { fulfillPublishing, newPublishingState, type PublishingState } from "./content-publishing-fixture";
 import { fulfillLibrary, itemAssets, newLibraryState, type LibraryState } from "./content-library-fixture";
 
 /**
@@ -20,7 +21,7 @@ const turtwigRule = {
 const rules = { allowedTypes: [], blockedActors: [], allowedActors: [], maxPostsPerDay: null, minMinutesBetweenPosts: null, quietHours: null, aiDisclosureRequired: false, notes: null };
 
 type Item = Record<string, unknown> & { id: string; stage: string; version: number; title: string; type: string };
-interface State { items: Item[]; events: Record<string, unknown>[]; accounts: Record<string, unknown>[]; next: number; library: LibraryState; characters: CharacterState; takes: TakesState; approvals: ApprovalsState }
+interface State { items: Item[]; events: Record<string, unknown>[]; accounts: Record<string, unknown>[]; next: number; library: LibraryState; characters: CharacterState; takes: TakesState; approvals: ApprovalsState; publishing: PublishingState }
 
 function item(id: string, title: string, stage: string, over: Record<string, unknown> = {}): Item {
   const index = flow.indexOf(stage);
@@ -54,6 +55,7 @@ function stateFor(route: Route): State {
       characters: newCharacterState(),
       takes: newTakesState(),
       approvals: newApprovalsState(),
+      publishing: newPublishingState(),
     };
     states.set(key, state);
   }
@@ -82,8 +84,11 @@ export function fulfillContent(route: Route, path: string): Promise<void> | null
   const body = () => JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
   const takes = fulfillTakes(route, path, state.takes, state.library);
   if (takes) return takes;
-  const approvals = fulfillApprovals(route, path, state.approvals, state.items, (it) => (it.id === "CNT-2" ? ["instagram-bounceyballer"] : []));
+  const targetsOf = (it: Item) => (it.id === "CNT-2" ? ["instagram-bounceyballer"] : []);
+  const approvals = fulfillApprovals(route, path, state.approvals, state.items, targetsOf);
   if (approvals) return approvals;
+  const publishing = fulfillPublishing(route, path, state.publishing, state.approvals, state.items, targetsOf);
+  if (publishing) return publishing;
   const characters = fulfillCharacters(route, path, state.characters, state.library);
   if (characters) return characters;
   const library = fulfillLibrary(route, path, state.library);

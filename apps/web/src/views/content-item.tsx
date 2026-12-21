@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { StatusDot } from "@/components/ui-kit";
 import { agentOrAdminHeaders, api, useApi } from "@/lib/api";
 import { ContentApprovalsPanel } from "./content-approvals";
+import { ContentPublishingPanel } from "./content-publishing";
 import {
   STAGE_LABEL, VIA_LABEL, describeEvent, earlierStages, editBody, isGated, stageTone, typeDef,
   type ContentDetail, type ContentItem, type PlatformAccounts, type PublishCheck,
@@ -293,6 +294,7 @@ export function ContentItemPage() {
 
           {/* Remounts when the content version or stage changes, so ticks and approvals are re-read. */}
           <ContentApprovalsPanel key={`${item.contentVersion}-${item.stage}`} itemId={item.id} assets={detail.assets ?? []} onSchedulable={onSchedulable} />
+          <ContentPublishingPanel itemId={item.id} />
 
           {detail.children.length ? (
             <Card collapseKey="content-item-children">

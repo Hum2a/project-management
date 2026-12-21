@@ -16,7 +16,7 @@ export const ARCHIVE_TABLES = [
   "agent_board_posts", "agent_board_reactions", "agent_board_reads",
   "agent_ping_breakers", "agent_pings", "ai_usage", "attachments",
   "blocker_ping_state", "category_audit", "category_projects", "comments",
-  "content_approvals", "content_assets", "content_character_references", "content_characters", "content_checks", "content_take_choices", "content_take_reviews", "content_collection_assets", "content_collections", "content_events", "content_items", "content_platform_accounts", "content_rights_records", "content_targets", "content_ticket_links",
+  "content_approvals", "content_assets", "content_captions", "content_character_references", "content_characters", "content_checks", "content_take_choices", "content_take_reviews", "content_collection_assets", "content_collections", "content_events", "content_items", "content_platform_accounts", "content_publications", "content_rights_records", "content_targets", "content_ticket_links",
   "cycles", "digest_sends", "digest_summaries", "documents",
   "github_pending_issues", "github_pull_requests", "health_check_results", "issue_events",
   "issue_relations", "issues", "labels", "milestones", "native_tickets",
