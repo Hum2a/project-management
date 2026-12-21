@@ -6,8 +6,8 @@
  *
  * Non-negotiables encoded below:
  * - Nothing reaches scheduled / publishing / published without a recorded
- *   approval for that exact item, version and platform. Approvals arrive in
- *   phase 4, so until then those stages are refused with a clear reason.
+ *   approval for that exact item, content version and platform (PRJ-1840).
+ *   Publishing and later stages are never reached by a stage move.
  * - SYSTEM_PLATFORM_RULES are permanent: they cannot be edited or removed
  *   through the API, and every attempt they block is audited.
  */
