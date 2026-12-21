@@ -58,7 +58,7 @@ describe.skipIf(!enabled)("publishing against Postgres (PRJ-1841)", () => {
       const long = await call(`/api/content/${id}/captions/${key}`, { method: "PUT", token: claude, json: { text: "a".repeat(300), hashtags: ["devlog"] } });
       expect(long.status).toBe(200);
       expect(long.body.targets[0].problems[0]).toContain("280 characters");
-      const saved = await call(`/api/content/${id}/captions/${key}`, { method: "PUT", token: claude, json: { text: `Devlog ${suffix}`, hashtags: ["devlog"] } });
+      const saved = await call(`/api/content/${id}/captions/${key}`, { method: "PUT", token: claude, json: { text: `Devlog ${suffix}`, hashtags: ["devlog"], aiLabel: true } });
       expect(saved.body.targets[0]).toMatchObject({ problems: [], caption: { fullText: `Devlog ${suffix}\n\n#devlog` } });
       const version = saved.body.item.contentVersion as number;
       expect(version).toBe(3);
