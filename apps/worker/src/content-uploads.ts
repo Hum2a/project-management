@@ -200,7 +200,9 @@ async function completeUpload(sql: Sql, ref: string, actor: string, via: Via, bu
   const characterSheet = meta.characterSheet ? await linkCharacterSheet(sql, view.assetId, meta.characterSheet, actor, via) : null;
   await sql`UPDATE content_uploads SET status = 'complete', completed_at = now() WHERE id = ${view.id}`;
   const done = uploadView((await loadUpload(sql, view.id))!);
-  return { status: 201, body: { status: "complete", upload: done, ...(imported.body as object), characterSheet } };
+  // Linking the sheet tags the asset with the character, so send it back as it is now.
+  const asset = characterSheet ? await loadAsset(sql, view.assetId) : (imported.body as { asset: unknown }).asset;
+  return { status: 201, body: { status: "complete", upload: done, ...(imported.body as object), asset, characterSheet } };
 }
 
 async function cancelUpload(sql: Sql, ref: string, bucket: R2Bucket | undefined): Promise<Result> {
