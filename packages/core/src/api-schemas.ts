@@ -334,6 +334,18 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     createdBy: str(), createdAt: nul(str()), updatedAt: nul(str()), archivedAt: nul(str()) }),
   ContentTemplateList: obj({ templates: arr(ref("ContentTemplate")) }),
   ContentPlanBody: obj({ plannedAt: nul(str()) }),
+  ContentMetricSnapshot: obj({ itemId: str(), platformAccount: str(), capturedOn: str(), views: nul(int()), likes: nul(int()), comments: nul(int()), shares: nul(int()), saves: nul(int()),
+    followersGained: nul(int()), watchSeconds: nul(int()), note: nul(str()), recordedBy: str(), recordedAt: nul(str()), engagementRate: nul({ type: "number" }) }),
+  ContentMetricTotals: obj({ posts: int(), views: nul(int()), likes: nul(int()), comments: nul(int()), shares: nul(int()), saves: nul(int()), followersGained: nul(int()),
+    watchSeconds: nul(int()), engagementRate: nul({ type: "number" }) }),
+  ContentItemAnalytics: obj({ item: obj({ id: str(), title: str(), type: str(), series: nul(str()), stage: str() }),
+    platforms: arr(obj({ platformAccount: str(), postUrl: str(), postedAt: nul(str()), latest: nul(ref("ContentMetricSnapshot")), history: arr(ref("ContentMetricSnapshot")) })), totals: ref("ContentMetricTotals") }),
+  ContentAnalytics: obj({ from: str(), to: str(), posts: int(), measured: int(), totals: ref("ContentMetricTotals"),
+    byPlatform: arr(obj({ label: str(), totals: ref("ContentMetricTotals") })), bySeries: arr(obj({ label: str(), totals: ref("ContentMetricTotals") })), byType: arr(obj({ label: str(), totals: ref("ContentMetricTotals") })),
+    top: arr(obj({ itemId: str(), title: str(), type: str(), series: nul(str()), platformAccount: str(), platform: str(), postUrl: str(), postedAt: nul(str()), latest: nul(ref("ContentMetricSnapshot")) })),
+    needsNumbers: arr(obj({ itemId: str(), title: str(), type: str(), series: nul(str()), platformAccount: str(), platform: str(), postUrl: str(), postedAt: nul(str()) })) }),
+  ContentMetricsBody: obj({ views: int(), likes: int(), comments: int(), shares: int(), saves: int(), followersGained: int(), watchSeconds: int(), capturedOn: str(), note: str() },
+    ["views", "likes", "comments", "shares", "saves", "followersGained", "watchSeconds", "capturedOn", "note"]),
   ContentPrompt: obj({ id: str("PRM-n"), title: str(), body: str(), kind: str(), tags: arr(str()), characters: arr(str()), series: nul(str()), provider: nul(str()), model: nul(str()),
     notes: nul(str()), version: int(), createdBy: str(), createdAt: nul(str()), updatedAt: nul(str()), archivedAt: nul(str()) }),
   ContentPromptList: obj({ prompts: arr(ref("ContentPrompt")) }),
@@ -2166,6 +2178,11 @@ const CAMPAIGN_EXAMPLE = { id: "CMP-1", name: "Winter launch", goal: "Five reels
   createdBy: "humza", createdAt: "2027-01-20T09:00:00.000Z", updatedAt: "2027-01-20T09:00:00.000Z", archivedAt: null, progress: PROGRESS_EXAMPLE };
 const TEMPLATE_EXAMPLE = { id: "TPL-1", name: "Weekly reel", type: "reel", summary: null, series: "Bounce Reels", tags: ["bounce"], targets: ["instagram-bounceyballer"],
   captions: { "instagram-bounceyballer": { text: "Bounce!", hashtags: ["bounce"], title: null, altText: null, aiLabel: true } }, createdBy: "humza", createdAt: "2027-01-20T09:00:00.000Z", updatedAt: "2027-01-20T09:00:00.000Z", archivedAt: null };
+const SNAPSHOT_EXAMPLE = { itemId: "CNT-1", platformAccount: "instagram-bounceyballer", capturedOn: "2027-02-05", views: 4200, likes: 310, comments: 22, shares: 18, saves: 40,
+  followersGained: 12, watchSeconds: null, note: null, recordedBy: "humza", recordedAt: "2027-02-05T09:00:00.000Z", engagementRate: 9.5 };
+const TOTALS_EXAMPLE = { posts: 1, views: 4200, likes: 310, comments: 22, shares: 18, saves: 40, followersGained: 12, watchSeconds: null, engagementRate: 9.5 };
+const POST_ROW_EXAMPLE = { itemId: "CNT-1", title: "Moonlit ruins duel", type: "reel", series: "Bounce Reels", platformAccount: "instagram-bounceyballer", platform: "instagram",
+  postUrl: "https://www.instagram.com/reel/abc123/", postedAt: "2027-02-03T09:00:00.000Z" };
 const PROMPT_EXAMPLE = { id: "PRM-1", title: "Moonlit duel, wide", body: "Two rivals duel on moonlit ruins, wide shot, soft rim light", kind: "video", tags: ["duel"], characters: [], series: "Bounce Reels",
   provider: "kling", model: null, notes: null, version: 2, createdBy: "humza", createdAt: "2027-01-20T09:00:00.000Z", updatedAt: "2027-01-21T09:00:00.000Z", archivedAt: null };
 const BUDGET_EXAMPLE = { budgetPence: 0, spentPence: 0, remainingPence: 0, over: false, warning: null };
@@ -2309,6 +2326,14 @@ export const API_EXAMPLES: Record<string, unknown> = {
   ContentTemplate: TEMPLATE_EXAMPLE,
   ContentTemplateList: { templates: [TEMPLATE_EXAMPLE] },
   ContentPlanBody: { plannedAt: "2027-02-12T18:00:00Z" },
+  ContentMetricSnapshot: SNAPSHOT_EXAMPLE,
+  ContentMetricTotals: TOTALS_EXAMPLE,
+  ContentItemAnalytics: { item: { id: "CNT-1", title: "Moonlit ruins duel", type: "reel", series: "Bounce Reels", stage: "published" },
+    platforms: [{ platformAccount: "instagram-bounceyballer", postUrl: "https://www.instagram.com/reel/abc123/", postedAt: "2027-02-03T09:00:00.000Z", latest: SNAPSHOT_EXAMPLE, history: [SNAPSHOT_EXAMPLE] }], totals: TOTALS_EXAMPLE },
+  ContentAnalytics: { from: "2027-01-07", to: "2027-02-05", posts: 2, measured: 1, totals: TOTALS_EXAMPLE, byPlatform: [{ label: "instagram", totals: TOTALS_EXAMPLE }],
+    bySeries: [{ label: "Bounce Reels", totals: TOTALS_EXAMPLE }], byType: [{ label: "reel", totals: TOTALS_EXAMPLE }], top: [{ ...POST_ROW_EXAMPLE, latest: SNAPSHOT_EXAMPLE }],
+    needsNumbers: [{ ...POST_ROW_EXAMPLE, itemId: "CNT-2", title: "Bounce reel 12" }] },
+  ContentMetricsBody: { views: 4200, likes: 310, comments: 22, shares: 18, saves: 40, followersGained: 12 },
   ContentPrompt: PROMPT_EXAMPLE,
   ContentPromptList: { prompts: [PROMPT_EXAMPLE] },
   ContentPromptDetail: { prompt: PROMPT_EXAMPLE, versions: [{ version: 2, body: PROMPT_EXAMPLE.body, changedBy: "humza", changedAt: "2027-01-21T09:00:00.000Z" }], costs: { totalPence: 0, entries: 1 } },
@@ -2942,6 +2967,9 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "POST /api/content/templates": { ...created("ContentTemplate", "Template created"), errors: { "400": "Invalid template or unknown platform account" } },
   "PATCH /api/content/templates/:id": { ...ok("ContentTemplate"), errors: { "400": "Invalid template or unknown platform account", "404": "Template not found" } },
   "POST /api/content/templates/:id/use": { ...created("ContentDetail", "Content item created from the template"), errors: { "400": "Missing title or invalid item", "404": "Template not found", "409": "The template is archived" } },
+  "GET /api/content/analytics": { ...ok("ContentAnalytics"), errors: { "400": "Bad dates or more than a year" } },
+  "GET /api/content/:id/analytics": { ...ok("ContentItemAnalytics"), errors: { "404": "Content item not found" } },
+  "PUT /api/content/:id/metrics/:account": { ...ok("ContentMetricSnapshot"), errors: { "400": "Invalid numbers", "404": "Content item not found", "409": "No post is recorded for that platform yet" } },
   "GET /api/content/prompts": ok("ContentPromptList"),
   "POST /api/content/prompts": { ...created("ContentPrompt", "Prompt saved"), errors: { "400": "Invalid prompt, or it contains something that looks like a key" } },
   "GET /api/content/prompts/:id": { ...ok("ContentPromptDetail"), errors: { "404": "Prompt not found" } },
@@ -3227,6 +3255,7 @@ export const API_REQUEST_BODIES: Record<string, { schema: string; example?: stri
   "POST /api/content/templates": { schema: "ContentTemplateBody", example: "ContentTemplateBody" },
   "PATCH /api/content/templates/:id": { schema: "ContentTemplateBody", example: "ContentTemplateBody" },
   "POST /api/content/templates/:id/use": { schema: "ContentTemplateUseBody", example: "ContentTemplateUseBody" },
+  "PUT /api/content/:id/metrics/:account": { schema: "ContentMetricsBody", example: "ContentMetricsBody" },
   "POST /api/content/prompts": { schema: "ContentPromptBody", example: "ContentPromptBody" },
   "PATCH /api/content/prompts/:id": { schema: "ContentPromptBody", example: "ContentPromptBody" },
   "POST /api/content/providers": { schema: "ContentProviderBody", example: "ContentProviderBody" },

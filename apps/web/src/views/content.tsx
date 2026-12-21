@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarDays, CircleAlert, Clock, FolderOpen, Layers, Trophy, Users, Pause, Plus, ShieldCheck, Sparkles, TriangleAlert } from "@/components/animate-ui";
+import { ArrowRight, CalendarDays, ChartColumn, CircleAlert, Clock, FolderOpen, Layers, Trophy, Users, Pause, Plus, ShieldCheck, Sparkles, TriangleAlert } from "@/components/animate-ui";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -178,6 +178,7 @@ export function ContentPage() {
         <Button asChild variant="outline" className="transition-all hover:scale-[1.03] active:scale-95"><Link to="/content/archive"><Trophy className="size-4" /> Finished work</Link></Button>
         <Button asChild variant="outline" className="transition-all hover:scale-[1.03] active:scale-95"><Link to="/content/plan"><CalendarDays className="size-4" /> Planning</Link></Button>
         <Button asChild variant="outline" className="transition-all hover:scale-[1.03] active:scale-95"><Link to="/content/costs"><Sparkles className="size-4" /> Prompts and costs</Link></Button>
+        <Button asChild variant="outline" className="transition-all hover:scale-[1.03] active:scale-95"><Link to="/content/analytics"><ChartColumn className="size-4" /> Analytics</Link></Button>
         <Button asChild variant="outline" className="transition-all hover:scale-[1.03] active:scale-95"><Link to="/content/accounts"><ShieldCheck className="size-4" /> Platform accounts</Link></Button>
       </div>}>
       <div className="bits-stagger grid grid-cols-2 gap-3 xl:grid-cols-5">

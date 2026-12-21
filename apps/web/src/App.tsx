@@ -38,6 +38,7 @@ const IssuePage = lazy(() => import("@/views/issue").then((module) => ({ default
 const ContentPage = lazy(() => import("@/views/content").then((module) => ({ default: module.ContentPage })));
 const ContentItemPage = lazy(() => import("@/views/content-item").then((module) => ({ default: module.ContentItemPage })));
 const ContentTakesPage = lazy(() => import("@/views/content-takes").then((module) => ({ default: module.ContentTakesPage })));
+const ContentAnalyticsPage = lazy(() => import("@/views/content-analytics").then((module) => ({ default: module.ContentAnalyticsPage })));
 const ContentCostsPage = lazy(() => import("@/views/content-costs").then((module) => ({ default: module.ContentCostsPage })));
 const ContentPlanningPage = lazy(() => import("@/views/content-planning").then((module) => ({ default: module.ContentPlanningPage })));
 const ContentArchivePage = lazy(() => import("@/views/content-archive").then((module) => ({ default: module.ContentArchivePage })));
@@ -113,6 +114,7 @@ export function App() {
           <Route path="content/library/:id/takes" element={<PageRoute><ContentTakesPage /></PageRoute>} />
           <Route path="content/plan" element={<PageRoute><ContentPlanningPage /></PageRoute>} />
           <Route path="content/costs" element={<PageRoute><ContentCostsPage /></PageRoute>} />
+          <Route path="content/analytics" element={<PageRoute><ContentAnalyticsPage /></PageRoute>} />
           <Route path="content/archive" element={<PageRoute><ContentArchivePage /></PageRoute>} />
           <Route path="content/archive/:id" element={<PageRoute><ContentArchiveEntryPage /></PageRoute>} />
           <Route path="content/characters" element={<PageRoute><ContentCharactersPage /></PageRoute>} />

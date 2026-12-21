@@ -409,6 +409,12 @@ export function createClient(options: ClientOptions = {}) {
         update: (id: string, body: SchemaMap["ContentTemplateBody"], opts?: RequestOptions) => call("content.templates.update", { path: [id], body, options: opts }),
         use: (id: string, body: SchemaMap["ContentTemplateUseBody"], opts?: RequestOptions) => call("content.templates.use", { path: [id], body, options: opts }),
       },
+      /** Analytics (PRJ-1847): numbers typed in by hand from each platform's own dashboard, once the post is recorded. */
+      analytics: {
+        overview: (query?: QueryOf<"content.analytics.overview">, opts?: RequestOptions) => call("content.analytics.overview", { query, options: opts }),
+        item: (id: string, opts?: RequestOptions) => call("content.analytics.item", { path: [id], options: opts }),
+        record: (id: string, account: string, body: SchemaMap["ContentMetricsBody"], opts?: RequestOptions) => call("content.analytics.record", { path: [id, account], body, options: opts }),
+      },
       /** Prompt library (PRJ-1846). Wording changes keep earlier versions. Keys are refused. */
       prompts: {
         list: (query?: QueryOf<"content.prompts.list">, opts?: RequestOptions) => call("content.prompts.list", { query, options: opts }),
