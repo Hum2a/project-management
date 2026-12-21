@@ -383,6 +383,32 @@ export function createClient(options: ClientOptions = {}) {
         revoke: (id: string, approval: string, body: SchemaMap["ContentReasonBody"], opts?: RequestOptions) => call("content.approvals.revoke", { path: [id, approval], body, options: opts }),
         check: (id: string, body: SchemaMap["ContentCheckBody"], opts?: RequestOptions) => call("content.approvals.check", { path: [id], body, options: opts }),
       },
+      /** Calendar for a date range (PRJ-1842). Planned dates are plans, never approvals. */
+      calendar: (query?: QueryOf<"content.calendar">, opts?: RequestOptions) => call("content.calendar", { query, options: opts }),
+      /** Set or clear when an item is planned to post on one platform account (PRJ-1842). */
+      plan: (id: string, account: string, body: SchemaMap["ContentPlanBody"], opts?: RequestOptions) => call("content.plan", { path: [id, account], body, options: opts }),
+      /** Series with cadence (PRJ-1842). */
+      series: {
+        list: (query?: QueryOf<"content.series.list">, opts?: RequestOptions) => call("content.series.list", { query, options: opts }),
+        create: (body: SchemaMap["ContentSeriesBody"], opts?: RequestOptions) => call("content.series.create", { body, options: opts }),
+        get: (id: string, opts?: RequestOptions) => call("content.series.get", { path: [id], options: opts }),
+        update: (id: string, body: SchemaMap["ContentSeriesBody"], opts?: RequestOptions) => call("content.series.update", { path: [id], body, options: opts }),
+      },
+      /** Campaigns and their items (PRJ-1842). */
+      campaigns: {
+        list: (query?: QueryOf<"content.campaigns.list">, opts?: RequestOptions) => call("content.campaigns.list", { query, options: opts }),
+        create: (body: SchemaMap["ContentCampaignBody"], opts?: RequestOptions) => call("content.campaigns.create", { body, options: opts }),
+        get: (id: string, opts?: RequestOptions) => call("content.campaigns.get", { path: [id], options: opts }),
+        update: (id: string, body: SchemaMap["ContentCampaignBody"], opts?: RequestOptions) => call("content.campaigns.update", { path: [id], body, options: opts }),
+        items: (id: string, body: SchemaMap["ContentCampaignItemsBody"], opts?: RequestOptions) => call("content.campaigns.items", { path: [id], body, options: opts }),
+      },
+      /** Templates for new items (PRJ-1842). */
+      templates: {
+        list: (query?: QueryOf<"content.templates.list">, opts?: RequestOptions) => call("content.templates.list", { query, options: opts }),
+        create: (body: SchemaMap["ContentTemplateBody"], opts?: RequestOptions) => call("content.templates.create", { body, options: opts }),
+        update: (id: string, body: SchemaMap["ContentTemplateBody"], opts?: RequestOptions) => call("content.templates.update", { path: [id], body, options: opts }),
+        use: (id: string, body: SchemaMap["ContentTemplateUseBody"], opts?: RequestOptions) => call("content.templates.use", { path: [id], body, options: opts }),
+      },
       /** Captions, export packages and manual publish (PRJ-1841). Projects never posts: `record` logs a post made by hand. */
       publishing: {
         get: (id: string, opts?: RequestOptions) => call("content.publishing.get", { path: [id], options: opts }),

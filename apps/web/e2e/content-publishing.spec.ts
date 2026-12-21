@@ -41,7 +41,7 @@ test("publishing: a caption per platform, an export package that says not to pos
   await card.getByRole("button", { name: "I posted it" }).click();
   await card.getByRole("textbox", { name: "Link to the live post" }).fill("https://example.com/reel/1");
   await card.getByRole("button", { name: "Record post" }).click();
-  await expect(page.getByText(/not a Instagram link|not an Instagram link|expected instagram.com/)).toBeVisible();
+  await expect(page.getByText(/not an Instagram link/)).toBeVisible();
   await card.getByRole("textbox", { name: "Link to the live post" }).fill("https://www.instagram.com/reel/abc/");
   await card.getByRole("button", { name: "Record post" }).click();
   await expect(page.getByText(/No recorded approval for this version and platform/)).toBeVisible();

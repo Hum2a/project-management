@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 342 endpoints · generated from the
+Version v1.0.0 · 357 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (342 endpoints)
+## Full endpoint reference (357 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 342, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 357, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 342, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 357, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -3154,7 +3154,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Content (56)
+### Content (71)
 
 #### `GET /api/content/types`
 
@@ -3957,6 +3957,267 @@ Tick or untick one line of the item's review or rights checklist for its current
 
 ```bash
 curl -sS -X PUT "https://projects.humza.website/api/content/1/checks" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"list":"<list>","label":"<label>","checked":true}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/calendar`
+
+Calendar for a date range (default this month, at most 92 days): items due, posts planned per platform, posts made and series that are due. A planned date is not an approval.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `from` (Start date YYYY-MM-DD); `to` (End date YYYY-MM-DD)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/calendar" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PUT /api/content/:id/targets/:account/plan`
+
+Set or clear when this item is planned to post on one platform account. A plan only: it never approves, schedules or posts.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`, `account`
+- **Body (JSON):** `plannedAt` (string — Date and time, or null to clear)
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/content/1/targets/:account/plan" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"plannedAt":"<plannedAt>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/series`
+
+Series (SER-n) with item counts, the last post, when the next piece is due and whether it is late.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `archived` (true to include archived)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/series" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/series`
+
+Create a series. Names are unique, ignoring case.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `name` (string — Required); `description` (string); `cadenceDays` (integer — Days between pieces, 1 to 365); `defaultType` (string); `defaultTargets` (array); `owner` (string); `characters` (array)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/series" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"name":"<name>","description":"<description>","cadenceDays":1}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/series/:id`
+
+One series (by id or name) and its items.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/series/1" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PATCH /api/content/series/:id`
+
+Edit or archive a series. Renaming carries its items with it.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `name` (string); `description` (string); `cadenceDays` (integer); `defaultType` (string); `defaultTargets` (array); `owner` (string); `characters` (array); `archived` (boolean)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/content/series/1" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"name":"<name>","description":"<description>","cadenceDays":1}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/campaigns`
+
+Campaigns (CMP-n) with progress: items per stage, done, blocked and percent published (rejected and cancelled work not counted).
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `archived` (true to include archived)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/campaigns" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/campaigns`
+
+Create a campaign.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `name` (string — Required); `goal` (string); `startsOn` (string — YYYY-MM-DD); `endsOn` (string — YYYY-MM-DD); `owner` (string); `notes` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/campaigns" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"name":"<name>","goal":"<goal>","startsOn":"<startsOn>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/campaigns/:id`
+
+One campaign, its items with their stages and the posts recorded for them.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/campaigns/1" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PATCH /api/content/campaigns/:id`
+
+Edit or archive a campaign.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `name` (string); `goal` (string); `startsOn` (string); `endsOn` (string); `owner` (string); `notes` (string); `archived` (boolean)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/content/campaigns/1" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"name":"<name>","goal":"<goal>","startsOn":"<startsOn>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PUT /api/content/campaigns/:id/items`
+
+Add or remove content items (CNT-n) in a campaign. Audited on each item.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `add` (array — Content ids); `remove` (array — Content ids)
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/content/campaigns/1/items" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"add":[],"remove":[]}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/templates`
+
+Templates (TPL-n): type, summary, series, tags, platforms and draft captions per platform.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `archived` (true to include archived)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/templates" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/templates`
+
+Create a template. Platforms must be registered accounts.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `name` (string — Required); `type` (string — Required); `summary` (string); `series` (string); `tags` (array); `targets` (array); `captions` (object — Platform account to {text, hashtags, title, altText, aiLabel})
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/templates" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"name":"<name>","type":"<type>","summary":"<summary>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PATCH /api/content/templates/:id`
+
+Edit or archive a template.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `name` (string); `type` (string); `summary` (string); `series` (string); `tags` (array); `targets` (array); `captions` (object); `archived` (boolean)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/content/templates/1" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"name":"<name>","type":"<type>","summary":"<summary>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/templates/:id/use`
+
+Create a content item from a template: its defaults plus your title (and optional due date, owner, project, summary), with its draft captions. Nothing is approved.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `title` (string — Required); `dueAt` (string); `owner` (string); `projectId` (string); `summary` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/templates/1/use" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"title":"<title>","dueAt":"<dueAt>","owner":"<owner>"}'
 ```
 
 Response (trimmed):

@@ -121,7 +121,8 @@ export function checkPostUrl(platform: string, raw: string): Parse<string> {
   const hosts = isContentPlatform(platform) ? PLATFORM_HOSTS[platform] : undefined;
   const host = url.hostname.toLowerCase();
   if (hosts && !hosts.some((h) => host === h || host.endsWith(`.${h}`))) {
-    return { ok: false, error: `that is not a ${CONTENT_PLATFORM_LABELS[platform as ContentPlatform]} link (expected ${hosts.join(" or ")})` };
+    const label = CONTENT_PLATFORM_LABELS[platform as ContentPlatform];
+    return { ok: false, error: `that is not ${/^[AEIOU]/i.test(label) ? "an" : "a"} ${label} link (expected ${hosts.join(" or ")})` };
   }
   url.hash = "";
   return { ok: true, value: url.toString() };

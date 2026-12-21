@@ -20,7 +20,8 @@ auth and are audited.
 | 5 ([PRJ-1839](https://projects.humza.website/issues/PRJ-1839)) | Takes compare (side by side, keep / maybe / reject, choose with a reason) and finished work (the animation archive and the story behind each piece) | Shipped |
 | 6 ([PRJ-1840](https://projects.humza.website/issues/PRJ-1840)) | Approvals per platform and version, review and rights checklists, rights/IP records, Humza's IP decisions, My Desk card | Shipped |
 | 7 | Captions per platform, export packages, manual publish with URL capture | Shipped ([PRJ-1841](https://projects.humza.website/issues/PRJ-1841)) |
-| 8 onward | Calendar, series, campaigns, templates, prompts, providers, costs, analytics, official API adapters | Planned |
+| 8 | Calendar, series, campaigns, templates, planned post dates | Shipped ([PRJ-1842](https://projects.humza.website/issues/PRJ-1842)) |
+| 9 onward | Prompts, providers, costs, analytics, health checks, official API adapters | Planned |
 
 ## Rules that are code, not notes
 
@@ -220,6 +221,25 @@ has one row per platform account:
   and a different link is refused. Once every platform has a post the item
   moves to Published.
 
+## Planning
+
+**Content > Planning** (`/content/plan`) has four parts:
+
+- **Calendar**: one month at a time (Previous, This month, Next). Each day lists items due,
+  posts planned per platform, posts made (with a link) and series whose next piece is due.
+- **Series**: a regular show, with the days between pieces. Each one shows its items, how many
+  are published, the last post, when the next piece is due and whether it is late. Renaming a
+  series renames it on its items too.
+- **Campaigns**: a push of several pieces towards one goal, with dates and a progress bar
+  (published out of the rest; rejected and cancelled work is not counted). Open one to add or
+  remove items by id.
+- **Templates**: a starting point for new items: type, summary, series, tags, platforms and draft
+  captions per platform. **Use** asks for a title and opens the new item.
+
+On an item, the Publishing card has **Planned for** on each platform not yet posted. A planned
+date is a plan only. It never approves, schedules or posts: Scheduled still needs a recorded
+approval, and posting still needs the manual publish record.
+
 ## API
 
 `GET /api/content/types` · `GET /api/content/summary` · `GET /api/content`
@@ -252,6 +272,13 @@ the contentVersion you looked at; person only) · `POST /api/content/:id/approva
 Publishing: `GET /api/content/:id/publishing` · `PUT /api/content/:id/captions/:account`
 (text, title, hashtags, altText, aiLabel) · `GET /api/content/:id/package/:account` ·
 `POST /api/content/:id/publish` (platformAccount, postUrl, optional postedAt and note).
+
+Planning: `GET /api/content/calendar` (from, to; at most 92 days) ·
+`PUT /api/content/:id/targets/:account/plan` (plannedAt or null) · `GET|POST /api/content/series` ·
+`GET|PATCH /api/content/series/:id` (id or name) · `GET|POST /api/content/campaigns` ·
+`GET|PATCH /api/content/campaigns/:id` · `PUT /api/content/campaigns/:id/items` (add, remove) ·
+`GET|POST /api/content/templates` · `PATCH /api/content/templates/:id` ·
+`POST /api/content/templates/:id/use` (title, optional dueAt, owner, projectId, summary).
 
 Characters: `GET|POST /api/content/characters` (filters: q, series, archived) ·
 `GET|PATCH /api/content/characters/:id` (id, number or exact name) ·

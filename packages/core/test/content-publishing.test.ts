@@ -31,7 +31,8 @@ describe("captions (PRJ-1841)", () => {
 describe("manual publish (PRJ-1841)", () => {
   it("needs a real post link on the platform's own site", () => {
     expect(checkPostUrl("instagram", "https://www.instagram.com/reel/abc/#x")).toEqual({ ok: true, value: "https://www.instagram.com/reel/abc/" });
-    expect(checkPostUrl("instagram", "https://evilinstagram.com/reel/abc").ok).toBe(false);
+    expect(checkPostUrl("instagram", "https://evilinstagram.com/reel/abc")).toEqual({ ok: false, error: "that is not an Instagram link (expected instagram.com)" });
+    expect(checkPostUrl("tiktok", "https://example.com/a")).toMatchObject({ error: expect.stringContaining("not a TikTok link") });
     expect(checkPostUrl("instagram", "http://instagram.com/reel/abc").ok).toBe(false);
     expect(checkPostUrl("youtube", "https://youtu.be/abc").ok).toBe(true);
     expect(checkPostUrl("website", "https://humza.website/blog/devlog").ok).toBe(true);

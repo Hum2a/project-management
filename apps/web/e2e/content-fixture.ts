@@ -3,6 +3,7 @@ import { fulfillCharacters, newCharacterState, type CharacterState } from "./con
 import { fulfillTakes, newTakesState, type TakesState } from "./content-takes-fixture";
 import { fulfillApprovals, newApprovalsState, type ApprovalsState } from "./content-approvals-fixture";
 import { fulfillPublishing, newPublishingState, type PublishingState } from "./content-publishing-fixture";
+import { fulfillPlanning, newPlanningState, type PlanningState } from "./content-planning-fixture";
 import { fulfillLibrary, itemAssets, newLibraryState, type LibraryState } from "./content-library-fixture";
 
 /**
@@ -21,7 +22,7 @@ const turtwigRule = {
 const rules = { allowedTypes: [], blockedActors: [], allowedActors: [], maxPostsPerDay: null, minMinutesBetweenPosts: null, quietHours: null, aiDisclosureRequired: false, notes: null };
 
 type Item = Record<string, unknown> & { id: string; stage: string; version: number; title: string; type: string };
-interface State { items: Item[]; events: Record<string, unknown>[]; accounts: Record<string, unknown>[]; next: number; library: LibraryState; characters: CharacterState; takes: TakesState; approvals: ApprovalsState; publishing: PublishingState }
+interface State { items: Item[]; events: Record<string, unknown>[]; accounts: Record<string, unknown>[]; next: number; library: LibraryState; characters: CharacterState; takes: TakesState; approvals: ApprovalsState; publishing: PublishingState; planning: PlanningState }
 
 function item(id: string, title: string, stage: string, over: Record<string, unknown> = {}): Item {
   const index = flow.indexOf(stage);
@@ -56,6 +57,7 @@ function stateFor(route: Route): State {
       takes: newTakesState(),
       approvals: newApprovalsState(),
       publishing: newPublishingState(),
+      planning: newPlanningState(),
     };
     states.set(key, state);
   }
@@ -89,6 +91,8 @@ export function fulfillContent(route: Route, path: string): Promise<void> | null
   if (approvals) return approvals;
   const publishing = fulfillPublishing(route, path, state.publishing, state.approvals, state.items, targetsOf);
   if (publishing) return publishing;
+  const planning = fulfillPlanning(route, path, state.planning, state.items);
+  if (planning) return planning;
   const characters = fulfillCharacters(route, path, state.characters, state.library);
   if (characters) return characters;
   const library = fulfillLibrary(route, path, state.library);

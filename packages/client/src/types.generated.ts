@@ -1007,6 +1007,8 @@ export type ContentPublishing = {
     handle: string;
     publishState: string;
     postUrl: string | null;
+    /** When it is planned to post: a plan, not an approval */
+    plannedAt: string | null;
     caption: ContentCaption | null;
     problems: string[];
   }>;
@@ -1060,6 +1062,193 @@ export type ContentPublished = {
   /** True when this exact post was already recorded */
   duplicate: boolean;
   view: ContentPublishing;
+};
+
+export type ContentCalendarEntry = {
+  /** YYYY-MM-DD */
+  date: string;
+  at: string | null;
+  kind: "due" | "planned" | "posted" | "series_due";
+  itemId: string | null;
+  title: string;
+  platformAccount: string | null;
+  stage: string | null;
+  series: string | null;
+  url: string | null;
+};
+
+export type ContentCalendar = {
+  from: string;
+  to: string;
+  entries: ContentCalendarEntry[];
+};
+
+export type ContentPlanResult = {
+  itemId: string;
+  platformAccount: string;
+  plannedAt: string | null;
+  publishState: string;
+  note: string;
+};
+
+export type ContentSeries = {
+  /** SER-n */
+  id: string;
+  name: string;
+  description: string | null;
+  cadenceDays: number | null;
+  defaultType: string | null;
+  defaultTargets: string[];
+  owner: string | null;
+  characters: string[];
+  createdBy: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  archivedAt: string | null;
+  itemCount: number;
+  publishedCount: number;
+  lastPostedAt: string | null;
+  nextDueOn: string | null;
+  overdue: boolean;
+  daysLate: number;
+};
+
+export type ContentSeriesList = {
+  series: ContentSeries[];
+};
+
+export type ContentSeriesDetail = {
+  series: ContentSeries;
+  items: Array<{
+    id: string;
+    title: string;
+    type: string;
+    stage: string;
+    dueAt: string | null;
+  }>;
+};
+
+export type ContentProgress = {
+  total: number;
+  done: number;
+  blocked: number;
+  percent: number;
+  byStage: {
+    stage: string;
+    label: string;
+    count: number;
+  }[];
+};
+
+export type ContentCampaign = {
+  /** CMP-n */
+  id: string;
+  name: string;
+  goal: string | null;
+  startsOn: string | null;
+  endsOn: string | null;
+  owner: string | null;
+  notes: string | null;
+  createdBy: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  archivedAt: string | null;
+  progress: ContentProgress;
+};
+
+export type ContentCampaignList = {
+  campaigns: ContentCampaign[];
+};
+
+export type ContentCampaignDetail = {
+  campaign: ContentCampaign;
+  items: Array<{
+    id: string;
+    title: string;
+    type: string;
+    stage: string;
+    dueAt: string | null;
+    posts: Array<{
+      platformAccount: string;
+      postUrl: string;
+      postedAt: string | null;
+    }>;
+  }>;
+};
+
+export type ContentTemplate = {
+  /** TPL-n */
+  id: string;
+  name: string;
+  type: string;
+  summary: string | null;
+  series: string | null;
+  tags: string[];
+  targets: string[];
+  captions: Record<string, {
+    text: string;
+    hashtags: string[];
+    title?: string | null;
+    altText?: string | null;
+    aiLabel?: boolean;
+  }>;
+  createdBy: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  archivedAt: string | null;
+};
+
+export type ContentTemplateList = {
+  templates: ContentTemplate[];
+};
+
+export type ContentPlanBody = {
+  plannedAt: string | null;
+};
+
+export type ContentSeriesBody = {
+  name?: string;
+  description?: string;
+  cadenceDays?: number;
+  defaultType?: string;
+  defaultTargets?: string[];
+  owner?: string;
+  characters?: string[];
+  archived?: boolean;
+};
+
+export type ContentCampaignBody = {
+  name?: string;
+  goal?: string;
+  startsOn?: string;
+  endsOn?: string;
+  owner?: string;
+  notes?: string;
+  archived?: boolean;
+};
+
+export type ContentCampaignItemsBody = {
+  add?: string[];
+  remove?: string[];
+};
+
+export type ContentTemplateBody = {
+  name?: string;
+  type?: string;
+  summary?: string;
+  series?: string;
+  tags?: string[];
+  targets?: string[];
+  captions?: Record<string, unknown>;
+  archived?: boolean;
+};
+
+export type ContentTemplateUseBody = {
+  title: string;
+  dueAt?: string;
+  owner?: string;
+  projectId?: string;
+  summary?: string;
 };
 
 export type ContentCaptionBody = {
@@ -4110,6 +4299,24 @@ export interface SchemaMap {
   ContentPublishing: ContentPublishing;
   ContentPackage: ContentPackage;
   ContentPublished: ContentPublished;
+  ContentCalendarEntry: ContentCalendarEntry;
+  ContentCalendar: ContentCalendar;
+  ContentPlanResult: ContentPlanResult;
+  ContentSeries: ContentSeries;
+  ContentSeriesList: ContentSeriesList;
+  ContentSeriesDetail: ContentSeriesDetail;
+  ContentProgress: ContentProgress;
+  ContentCampaign: ContentCampaign;
+  ContentCampaignList: ContentCampaignList;
+  ContentCampaignDetail: ContentCampaignDetail;
+  ContentTemplate: ContentTemplate;
+  ContentTemplateList: ContentTemplateList;
+  ContentPlanBody: ContentPlanBody;
+  ContentSeriesBody: ContentSeriesBody;
+  ContentCampaignBody: ContentCampaignBody;
+  ContentCampaignItemsBody: ContentCampaignItemsBody;
+  ContentTemplateBody: ContentTemplateBody;
+  ContentTemplateUseBody: ContentTemplateUseBody;
   ContentCaptionBody: ContentCaptionBody;
   ContentPublishBody: ContentPublishBody;
   Version: Version;
