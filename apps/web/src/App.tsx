@@ -35,6 +35,9 @@ const BoardPage = lazy(() => import("@/views/board").then((module) => ({ default
 const PingsPage = lazy(() => import("@/views/pings").then((module) => ({ default: module.PingsPage })));
 const DialogPage = lazy(() => import("@/views/dialog").then((module) => ({ default: module.DialogPage })));
 const IssuePage = lazy(() => import("@/views/issue").then((module) => ({ default: module.IssuePage })));
+const ContentPage = lazy(() => import("@/views/content").then((module) => ({ default: module.ContentPage })));
+const ContentItemPage = lazy(() => import("@/views/content-item").then((module) => ({ default: module.ContentItemPage })));
+const ContentAccountsPage = lazy(() => import("@/views/content-accounts").then((module) => ({ default: module.ContentAccountsPage })));
 const HealthPage = lazy(() => import("@/views/health").then((module) => ({ default: module.HealthPage })));
 const SyncPage = lazy(() => import("@/views/sync").then((module) => ({ default: module.SyncPage })));
 const SavedViewsPage = lazy(() => import("@/views/saved-views").then((module) => ({ default: module.SavedViewsPage })));
@@ -97,6 +100,9 @@ export function App() {
           <Route path="pings" element={<PageRoute><PingsPage /></PageRoute>} />
           <Route path="dialog" element={<PageRoute><DialogPage /></PageRoute>} />
           <Route path="issues/*" element={<PageRoute><IssuePage /></PageRoute>} />
+          <Route path="content" element={<PageRoute><ContentPage /></PageRoute>} />
+          <Route path="content/accounts" element={<PageRoute><ContentAccountsPage /></PageRoute>} />
+          <Route path="content/:id" element={<PageRoute><ContentItemPage /></PageRoute>} />
           <Route path="health" element={<PageRoute><HealthPage /></PageRoute>} />
           <Route path="sync" element={<PageRoute><SyncPage /></PageRoute>} />
           <Route path="views" element={<PageRoute><SavedViewsPage /></PageRoute>} />

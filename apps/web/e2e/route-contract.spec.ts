@@ -11,6 +11,7 @@ const examples: Record<string, string> = {
   "projects/:id": "projects/sample:project:atlas",
   "issues/*": "issues/LAB-1",
   "documents/:id": "documents/qa-missing-document",
+  "content/:id": "content/qa-missing-content",
   "digests/:week": "digests/2026-06-01",
   "recap/:year": "recap/2026",
   search: "search?q=projects",
@@ -58,6 +59,7 @@ const routes = routeCases(readFileSync(new URL("../src/App.tsx", import.meta.url
 const exceptions: Record<string, string> = {
   "/digest": "POST /api/digest/preview 401", // Anonymous admin preview
   "/documents/qa-missing-document": "GET /api/documents/qa-missing-document 404", // No seeded documents
+  "/content/qa-missing-content": "GET /api/content/qa-missing-content 404", // No seeded content items
 };
 
 function observe(page: Page, route: string) {

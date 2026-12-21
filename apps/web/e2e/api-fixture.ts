@@ -1,4 +1,5 @@
 import type { Route } from "@playwright/test";
+import { fulfillContent } from "./content-fixture";
 
 const issue = {
   id: "issue-real-1",
@@ -421,6 +422,8 @@ export async function fulfillApi(route: Route) {
   const path = url.pathname;
   // The e2e Worker runs with sign-in switched off (docs/accounts.md).
   if (path === "/api/auth/me") return json(route, { enabled: false });
+  const content = fulfillContent(route, path);
+  if (content) return content;
   if (path === "/api/auth/methods") return json(route, { enabled: false, methods: { link: false, google: false } });
   if (path === "/api/linear/capacity") {
     return json(route, {
