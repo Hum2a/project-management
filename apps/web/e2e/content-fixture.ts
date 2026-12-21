@@ -1,5 +1,6 @@
 import type { Route } from "@playwright/test";
 import { fulfillCharacters, newCharacterState, type CharacterState } from "./content-characters-fixture";
+import { fulfillTakes, newTakesState, type TakesState } from "./content-takes-fixture";
 import { fulfillLibrary, itemAssets, newLibraryState, type LibraryState } from "./content-library-fixture";
 
 /**
@@ -18,7 +19,7 @@ const turtwigRule = {
 const rules = { allowedTypes: [], blockedActors: [], allowedActors: [], maxPostsPerDay: null, minMinutesBetweenPosts: null, quietHours: null, aiDisclosureRequired: false, notes: null };
 
 type Item = Record<string, unknown> & { id: string; stage: string; version: number; title: string; type: string };
-interface State { items: Item[]; events: Record<string, unknown>[]; accounts: Record<string, unknown>[]; next: number; library: LibraryState; characters: CharacterState }
+interface State { items: Item[]; events: Record<string, unknown>[]; accounts: Record<string, unknown>[]; next: number; library: LibraryState; characters: CharacterState; takes: TakesState }
 
 function item(id: string, title: string, stage: string, over: Record<string, unknown> = {}): Item {
   const index = flow.indexOf(stage);
@@ -50,6 +51,7 @@ function stateFor(route: Route): State {
       next: 4,
       library: newLibraryState(),
       characters: newCharacterState(),
+      takes: newTakesState(),
     };
     states.set(key, state);
   }
@@ -76,6 +78,8 @@ export function fulfillContent(route: Route, path: string): Promise<void> | null
   const method = route.request().method();
   const state = stateFor(route);
   const body = () => JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
+  const takes = fulfillTakes(route, path, state.takes, state.library);
+  if (takes) return takes;
   const characters = fulfillCharacters(route, path, state.characters, state.library);
   if (characters) return characters;
   const library = fulfillLibrary(route, path, state.library);

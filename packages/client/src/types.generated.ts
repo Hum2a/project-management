@@ -722,6 +722,114 @@ export type ContentCharacterReferences = {
   }[];
 };
 
+export type TakeReview = {
+  /** keep, maybe or reject */
+  verdict: string | null;
+  note: string | null;
+  reviewedBy: string;
+  reviewedAt: string | null;
+};
+
+export type TakeChoice = {
+  assetId: string;
+  reason: string;
+  chosenBy: string;
+  chosenAt: string | null;
+};
+
+export type CompareRow = {
+  label: string;
+  /** One per take, in take order */
+  values: string[];
+  differs: boolean;
+};
+
+export type ContentTakes = {
+  familyId: string;
+  takes: Array<{
+    asset: ContentAsset;
+    review: TakeReview | null;
+    chosen: boolean;
+  }>;
+  choice: TakeChoice | null;
+  /** Live takes only */
+  compare: CompareRow[];
+};
+
+export type ContentArchive = {
+  entries: Array<{
+    asset: ContentAsset;
+    takesTried: number;
+    chosenReason: string | null;
+    item: {
+      id: string;
+      title: string;
+      type: string;
+      stage: string;
+    } | null;
+  }>;
+  total: number;
+  limit: number;
+  offset: number;
+  facets: {
+    years: {
+      year: number;
+      count: number;
+    }[];
+    series: {
+      name: string;
+      count: number;
+    }[];
+    characters: {
+      name: string;
+      count: number;
+    }[];
+  };
+};
+
+export type ContentArchiveEntry = {
+  asset: ContentAsset;
+  item: {
+    id: string;
+    title: string;
+    type: string;
+    stage: string;
+  } | null;
+  characters: {
+    id: string;
+    name: string;
+  }[];
+  familyId: string;
+  takes: Array<{
+    asset: ContentAsset;
+    review: TakeReview | null;
+    chosen: boolean;
+  }>;
+  choice: TakeChoice | null;
+  compare: CompareRow[];
+  /** One line per take, oldest first */
+  story: string[];
+  events: Array<{
+    id: string;
+    assetId: string;
+    actor: string;
+    via: string;
+    action: string;
+    note: string | null;
+    at: string | null;
+  }>;
+};
+
+export type ContentTakeReviewBody = {
+  verdict?: string | null;
+  note?: string | null;
+};
+
+export type ContentTakeChoiceBody = {
+  reason: string;
+  final?: boolean;
+};
+
 export type Version = {
   version: string;
   time: string;
@@ -3716,6 +3824,14 @@ export interface SchemaMap {
   ContentCharacterCreate: ContentCharacterCreate;
   ContentCharacterPatch: ContentCharacterPatch;
   ContentCharacterReferences: ContentCharacterReferences;
+  TakeReview: TakeReview;
+  TakeChoice: TakeChoice;
+  CompareRow: CompareRow;
+  ContentTakes: ContentTakes;
+  ContentArchive: ContentArchive;
+  ContentArchiveEntry: ContentArchiveEntry;
+  ContentTakeReviewBody: ContentTakeReviewBody;
+  ContentTakeChoiceBody: ContentTakeChoiceBody;
   Version: Version;
   HealthCheck: HealthCheck;
   HealthCheckSummary: HealthCheckSummary;

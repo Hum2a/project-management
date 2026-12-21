@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 325 endpoints · generated from the
+Version v1.0.0 · 330 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (325 endpoints)
+## Full endpoint reference (330 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 325, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 330, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 325, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 330, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -3154,7 +3154,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Content (39)
+### Content (44)
 
 #### `GET /api/content/types`
 
@@ -3806,6 +3806,93 @@ Response (trimmed):
 
 ```json
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/library/:id/takes`
+
+Every take in the asset's family with its review (keep, maybe, reject, note), which one was chosen and why, and a side-by-side comparison of length, size, frame rate, file size, maker, cost and things to check.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/library/1/takes" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/library/:id/review`
+
+Review one take: verdict keep, maybe, reject or null, and/or a note. Rejecting never deletes or hides the file.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `verdict` (string — keep, maybe, reject or null); `note` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/library/1/review" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"verdict":"<verdict>","note":"<note>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/library/:id/choose`
+
+Choose this take as the winner of its family: it becomes the current version (and the final one with final=true), is marked keep, and the reason is kept for the archive. Archived takes cannot be chosen.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `reason` (string — Why this take wins (required)); `final` (boolean — Also mark it final)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/library/1/choose" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"reason":"<reason>","final":true}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/archive`
+
+The animation archive: final, live library files with their content item, how many takes were tried and why this one was chosen, plus year, series and character facets.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `year` (Four-digit year); `series` (Series name); `character` (Character name); `q` (Search titles, prompts and item titles); `limit` (1 to 200 (default 60)); `offset` (Skip this many)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/archive" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/content/archive/:id`
+
+One archive entry (a final asset): the file, its item and character sheets, every take with its review, the choice and reason, a one-line-per-take story and the family's history. 404 with a reason when the asset is not final.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/archive/1" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
 ```
 
 #### `POST /api/content/:id/publish-check`

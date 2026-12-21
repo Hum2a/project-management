@@ -14,6 +14,8 @@ const examples: Record<string, string> = {
   "content/:id": "content/qa-missing-content",
   "content/library/:id": "content/library/ASSET-999999",
   "content/characters/:id": "content/characters/CHAR-999999",
+  "content/library/:id/takes": "content/library/ASSET-999999/takes",
+  "content/archive/:id": "content/archive/ASSET-999999",
   "digests/:week": "digests/2026-06-01",
   "recap/:year": "recap/2026",
   search: "search?q=projects",
@@ -64,6 +66,8 @@ const exceptions: Record<string, string> = {
   "/content/qa-missing-content": "GET /api/content/qa-missing-content 404", // No seeded content items
   "/content/library/ASSET-999999": "GET /api/content/library/ASSET-999999 404", // No seeded library assets
   "/content/characters/CHAR-999999": "GET /api/content/characters/CHAR-999999 404", // No seeded character sheets
+  "/content/library/ASSET-999999/takes": "GET /api/content/library/ASSET-999999/takes 404", // No seeded library assets
+  "/content/archive/ASSET-999999": "GET /api/content/archive/ASSET-999999 404", // No finished work seeded
 };
 
 function observe(page: Page, route: string) {

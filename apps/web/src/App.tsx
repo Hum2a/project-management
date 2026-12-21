@@ -37,6 +37,9 @@ const DialogPage = lazy(() => import("@/views/dialog").then((module) => ({ defau
 const IssuePage = lazy(() => import("@/views/issue").then((module) => ({ default: module.IssuePage })));
 const ContentPage = lazy(() => import("@/views/content").then((module) => ({ default: module.ContentPage })));
 const ContentItemPage = lazy(() => import("@/views/content-item").then((module) => ({ default: module.ContentItemPage })));
+const ContentTakesPage = lazy(() => import("@/views/content-takes").then((module) => ({ default: module.ContentTakesPage })));
+const ContentArchivePage = lazy(() => import("@/views/content-archive").then((module) => ({ default: module.ContentArchivePage })));
+const ContentArchiveEntryPage = lazy(() => import("@/views/content-archive").then((module) => ({ default: module.ContentArchiveEntryPage })));
 const ContentCharactersPage = lazy(() => import("@/views/content-characters").then((module) => ({ default: module.ContentCharactersPage })));
 const ContentCharacterPage = lazy(() => import("@/views/content-character").then((module) => ({ default: module.ContentCharacterPage })));
 const ContentLibraryPage = lazy(() => import("@/views/content-library").then((module) => ({ default: module.ContentLibraryPage })));
@@ -105,6 +108,9 @@ export function App() {
           <Route path="dialog" element={<PageRoute><DialogPage /></PageRoute>} />
           <Route path="issues/*" element={<PageRoute><IssuePage /></PageRoute>} />
           <Route path="content" element={<PageRoute><ContentPage /></PageRoute>} />
+          <Route path="content/library/:id/takes" element={<PageRoute><ContentTakesPage /></PageRoute>} />
+          <Route path="content/archive" element={<PageRoute><ContentArchivePage /></PageRoute>} />
+          <Route path="content/archive/:id" element={<PageRoute><ContentArchiveEntryPage /></PageRoute>} />
           <Route path="content/characters" element={<PageRoute><ContentCharactersPage /></PageRoute>} />
           <Route path="content/characters/:id" element={<PageRoute><ContentCharacterPage /></PageRoute>} />
           <Route path="content/library" element={<PageRoute><ContentLibraryPage /></PageRoute>} />
