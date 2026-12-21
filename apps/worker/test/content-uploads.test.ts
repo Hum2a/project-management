@@ -155,6 +155,9 @@ describe.skipIf(!enabled)("agent uploads against Postgres (PRJ-1848)", () => {
       expect((await call(`/api/content/library/uploads/${wrong.body.uploadId}`)).body.upload.status).toBe("cancelled");
       expect((await call(`/api/content/library/${wrong.body.assetId}`)).status).toBe(404);
     } finally {
+      // Later suites share this database without R2: leave no R2-stored assets behind.
+      await client.query("DELETE FROM content_assets WHERE storage = 'r2' AND filename LIKE $1", [`%${suffix}%`]);
+      await client.query("DELETE FROM content_uploads WHERE filename LIKE $1", [`%${suffix}%`]);
       await client.query("DELETE FROM agent_board_tokens WHERE id = 'test:uploads:turtwig'");
       await client.end();
     }
