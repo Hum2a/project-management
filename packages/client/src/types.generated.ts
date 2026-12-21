@@ -1206,6 +1206,150 @@ export type ContentPlanBody = {
   plannedAt: string | null;
 };
 
+export type ContentPrompt = {
+  /** PRM-n */
+  id: string;
+  title: string;
+  body: string;
+  kind: string;
+  tags: string[];
+  characters: string[];
+  series: string | null;
+  provider: string | null;
+  model: string | null;
+  notes: string | null;
+  version: number;
+  createdBy: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  archivedAt: string | null;
+};
+
+export type ContentPromptList = {
+  prompts: ContentPrompt[];
+};
+
+export type ContentPromptDetail = {
+  prompt: ContentPrompt;
+  versions: Array<{
+    version: number;
+    body: string;
+    changedBy: string;
+    changedAt: string | null;
+  }>;
+  costs: {
+    totalPence: number;
+    entries: number;
+  };
+};
+
+export type ContentBudget = {
+  budgetPence: number;
+  spentPence: number;
+  remainingPence: number;
+  over: boolean;
+  warning: string | null;
+};
+
+export type ContentProvider = {
+  key: string;
+  name: string;
+  kind: string;
+  website: string | null;
+  plan: "free" | "paid";
+  /** Worker secret name, never the key */
+  credentialRef: string | null;
+  monthlyBudgetPence: number;
+  spendApprovedBy: string | null;
+  spendApprovedAt: string | null;
+  notes: string | null;
+  createdBy: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  archivedAt: string | null;
+  credential: string;
+  month: ContentBudget;
+};
+
+export type ContentProviderList = {
+  /** YYYY-MM */
+  month: string;
+  providers: ContentProvider[];
+};
+
+export type ContentCost = {
+  id: string;
+  provider: string;
+  amountPence: number;
+  spentOn: string;
+  itemId: string | null;
+  assetId: string | null;
+  promptId: string | null;
+  note: string | null;
+  recordedBy: string;
+  via: string;
+  recordedAt: string | null;
+};
+
+export type ContentCostList = {
+  from: string;
+  to: string;
+  entries: ContentCost[];
+  totalPence: number;
+  byProvider: {
+    provider: string;
+    pence: number;
+  }[];
+  byMonth: {
+    month: string;
+    pence: number;
+  }[];
+  onAssets: {
+    totalPence: number;
+    assets: number;
+  };
+};
+
+export type ContentCostRecorded = {
+  cost: ContentCost;
+  month: ContentBudget;
+};
+
+export type ContentPromptBody = {
+  title?: string;
+  body?: string;
+  kind?: string;
+  tags?: string[];
+  characters?: string[];
+  series?: string;
+  provider?: string;
+  model?: string;
+  notes?: string;
+  archived?: boolean;
+};
+
+export type ContentProviderBody = {
+  key?: string;
+  name?: string;
+  kind?: string;
+  website?: string;
+  plan?: string;
+  credentialRef?: string;
+  monthlyBudgetPence?: number;
+  notes?: string;
+  archived?: boolean;
+};
+
+export type ContentCostBody = {
+  provider: string;
+  amountPence: number;
+  spentOn?: string;
+  itemId?: string;
+  assetId?: string;
+  promptId?: string;
+  note?: string;
+};
+
 export type ContentSeriesBody = {
   name?: string;
   description?: string;
@@ -4312,6 +4456,18 @@ export interface SchemaMap {
   ContentTemplate: ContentTemplate;
   ContentTemplateList: ContentTemplateList;
   ContentPlanBody: ContentPlanBody;
+  ContentPrompt: ContentPrompt;
+  ContentPromptList: ContentPromptList;
+  ContentPromptDetail: ContentPromptDetail;
+  ContentBudget: ContentBudget;
+  ContentProvider: ContentProvider;
+  ContentProviderList: ContentProviderList;
+  ContentCost: ContentCost;
+  ContentCostList: ContentCostList;
+  ContentCostRecorded: ContentCostRecorded;
+  ContentPromptBody: ContentPromptBody;
+  ContentProviderBody: ContentProviderBody;
+  ContentCostBody: ContentCostBody;
   ContentSeriesBody: ContentSeriesBody;
   ContentCampaignBody: ContentCampaignBody;
   ContentCampaignItemsBody: ContentCampaignItemsBody;

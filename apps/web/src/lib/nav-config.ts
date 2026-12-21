@@ -174,6 +174,7 @@ export const MOBILE_MORE_GROUPS: { label: string; items: { to: string; label: st
       { to: "/content/characters", label: "Characters" },
       { to: "/content/archive", label: "Finished work" },
       { to: "/content/plan", label: "Content planning" },
+      { to: "/content/costs", label: "Prompts and costs" },
       { to: "/ops", label: "Mission control" },
       { to: "/board", label: "Board" },
       { to: "/pings", label: "Pings" },

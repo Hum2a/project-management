@@ -21,7 +21,8 @@ auth and are audited.
 | 6 ([PRJ-1840](https://projects.humza.website/issues/PRJ-1840)) | Approvals per platform and version, review and rights checklists, rights/IP records, Humza's IP decisions, My Desk card | Shipped |
 | 7 | Captions per platform, export packages, manual publish with URL capture | Shipped ([PRJ-1841](https://projects.humza.website/issues/PRJ-1841)) |
 | 8 | Calendar, series, campaigns, templates, planned post dates | Shipped ([PRJ-1842](https://projects.humza.website/issues/PRJ-1842)) |
-| 9 onward | Prompts, providers, costs, analytics, health checks, official API adapters | Planned |
+| 9 | Prompt library, provider registry, costs and budgets | Shipped ([PRJ-1846](https://projects.humza.website/issues/PRJ-1846)) |
+| 10 onward | Analytics, health checks, official API adapters | Planned |
 
 ## Rules that are code, not notes
 
@@ -240,6 +241,25 @@ On an item, the Publishing card has **Planned for** on each platform not yet pos
 date is a plan only. It never approves, schedules or posts: Scheduled still needs a recorded
 approval, and posting still needs the manual publish record.
 
+## Prompts and costs
+
+**Content > Prompts and costs** (`/content/costs`) has three parts:
+
+- **Prompt library**: prompts worth keeping, by kind (video, image, voice, music, text), with
+  tags, a provider and a model. Changing the wording saves a new version and keeps the old ones.
+  Search covers titles, wording and tags. **Copy** puts the wording on the clipboard.
+- **Providers**: each AI or tool provider, its plan and the *name* of the Worker secret that holds
+  its key, like `KLING_API_KEY`. The key itself is set with `wrangler secret put` and never goes
+  into Projects: anything that looks like a key or token, in a prompt, a note or the secret name,
+  is refused.
+- **This month**: money already spent, by provider, with the latest entries. Recording a cost is
+  bookkeeping and spends nothing.
+
+Free tier only unless Humza approves spend. A new provider is free with no budget. Making a
+provider paid, or raising its monthly budget, needs a person signed in to Projects; agents get
+403. Lowering a budget or going back to free is open to anyone. Spend over the budget, or any spend
+on a free-only provider, is recorded and flagged on the provider and in the reply, never hidden.
+
 ## API
 
 `GET /api/content/types` · `GET /api/content/summary` · `GET /api/content`
@@ -279,6 +299,11 @@ Planning: `GET /api/content/calendar` (from, to; at most 92 days) ·
 `GET|PATCH /api/content/campaigns/:id` · `PUT /api/content/campaigns/:id/items` (add, remove) ·
 `GET|POST /api/content/templates` · `PATCH /api/content/templates/:id` ·
 `POST /api/content/templates/:id/use` (title, optional dueAt, owner, projectId, summary).
+
+Prompts and costs: `GET|POST /api/content/prompts` (q, kind, archived) · `GET|PATCH /api/content/prompts/:id`
+(versions and costs) · `GET|POST /api/content/providers` · `PATCH /api/content/providers/:key` (paid or a
+higher budget: a person only) · `GET /api/content/costs` (from, to, provider, item; at most a year) ·
+`POST /api/content/costs` (provider, amountPence, spentOn, itemId, assetId, promptId, note).
 
 Characters: `GET|POST /api/content/characters` (filters: q, series, archived) ·
 `GET|PATCH /api/content/characters/:id` (id, number or exact name) ·
@@ -342,3 +367,7 @@ hashtags, the AI label, post links, the export package),
 `apps/worker/test/content-publishing.test.ts` (captions raise the version, no
 post without approval, link checks, one record per version, Published), and
 `apps/web/e2e/content-publishing.spec.ts` (caption, package, refused post, 375px).
+Prompts and costs: `packages/core/test/content-costs.test.ts` (keys refused, provider secret names,
+who may allow spend, costs, budgets), `apps/worker/test/content-costs.test.ts` (versions, agents
+refused a budget, flagged spend), `apps/web/src/lib/content-costs.test.ts` and
+`apps/web/e2e/content-costs.spec.ts` (versions, a refused budget, a flagged cost, 375px).
