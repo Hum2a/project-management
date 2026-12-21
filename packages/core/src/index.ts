@@ -952,3 +952,23 @@ export {
   type PackageInput,
   type PublishRecordInput,
 } from "./content-publishing.ts";
+export {
+  CALENDAR_KIND_LABEL,
+  CALENDAR_MAX_DAYS,
+  cadenceStatus,
+  campaignProgress,
+  parseCalendarRange,
+  parseCampaign,
+  parseIdList,
+  parsePlan,
+  parseSeries,
+  parseTemplate,
+  sortCalendar,
+  templateDraft,
+  type CalendarEntry,
+  type CalendarKind,
+  type CampaignInput,
+  type SeriesInput,
+  type TemplateCaption,
+  type TemplateInput,
+} from "./content-planning.ts";

@@ -32,10 +32,11 @@ const publicationRow = (r: Record<string, unknown>) => ({
 });
 
 async function targetAccounts(sql: Sql, itemId: string) {
-  const rows = await sql`SELECT a.*, t.publish_state, t.post_url FROM content_targets t
+  const rows = await sql`SELECT a.*, t.publish_state, t.post_url, t.planned_at FROM content_targets t
     JOIN content_platform_accounts a ON a.account_id = t.account_id AND a.key = t.platform_account
     WHERE t.item_id = ${itemId} ORDER BY a.platform, a.handle`;
-  return rows.map((r) => ({ account: accountRow(r), publishState: String(r.publish_state), postUrl: text(r.post_url) }));
+  return rows.map((r) => ({ account: accountRow(r), publishState: String(r.publish_state), postUrl: text(r.post_url),
+    plannedAt: r.planned_at == null ? null : new Date(String(r.planned_at instanceof Date ? r.planned_at.toISOString() : r.planned_at)).toISOString() }));
 }
 
 /** The file a post uses: the one named in the approval, else the item's current video or image. */
@@ -76,10 +77,10 @@ export async function publishingView(sql: Sql, item: ContentItem) {
   const byAccount = new Map(captions.map((r) => [String(r.platform_account), captionRow(r)]));
   return {
     item: { id: item.id, title: item.title, stage: item.stage, contentVersion: item.contentVersion, aiGenerated: item.aiGenerated },
-    targets: targets.map(({ account, publishState, postUrl }) => {
+    targets: targets.map(({ account, publishState, postUrl, plannedAt }) => {
       const caption = byAccount.get(account.key) ?? null;
       return {
-        platformAccount: account.key, platform: account.platform, handle: account.handle, publishState, postUrl,
+        platformAccount: account.key, platform: account.platform, handle: account.handle, publishState, postUrl, plannedAt,
         caption: caption ? { ...caption, fullText: fullText(caption) } : null,
         problems: caption ? captionProblems(account.platform, caption, { aiGenerated: item.aiGenerated, aiDisclosureRequired: account.rules.aiDisclosureRequired }) : ["No caption written yet"],
       };

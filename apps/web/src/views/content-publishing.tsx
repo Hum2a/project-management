@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { agentOrAdminHeaders, api, useApi } from "@/lib/api";
 import {
-  PUBLISH_STATE_LABEL, TEXT_LIMIT, characterCount, parseHashtags,
+  PUBLISH_STATE_LABEL, TEXT_LIMIT, characterCount, parseHashtags, toLocalInput,
   type ExportPackage, type PublishingView,
 } from "@/lib/content-publishing";
 import { formatWhenTime } from "@/lib/format";
@@ -40,7 +40,7 @@ export function ContentPublishingPanel({ itemId }: { itemId: string }) {
       <CardContent className="space-y-3 text-sm">
         {view.targets.length === 0 ? <p className="text-muted-foreground">Add a platform under "Where it goes" first.</p> : null}
         {view.targets.map((target) => (
-          <TargetRow key={target.platformAccount} itemId={itemId} target={target} onView={(next) => { setFresh(next); refresh(); }} />
+          <TargetRow key={target.platformAccount} itemId={itemId} target={target} view0={view} onView={(next) => { setFresh(next); refresh(); }} />
         ))}
         {view.publications.length ? (
           <div>
@@ -60,7 +60,7 @@ export function ContentPublishingPanel({ itemId }: { itemId: string }) {
   );
 }
 
-function TargetRow({ itemId, target, onView }: { itemId: string; target: Target; onView: (view: PublishingView) => void }) {
+function TargetRow({ itemId, target, view0, onView }: { itemId: string; target: Target; view0: PublishingView; onView: (view: PublishingView) => void }) {
   const [mode, setMode] = useState<null | "caption" | "package" | "record">(null);
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState(target.caption?.text ?? "");
@@ -81,6 +81,20 @@ function TargetRow({ itemId, target, onView }: { itemId: string; target: Target;
       toast.success("Caption saved");
       setMode(null);
       onView(next);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "That did not work");
+    } finally { setBusy(false); }
+  }
+
+  async function plan(value: string) {
+    const next = value ? new Date(value).toISOString() : null;
+    if ((target.plannedAt ?? null) === next) return;
+    setBusy(true);
+    try {
+      await api(`/api/content/${encodeURIComponent(itemId)}/targets/${encodeURIComponent(target.platformAccount)}/plan`, {
+        method: "PUT", headers: agentOrAdminHeaders(), body: JSON.stringify({ plannedAt: next }) });
+      toast.success(next ? "Planned. It still needs approval before posting." : "Plan cleared");
+      onView({ ...view0, targets: view0.targets.map((t) => (t.platformAccount === target.platformAccount ? { ...t, plannedAt: next } : t)) });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "That did not work");
     } finally { setBusy(false); }
@@ -123,6 +137,13 @@ function TargetRow({ itemId, target, onView }: { itemId: string; target: Target;
           {!posted ? <Button size="sm" disabled={busy} className={PRESS} onClick={() => setMode(mode === "record" ? null : "record")}>I posted it</Button> : null}
         </div>
       </div>
+      {!posted ? (
+        <label className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>Planned for (a plan, not an approval)</span>
+          <Input type="datetime-local" aria-label={`Planned time for ${target.platformAccount}`} defaultValue={toLocalInput(target.plannedAt)} disabled={busy}
+            className="h-11 w-auto sm:h-8" onBlur={(e) => void plan(e.currentTarget.value)} />
+        </label>
+      ) : null}
       {target.problems.length ? <ul className="mt-2 list-disc pl-5 text-xs text-amber-700 dark:text-amber-300">{target.problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {target.caption && mode !== "caption" ? <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs text-muted-foreground">{target.caption.fullText || "(empty caption)"}</p> : null}
 

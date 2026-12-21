@@ -10,6 +10,7 @@ import { registerContentCharacterRoutes } from "./content-characters.ts";
 import { registerContentTakeRoutes } from "./content-takes.ts";
 import { registerContentApprovalRoutes } from "./content-approvals.ts";
 import { registerContentPublishingRoutes } from "./content-publishing.ts";
+import { registerContentPlanningRoutes } from "./content-planning.ts";
 import { registerCommsRoutes, ticketListQueryOf } from "./routes-comms.ts";
 import { labelCatalog, receiptStorageId, registerCategoryRoutes, stampForWorkspace } from "./routes-categories.ts";
 import {
@@ -505,6 +506,7 @@ registerContentCharacterRoutes(app);
 registerContentTakeRoutes(app);
 registerContentApprovalRoutes(app);
 registerContentPublishingRoutes(app);
+registerContentPlanningRoutes(app);
 registerContentRoutes(app);
 registerCommsRoutes(app);
 registerCategoryRoutes(app);
