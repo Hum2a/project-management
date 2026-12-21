@@ -254,9 +254,11 @@ export function templateDraft(template: { type: string; summary: string | null; 
   const bad = onlyKeys(body, ["title", "dueAt", "owner", "projectId", "summary"]);
   if (bad) return { ok: false, error: bad };
   if (typeof body.title !== "string" || !body.title.trim()) return { ok: false, error: "title is required" };
+  const summary = (body.summary as string | undefined) ?? template.summary;
+  // Only keys with values: the item parser refuses a key that is present but undefined.
   return { ok: true, value: {
-    title: body.title.trim(), type: template.type, summary: (body.summary as string | undefined) ?? template.summary ?? undefined,
-    series: template.series ?? undefined, tags: template.tags, targets: template.targets,
+    title: body.title.trim(), type: template.type, tags: template.tags, targets: template.targets,
+    ...(summary ? { summary } : {}), ...(template.series ? { series: template.series } : {}),
     ...(body.dueAt ? { dueAt: body.dueAt } : {}), ...(body.owner ? { owner: body.owner } : {}), ...(body.projectId ? { projectId: body.projectId } : {}),
   } };
 }

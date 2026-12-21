@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cadenceStatus, campaignProgress, parseCalendarRange, parseCampaign, parseIdList, parsePlan, parseSeries, parseTemplate, sortCalendar, templateDraft,
 } from "../src/content-planning.ts";
+import { parseContentDraft } from "../src/content.ts";
 
 const now = new Date("2027-01-15T12:00:00Z");
 
@@ -68,6 +69,10 @@ describe("templates (PRJ-1842)", () => {
     expect(templateDraft(tpl, { title: "Bounce 13", dueAt: "2027-01-20T09:00:00Z" })).toEqual({ ok: true, value: {
       title: "Bounce 13", type: "reel", summary: "Default", series: "Bounce Reels", tags: ["bounce"], targets: ["instagram-bounceyballer"], dueAt: "2027-01-20T09:00:00Z" } });
     expect(templateDraft(tpl, {}).ok).toBe(false);
+    // The draft must pass the real item parser, even when the template has no summary or series.
+    const bare = templateDraft({ ...tpl, summary: null, series: null }, { title: "Bare" });
+    expect(bare).toEqual({ ok: true, value: { title: "Bare", type: "reel", tags: ["bounce"], targets: ["instagram-bounceyballer"] } });
+    if (bare.ok) expect(parseContentDraft(bare.value, "create").ok).toBe(true);
     expect(templateDraft(tpl, { title: "x", type: "article" }).ok).toBe(false);
   });
 });
