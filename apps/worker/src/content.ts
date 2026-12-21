@@ -97,10 +97,10 @@ export function accountRow(row: Record<string, unknown>): PlatformAccount {
   };
 }
 
-export async function recordEvent(sql: Sql, event: { itemId?: string | null; assetId?: string | null; platformAccount?: string | null; actor: string; via: Via; action: string; before?: unknown; after?: unknown; note?: string | null }) {
-  // asset_id arrives with the library (migration 1013); item and account events leave it null.
-  await sql`INSERT INTO content_events (id, item_id, asset_id, platform_account, actor, via, action, before, after, note)
-    VALUES (${crypto.randomUUID()}, ${event.itemId ?? null}, ${event.assetId ?? null}, ${event.platformAccount ?? null}, ${event.actor}, ${event.via}, ${event.action},
+export async function recordEvent(sql: Sql, event: { itemId?: string | null; assetId?: string | null; characterId?: string | null; platformAccount?: string | null; actor: string; via: Via; action: string; before?: unknown; after?: unknown; note?: string | null }) {
+  // asset_id arrives with the library (1013), character_id with character sheets (1014); other events leave them null.
+  await sql`INSERT INTO content_events (id, item_id, asset_id, character_id, platform_account, actor, via, action, before, after, note)
+    VALUES (${crypto.randomUUID()}, ${event.itemId ?? null}, ${event.assetId ?? null}, ${event.characterId ?? null}, ${event.platformAccount ?? null}, ${event.actor}, ${event.via}, ${event.action},
       ${event.before === undefined ? null : JSON.stringify(event.before)}::jsonb, ${event.after === undefined ? null : JSON.stringify(event.after)}::jsonb, ${event.note ?? null})`;
 }
 

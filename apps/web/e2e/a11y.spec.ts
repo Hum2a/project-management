@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 // PRJ-764: axe on the main routes, desktop and mobile. Serious/critical
 // violations fail CI; lesser findings are reported in the test output.
-const routes = ["/", "/swarm", "/agents", "/projects", "/flow", "/activity", "/issues", "/board", "/content", "/content/CNT-1", "/content/accounts", "/content/library", "/content/library/ASSET-1", "/login"];
+const routes = ["/", "/swarm", "/agents", "/projects", "/flow", "/activity", "/issues", "/board", "/content", "/content/CNT-1", "/content/accounts", "/content/library", "/content/library/ASSET-1", "/content/characters", "/content/characters/CHAR-1", "/login"];
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test(`axe: no serious violations on main routes at ${viewport.width}px`, async ({ page }) => {

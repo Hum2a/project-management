@@ -16,7 +16,7 @@ auth and are audited.
 | 1 ([PRJ-1835](https://projects.humza.website/issues/PRJ-1835)) | Content types, items, stages, blockers, platform accounts and rules, ticket links, audit trail, API | Shipped |
 | 2 ([PRJ-1836](https://projects.humza.website/issues/PRJ-1836)) | Content pages: dashboard, pipeline board and list, item detail, platform accounts | Shipped |
 | 3 ([PRJ-1837](https://projects.humza.website/issues/PRJ-1837)) | Library: file, folder and link import, gallery and list, playback, search and filters, versions, collections, tag tidy-up, frame-rate and rights flags | Shipped |
-| 4 | Character sheets: turnarounds, expressions, palette, voice, personality, relationships, reference pack | Planned |
+| 4 ([PRJ-1838](https://projects.humza.website/issues/PRJ-1838)) | Character sheets: turnarounds, expressions, palette, voice, personality, relationships, reference pack | Shipped |
 | 5 | Takes and versions, side-by-side compare, animation archive entries | Planned |
 | 6 | Approvals, rights/IP records, review checklists, My Desk cards | Planned |
 | 7 | Captions per platform, export packages, manual publish with URL capture | Planned |
@@ -118,6 +118,34 @@ references and anything else made or used, as `ASSET-n`.
 - **Collections** are hand-picked sets. Tags can be renamed or merged across
   the library and content items in one go.
 
+## Characters
+
+`/content/characters` lists one sheet per character (CHAR-n), with a cover
+image, the palette and how many things are left to check. A sheet needs only a
+name; everything else is optional.
+
+- **Reference images are library files in slots**: four turnaround views
+  (front, three-quarter, side, back), then expressions, poses and outfits (each
+  needs a label, like "angry"), palette and other. One image per turnaround
+  view and one main image. Adding a file to a sheet tags it with the character,
+  so the library finds it.
+- **Palette** colours (name and hex, copied with a click), **look**,
+  **personality**, **voice** and **relationships** (friend, rival, family and so
+  on) sit on the sheet.
+- **Rename cascades.** Renaming a character renames them on every library file
+  and content item that names them, and the history says how many changed.
+  One live sheet per name; an archived sheet keeps its name free.
+- **Reference pack** (`GET /api/content/characters/:id/pack`, or "Copy
+  reference pack") gives the sheet plus absolute links to the *current* version
+  of every live reference. Older takes and archived files are left out and
+  listed with the reason. `ready` is true only when there is at least one
+  reference, nothing was left out and nothing needs checking; the plain-text
+  version pastes straight into a generator prompt.
+- **Flags stay until resolved**: no references, missing turnaround views,
+  fan-inspired or franchise-based characters (an IP decision is needed before
+  publishing), high IP risk and blocked rights. Fan-inspired characters can never
+  be IP risk none.
+
 ## API
 
 `GET /api/content/types` · `GET /api/content/summary` · `GET /api/content`
@@ -135,6 +163,11 @@ series, collection, item, role, current, archived) ·
 `POST /api/content/library/:id/current` · `/final` · `/archive` · `/restore` ·
 `GET|POST /api/content/collections` · `PUT /api/content/collections/:id/assets`
 (replace with `assets`, or `add` and `remove`) · `POST /api/content/tags/rename`.
+
+Characters: `GET|POST /api/content/characters` (filters: q, series, archived) ·
+`GET|PATCH /api/content/characters/:id` (id, number or exact name) ·
+`PUT /api/content/characters/:id/references` · `GET /api/content/characters/:id/pack` ·
+`POST /api/content/characters/:id/archive` · `/restore`.
 
 Typed client: `client.content.*`. Full reference: `/api-docs` and
 `/api/agent-guide`.
@@ -161,3 +194,11 @@ links, archive and audit, all against Postgres in CI),
 `apps/web/e2e/content-library.spec.ts` (upload, an oversized file refused
 before sending, link import, filters, versions, final, the frame-rate check,
 collections, the item link, and a 375px phone).
+
+Characters: `packages/core/test/content-characters.test.ts` (sheet parsing,
+reference rules, flags, the pack), `apps/worker/test/content-characters.test.ts`
+(create, duplicate names, slots and labels, the pack skipping older takes,
+lookup by name, optimistic edits, rename across files and items, archive and
+history, against Postgres in CI), `apps/web/src/lib/content-characters.test.ts`
+and `apps/web/e2e/content-characters.spec.ts` (sheet, slots, pack, rename,
+archive, 375px phone).

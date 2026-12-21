@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, FileText, FolderOpen, Layers, Link2, List, Plus, Search, Star, TriangleAlert } from "@/components/animate-ui";
+import { CircleAlert, CircleCheck, FileText, FolderOpen, Layers, Link2, List, Plus, Search, Star, TriangleAlert, Users } from "@/components/animate-ui";
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -262,7 +262,7 @@ export function ContentLibraryPage() {
   return (
     <Page title="Library" description="Every animation, take, character sheet and reference in one place. Flags are reminders to check, never rejections."
       breadcrumbs={[{ label: "Content", to: "/content" }]} currentCrumb="Library"
-      actions={<Button asChild variant="outline" className="transition-all hover:scale-[1.03] active:scale-95"><Link to="/content"><Layers className="size-4" /> Pipeline</Link></Button>}>
+      actions={<div className="flex flex-wrap gap-2"><Button asChild variant="outline" className="transition-all hover:scale-[1.03] active:scale-95"><Link to="/content/characters"><Users className="size-4" /> Characters</Link></Button><Button asChild variant="outline" className="transition-all hover:scale-[1.03] active:scale-95"><Link to="/content"><Layers className="size-4" /> Pipeline</Link></Button></div>}>
       <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
         <Importer storage={facets.storage} itemId={filters.item} collection={filters.collection} />
         <Collections collections={facets.collections} active={filters.collection} onPick={(id) => set("collection", id)} />

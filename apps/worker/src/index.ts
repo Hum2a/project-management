@@ -6,6 +6,7 @@ import { registerMetaRoutes } from "./routes-meta.ts";
 import { registerHealthRoutes } from "./health-checks.ts";
 import { registerContentRoutes } from "./content.ts";
 import { registerContentLibraryRoutes } from "./content-library.ts";
+import { registerContentCharacterRoutes } from "./content-characters.ts";
 import { registerCommsRoutes, ticketListQueryOf } from "./routes-comms.ts";
 import { labelCatalog, receiptStorageId, registerCategoryRoutes, stampForWorkspace } from "./routes-categories.ts";
 import {
@@ -497,6 +498,7 @@ registerMetaRoutes(app);
 registerHealthRoutes(app);
 // Library first: its static paths (/api/content/library, /collections) must win over /api/content/:id.
 registerContentLibraryRoutes(app);
+registerContentCharacterRoutes(app);
 registerContentRoutes(app);
 registerCommsRoutes(app);
 registerCategoryRoutes(app);

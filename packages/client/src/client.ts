@@ -364,6 +364,17 @@ export function createClient(options: ClientOptions = {}) {
       tags: {
         rename: (body: SchemaMap["ContentTagRename"], opts?: RequestOptions) => call("content.tags.rename", { body, options: opts }),
       },
+      /** Character sheets (PRJ-1838): sheets, reference slots and the reference pack. */
+      characters: {
+        list: (query?: QueryOf<"content.characters.list">, opts?: RequestOptions) => call("content.characters.list", { query, options: opts }),
+        create: (body: SchemaMap["ContentCharacterCreate"], opts?: RequestOptions) => call("content.characters.create", { body, options: opts }),
+        get: (id: string, opts?: RequestOptions) => call("content.characters.get", { path: [id], options: opts }),
+        update: (id: string, body: SchemaMap["ContentCharacterPatch"], opts?: RequestOptions) => call("content.characters.update", { path: [id], body, options: opts }),
+        references: (id: string, body: SchemaMap["ContentCharacterReferences"], opts?: RequestOptions) => call("content.characters.references", { path: [id], body, options: opts }),
+        pack: (id: string, opts?: RequestOptions) => call("content.characters.pack", { path: [id], options: opts }),
+        archive: (id: string, opts?: RequestOptions) => call("content.characters.archive", { path: [id], options: opts }),
+        restore: (id: string, opts?: RequestOptions) => call("content.characters.restore", { path: [id], options: opts }),
+      },
       collections: {
         list: (opts?: RequestOptions) => call("content.collections.list", { options: opts }),
         create: (body: SchemaMap["ContentCollectionCreate"], opts?: RequestOptions) => call("content.collections.create", { body, options: opts }),

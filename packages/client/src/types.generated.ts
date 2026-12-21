@@ -581,6 +581,147 @@ export type ContentCollectionAssetsResult = {
   assets: string[];
 };
 
+export type PaletteColour = {
+  name: string;
+  /** #rrggbb */
+  hex: string;
+};
+
+export type CharacterRelationship = {
+  character: string;
+  kind: string;
+  note: string | null;
+};
+
+export type ContentCharacter = {
+  /** CHAR-n */
+  id: string;
+  number: number;
+  name: string;
+  aliases: string[];
+  series: string | null;
+  description: string | null;
+  personality: string | null;
+  voice: string | null;
+  palette: PaletteColour[];
+  relationships: CharacterRelationship[];
+  rightsOrigin: string;
+  rightsStatus: string;
+  ipRisk: string;
+  franchises: string[];
+  owner: string | null;
+  notes: string | null;
+  /** Send as expectedVersion when editing */
+  version: number;
+  createdBy: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  archivedAt: string | null;
+};
+
+export type ContentCharacters = {
+  characters: Array<ContentCharacter & {
+    referenceCount: number;
+    cover: {
+      assetId: string;
+      kind: string;
+      fileUrl: string;
+    } | null;
+    flags: string[];
+  }>;
+};
+
+export type ContentCharacterDetail = {
+  character: ContentCharacter;
+  flags: string[];
+  references: Array<{
+    slot: string;
+    slotLabel: string;
+    label: string | null;
+    primary: boolean;
+    asset: ContentAsset;
+  }>;
+  /** Library files tagged with the character or an alias */
+  featured: ContentAsset[];
+  items: {
+    id: string;
+    title: string;
+    type: string;
+    stage: string;
+  }[];
+  events: Array<{
+    id: string;
+    actor: string;
+    via: string;
+    action: string;
+    after: unknown;
+    note: string | null;
+    at: string | null;
+  }>;
+};
+
+export type ReferencePack = {
+  character: {
+    id: string;
+    name: string;
+    aliases: string[];
+    series: string | null;
+    description: string | null;
+    personality: string | null;
+    voice: string | null;
+    palette: PaletteColour[];
+    relationships: CharacterRelationship[];
+  };
+  references: Array<{
+    slot: string;
+    label: string | null;
+    primary: boolean;
+    assetId: string;
+    title: string;
+    kind: string;
+    /** Absolute link */
+    file: string | null;
+    contentType: string | null;
+    flags: string[];
+  }>;
+  skipped: {
+    assetId: string;
+    slot: string;
+    reason: string;
+  }[];
+  flags: string[];
+  /** True only when there is at least one reference, nothing skipped and no flags */
+  ready: boolean;
+  /** Plain text for pasting into a prompt */
+  text: string;
+};
+
+export type ContentCharacterCreate = {
+  name: string;
+  aliases?: string[];
+  series?: string;
+  description?: string;
+  palette?: PaletteColour[];
+  rightsOrigin?: string;
+};
+
+export type ContentCharacterPatch = {
+  expectedVersion: number;
+  name?: string;
+  personality?: string | null;
+  voice?: string | null;
+  relationships?: CharacterRelationship[];
+};
+
+export type ContentCharacterReferences = {
+  references: {
+    assetId: string;
+    slot: string;
+    label?: string;
+    primary?: boolean;
+  }[];
+};
+
 export type Version = {
   version: string;
   time: string;
@@ -3566,6 +3707,15 @@ export interface SchemaMap {
   ContentCollectionCreate: ContentCollectionCreate;
   ContentCollectionAssets: ContentCollectionAssets;
   ContentCollectionAssetsResult: ContentCollectionAssetsResult;
+  PaletteColour: PaletteColour;
+  CharacterRelationship: CharacterRelationship;
+  ContentCharacter: ContentCharacter;
+  ContentCharacters: ContentCharacters;
+  ContentCharacterDetail: ContentCharacterDetail;
+  ReferencePack: ReferencePack;
+  ContentCharacterCreate: ContentCharacterCreate;
+  ContentCharacterPatch: ContentCharacterPatch;
+  ContentCharacterReferences: ContentCharacterReferences;
   Version: Version;
   HealthCheck: HealthCheck;
   HealthCheckSummary: HealthCheckSummary;
