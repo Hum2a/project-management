@@ -5,6 +5,7 @@ import { registerAccountRoutes } from "./accounts/routes.ts";
 import { registerMetaRoutes } from "./routes-meta.ts";
 import { registerHealthRoutes } from "./health-checks.ts";
 import { registerContentRoutes } from "./content.ts";
+import { registerContentLibraryRoutes } from "./content-library.ts";
 import { registerCommsRoutes, ticketListQueryOf } from "./routes-comms.ts";
 import { labelCatalog, receiptStorageId, registerCategoryRoutes, stampForWorkspace } from "./routes-categories.ts";
 import {
@@ -375,7 +376,13 @@ app.use("*", async (c, next) => {
     if (c.req.method === "OPTIONS") return c.body(null, 204);
   }
   await next();
-  for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.header(name, value);
+  // A route that serves user files sets a stricter, sandboxed CSP itself
+  // (attachments, library files); keep it instead of the page policy.
+  const ownCsp = c.res.headers.get("content-security-policy");
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    if (name === "content-security-policy" && ownCsp?.includes("sandbox")) continue;
+    c.header(name, value);
+  }
 });
 
 app.get("/api/logs", async (c) => {
@@ -488,6 +495,8 @@ app.use("/api/*", async (c, next) => {
 registerAccountRoutes(app);
 registerMetaRoutes(app);
 registerHealthRoutes(app);
+// Library first: its static paths (/api/content/library, /collections) must win over /api/content/:id.
+registerContentLibraryRoutes(app);
 registerContentRoutes(app);
 registerCommsRoutes(app);
 registerCategoryRoutes(app);

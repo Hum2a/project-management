@@ -302,6 +302,26 @@ export function ContentItemPage() {
             </Card>
           ) : null}
 
+          <Card collapseKey="content-item-assets">
+            <CardHeader>
+              <CardTitle>Files in the library</CardTitle>
+              <CardDescription>Exports, takes and references linked to this item.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              {(detail.assets ?? []).length ? (
+                <ul className="bits-stagger space-y-1">
+                  {(detail.assets ?? []).map((a) => (
+                    <li key={a.id} className="flex flex-wrap items-center gap-2">
+                      <Link className="transition-colors hover:text-primary hover:underline" to={`/content/library/${a.id}`}>{a.id} · {a.title}</Link>
+                      {a.isFinal ? <Badge>Final</Badge> : a.isCurrent ? <Badge variant="secondary">Current</Badge> : <span className="text-xs text-muted-foreground">Older version</span>}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-muted-foreground">Nothing linked yet.</p>}
+              <Button asChild size="sm" variant="outline" className={PRESS}><Link to={`/content/library?item=${item.id}`}>Open in the library</Link></Button>
+            </CardContent>
+          </Card>
+
           <Card collapseKey="content-item-history">
             <CardHeader><CardTitle>History</CardTitle><CardDescription>Who did what, and how.</CardDescription></CardHeader>
             <CardContent>

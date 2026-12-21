@@ -30,6 +30,8 @@ export interface ContentDetail {
   item: ContentItem; targets: ContentTarget[];
   links: { ticket: string; createdBy: string; createdAt: string | null; url: string | null }[];
   children: { id: string; title: string; type: string; stage: string }[];
+  /** Library assets linked to this item (PRJ-1837). Optional so older cached responses still render. */
+  assets?: { id: string; title: string; kind: string; storage: string; isCurrent: boolean; isFinal: boolean; createdAt: string | null }[];
   events: ContentEvent[]; checklists: { review: string[]; rights: string[] };
 }
 export interface ContentList { items: ContentItem[]; total: number; limit: number; offset: number }

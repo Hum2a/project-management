@@ -861,3 +861,21 @@ export type {
   PublishCheckResult,
   SystemPlatformRule,
 } from "./content.ts";
+export {
+  ASSET_KINDS,
+  ASSET_ROLES,
+  ASSET_STORAGES,
+  LIBRARY_LIMITS,
+  assetIpFlags,
+  assetKindOf,
+  assetQaFlags,
+  checkAssetUrl,
+  chooseStorage,
+  cleanList,
+  linkSource,
+  parseAssetDraft,
+  renameTag,
+  tagKey,
+  titleFromFilename,
+} from "./content-library.ts";
+export type { AssetDraft, AssetKind, AssetMedia, AssetRole, AssetStorage } from "./content-library.ts";

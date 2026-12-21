@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 303 endpoints · generated from the
+Version v1.0.0 · 317 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (303 endpoints)
+## Full endpoint reference (317 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 303, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 317, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 303, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 317, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -3154,7 +3154,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Content (17)
+### Content (31)
 
 #### `GET /api/content/types`
 
@@ -3423,6 +3423,245 @@ Remove a ticket link (URL-encode the ticket ref).
 
 ```bash
 curl -sS -X DELETE "https://projects.humza.website/api/content/1/links/:ticket" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/library`
+
+Browse and search the content library (ASSET-n): newest first, with facets (tags, characters, kinds, collections) and the storage mode in use.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `q` (Search title, description, filename, prompt, notes, tags, characters and franchises); `kind` (video, image, audio, document or other); `tag` (Tag (any case)); `character` (Character name (any case)); `series` (Series name); `collection` (Collection id (COL-n)); `item` (Content item id (CNT-n)); `role` (final, draft, take, reference, character-sheet, poster, source or other); `current` (1 for current versions only); `archived` (hide (default), only or include); `limit` (1-200 (default 60)); `offset` (Paging offset)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/library" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/library`
+
+Import an asset from an https link, or a file up to 5 MB as base64. Nothing else is required: the title defaults to the filename or link. Links are stored, never fetched. Same file or link again is allowed and reported in duplicates. familyId adds a new version and makes it current.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `url` (string — https link (Drive, R2, YouTube, ...) instead of a file); `filename` (string — With dataBase64); `contentType` (string — With dataBase64); `dataBase64` (string — File contents (max 5 MB)); `title` (string); `kind` (string); `role` (string); `description` (string); `tags` (array); `characters` (array); `franchises` (array); `series` (string); `itemId` (string — Content item to link (CNT-n)); `familyId` (string — Asset to add a new version to); `provider` (string); `model` (string); `prompt` (string); `costPence` (integer); `rightsOrigin` (string); `rightsStatus` (string); `ipRisk` (string); `aiGenerated` (boolean); `owner` (string); `media` (object — durationSeconds, width, height, fpsClaimed, fpsMeasured + fpsMethod); `notes` (string); `collection` (string — Collection id to add it to)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/library" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"url":"<url>","filename":"<filename>","contentType":"<contentType>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/library/upload`
+
+Import one file as multipart/form-data (file, plus optional meta JSON with the same fields as the JSON import). Up to 5 MB without an R2 bucket, about 95 MB with one; anything bigger is imported as a link.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/library/upload" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/tags/rename`
+
+Rename a tag, or merge it into an existing one, across library assets and content items. Audited.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `from` (string); `to` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/tags/rename" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"from":"<from>","to":"<to>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/collections`
+
+Library collections with asset counts.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/collections" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/collections`
+
+Create a collection (COL-n).
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `name` (string); `description` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/collections" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"name":"<name>","description":"<description>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PUT /api/content/collections/:id/assets`
+
+Replace a collection's assets in order (assets), or add and/or remove some (add, remove).
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `assets` (array — Asset ids (ASSET-n), replacing the collection); `add` (array — Asset ids to add); `remove` (array — Asset ids to remove)
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/content/collections/1/assets" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"assets":[],"add":[],"remove":[]}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/library/:id`
+
+One asset with QA and rights flags, every version in its family, collections, the linked content item and its audit history.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/library/1" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/content/library/:id/file`
+
+The original file (inline for images, video and audio; ?download=1 to save it). Byte ranges are supported from R2. Links have no file: use the asset's url.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+- **Query:** `download` (1 to download instead of viewing)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/library/1/file" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PATCH /api/content/library/:id`
+
+Edit an asset's metadata (not its file or link). Recording media.fpsMeasured needs media.fpsMethod and stores who checked it. expectedVersion guards against overwriting someone else's edit.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `expectedVersion` (integer); `title` (string); `kind` (string); `role` (string); `description` (string); `tags` (array); `characters` (array); `franchises` (array); `series` (string); `itemId` (string); `provider` (string); `model` (string); `prompt` (string); `costPence` (integer); `rightsOrigin` (string); `rightsStatus` (string); `ipRisk` (string); `aiGenerated` (boolean); `owner` (string); `media` (object); `notes` (string)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/content/library/1" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"expectedVersion":1,"title":"<title>","kind":"<kind>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/library/:id/current`
+
+Make this the current version in its family.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/library/1/current" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/library/:id/final`
+
+Mark (or unmark) this as the final version in its family; only one can be final.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/library/1/final" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/library/:id/archive`
+
+Archive an asset (hidden from the library, restorable; the file is kept).
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/library/1/archive" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/library/:id/restore`
+
+Restore an archived asset.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/library/1/restore" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
 ```
 
 Response (trimmed):

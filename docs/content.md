@@ -15,7 +15,7 @@ auth and are audited.
 | --- | --- | --- |
 | 1 ([PRJ-1835](https://projects.humza.website/issues/PRJ-1835)) | Content types, items, stages, blockers, platform accounts and rules, ticket links, audit trail, API | Shipped |
 | 2 ([PRJ-1836](https://projects.humza.website/issues/PRJ-1836)) | Content pages: dashboard, pipeline board and list, item detail, platform accounts | Shipped |
-| 3 | Library: R2 assets, bulk/folder/URL import, poster frames, gallery, search, collections, tag tidy-up, video QA on ingest | Planned |
+| 3 ([PRJ-1837](https://projects.humza.website/issues/PRJ-1837)) | Library: file, folder and link import, gallery and list, playback, search and filters, versions, collections, tag tidy-up, frame-rate and rights flags | Shipped |
 | 4 | Character sheets: turnarounds, expressions, palette, voice, personality, relationships, reference pack | Planned |
 | 5 | Takes and versions, side-by-side compare, animation archive entries | Planned |
 | 6 | Approvals, rights/IP records, review checklists, My Desk cards | Planned |
@@ -83,6 +83,41 @@ auth and are audited.
 - **/content/accounts**: the locked system rules, each account with its rules
   editor, and add account. A credential is a secret's name only.
 
+## Library
+
+The library (`/content/library`) holds animations, takes, character sheets,
+references and anything else made or used, as `ASSET-n`.
+
+- **Importing is never blocked on details.** Drop files or a whole folder, pick
+  files, or paste a link. A title comes from the filename or link, and the kind
+  from the file type. Everything else can be filled in later. Importing the same
+  file or link twice is allowed; the result names the earlier copies.
+- **Storage is honest about what is set up.** With an R2 bucket bound
+  (`ARCHIVE`), files up to about 95 MB go to R2. Without one, which is the case
+  in production today, files up to 5 MB are kept in Postgres under a 250 MB
+  library quota, and anything larger is imported as a link. Binding R2 is
+  Humza's call (infrastructure, free tier).
+- **Links are stored, never fetched.** Only https, with no credentials and no
+  private hosts. The Worker never downloads from them, so it cannot be used to
+  scrape a platform.
+- **Files are served safely.** Responses use `nosniff` and a sandboxed CSP.
+  Only images, video and audio show inline (never SVG), and R2 supports byte
+  ranges so video can seek. Exports and backups leave the file bytes out.
+- **Versions.** Adding a new version makes it current; any version can be made
+  current again. At most one per family is final. Older versions stay.
+- **Frame rate is flagged, never assumed.** A video shows "frame rate not
+  checked on the actual file" until someone records a measured fps *and how it
+  was measured* (for example ffprobe on the exported file). The library records
+  who checked it. Under 24 fps is flagged as laggy, and a claim that disagrees
+  with the measurement is flagged. The browser reads duration and size on
+  import; it never guesses fps.
+- **Rights and IP** use the same fields and warnings as content items.
+  Fan-inspired files can never be IP risk none.
+- **Two-way links.** Setting a content item on an asset lists the asset on the
+  item page, and the item page links back to the library filtered to it.
+- **Collections** are hand-picked sets. Tags can be renamed or merged across
+  the library and content items in one go.
+
 ## API
 
 `GET /api/content/types` · `GET /api/content/summary` · `GET /api/content`
@@ -92,6 +127,14 @@ auth and are audited.
 `POST /api/content/:id/links` · `DELETE /api/content/:id/links/:ticket` ·
 `POST /api/content/:id/publish-check` · `GET|POST /api/content/platform-accounts` ·
 `PATCH /api/content/platform-accounts/:key`.
+
+Library: `GET|POST /api/content/library` (filters: q, kind, tag, character,
+series, collection, item, role, current, archived) ·
+`POST /api/content/library/upload` (multipart: `file` plus optional `meta` JSON) ·
+`GET|PATCH /api/content/library/:id` · `GET /api/content/library/:id/file` ·
+`POST /api/content/library/:id/current` · `/final` · `/archive` · `/restore` ·
+`GET|POST /api/content/collections` · `PUT /api/content/collections/:id/assets`
+(replace with `assets`, or `add` and `remove`) · `POST /api/content/tags/rename`.
 
 Typed client: `client.content.*`. Full reference: `/api-docs` and
 `/api/agent-guide`.
@@ -108,3 +151,13 @@ matrix, the Turtwig block across every alias and handle spelling, the publish
 check and parsing. `apps/worker/test/content.test.ts` runs the whole pipeline
 against Postgres in CI, including the gate, optimistic edits and the
 `rule_blocked` audit row.
+
+Library: `packages/core/test/content-library.test.ts` (storage choice, link
+checks, frame-rate flags, parsing), `apps/worker/test/content-library.test.ts`
+(import by link, base64 and multipart, served bytes, duplicates, versions,
+final, measured fps, optimistic edits, collections, tag rename, two-way item
+links, archive and audit, all against Postgres in CI),
+`apps/web/src/lib/content-library.test.ts` and
+`apps/web/e2e/content-library.spec.ts` (upload, an oversized file refused
+before sending, link import, filters, versions, final, the frame-rate check,
+collections, the item link, and a 375px phone).

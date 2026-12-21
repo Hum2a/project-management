@@ -1,4 +1,5 @@
 import type { Route } from "@playwright/test";
+import { fulfillLibrary, itemAssets, newLibraryState, type LibraryState } from "./content-library-fixture";
 
 /**
  * Canned content management API (PRJ-1834 phase 2). Small and stateful per
@@ -16,7 +17,7 @@ const turtwigRule = {
 const rules = { allowedTypes: [], blockedActors: [], allowedActors: [], maxPostsPerDay: null, minMinutesBetweenPosts: null, quietHours: null, aiDisclosureRequired: false, notes: null };
 
 type Item = Record<string, unknown> & { id: string; stage: string; version: number; title: string; type: string };
-interface State { items: Item[]; events: Record<string, unknown>[]; accounts: Record<string, unknown>[]; next: number }
+interface State { items: Item[]; events: Record<string, unknown>[]; accounts: Record<string, unknown>[]; next: number; library: LibraryState }
 
 function item(id: string, title: string, stage: string, over: Record<string, unknown> = {}): Item {
   const index = flow.indexOf(stage);
@@ -46,6 +47,7 @@ function stateFor(route: Route): State {
       accounts: [{ key: "instagram-bounceyballer", platform: "instagram", handle: "bounceyballer", label: "Bounce", owner: "humza", purpose: "Bounce Reels",
         rules, credentialRef: null, connection: "manual", connectionCheckedAt: null, systemRules: [turtwigRule], createdAt: now, updatedAt: now, archivedAt: null }],
       next: 4,
+      library: newLibraryState(),
     };
     states.set(key, state);
   }
@@ -57,7 +59,7 @@ function detail(state: State, it: Item) {
     item: it,
     targets: it.id === "CNT-2" ? [{ platformAccount: "instagram-bounceyballer", platform: "instagram", handle: "bounceyballer", label: "Bounce", publishState: "draft", postUrl: null, updatedAt: now,
       warnings: ["System rule: muse can never post to instagram @bounceyballer"] }] : [],
-    links: [], children: [],
+    links: [], children: [], assets: itemAssets(state.library, it.id),
     events: state.events.filter((e) => e.itemId === it.id),
     checklists: { review: ["Plays smoothly at the target frame rate", "No warped faces, hands or text"], rights: ["Provider terms allow this use"] },
   };
@@ -72,6 +74,8 @@ export function fulfillContent(route: Route, path: string): Promise<void> | null
   const method = route.request().method();
   const state = stateFor(route);
   const body = () => JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
+  const library = fulfillLibrary(route, path, state.library);
+  if (library) return library;
   const log = (it: Item, action: string, extra: Record<string, unknown> = {}) =>
     state.events.unshift({ id: `e${state.events.length + 1}`, itemId: it.id, title: it.title, actor: "claude", via: "ui", action, before: null, after: null, note: null, at: now, ...extra });
 

@@ -475,6 +475,32 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("PUT", "/api/content/:id/targets", "Content", "Replace the item's target platform accounts. Publishing or published targets cannot be removed", "agent", [], ["accounts:array:Platform account keys"]),
   e("POST", "/api/content/:id/links", "Content", "Link a ticket (PRJ-123, linear:MUD-12 or owner/repo#12)", "agent", [], ["ticket:string"]),
   e("DELETE", "/api/content/:id/links/:ticket", "Content", "Remove a ticket link (URL-encode the ticket ref)", "agent"),
+  e("GET", "/api/content/library", "Content", "Browse and search the content library (ASSET-n): newest first, with facets (tags, characters, kinds, collections) and the storage mode in use", "public", [
+    "q=Search title, description, filename, prompt, notes, tags, characters and franchises", "kind=video, image, audio, document or other", "tag=Tag (any case)",
+    "character=Character name (any case)", "series=Series name", "collection=Collection id (COL-n)", "item=Content item id (CNT-n)", "role=final, draft, take, reference, character-sheet, poster, source or other",
+    "current=1 for current versions only", "archived=hide (default), only or include", "limit=1-200 (default 60)", "offset=Paging offset",
+  ]),
+  e("POST", "/api/content/library", "Content", "Import an asset from an https link, or a file up to 5 MB as base64. Nothing else is required: the title defaults to the filename or link. Links are stored, never fetched. Same file or link again is allowed and reported in duplicates. familyId adds a new version and makes it current", "agent", [], [
+    "url:string:https link (Drive, R2, YouTube, ...) instead of a file", "filename:string:With dataBase64", "contentType:string:With dataBase64", "dataBase64:string:File contents (max 5 MB)",
+    "title:string", "kind:string", "role:string", "description:string", "tags:array", "characters:array", "franchises:array", "series:string", "itemId:string:Content item to link (CNT-n)",
+    "familyId:string:Asset to add a new version to", "provider:string", "model:string", "prompt:string", "costPence:integer", "rightsOrigin:string", "rightsStatus:string", "ipRisk:string",
+    "aiGenerated:boolean", "owner:string", "media:object:durationSeconds, width, height, fpsClaimed, fpsMeasured + fpsMethod", "notes:string", "collection:string:Collection id to add it to",
+  ]),
+  e("POST", "/api/content/library/upload", "Content", "Import one file as multipart/form-data (file, plus optional meta JSON with the same fields as the JSON import). Up to 5 MB without an R2 bucket, about 95 MB with one; anything bigger is imported as a link", "agent"),
+  e("POST", "/api/content/tags/rename", "Content", "Rename a tag, or merge it into an existing one, across library assets and content items. Audited", "agent", [], ["from:string", "to:string"]),
+  e("GET", "/api/content/collections", "Content", "Library collections with asset counts"),
+  e("POST", "/api/content/collections", "Content", "Create a collection (COL-n)", "agent", [], ["name:string", "description:string"]),
+  e("PUT", "/api/content/collections/:id/assets", "Content", "Replace a collection's assets in order (assets), or add and/or remove some (add, remove)", "agent", [], ["assets:array:Asset ids (ASSET-n), replacing the collection", "add:array:Asset ids to add", "remove:array:Asset ids to remove"]),
+  e("GET", "/api/content/library/:id", "Content", "One asset with QA and rights flags, every version in its family, collections, the linked content item and its audit history"),
+  e("GET", "/api/content/library/:id/file", "Content", "The original file (inline for images, video and audio; ?download=1 to save it). Byte ranges are supported from R2. Links have no file: use the asset's url", "public", ["download=1 to download instead of viewing"]),
+  e("PATCH", "/api/content/library/:id", "Content", "Edit an asset's metadata (not its file or link). Recording media.fpsMeasured needs media.fpsMethod and stores who checked it. expectedVersion guards against overwriting someone else's edit", "agent", [], [
+    "expectedVersion:integer", "title:string", "kind:string", "role:string", "description:string", "tags:array", "characters:array", "franchises:array", "series:string", "itemId:string",
+    "provider:string", "model:string", "prompt:string", "costPence:integer", "rightsOrigin:string", "rightsStatus:string", "ipRisk:string", "aiGenerated:boolean", "owner:string", "media:object", "notes:string",
+  ]),
+  e("POST", "/api/content/library/:id/current", "Content", "Make this the current version in its family", "agent"),
+  e("POST", "/api/content/library/:id/final", "Content", "Mark (or unmark) this as the final version in its family; only one can be final", "agent"),
+  e("POST", "/api/content/library/:id/archive", "Content", "Archive an asset (hidden from the library, restorable; the file is kept)", "agent"),
+  e("POST", "/api/content/library/:id/restore", "Content", "Restore an archived asset", "agent"),
   e("POST", "/api/content/:id/publish-check", "Content", "Dry run: may the calling agent publish this item to this platform account now? Returns every blocking rule (system rules marked system) and warnings. Nothing is posted. Every check is audited; system-rule hits are recorded as rule_blocked", "agent", [], ["platformAccount:string:Platform account key"]),
   // Not ticket categories (/api/tickets/types): nestable folders grouping
   // projects, with auto-assign rules and per-agent/product permissions that

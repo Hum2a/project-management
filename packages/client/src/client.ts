@@ -350,6 +350,25 @@ export function createClient(options: ClientOptions = {}) {
         create: (body: SchemaMap["PlatformAccountCreate"], opts?: RequestOptions) => call("content.accounts.create", { body, options: opts }),
         update: (key: string, body: SchemaMap["PlatformAccountPatch"], opts?: RequestOptions) => call("content.accounts.update", { path: [key], body, options: opts }),
       },
+      /** Content library (PRJ-1837): import, browse, versions. Files go through the multipart upload route, not this client. */
+      library: {
+        list: (query?: QueryOf<"content.library.list">, opts?: RequestOptions) => call("content.library.list", { query, options: opts }),
+        import: (body: SchemaMap["ContentAssetCreate"], opts?: RequestOptions) => call("content.library.import", { body, options: opts }),
+        get: (id: string, opts?: RequestOptions) => call("content.library.get", { path: [id], options: opts }),
+        update: (id: string, body: SchemaMap["ContentAssetPatch"], opts?: RequestOptions) => call("content.library.update", { path: [id], body, options: opts }),
+        current: (id: string, opts?: RequestOptions) => call("content.library.current", { path: [id], options: opts }),
+        final: (id: string, opts?: RequestOptions) => call("content.library.final", { path: [id], options: opts }),
+        archive: (id: string, opts?: RequestOptions) => call("content.library.archive", { path: [id], options: opts }),
+        restore: (id: string, opts?: RequestOptions) => call("content.library.restore", { path: [id], options: opts }),
+      },
+      tags: {
+        rename: (body: SchemaMap["ContentTagRename"], opts?: RequestOptions) => call("content.tags.rename", { body, options: opts }),
+      },
+      collections: {
+        list: (opts?: RequestOptions) => call("content.collections.list", { options: opts }),
+        create: (body: SchemaMap["ContentCollectionCreate"], opts?: RequestOptions) => call("content.collections.create", { body, options: opts }),
+        setAssets: (id: string, body: SchemaMap["ContentCollectionAssets"], opts?: RequestOptions) => call("content.collections.setAssets", { path: [id], body, options: opts }),
+      },
     },
     categories: {
       list: (query?: QueryOf<"categories.list">, opts?: RequestOptions) => call("categories.list", { query, options: opts }),

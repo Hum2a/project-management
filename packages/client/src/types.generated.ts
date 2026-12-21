@@ -221,6 +221,16 @@ export type ContentDetail = {
     type: string;
     stage: string;
   }[];
+  /** Library assets linked to this item */
+  assets: Array<{
+    id: string;
+    title: string;
+    kind: string;
+    storage: string;
+    isCurrent: boolean;
+    isFinal: boolean;
+    createdAt: string | null;
+  }>;
   events: Array<{
     id: string;
     actor: string;
@@ -394,6 +404,181 @@ export type PlatformAccountPatch = {
 
 export type PublishCheckRequest = {
   platformAccount: string;
+};
+
+export type ContentAsset = {
+  /** ASSET-n */
+  id: string;
+  number: number;
+  title: string;
+  kind: "video" | "image" | "audio" | "document" | "other";
+  role: string;
+  storage: "r2" | "postgres" | "link";
+  filename: string | null;
+  contentType: string | null;
+  sizeBytes: number | null;
+  sha256: string | null;
+  /** https link for link assets */
+  url: string | null;
+  source: string | null;
+  fileUrl: string | null;
+  downloadUrl: string | null;
+  description: string | null;
+  tags: string[];
+  characters: string[];
+  franchises: string[];
+  series: string | null;
+  itemId: string | null;
+  familyId: string;
+  isCurrent: boolean;
+  isFinal: boolean;
+  provider: string | null;
+  model: string | null;
+  prompt: string | null;
+  costPence: number | null;
+  rightsOrigin: string;
+  rightsStatus: string;
+  ipRisk: string;
+  aiGenerated: boolean | null;
+  owner: string | null;
+  media: Record<string, unknown>;
+  qaFlags: string[];
+  ipFlags: string[];
+  notes: string | null;
+  version: number;
+  createdBy: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  archivedAt: string | null;
+};
+
+export type ContentAssetImport = {
+  asset: ContentAsset;
+  duplicates: string[];
+};
+
+export type ContentAssetDetail = {
+  asset: ContentAsset;
+  versions: Array<{
+    id: string;
+    title: string;
+    isCurrent: boolean;
+    isFinal: boolean;
+    createdAt: string | null;
+    qaFlags: string[];
+  }>;
+  collections: {
+    id: string;
+    name: string;
+  }[];
+  item: {
+    id: string;
+    title: string;
+    stage: string;
+    type: string;
+  } | null;
+  events: Array<{
+    id: string;
+    actor: string;
+    via: string;
+    action: string;
+    after: unknown;
+    note: string | null;
+    at: string | null;
+  }>;
+};
+
+export type ContentCollection = {
+  /** COL-n */
+  id: string;
+  name: string;
+  description: string | null;
+  count: number;
+};
+
+export type ContentCollections = {
+  collections: ContentCollection[];
+};
+
+export type ContentLibrary = {
+  assets: ContentAsset[];
+  total: number;
+  limit: number;
+  offset: number;
+  facets: {
+    tags: {
+      name: string;
+      count: number;
+    }[];
+    characters: {
+      name: string;
+      count: number;
+    }[];
+    kinds: {
+      name: string;
+      count: number;
+    }[];
+    collections: ContentCollection[];
+    storage: {
+      mode: "r2" | "postgres";
+      maxFileBytes: number;
+      postgresUsedBytes: number;
+      postgresQuotaBytes: number;
+      totalAssets: number;
+      note: string;
+    };
+  };
+};
+
+export type ContentAssetCreate = {
+  url?: string;
+  filename?: string;
+  contentType?: string;
+  dataBase64?: string;
+  title?: string;
+  tags?: string[];
+  characters?: string[];
+  itemId?: string;
+  familyId?: string;
+  media?: Record<string, unknown>;
+};
+
+export type ContentAssetPatch = {
+  expectedVersion?: number;
+  title?: string;
+  tags?: string[];
+  characters?: string[];
+  rightsStatus?: string;
+  media?: Record<string, unknown>;
+};
+
+export type ContentTagRename = {
+  from: string;
+  to: string;
+};
+
+export type ContentTagRenameResult = {
+  from: string;
+  to: string;
+  assets: number;
+  items: number;
+};
+
+export type ContentCollectionCreate = {
+  name: string;
+  description?: string;
+};
+
+export type ContentCollectionAssets = {
+  assets?: string[];
+  add?: string[];
+  remove?: string[];
+};
+
+export type ContentCollectionAssetsResult = {
+  id: string;
+  name: string;
+  assets: string[];
 };
 
 export type Version = {
@@ -3368,6 +3553,19 @@ export interface SchemaMap {
   PlatformAccountCreate: PlatformAccountCreate;
   PlatformAccountPatch: PlatformAccountPatch;
   PublishCheckRequest: PublishCheckRequest;
+  ContentAsset: ContentAsset;
+  ContentAssetImport: ContentAssetImport;
+  ContentAssetDetail: ContentAssetDetail;
+  ContentCollection: ContentCollection;
+  ContentCollections: ContentCollections;
+  ContentLibrary: ContentLibrary;
+  ContentAssetCreate: ContentAssetCreate;
+  ContentAssetPatch: ContentAssetPatch;
+  ContentTagRename: ContentTagRename;
+  ContentTagRenameResult: ContentTagRenameResult;
+  ContentCollectionCreate: ContentCollectionCreate;
+  ContentCollectionAssets: ContentCollectionAssets;
+  ContentCollectionAssetsResult: ContentCollectionAssetsResult;
   Version: Version;
   HealthCheck: HealthCheck;
   HealthCheckSummary: HealthCheckSummary;
