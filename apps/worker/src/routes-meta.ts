@@ -349,7 +349,8 @@ app.get("/api/agent-identities", (c) => {
 });
 app.get("/api/whoami", async (c) => {
   const presented = bearerToken(c.req.header("authorization") ?? null);
-  if (!presented) {
+  const principalKind = principalOf(c.req.raw)?.kind;
+  if (!presented && principalKind !== "session" && principalKind !== "mcp") {
     return c.json({
       authenticated: false,
       agent: null,
