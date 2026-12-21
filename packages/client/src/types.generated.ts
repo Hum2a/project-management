@@ -1294,6 +1294,109 @@ export type ContentAnalytics = {
   }>;
 };
 
+export type ContentUpload = {
+  /** UPL-n */
+  id: string;
+  /** ASSET-n */
+  assetId: string;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+  /** open, complete or cancelled */
+  status: string;
+  partBytes: number;
+  partsTotal: number;
+  partsReceived: number[];
+  missing: number[];
+  expiresAt: string | null;
+  completedAt: string | null;
+  error: string | null;
+  createdBy: string;
+};
+
+export type ContentUploadStart = {
+  filename: string;
+  /** started, resumed, duplicate or error */
+  status: string;
+  uploadId?: string;
+  assetId?: string;
+  upload?: ContentUpload;
+  parts?: {
+    part: number;
+    bytes: number;
+    url: string;
+  }[];
+  duplicates?: {
+    id: string;
+    title: string;
+  }[];
+  characterSheet?: {
+    character: string;
+    name: string;
+    slot: string;
+    label: string;
+    added: boolean;
+  } | null;
+  note?: string;
+  howTo?: string;
+  error?: string;
+};
+
+export type ContentManifestResult = {
+  results: ContentUploadStart[];
+  repeated: string[];
+  summary: {
+    started: number;
+    resumed: number;
+    duplicate: number;
+    error: number;
+  };
+  howTo: string;
+};
+
+export type ContentUploadComplete = {
+  status: string;
+  upload: ContentUpload;
+  asset: ContentAsset;
+  duplicates?: string[];
+  characterSheet?: {
+    character: string;
+    name: string;
+    slot: string;
+    label: string;
+    added: boolean;
+  } | null;
+  note?: string;
+};
+
+export type ContentUploadPart = {
+  uploadId: string;
+  part: number;
+  received: number;
+  of: number;
+};
+
+export type ContentUploadBody = {
+  filename: string;
+  sizeBytes: number;
+  sha256: string;
+  contentType?: string;
+  title?: string;
+  role?: string;
+  collection?: string;
+  characterSheet?: {
+    character: string;
+    slot?: string;
+    label?: string;
+  };
+  allowDuplicate?: boolean;
+};
+
+export type ContentManifestBody = {
+  files?: ContentUploadBody[];
+};
+
 export type ContentMetricsBody = {
   views?: number;
   likes?: number;
@@ -4560,6 +4663,13 @@ export interface SchemaMap {
   ContentMetricTotals: ContentMetricTotals;
   ContentItemAnalytics: ContentItemAnalytics;
   ContentAnalytics: ContentAnalytics;
+  ContentUpload: ContentUpload;
+  ContentUploadStart: ContentUploadStart;
+  ContentManifestResult: ContentManifestResult;
+  ContentUploadComplete: ContentUploadComplete;
+  ContentUploadPart: ContentUploadPart;
+  ContentUploadBody: ContentUploadBody;
+  ContentManifestBody: ContentManifestBody;
   ContentMetricsBody: ContentMetricsBody;
   ContentPrompt: ContentPrompt;
   ContentPromptList: ContentPromptList;

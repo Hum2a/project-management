@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 369 endpoints · generated from the
+Version v1.0.0 · 375 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (369 endpoints)
+## Full endpoint reference (375 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 369, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 375, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 369, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 375, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -3154,7 +3154,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Content (83)
+### Content (89)
 
 #### `GET /api/content/types`
 
@@ -3473,6 +3473,108 @@ Import one file as multipart/form-data (file, plus optional meta JSON with the s
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/content/library/upload" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/library/uploads`
+
+Start a chunked upload of one file (for agents: MCP cannot carry files). Returns single-use links to PUT each 5 MiB part to with curl, then finish with complete. A file already in the library (same SHA-256) is reported as a duplicate and not stored again; running it again for an open upload issues fresh links for the parts still missing.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `filename` (string — Required); `sizeBytes` (integer — Required: the file's size in bytes (max 500 MB)); `sha256` (string — Required: the file's SHA-256 (64 hex), checked on finish and used to spot duplicates); `contentType` (string — Defaults from the filename); `title` (string); `kind` (string); `role` (string); `description` (string); `tags` (array); `characters` (array — Character names); `franchises` (array); `series` (string); `itemId` (string); `provider` (string); `model` (string); `costPence` (integer); `rightsOrigin` (string); `rightsStatus` (string); `ipRisk` (string); `aiGenerated` (boolean); `width` (integer); `height` (integer); `durationSeconds` (number); `fps` (number — Measured on the actual file; needs fpsMethod); `fpsMethod` (string — How fps was measured, for example ffprobe); `collection` (string — Collection id (COL-n)); `characterSheet` (object — { character: CHAR-n or name, slot?, label? }: adds the file to that character's sheet); `allowDuplicate` (boolean — Keep a second copy of a file already in the library)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/library/uploads" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"filename":"<filename>","sizeBytes":1,"sha256":"<sha256>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/library/manifest`
+
+Start chunked uploads for up to 50 files at once (each entry takes the same fields as a single upload). Per file: started (with part links), resumed (fresh links for missing parts), duplicate (already in the library, with its ASSET id; still added to the character sheet and collection) or error. Safe to run again.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `files` (array — Files to upload, each with filename, sizeBytes, sha256 and optional metadata)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/library/manifest" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"files":[]}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/library/uploads/:id`
+
+An upload's progress (UPL-n): parts received and still missing, the ASSET id it will become, and its status.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/library/uploads/1" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/library/uploads/:id/complete`
+
+Finish an upload once every part is sent: checks the stored file's size and SHA-256, then creates the asset (and adds it to the character sheet and collection given at the start). Safe to run again.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/library/uploads/1/complete" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/library/uploads/:id/cancel`
+
+Cancel an open upload and discard the parts sent.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/library/uploads/1/cancel" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PUT /api/content/uploads/:token/parts/:part`
+
+Send one part's raw bytes (curl -X PUT --data-binary @part URL). Authorised by the single-use link from starting the upload, not a sign-in. Every part is exactly 5 MiB except the last; a part can be sent again.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `token`, `part`
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/content/uploads/:token/parts/:part" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
 ```
 
 Response (trimmed):

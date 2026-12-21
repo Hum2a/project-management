@@ -157,7 +157,7 @@ export async function libraryFacets(sql: Sql, r2: boolean) {
   };
 }
 
-async function allocate(sql: Sql, name: string): Promise<number> {
+export async function allocate(sql: Sql, name: string): Promise<number> {
   const rows = await sql`INSERT INTO account_counters (name, value) VALUES (${name}, 1)
     ON CONFLICT (account_id, name) DO UPDATE SET value = account_counters.value + 1 RETURNING value`;
   return num(rows[0]?.value);
@@ -190,7 +190,10 @@ export interface ImportFile { filename: string; contentType: string; bytes: Uint
  * the title defaults to the filename or the link. A new version (familyId)
  * becomes current and the older ones stop being current.
  */
-export async function importAsset(sql: Sql, input: { body: Record<string, unknown>; file: ImportFile | null }, actor: string, via: Via, bucket?: R2Bucket) {
+/** A file already in R2 from a chunked upload (PRJ-1848), checked against its SHA-256. */
+export interface StoredFile { objectKey: string; filename: string; contentType: string; sizeBytes: number; sha256: string }
+
+export async function importAsset(sql: Sql, input: { body: Record<string, unknown>; file: ImportFile | null; stored?: StoredFile; reserved?: { id: string; number: number } }, actor: string, via: Via, bucket?: R2Bucket) {
   const { url: rawUrl, filename: _f, contentType: _c, dataBase64: _d, collection, expectedVersion: _e, ...meta } = input.body;
   const parsed = parseAssetDraft(meta);
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
@@ -208,6 +211,9 @@ export async function importAsset(sql: Sql, input: { body: Record<string, unknow
     if (!choice.ok) return { status: choice.status, body: { error: choice.error } };
     storage = choice.storage;
     sha = await sha256Hex(file.bytes);
+  } else if (input.stored) {
+    storage = "r2";
+    sha = input.stored.sha256;
   } else {
     const checked = checkAssetUrl(rawUrl);
     if (!checked.ok) return { status: 400, body: { error: `${checked.error}. Send a file or an https link.` } };
@@ -219,13 +225,14 @@ export async function importAsset(sql: Sql, input: { body: Record<string, unknow
   const duplicates = sha ? (await sql`SELECT id FROM content_assets WHERE sha256 = ${sha} LIMIT 5`).map((r) => String(r.id))
     : (await sql`SELECT id FROM content_assets WHERE url = ${link!.url} LIMIT 5`).map((r) => String(r.id));
 
-  const number = await allocate(sql, "content-asset");
-  const id = `ASSET-${number}`;
-  const filename = file?.filename.slice(0, 200) ?? null;
+  const stored = input.stored ?? null;
+  const number = input.reserved?.number ?? await allocate(sql, "content-asset");
+  const id = input.reserved?.id ?? `ASSET-${number}`;
+  const filename = (file?.filename ?? stored?.filename)?.slice(0, 200) ?? null;
   const title = draft.title ?? (filename ? titleFromFilename(filename) : titleFromFilename(decodeURIComponent(new URL(link!.url).pathname.split("/").filter(Boolean).pop() ?? link!.host)));
-  const kind = draft.kind ?? assetKindOf(file?.contentType ?? null, filename ?? link?.url ?? null);
+  const kind = draft.kind ?? assetKindOf(file?.contentType ?? stored?.contentType ?? null, filename ?? link?.url ?? null);
   const familyId = draft.familyId ?? id;
-  const objectKey = storage === "r2" ? `content-library/${id}` : null;
+  const objectKey = storage === "r2" ? stored?.objectKey ?? `content-library/${id}` : null;
   if (objectKey && bucket && file) await bucket.put(objectKey, file.bytes, { httpMetadata: { contentType: file.contentType || "application/octet-stream" } });
   let rows;
   try {
@@ -236,7 +243,7 @@ export async function importAsset(sql: Sql, input: { body: Record<string, unknow
          ip_risk, ai_generated, owner, media, notes, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, CASE WHEN $12::text IS NULL THEN NULL ELSE decode($12, 'hex') END, $13,$14,$15,$16,$17,$18,$19,$20,$21,true,
          $22,$23,$24,$25,$26,$27,$28,$29,$30,$31::jsonb,$32,$33) RETURNING ${COLUMNS}`,
-      [id, number, title, kind, draft.role ?? (draft.familyId ? "take" : "other"), storage, filename, file?.contentType || null, file ? file.bytes.length : null, sha,
+      [id, number, title, kind, draft.role ?? (draft.familyId ? "take" : "other"), storage, filename, file?.contentType || stored?.contentType || null, file ? file.bytes.length : stored?.sizeBytes ?? null, sha,
         objectKey, storage === "postgres" && file ? toHex(file.bytes) : null, link?.url ?? null, link?.host ?? null,
         draft.description ?? null, draft.tags ?? [], draft.characters ?? [], draft.franchises ?? [], draft.series ?? null, draft.itemId ?? null, familyId,
         draft.provider ?? null, draft.model ?? null, draft.prompt ?? null, draft.costPence ?? null, draft.rightsOrigin ?? "unknown", draft.rightsStatus ?? "unknown",
@@ -244,7 +251,8 @@ export async function importAsset(sql: Sql, input: { body: Record<string, unknow
         JSON.stringify(draft.media ?? {}), draft.notes ?? null, actor],
     );
   } catch (error) {
-    if (objectKey && bucket) await bucket.delete(objectKey).catch(() => undefined);
+    // A chunked upload keeps its stored file so finishing can be tried again.
+    if (objectKey && bucket && file) await bucket.delete(objectKey).catch(() => undefined);
     throw error;
   }
   const asset = assetRow(rows[0]!);

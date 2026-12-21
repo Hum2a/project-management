@@ -13,6 +13,7 @@ import { registerContentPublishingRoutes } from "./content-publishing.ts";
 import { registerContentPlanningRoutes } from "./content-planning.ts";
 import { registerContentCostRoutes } from "./content-costs.ts";
 import { registerContentAnalyticsRoutes } from "./content-analytics.ts";
+import { UPLOAD_PART_PATHS, registerContentUploadRoutes } from "./content-uploads.ts";
 import { registerCommsRoutes, ticketListQueryOf } from "./routes-comms.ts";
 import { labelCatalog, receiptStorageId, registerCategoryRoutes, stampForWorkspace } from "./routes-categories.ts";
 import {
@@ -437,6 +438,8 @@ async function authenticate(request: Request, env: Env, path: string): Promise<P
   if (!accountsConfigured(env)) return denied(503, "sign-in is not configured");
   if (!(await databaseEnforcesIsolation(env))) return denied(503, "the database role can bypass account isolation");
   if (WEBHOOK_PATHS.test(path)) return { kind: "owner", via: "webhook" };
+  // Upload part links (PRJ-1848) carry a single-use token; the route finds the account from it.
+  if (UPLOAD_PART_PATHS.test(path)) return null;
   const bearer = bearerToken(request.headers.get("authorization"));
   if (bearer) {
     if (adminRequest(request, env)) return { kind: "owner", via: "admin" };
@@ -511,6 +514,7 @@ registerContentPublishingRoutes(app);
 registerContentPlanningRoutes(app);
 registerContentCostRoutes(app);
 registerContentAnalyticsRoutes(app);
+registerContentUploadRoutes(app);
 registerContentRoutes(app);
 registerCommsRoutes(app);
 registerCategoryRoutes(app);

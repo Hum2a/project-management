@@ -23,6 +23,7 @@ auth and are audited.
 | 8 | Calendar, series, campaigns, templates, planned post dates | Shipped ([PRJ-1842](https://projects.humza.website/issues/PRJ-1842)) |
 | 9 | Prompt library, provider registry, costs and budgets | Shipped ([PRJ-1846](https://projects.humza.website/issues/PRJ-1846)) |
 | 10 | Analytics: numbers per post, typed in by hand | Shipped ([PRJ-1847](https://projects.humza.website/issues/PRJ-1847)) |
+| — | Agent uploads: chunked, resumable, manifest import | Shipped ([PRJ-1848](https://projects.humza.website/issues/PRJ-1848)) |
 | 11 onward | Health checks, official API adapters | Planned |
 
 ## Rules that are code, not notes
@@ -261,6 +262,30 @@ provider paid, or raising its monthly budget, needs a person signed in to Projec
 403. Lowering a budget or going back to free is open to anyone. Spend over the budget, or any spend
 on a free-only provider, is recorded and flagged on the provider and in the reply, never hidden.
 
+## Agent uploads
+
+An MCP call cannot carry a file, so agents upload in three steps:
+
+1. **Start** over MCP: `POST /api/content/library/manifest` with up to 50 files (or
+   `POST /api/content/library/uploads` for one). Each entry gives `filename`, `sizeBytes` and
+   `sha256`, plus any library metadata (title, kind, role, characters, franchises, rights, series,
+   `width`, `height`, `durationSeconds`, `fps` with `fpsMethod`), a `collection` and a
+   `characterSheet` (`{ "character": "CHAR-2" }`).
+2. **Send** each 5 MiB part straight to its single-use link:
+   `split -b 5242880 -d -a 3 file part-` then `curl -X PUT --data-binary @part-000 <link for part 1>`.
+   Every part is exactly 5 MiB except the last. A part can be sent again.
+3. **Finish** over MCP: `POST /api/content/library/uploads/UPL-n/complete`. The stored file's size
+   and SHA-256 are checked first; a mismatch adds nothing and discards the parts.
+
+A file whose SHA-256 the library already holds comes back as a **duplicate** with its ASSET id and
+is not stored again. It is still added to the character sheet and collection given.
+
+Running the same manifest again is safe. Finished files come back as duplicates, and open uploads
+come back as **resumed**, with fresh links for only the parts still missing.
+
+Links work for 24 hours and are stored only as a hash. The traffic log records the route, never the
+link. Files can be up to 500 MB (R2's free tier holds 10 GB in all).
+
 ## Analytics
 
 **Content > Analytics** (`/content/analytics`) shows how posts did over the last 30 days, 90 days
@@ -315,6 +340,11 @@ Planning: `GET /api/content/calendar` (from, to; at most 92 days) ·
 `GET|PATCH /api/content/campaigns/:id` · `PUT /api/content/campaigns/:id/items` (add, remove) ·
 `GET|POST /api/content/templates` · `PATCH /api/content/templates/:id` ·
 `POST /api/content/templates/:id/use` (title, optional dueAt, owner, projectId, summary).
+
+Agent uploads: `POST /api/content/library/manifest` · `POST /api/content/library/uploads` ·
+`GET /api/content/library/uploads/:id` · `POST /api/content/library/uploads/:id/complete` ·
+`POST /api/content/library/uploads/:id/cancel` · `PUT /api/content/uploads/:token/parts/:part` (raw
+bytes, authorised by the link).
 
 Analytics: `GET /api/content/analytics` (from, to; default the last 30 days, at most a year) ·
 `GET /api/content/:id/analytics` · `PUT /api/content/:id/metrics/:account` (views, likes, comments,
@@ -395,3 +425,6 @@ Analytics: `packages/core/test/content-analytics.test.ts` (snapshots, engagement
 totals without invented zeros, ranges), `apps/worker/test/content-analytics.test.ts` (refused before
 the post is recorded, one snapshot a day, overview and needs-numbers),
 `apps/web/src/lib/content-analytics.test.ts` and `apps/web/e2e/content-analytics.spec.ts`.
+Agent uploads: `packages/core/test/content-uploads.test.ts` (parts, manifest entries, fps needs a
+method, refusals), `apps/worker/test/content-uploads.test.ts` (manifest, parts, resume with fresh
+links, finish, character sheet, duplicates, a SHA-256 mismatch).

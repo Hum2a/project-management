@@ -410,6 +410,14 @@ export function createClient(options: ClientOptions = {}) {
         use: (id: string, body: SchemaMap["ContentTemplateUseBody"], opts?: RequestOptions) => call("content.templates.use", { path: [id], body, options: opts }),
       },
       /** Analytics (PRJ-1847): numbers typed in by hand from each platform's own dashboard, once the post is recorded. */
+      /** Chunked uploads (PRJ-1848): start here, PUT the parts to their links with any HTTP client, then complete. */
+      uploads: {
+        start: (body: SchemaMap["ContentUploadBody"], opts?: RequestOptions) => call("content.uploads.start", { body, options: opts }),
+        manifest: (body: SchemaMap["ContentManifestBody"], opts?: RequestOptions) => call("content.uploads.manifest", { body, options: opts }),
+        get: (id: string, opts?: RequestOptions) => call("content.uploads.get", { path: [id], options: opts }),
+        complete: (id: string, opts?: RequestOptions) => call("content.uploads.complete", { path: [id], options: opts }),
+        cancel: (id: string, opts?: RequestOptions) => call("content.uploads.cancel", { path: [id], options: opts }),
+      },
       analytics: {
         overview: (query?: QueryOf<"content.analytics.overview">, opts?: RequestOptions) => call("content.analytics.overview", { query, options: opts }),
         item: (id: string, opts?: RequestOptions) => call("content.analytics.item", { path: [id], options: opts }),
