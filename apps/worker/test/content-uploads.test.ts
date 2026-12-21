@@ -57,7 +57,9 @@ async function call(path: string, init: { method?: string; token?: string; json?
 async function sha(bytes: Uint8Array) {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-const fileOf = (size: number, seed: number) => Uint8Array.from({ length: size }, (_, i) => (i * 31 + seed) % 251);
+// Each run writes its own bytes, so a second run against the same database (coverage) starts fresh.
+const runId = new TextEncoder().encode(crypto.randomUUID());
+const fileOf = (size: number, seed: number) => { const bytes = Uint8Array.from({ length: size }, (_, i) => (i * 31 + seed) % 251); bytes.set(runId.slice(0, Math.min(runId.length, size)), 0); return bytes; };
 const pathOf = (url: string) => new URL(url).pathname;
 
 describe("agent uploads (pure)", () => {
