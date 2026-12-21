@@ -17,6 +17,7 @@ const actions = new Set([
   "POST /api/content/library", "PATCH /api/content/library/:id", "POST /api/content/library/:id/current", "POST /api/content/library/:id/final",
   "POST /api/content/library/:id/archive", "POST /api/content/library/:id/restore", "POST /api/content/collections", "PUT /api/content/collections/:id/assets",
   "POST /api/content/library/:id/review", "POST /api/content/library/:id/choose",
+  "PUT /api/content/:id/checks", "POST /api/content/:id/approvals", "POST /api/content/:id/approvals/:id/revoke", "POST /api/content/rights",
   "POST /api/content/characters", "PATCH /api/content/characters/:id", "PUT /api/content/characters/:id/references", "POST /api/content/characters/:id/archive", "POST /api/content/characters/:id/restore",
   "POST /api/account/mcp-credentials", "POST /api/account/mcp-credentials/:id/reveal",
   "POST /api/account/mcp-credentials/:id/rotate", "PATCH /api/account/mcp-credentials/:id",

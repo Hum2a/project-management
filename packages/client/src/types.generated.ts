@@ -191,6 +191,8 @@ export type ContentItem = {
   metadata: Record<string, unknown>;
   /** Send as expectedVersion when editing */
   version: number;
+  /** Bumps only when what gets published changes; approvals and checks are for this version */
+  contentVersion: number;
   createdBy: string;
   createdAt: string | null;
   updatedAt: string | null;
@@ -342,6 +344,9 @@ export type PublishCheck = {
   }[];
   warnings: string[];
   systemRuleHit: string | null;
+  /** The live approval for this account and content version, if any */
+  approvalId?: string | null;
+  contentVersion?: number;
 };
 
 export type ContentCreate = {
@@ -828,6 +833,138 @@ export type ContentTakeReviewBody = {
 export type ContentTakeChoiceBody = {
   reason: string;
   final?: boolean;
+};
+
+export type ChecklistLine = {
+  label: string;
+  /** Checked for the current content version */
+  checked: boolean;
+  /** Checked on an earlier version */
+  stale: boolean;
+  checkedBy: string | null;
+  checkedAt: string | null;
+};
+
+export type ContentApproval = {
+  /** APR-n */
+  id: string;
+  itemVersion: number;
+  platformAccount: string;
+  /** The exact file approved (video types) */
+  assetId: string | null;
+  decision: "approved" | "changes_requested" | "rejected";
+  note: string | null;
+  decidedBy: string;
+  via: string;
+  decidedAt: string | null;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  revokeReason: string | null;
+};
+
+export type ContentRightsRecord = {
+  /** RR-n */
+  id: string;
+  itemId: string | null;
+  assetId: string | null;
+  kind: "licence" | "permission" | "original-work" | "ip-decision" | "takedown" | "other";
+  decision: "allow" | "deny" | null;
+  holder: string | null;
+  terms: string | null;
+  evidenceUrl: string | null;
+  expiresOn: string | null;
+  expired: boolean;
+  recordedBy: string;
+  via: string;
+  createdAt: string | null;
+  revokedAt: string | null;
+};
+
+export type ContentApprovals = {
+  item: {
+    id: string;
+    title: string;
+    type: string;
+    stage: string;
+    contentVersion: number;
+  };
+  checklist: {
+    review: ChecklistLine[];
+    rights: ChecklistLine[];
+    complete: boolean;
+    missing: string[];
+  };
+  approvals: {
+    targets: Array<{
+      platformAccount: string;
+      status: "approved" | "stale" | "changes_requested" | "rejected" | "missing";
+      approval: ContentApproval | null;
+      reason: string;
+    }>;
+    /** Every platform has a live approval for this exact version */
+    ready: boolean;
+    missing: string[];
+  };
+  history: ContentApproval[];
+  rights: ContentRightsRecord[];
+  ipDecision: "allow" | "deny" | null;
+  blockers: string[];
+  canSchedule: boolean;
+};
+
+export type ContentApprovalDecided = {
+  approval: ContentApproval;
+  view: ContentApprovals;
+};
+
+export type ContentApprovalQueue = {
+  items: Array<{
+    id: string;
+    title: string;
+    type: string;
+    typeLabel: string;
+    contentVersion: number;
+    owner: string | null;
+    waitingSince: string | null;
+    missing: string[];
+    ready: boolean;
+    ipFlags: string[];
+  }>;
+  decisions: string[];
+};
+
+export type ContentRightsList = {
+  records: ContentRightsRecord[];
+};
+
+export type ContentApprovalBody = {
+  platformAccount: string;
+  decision: "approved" | "changes_requested" | "rejected";
+  note?: string;
+  assetId?: string;
+  /** The contentVersion you looked at */
+  expectedVersion: number;
+};
+
+export type ContentCheckBody = {
+  list: "review" | "rights";
+  label: string;
+  checked: boolean;
+};
+
+export type ContentRightsBody = {
+  kind: string;
+  decision?: string | null;
+  holder?: string;
+  terms?: string;
+  evidenceUrl?: string;
+  expiresOn?: string;
+  itemId?: string;
+  assetId?: string;
+};
+
+export type ContentReasonBody = {
+  reason: string;
 };
 
 export type Version = {
@@ -2039,6 +2176,21 @@ export type Desk = {
     stale: DeskIssue[];
     recentlyCompleted: DeskIssue[];
   };
+  content?: {
+    waiting: DeskContentWaiting[];
+  };
+};
+
+/** Content waiting for a person's approval: which platforms still need a decision for the current version. */
+export type DeskContentWaiting = {
+  id: string;
+  title: string;
+  typeLabel: string;
+  missing: string[];
+  ready: boolean;
+  ipFlags: string[];
+  waitingSince: string | null;
+  href: string;
 };
 
 /** One-tap action ready to POST to /api/desk/actions as { action, target }. */
@@ -3832,6 +3984,17 @@ export interface SchemaMap {
   ContentArchiveEntry: ContentArchiveEntry;
   ContentTakeReviewBody: ContentTakeReviewBody;
   ContentTakeChoiceBody: ContentTakeChoiceBody;
+  ChecklistLine: ChecklistLine;
+  ContentApproval: ContentApproval;
+  ContentRightsRecord: ContentRightsRecord;
+  ContentApprovals: ContentApprovals;
+  ContentApprovalDecided: ContentApprovalDecided;
+  ContentApprovalQueue: ContentApprovalQueue;
+  ContentRightsList: ContentRightsList;
+  ContentApprovalBody: ContentApprovalBody;
+  ContentCheckBody: ContentCheckBody;
+  ContentRightsBody: ContentRightsBody;
+  ContentReasonBody: ContentReasonBody;
   Version: Version;
   HealthCheck: HealthCheck;
   HealthCheckSummary: HealthCheckSummary;
@@ -3926,6 +4089,7 @@ export interface SchemaMap {
   DeskPull: DeskPull;
   DeskInboxItem: DeskInboxItem;
   Desk: Desk;
+  DeskContentWaiting: DeskContentWaiting;
   DeskCardAction: DeskCardAction;
   DeskCardTicket: DeskCardTicket;
   DeskDecisionCard: DeskDecisionCard;

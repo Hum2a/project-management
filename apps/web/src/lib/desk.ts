@@ -210,6 +210,8 @@ export interface DeskResponse {
   blocked: { waitingOnYou: DeskIssue[]; yours: DeskIssue[] };
   inbox: InboxItem[];
   watching: { stale: DeskIssue[]; recentlyCompleted: DeskIssue[] };
+  /** Content waiting for a person's approval (PRJ-1840); only on Humza's desk. */
+  content?: { waiting: { id: string; title: string; typeLabel: string; missing: string[]; ready: boolean; ipFlags: string[]; waitingSince: string | null; href: string }[] };
 }
 
 // Shared with GET /api/desk (channel, project, unread, maxAgeDays).

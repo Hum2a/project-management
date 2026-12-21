@@ -22,7 +22,7 @@ export interface ContentItem {
   tags: string[]; topics: string[]; franchises: string[]; characters: string[]; collaborators: string[];
   rightsOrigin: string; rightsStatus: string; ipRisk: string; ipFlags: string[]; licenceNotes: string | null;
   aiGenerated: boolean | null; parentId: string | null; metadata: Record<string, unknown>;
-  version: number; createdBy: string; createdAt: string | null; updatedAt: string | null; archivedAt: string | null;
+  version: number; contentVersion: number; createdBy: string; createdAt: string | null; updatedAt: string | null; archivedAt: string | null;
 }
 export interface ContentTarget { platformAccount: string; platform: string; handle: string; label: string | null; publishState: string; postUrl: string | null; updatedAt: string | null; warnings: string[] }
 export interface ContentEvent { id: string; actor: string; via: string; action: string; before: unknown; after: unknown; note: string | null; at: string | null }

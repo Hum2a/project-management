@@ -1,5 +1,5 @@
 import { Archive, ArrowLeft, ArrowRight, CircleAlert, Copy, Pause, Play, RotateCcw, ShieldCheck, TriangleAlert } from "@/components/animate-ui";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { BLOCKER_KINDS, IP_RISK_LEVELS, RIGHTS_ORIGINS, RIGHTS_STATUSES, missingRequiredFields } from "@pm/core";
@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusDot } from "@/components/ui-kit";
 import { agentOrAdminHeaders, api, useApi } from "@/lib/api";
+import { ContentApprovalsPanel } from "./content-approvals";
 import {
   STAGE_LABEL, VIA_LABEL, describeEvent, earlierStages, editBody, isGated, stageTone, typeDef,
   type ContentDetail, type ContentItem, type PlatformAccounts, type PublishCheck,
@@ -114,6 +115,8 @@ export function ContentItemPage() {
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [checks, setChecks] = useState<Record<string, PublishCheck>>({});
+  const [schedulable, setSchedulable] = useState(false);
+  const onSchedulable = useCallback((ready: boolean) => setSchedulable(ready), []);
   const { requestConfirm, confirmDialog } = useConfirmDialog();
   const detail = fresh && fresh.item.id === query.data?.item.id && fresh.item.version >= (query.data?.item.version ?? 0) ? fresh : query.data;
 
@@ -139,7 +142,8 @@ export function ContentItemPage() {
   const stuck = item.stage === "blocked" || item.stage === "on_hold";
   const stopped = item.stage === "rejected" || item.stage === "cancelled";
   const next = item.nextStage;
-  const gated = isGated(next);
+  // Scheduling opens once every platform is approved for this version (PRJ-1840); publishing is always by hand.
+  const gated = isGated(next) && !(next === "scheduled" && schedulable);
   const archived = Boolean(item.archivedAt);
   const stage = (to: string, extra: Record<string, unknown> = {}) =>
     run<ContentDetail>(`Moved to ${STAGE_LABEL(to)}`, () => api<ContentDetail>(`/api/content/${item.id}/stage`, { method: "POST", headers: agentOrAdminHeaders(), body: JSON.stringify({ to, expectedVersion: item.version, ...extra }) }));
@@ -158,8 +162,8 @@ export function ContentItemPage() {
           <div className="ml-auto flex flex-wrap gap-2">
             {!archived && next && !stuck && !stopped ? (
               <Button disabled={busy || gated || (next === "approval" && missing.length > 0)} className={PRESS} onClick={() => void stage(next)}
-                title={gated ? "Needs a recorded approval first" : next === "approval" && missing.length ? "Fill in the needed fields first" : undefined}>
-                {gated ? `${STAGE_LABEL(next)} needs approval` : `Move to ${STAGE_LABEL(next)}`} <ArrowRight className="size-4" />
+                title={gated ? (next === "scheduled" ? "Every platform needs an approval for this version first" : "Recorded by publishing each platform by hand") : next === "approval" && missing.length ? "Fill in the needed fields first" : undefined}>
+                {gated ? (next === "scheduled" ? "Scheduled needs approval" : `${STAGE_LABEL(next)} happens by publishing`) : `Move to ${STAGE_LABEL(next)}`} <ArrowRight className="size-4" />
               </Button>
             ) : null}
             {!archived && stuck && item.resumeStage ? (
@@ -186,7 +190,7 @@ export function ContentItemPage() {
         {panel === "block" ? <ReasonForm title="What is it waiting on?" needsKind busy={busy} onClose={() => setPanel(null)} onSubmit={(v) => void stage("blocked", { blocker: { kind: v.kind, note: v.reason } })} /> : null}
         {panel === "hold" ? <ReasonForm title="Put it on hold." busy={busy} onClose={() => setPanel(null)} onSubmit={(v) => void stage("on_hold", { reason: v.reason })} /> : null}
         {panel === "reject" ? <ReasonForm title="Reject it. Say why so the next attempt can learn from it." busy={busy} onClose={() => setPanel(null)} onSubmit={(v) => void stage("rejected", { reason: v.reason })} /> : null}
-        {gated && !stuck ? <p className="mt-2 text-xs text-muted-foreground">Scheduling and publishing need a recorded approval for this exact version and platform. Approvals arrive in a later phase, so for now nothing here can publish.</p> : null}
+        {gated && !stuck ? <p className="mt-2 text-xs text-muted-foreground">{next === "scheduled" ? "Scheduling needs an approval for this exact version on every platform. See Approvals below." : "Moving the stage never posts anything. Each platform is published by hand and recorded there."}</p> : null}
       </div>
 
       {item.blocker ? <p className="mb-3 rounded-lg bg-red-500/10 p-3 text-sm text-red-700 transition-all dark:text-red-300">Blocked ({item.blocker.kind}): {item.blocker.note}</p> : null}
@@ -287,13 +291,8 @@ export function ContentItemPage() {
             </CardContent>
           </Card>
 
-          <Card collapseKey="content-item-checklists">
-            <CardHeader><CardTitle>Checklists</CardTitle><CardDescription>What review and the rights check look at for a {item.typeLabel.toLowerCase()}.</CardDescription></CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              <div><p className="font-medium">Review</p><ul className="list-disc pl-5 text-muted-foreground">{detail.checklists.review.map((c) => <li key={c}>{c}</li>)}</ul></div>
-              <div><p className="font-medium">Rights</p><ul className="list-disc pl-5 text-muted-foreground">{detail.checklists.rights.map((c) => <li key={c}>{c}</li>)}</ul></div>
-            </CardContent>
-          </Card>
+          {/* Remounts when the content version or stage changes, so ticks and approvals are re-read. */}
+          <ContentApprovalsPanel key={`${item.contentVersion}-${item.stage}`} itemId={item.id} assets={detail.assets ?? []} onSchedulable={onSchedulable} />
 
           {detail.children.length ? (
             <Card collapseKey="content-item-children">
