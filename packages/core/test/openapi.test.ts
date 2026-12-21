@@ -207,8 +207,9 @@ describe("OpenAPI document (PRJ-634)", () => {
   });
 
   it("fits in a Worker bundle comfortably", () => {
-    // 600 KB since content management (303 endpoints; was 555 545/535/530/525/520/480/460/450/400 KB).
-    expect(JSON.stringify(spec).length).toBeLessThan(600_000);
+    // 680 KB since the content library (317 endpoints; Worker bundle 993 KiB gzip of the 3 MiB limit).
+    // Was 600 555 545/535/530/525/520/480/460/450/400 KB.
+    expect(JSON.stringify(spec).length).toBeLessThan(680_000);
   });
 });
 

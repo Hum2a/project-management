@@ -12,6 +12,7 @@ const examples: Record<string, string> = {
   "issues/*": "issues/LAB-1",
   "documents/:id": "documents/qa-missing-document",
   "content/:id": "content/qa-missing-content",
+  "content/library/:id": "content/library/ASSET-999999",
   "digests/:week": "digests/2026-06-01",
   "recap/:year": "recap/2026",
   search: "search?q=projects",
@@ -60,6 +61,7 @@ const exceptions: Record<string, string> = {
   "/digest": "POST /api/digest/preview 401", // Anonymous admin preview
   "/documents/qa-missing-document": "GET /api/documents/qa-missing-document 404", // No seeded documents
   "/content/qa-missing-content": "GET /api/content/qa-missing-content 404", // No seeded content items
+  "/content/library/ASSET-999999": "GET /api/content/library/ASSET-999999 404", // No seeded library assets
 };
 
 function observe(page: Page, route: string) {

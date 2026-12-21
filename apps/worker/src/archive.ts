@@ -16,7 +16,7 @@ export const ARCHIVE_TABLES = [
   "agent_board_posts", "agent_board_reactions", "agent_board_reads",
   "agent_ping_breakers", "agent_pings", "ai_usage", "attachments",
   "blocker_ping_state", "category_audit", "category_projects", "comments",
-  "content_events", "content_items", "content_platform_accounts", "content_targets", "content_ticket_links",
+  "content_assets", "content_collection_assets", "content_collections", "content_events", "content_items", "content_platform_accounts", "content_targets", "content_ticket_links",
   "cycles", "digest_sends", "digest_summaries", "documents",
   "github_pending_issues", "github_pull_requests", "health_check_results", "issue_events",
   "issue_relations", "issues", "labels", "milestones", "native_tickets",
@@ -99,9 +99,12 @@ export async function* exportArchiveLines(
 
   for (const table of ARCHIVE_TABLES) {
     if (!presentSet.has(table)) continue;
+    // File bytes stay out of the JSONL export; metadata and checksums are kept.
     const columns = table === "ticket_attachments"
       ? "id, issue_id, ticket_number, comment_id, filename, content_type, size_bytes, sha256, object_key, uploader_agent, uploader_login, created_at, deleted_at, account_id"
-      : "*";
+      : table === "content_assets"
+        ? "id, account_id, number, title, kind, role, storage, filename, content_type, size_bytes, sha256, object_key, url, link_host, description, tags, characters, franchises, series, item_id, family_id, is_current, is_final, provider, model, prompt, cost_pence, rights_origin, rights_status, ip_risk, ai_generated, owner, media, notes, version, created_by, created_at, updated_at, archived_at"
+        : "*";
     for (let offset = 0; ; offset += pageSize) {
       const rows = await sql.query(
         `SELECT ${columns} FROM ${table} ORDER BY ctid LIMIT $1 OFFSET $2`,

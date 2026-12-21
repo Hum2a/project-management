@@ -35,6 +35,8 @@ const EXEMPT_ROUTES: Record<string, string> = {
   "GET /api/agents/:key/standup": "generated digest, expensive and cached",
   "POST /api/tickets/import-pending": "operator import (agent-or-admin)",
   "POST /api/tickets/import-linear": "operator import (agent-or-admin)",
+  "POST /api/content/library/upload": "multipart file upload (the web library and curl), not JSON",
+  "GET /api/content/library/:id/file": "raw file bytes, not JSON",
 };
 /** Catalog tags the Operations exemption does not cover. */
 const COVERED_OPERATIONS_ROUTES = new Set(["GET /api/blockers", "GET /api/blockers/stats"]);
@@ -54,7 +56,7 @@ function isExempt(key: string): boolean {
 const opRoutes = new Set(Object.values(OPERATIONS).map((operation) => `${operation.method} ${operation.path}`));
 
 function workerRoutes(): string[] {
-  const source = ["index.ts", "routes-meta.ts", "routes-comms.ts", "routes-categories.ts", "routes-webhooks.ts", "accounts/routes.ts", "health-checks.ts", "content.ts"]
+  const source = ["index.ts", "routes-meta.ts", "routes-comms.ts", "routes-categories.ts", "routes-webhooks.ts", "accounts/routes.ts", "health-checks.ts", "content.ts", "content-library.ts"]
     .map((file) => readFileSync(resolve(repo, "apps/worker/src", file), "utf8")).join("\n");
   return [...source.matchAll(/^app\.(get|post|put|patch|delete)\("([^"]+)"/gm)].map((match) => `${match[1]!.toUpperCase()} ${match[2]}`);
 }

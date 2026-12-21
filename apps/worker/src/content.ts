@@ -97,9 +97,10 @@ export function accountRow(row: Record<string, unknown>): PlatformAccount {
   };
 }
 
-export async function recordEvent(sql: Sql, event: { itemId?: string | null; platformAccount?: string | null; actor: string; via: Via; action: string; before?: unknown; after?: unknown; note?: string | null }) {
-  await sql`INSERT INTO content_events (id, item_id, platform_account, actor, via, action, before, after, note)
-    VALUES (${crypto.randomUUID()}, ${event.itemId ?? null}, ${event.platformAccount ?? null}, ${event.actor}, ${event.via}, ${event.action},
+export async function recordEvent(sql: Sql, event: { itemId?: string | null; assetId?: string | null; platformAccount?: string | null; actor: string; via: Via; action: string; before?: unknown; after?: unknown; note?: string | null }) {
+  // asset_id arrives with the library (migration 1013); item and account events leave it null.
+  await sql`INSERT INTO content_events (id, item_id, asset_id, platform_account, actor, via, action, before, after, note)
+    VALUES (${crypto.randomUUID()}, ${event.itemId ?? null}, ${event.assetId ?? null}, ${event.platformAccount ?? null}, ${event.actor}, ${event.via}, ${event.action},
       ${event.before === undefined ? null : JSON.stringify(event.before)}::jsonb, ${event.after === undefined ? null : JSON.stringify(event.after)}::jsonb, ${event.note ?? null})`;
 }
 
@@ -177,6 +178,9 @@ async function itemDetail(sql: Sql, item: ContentItem) {
   const links = await sql`SELECT ticket_ref, created_by, created_at FROM content_ticket_links WHERE item_id = ${item.id} ORDER BY created_at`;
   const children = await sql`SELECT id, title, type, stage FROM content_items WHERE parent_id = ${item.id} ORDER BY number`;
   const events = await sql`SELECT id, actor, via, action, before, after, note, created_at FROM content_events WHERE item_id = ${item.id} ORDER BY created_at DESC LIMIT 100`;
+  // Two-way links: library assets that belong to this item (PRJ-1837).
+  const assets = await sql`SELECT id, title, kind, storage, is_current, is_final, created_at FROM content_assets
+    WHERE item_id = ${item.id} AND archived_at IS NULL ORDER BY is_current DESC, number DESC LIMIT 100`;
   const people = [item.owner, ...item.assignees].filter((p): p is string => Boolean(p));
   return {
     item,
@@ -191,6 +195,8 @@ async function itemDetail(sql: Sql, item: ContentItem) {
     }),
     links: links.map((r) => ({ ticket: String(r.ticket_ref), createdBy: String(r.created_by), createdAt: text(r.created_at), url: ticketUrl(String(r.ticket_ref)) })),
     children: children.map((r) => ({ id: String(r.id), title: String(r.title), type: String(r.type), stage: String(r.stage) })),
+    assets: assets.map((r) => ({ id: String(r.id), title: String(r.title), kind: String(r.kind), storage: String(r.storage),
+      isCurrent: bool(r.is_current) ?? true, isFinal: bool(r.is_final) ?? false, createdAt: text(r.created_at) })),
     events: events.map((r) => ({ id: String(r.id), actor: String(r.actor), via: String(r.via), action: String(r.action), before: json(r.before, null), after: json(r.after, null), note: text(r.note), at: text(r.created_at) })),
     checklists: { review: contentType(item.type)?.reviewChecklist ?? [], rights: contentType(item.type)?.rightsChecklist ?? [] },
   };
