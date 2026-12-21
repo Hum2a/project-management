@@ -18,6 +18,7 @@ import {
   Gauge,
   Hourglass,
   Kanban,
+  Layers,
   LayoutDashboard,
   Mail,
   MessageSquareMore,
@@ -67,6 +68,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: "/blockers", label: "Blockers", icon: CircleAlert, end: false, scoped: true },
       { to: "/pulls", label: "Pull requests", icon: Route, end: false, scoped: true },
       { to: "/ci", label: "CI", icon: ShieldCheck, end: false, scoped: true },
+      { to: "/content", label: "Content", icon: Layers, end: false, scoped: false },
     ],
   },
   {
@@ -167,6 +169,7 @@ export const MOBILE_MORE_GROUPS: { label: string; items: { to: string; label: st
       { to: "/blockers", label: "Blockers" },
       { to: "/pulls", label: "Pull requests" },
       { to: "/ci", label: "CI" },
+      { to: "/content", label: "Content" },
       { to: "/ops", label: "Mission control" },
       { to: "/board", label: "Board" },
       { to: "/pings", label: "Pings" },

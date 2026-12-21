@@ -14,7 +14,7 @@ auth and are audited.
 | Phase | What | State |
 | --- | --- | --- |
 | 1 ([PRJ-1835](https://projects.humza.website/issues/PRJ-1835)) | Content types, items, stages, blockers, platform accounts and rules, ticket links, audit trail, API | Shipped |
-| 2 | Content pages: dashboard, pipeline board and list, item detail, platform accounts | Next |
+| 2 ([PRJ-1836](https://projects.humza.website/issues/PRJ-1836)) | Content pages: dashboard, pipeline board and list, item detail, platform accounts | Shipped |
 | 3 | Library: R2 assets, bulk/folder/URL import, poster frames, gallery, search, collections, tag tidy-up, video QA on ingest | Planned |
 | 4 | Character sheets: turnarounds, expressions, palette, voice, personality, relationships, reference pack | Planned |
 | 5 | Takes and versions, side-by-side compare, animation archive entries | Planned |
@@ -68,6 +68,21 @@ auth and are audited.
 - **Audit**: `content_events` records actor, surface (`ui`, `api`, `mcp`),
   action and before/after for every write, plus every publish check.
 
+## Pages
+
+- **/content**: summary tiles (numbers not tracked yet say so instead of
+  showing 0), search and filters kept in the address so a view can be shared,
+  the pipeline board on desktop and one column grouped by stage on phones.
+  Each card moves one stage forward; a move that needs approval says so and is
+  disabled. Quick create needs only a title and a type.
+- **/content/:id**: a sticky action bar (move forward, resume, send back with a
+  reason, blocked with what it waits on, hold, reject, duplicate, archive with a
+  confirmation), the edit form with the type's own fields and rights/IP, what
+  is still needed before approval, platforms with system-rule warnings and a
+  publish check, ticket links, checklists and history.
+- **/content/accounts**: the locked system rules, each account with its rules
+  editor, and add account. A credential is a secret's name only.
+
 ## API
 
 `GET /api/content/types` · `GET /api/content/summary` · `GET /api/content`
@@ -82,6 +97,11 @@ Typed client: `client.content.*`. Full reference: `/api-docs` and
 `/api/agent-guide`.
 
 ## Tests
+
+`apps/web/src/lib/content.test.ts` covers the page helpers (board columns,
+send-back stages, an edit body that sends only the changes plus the version).
+`apps/web/e2e/content.spec.ts` walks create, move, block and a publish check
+stopped by the Turtwig rule, and checks every content page on a 375px phone.
 
 `packages/core/test/content.test.ts` covers the type registry, the transition
 matrix, the Turtwig block across every alias and handle spelling, the publish
