@@ -375,6 +375,20 @@ export function createClient(options: ClientOptions = {}) {
         list: (query?: QueryOf<"content.finished.list">, opts?: RequestOptions) => call("content.finished.list", { query, options: opts }),
         get: (id: string, opts?: RequestOptions) => call("content.finished.get", { path: [id], options: opts }),
       },
+      /** Approvals and checklists (PRJ-1840). Only a person signed in to Projects can decide; agents can read, tick checklists and withdraw. */
+      approvals: {
+        queue: (opts?: RequestOptions) => call("content.approvals.queue", { options: opts }),
+        get: (id: string, opts?: RequestOptions) => call("content.approvals.get", { path: [id], options: opts }),
+        decide: (id: string, body: SchemaMap["ContentApprovalBody"], opts?: RequestOptions) => call("content.approvals.decide", { path: [id], body, options: opts }),
+        revoke: (id: string, approval: string, body: SchemaMap["ContentReasonBody"], opts?: RequestOptions) => call("content.approvals.revoke", { path: [id, approval], body, options: opts }),
+        check: (id: string, body: SchemaMap["ContentCheckBody"], opts?: RequestOptions) => call("content.approvals.check", { path: [id], body, options: opts }),
+      },
+      /** Rights and IP records (PRJ-1840). IP decisions are person-only. */
+      rights: {
+        list: (query?: QueryOf<"content.rights.list">, opts?: RequestOptions) => call("content.rights.list", { query, options: opts }),
+        create: (body: SchemaMap["ContentRightsBody"], opts?: RequestOptions) => call("content.rights.create", { body, options: opts }),
+        revoke: (id: string, body: SchemaMap["ContentReasonBody"], opts?: RequestOptions) => call("content.rights.revoke", { path: [id], body, options: opts }),
+      },
       /** Character sheets (PRJ-1838): sheets, reference slots and the reference pack. */
       characters: {
         list: (query?: QueryOf<"content.characters.list">, opts?: RequestOptions) => call("content.characters.list", { query, options: opts }),

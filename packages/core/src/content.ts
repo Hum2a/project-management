@@ -202,7 +202,11 @@ export interface TransitionItem {
   resumeStage: ContentStage | null;
   metadata: Record<string, unknown>;
 }
-export interface TransitionRequest { to: string; blocker?: ContentBlocker | null; reason?: string | null }
+export interface TransitionRequest {
+  to: string; blocker?: ContentBlocker | null; reason?: string | null;
+  /** Where the item's approvals stand for its current version (PRJ-1840). Absent means none. */
+  approvals?: { ready: boolean; missing: string[] } | null;
+}
 export type TransitionPlan =
   | { ok: true; stage: ContentStage; resumeStage: ContentStage | null; blocker: ContentBlocker | null; reason: string | null }
   | { ok: false; status: 400 | 409; error: string; missing?: string[] };
@@ -222,8 +226,9 @@ export function missingRequiredFields(type: ContentTypeDef, metadata: Record<str
 /**
  * Decide a stage move. Forward moves may skip stages within the type's
  * pipeline up to "approval"; backward moves are always allowed (send back);
- * side states need a blocker or reason; gated stages need an approval,
- * which does not exist yet (phase 4), so they are refused honestly.
+ * side states need a blocker or reason. Scheduled needs a live approval
+ * for the current version on every target (PRJ-1840); publishing and later
+ * are recorded by manual publish, which checks again at that moment.
  */
 export function planStageTransition(item: TransitionItem, request: TransitionRequest): TransitionPlan {
   const type = contentType(item.type) ?? (contentType("other") as ContentTypeDef);
@@ -252,7 +257,16 @@ export function planStageTransition(item: TransitionItem, request: TransitionReq
     return { ok: false, status: 400, error: `${type.label} does not use the "${CONTENT_STAGE_LABELS[to as ContentStage]}" stage` };
   }
   if (APPROVAL_GATED_STAGES.includes(to)) {
-    return { ok: false, status: 409, error: `"${CONTENT_STAGE_LABELS[to]}" needs a recorded approval for this version and each platform. Approvals are not built yet (phase 4 of PRJ-1834), so nothing can be scheduled or published.` };
+    if (to !== "scheduled") {
+      return { ok: false, status: 409, error: `"${CONTENT_STAGE_LABELS[to]}" is recorded by publishing each platform by hand, which checks its approval at that moment. Moving the stage alone never publishes.` };
+    }
+    const approvals = request.approvals;
+    if (!approvals?.ready) {
+      const missing = approvals?.missing ?? [];
+      return { ok: false, status: 409, error: `"Scheduled" needs a recorded approval for this exact version on every platform${missing.length ? `: still missing ${missing.join(", ")}` : "; add a platform and get it approved"}. Scheduling is not approval.`, missing };
+    }
+    if (item.stage !== "approval") return { ok: false, status: 409, error: "only an item waiting for approval can be scheduled" };
+    return { ok: true, stage: to, resumeStage: null, blocker: null, reason };
   }
   const from = isFlowStage(item.stage) ? item.stage : flowResume(item);
   const fromIndex = from ? type.stages.indexOf(from) : -1;
@@ -345,8 +359,10 @@ export interface PublishCheckInput {
   actor: string;
   account: { key: string; platform: string; handle: string; rules: PlatformRules };
   item: { type: string; series: string | null; stage: ContentStage; rightsStatus: string; ipRisk: string; captionsWaived?: boolean };
-  /** Approvals do not exist yet; phase 4 passes the matching approval here. */
+  /** The live approval for this account and the item's current version (PRJ-1840), or null. */
   approval?: { version: number } | null;
+  /** Humza's latest IP decision on the item, if any. Only "allow" lifts the high-IP-risk block. */
+  ipDecision?: "allow" | "deny" | null;
 }
 export interface PublishBlock { rule: string; reason: string; system: boolean }
 export interface PublishCheckResult { allowed: boolean; blocks: PublishBlock[]; warnings: string[]; systemRuleHit: string | null }
@@ -381,7 +397,10 @@ export function checkPublish(input: PublishCheckInput): PublishCheckResult {
   if (type && isContentPlatform(input.account.platform) && !type.platforms.includes(input.account.platform)) {
     blocks.push({ rule: "type-platform", reason: `${type.label} is not set up for ${CONTENT_PLATFORM_LABELS[input.account.platform]}.`, system: false });
   }
-  if (input.item.ipRisk === "high") blocks.push({ rule: "ip-risk-high", reason: "High IP risk needs Humza's recorded decision first.", system: false });
+  if (input.item.ipRisk === "high") {
+    if (input.ipDecision === "allow") warnings.push("High IP risk: allowed by Humza's recorded IP decision.");
+    else blocks.push({ rule: "ip-risk-high", reason: input.ipDecision === "deny" ? "Humza's recorded IP decision says no." : "High IP risk needs Humza's recorded decision first.", system: false });
+  }
   if (input.item.rightsStatus === "blocked") blocks.push({ rule: "rights-blocked", reason: "Rights are marked blocked.", system: false });
   if (input.item.rightsStatus !== "cleared") warnings.push("Rights are not marked cleared yet.");
   if (!input.approval) {

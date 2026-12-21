@@ -136,6 +136,7 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     tags: arr(str()), topics: arr(str()), franchises: arr(str()), characters: arr(str()), collaborators: arr(str()),
     rightsOrigin: str(), rightsStatus: str(), ipRisk: str(), ipFlags: arr(str("Warnings that stay visible until resolved")), licenceNotes: nul(str()),
     aiGenerated: nul(bool()), parentId: nul(str()), metadata: { type: "object" }, version: int("Send as expectedVersion when editing"),
+    contentVersion: int("Bumps only when what gets published changes; approvals and checks are for this version"),
     createdBy: str(), createdAt: nul(str()), updatedAt: nul(str()), archivedAt: nul(str()),
   }),
   ContentDetail: obj({
@@ -168,7 +169,8 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   PublishCheck: obj({
     item: str(), platformAccount: str(), actor: str(), allowed: bool(), blocks: arr(obj({ rule: str(), reason: str(), system: bool() })),
     warnings: arr(str()), systemRuleHit: nul(str()),
-  }),
+    approvalId: nul(str("The live approval for this account and content version, if any")), contentVersion: int(),
+  }, ["approvalId", "contentVersion"]),
   ContentCreate: obj({ title: str(), type: str(), summary: str(), series: str(), owner: str(), tags: arr(str()), characters: arr(str()), rightsOrigin: str(), metadata: { type: "object" }, targets: arr(str()) },
     ["summary", "series", "owner", "tags", "characters", "rightsOrigin", "metadata", "targets"]),
   ContentPatch: obj({ expectedVersion: int(), title: str(), summary: nul(str()), tags: arr(str()), rightsStatus: str(), ipRisk: str(), metadata: { type: "object" } },
@@ -267,6 +269,37 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   }),
   ContentTakeReviewBody: obj({ verdict: nul(str()), note: nul(str()) }, ["verdict", "note"]),
   ContentTakeChoiceBody: obj({ reason: str(), final: bool() }, ["final"]),
+  ChecklistLine: obj({ label: str(), checked: bool("Checked for the current content version"), stale: bool("Checked on an earlier version"), checkedBy: nul(str()), checkedAt: nul(str()) }),
+  ContentApproval: obj({
+    id: str("APR-n"), itemVersion: int(), platformAccount: str(), assetId: nul(str("The exact file approved (video types)")), decision: en(["approved", "changes_requested", "rejected"]),
+    note: nul(str()), decidedBy: str(), via: str(), decidedAt: nul(str()), revokedAt: nul(str()), revokedBy: nul(str()), revokeReason: nul(str()),
+  }),
+  ContentRightsRecord: obj({
+    id: str("RR-n"), itemId: nul(str()), assetId: nul(str()), kind: en(["licence", "permission", "original-work", "ip-decision", "takedown", "other"]),
+    decision: nul(en(["allow", "deny"])), holder: nul(str()), terms: nul(str()), evidenceUrl: nul(str()), expiresOn: nul(str()), expired: bool(),
+    recordedBy: str(), via: str(), createdAt: nul(str()), revokedAt: nul(str()),
+  }),
+  ContentApprovals: obj({
+    item: obj({ id: str(), title: str(), type: str(), stage: str(), contentVersion: int() }),
+    checklist: obj({ review: arr(ref("ChecklistLine")), rights: arr(ref("ChecklistLine")), complete: bool(), missing: arr(str()) }),
+    approvals: obj({
+      targets: arr(obj({ platformAccount: str(), status: en(["approved", "stale", "changes_requested", "rejected", "missing"]), approval: nul(ref("ContentApproval")), reason: str() })),
+      ready: bool("Every platform has a live approval for this exact version"), missing: arr(str()),
+    }),
+    history: arr(ref("ContentApproval")), rights: arr(ref("ContentRightsRecord")), ipDecision: nul(en(["allow", "deny"])),
+    blockers: arr(str("Why an approval cannot be recorded yet")), canSchedule: bool(),
+  }),
+  ContentApprovalDecided: obj({ approval: ref("ContentApproval"), view: ref("ContentApprovals") }),
+  ContentApprovalQueue: obj({
+    items: arr(obj({ id: str(), title: str(), type: str(), typeLabel: str(), contentVersion: int(), owner: nul(str()), waitingSince: nul(str()), missing: arr(str()), ready: bool(), ipFlags: arr(str()) })),
+    decisions: arr(str()),
+  }),
+  ContentRightsList: obj({ records: arr(ref("ContentRightsRecord")) }),
+  ContentApprovalBody: obj({ platformAccount: str(), decision: en(["approved", "changes_requested", "rejected"]), note: str(), assetId: str(), expectedVersion: int("The contentVersion you looked at") }, ["note", "assetId"]),
+  ContentCheckBody: obj({ list: en(["review", "rights"]), label: str(), checked: bool() }),
+  ContentRightsBody: obj({ kind: str(), decision: nul(str()), holder: str(), terms: str(), evidenceUrl: str(), expiresOn: str(), itemId: str(), assetId: str() },
+    ["decision", "holder", "terms", "evidenceUrl", "expiresOn", "itemId", "assetId"]),
+  ContentReasonBody: obj({ reason: str() }),
   Version: obj({ version: str(), time: str(), endpoints: int() }),
   HealthCheck: obj({ id: str(), name: str(), group: str(), description: str(), status: en(["green", "amber", "red", "unknown"]),
     summary: str(), detail: { type: "object" }, error: nul(str()), latencyMs: nul(int()), checkedAt: nul(str()), lastSuccessAt: nul(str()) }),
@@ -948,7 +981,12 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
     blocked: obj({ waitingOnYou: arr(ref("DeskIssue")), yours: arr(ref("DeskIssue")) }),
     inbox: arr(ref("DeskInboxItem")),
     watching: obj({ stale: arr(ref("DeskIssue")), recentlyCompleted: arr(ref("DeskIssue")) }),
-  }),
+    content: obj({ waiting: arr(ref("DeskContentWaiting")) }),
+  }, ["content"]),
+
+  DeskContentWaiting: obj({
+    id: str(), title: str(), typeLabel: str(), missing: arr(str()), ready: bool(), ipFlags: arr(str()), waitingSince: nul(str()), href: str(),
+  }, [], "Content waiting for a person's approval: which platforms still need a decision for the current version."),
 
   DeskCardAction: obj({
     action: en(["done", "approve", "reject", "unblock", "submit"]),
@@ -2039,13 +2077,25 @@ const CONTENT_ITEM_EXAMPLE = {
   projectId: null, series: "Anime duels", owner: "humza", assignees: ["muse"], priority: 0, dueAt: null, timezone: "Europe/London", language: "en-GB",
   tags: ["kling"], topics: [], franchises: ["Pokémon"], characters: ["Water hero"], collaborators: [], rightsOrigin: "fan-inspired", rightsStatus: "needs-decision",
   ipRisk: "medium", ipFlags: ["Fan-inspired: needs an IP-risk decision from Humza before approval."], licenceNotes: null, aiGenerated: true, parentId: null,
-  metadata: { provider: "Kling", durationSeconds: 5 }, version: 3, createdBy: "humza", createdAt: "2026-12-21T09:00:00.000Z", updatedAt: "2026-12-21T09:00:00.000Z", archivedAt: null,
+  metadata: { provider: "Kling", durationSeconds: 5 }, version: 3, contentVersion: 2, createdBy: "humza", createdAt: "2026-12-21T09:00:00.000Z", updatedAt: "2026-12-21T09:00:00.000Z", archivedAt: null,
 };
 const PLATFORM_RULES_EXAMPLE = { allowedTypes: ["reel"], blockedActors: [], allowedActors: [], maxPostsPerDay: 2, minMinutesBetweenPosts: 120, quietHours: null, aiDisclosureRequired: true, notes: null };
 const SYSTEM_RULE_EXAMPLE = { id: "turtwig-bounce-instagram", actors: ["muse"], platform: "instagram", handle: "bounceyballer", types: ["reel", "animation", "long-video"], seriesMatch: "bounce",
   reason: "Turtwig (Muse) may never upload Bounce Reels to Instagram @bounceyballer (Humza, 18 Dec 2026).", decidedBy: "humza", decidedOn: "2026-12-18" };
 const PLATFORM_ACCOUNT_EXAMPLE = { key: "instagram-bounceyballer", platform: "instagram", handle: "bounceyballer", label: "Bounce Reels", owner: "humza", purpose: "Bounce Reels",
   rules: PLATFORM_RULES_EXAMPLE, credentialRef: null, connection: "manual", connectionCheckedAt: null, systemRules: [SYSTEM_RULE_EXAMPLE], createdAt: "2026-12-21T09:00:00.000Z", updatedAt: "2026-12-21T09:00:00.000Z", archivedAt: null };
+const APPROVAL_EXAMPLE = { id: "APR-1", itemVersion: 2, platformAccount: "instagram-bounceyballer", assetId: "ASSET-14", decision: "approved", note: null, decidedBy: "humza", via: "ui",
+  decidedAt: "2026-12-21T09:00:00.000Z", revokedAt: null, revokedBy: null, revokeReason: null };
+const RIGHTS_EXAMPLE = { id: "RR-1", itemId: "CNT-1", assetId: null, kind: "ip-decision", decision: "allow", holder: null, terms: "Original characters in a homage style; no franchise assets",
+  evidenceUrl: null, expiresOn: null, expired: false, recordedBy: "humza", via: "ui", createdAt: "2026-12-21T09:00:00.000Z", revokedAt: null };
+const APPROVALS_EXAMPLE = {
+  item: { id: "CNT-1", title: "Moonlit ruins duel", type: "reel", stage: "approval", contentVersion: 2 },
+  checklist: { review: [{ label: "Frame rate checked on the actual exported file", checked: true, stale: false, checkedBy: "humza", checkedAt: "2026-12-21T09:00:00.000Z" }], rights: [], complete: true, missing: [] },
+  approvals: { targets: [{ platformAccount: "instagram-bounceyballer", status: "approved", approval: APPROVAL_EXAMPLE, reason: "Approved by humza" },
+    { platformAccount: "tiktok-main", status: "missing", approval: null, reason: "No decision yet" }], ready: false, missing: ["tiktok-main"] },
+  history: [APPROVAL_EXAMPLE], rights: [RIGHTS_EXAMPLE], ipDecision: "allow", blockers: [], canSchedule: false,
+};
+
 const ASSET_EXAMPLE = {
   id: "ASSET-12", number: 12, title: "Moonlit duel take 2", kind: "video", role: "take", storage: "link", filename: null, contentType: null, sizeBytes: null, sha256: null,
   url: "https://drive.google.com/file/d/abc123/view", source: "Google Drive", fileUrl: null, downloadUrl: "https://drive.google.com/file/d/abc123/view",
@@ -2082,7 +2132,7 @@ export const API_EXAMPLES: Record<string, unknown> = {
   PlatformAccounts: { accounts: [PLATFORM_ACCOUNT_EXAMPLE], systemRules: [SYSTEM_RULE_EXAMPLE] },
   PublishCheck: { item: "CNT-1", platformAccount: "instagram-bounceyballer", actor: "muse", allowed: false,
     blocks: [{ rule: "turtwig-bounce-instagram", reason: SYSTEM_RULE_EXAMPLE.reason, system: true }, { rule: "approval-required", reason: "No recorded approval for this version and platform. Scheduling is not approval.", system: false }],
-    warnings: ["This account needs AI-generated content labelled."], systemRuleHit: "turtwig-bounce-instagram" },
+    warnings: ["This account needs AI-generated content labelled."], systemRuleHit: "turtwig-bounce-instagram", approvalId: null, contentVersion: 2 },
   ContentCreate: { title: "Moonlit ruins duel", type: "animation", series: "Anime duels", tags: ["kling"], characters: ["Water hero"], rightsOrigin: "fan-inspired", metadata: { provider: "Kling" }, targets: [] },
   ContentPatch: { expectedVersion: 3, rightsStatus: "needs-decision", ipRisk: "medium" },
   ContentStageRequest: { to: "blocked", blocker: { kind: "rights", note: "Music licence not confirmed", ref: null } },
@@ -2138,6 +2188,18 @@ export const API_EXAMPLES: Record<string, unknown> = {
     events: [{ id: "evt-20", assetId: "ASSET-14", actor: "humza", via: "ui", action: "take_chosen", note: "Smoothest motion", at: AT }] },
   ContentTakeReviewBody: { verdict: "reject", note: "Laggy on the turn" },
   ContentTakeChoiceBody: { reason: "Smoothest motion, measured 60 fps", final: true },
+  ChecklistLine: { label: "Frame rate checked on the actual exported file", checked: true, stale: false, checkedBy: "humza", checkedAt: AT },
+  ContentApproval: APPROVAL_EXAMPLE,
+  ContentRightsRecord: RIGHTS_EXAMPLE,
+  ContentApprovals: APPROVALS_EXAMPLE,
+  ContentApprovalDecided: { approval: APPROVAL_EXAMPLE, view: APPROVALS_EXAMPLE },
+  ContentApprovalQueue: { items: [{ id: "CNT-1", title: "Moonlit ruins duel", type: "reel", typeLabel: "Short reel or clip", contentVersion: 2, owner: "humza", waitingSince: AT, missing: ["tiktok-main"], ready: false, ipFlags: [] }],
+    decisions: ["approved", "changes_requested", "rejected"] },
+  ContentRightsList: { records: [RIGHTS_EXAMPLE] },
+  ContentApprovalBody: { platformAccount: "instagram-bounceyballer", decision: "approved", assetId: "ASSET-14", expectedVersion: 2 },
+  ContentCheckBody: { list: "review", label: "Frame rate checked on the actual exported file", checked: true },
+  ContentRightsBody: { kind: "ip-decision", decision: "allow", terms: "Original characters in a homage style; no franchise assets", itemId: "CNT-1" },
+  ContentReasonBody: { reason: "Caption changed after approval" },
   Error: { error: "unauthorized" },
   Health: { ok: true, version: "1.0.0", time: AT, endpoints: 168, databaseConfigured: true },
   Version: { version: "1.0.0", time: AT, endpoints: 168 },
@@ -2730,6 +2792,14 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "POST /api/content/library/:id/choose": { ...ok("ContentTakes"), errors: { "400": "Missing reason", "404": "Asset not found", "409": "The take is archived" } },
   "GET /api/content/archive": { ...ok("ContentArchive"), errors: { "400": "Invalid filter" } },
   "GET /api/content/archive/:id": { ...ok("ContentArchiveEntry"), errors: { "404": "Not found, or not final yet" } },
+  "GET /api/content/approvals": ok("ContentApprovalQueue"),
+  "GET /api/content/rights": ok("ContentRightsList"),
+  "POST /api/content/rights": { ...created("ContentRightsRecord", "Rights record kept"), errors: { "400": "Invalid record or unknown item/file", "403": "IP decisions are made by a person signed in to Projects" } },
+  "POST /api/content/rights/:id/revoke": { ...ok("ContentRightsRecord"), errors: { "400": "Missing reason", "403": "IP decisions are withdrawn by a person", "404": "Record not found", "409": "Already withdrawn" } },
+  "GET /api/content/:id/approvals": { ...ok("ContentApprovals"), errors: { "404": "Content item not found" } },
+  "POST /api/content/:id/approvals": { ...created("ContentApprovalDecided", "Decision recorded"), errors: { "400": "Invalid decision, or not one of the item's platforms", "403": "Only a person signed in to Projects can decide", "404": "Content item not found", "409": "The item changed since you looked, or it is not ready (the reasons are listed)" } },
+  "POST /api/content/:id/approvals/:approval/revoke": { ...ok("ContentApprovalDecided"), errors: { "400": "Missing reason", "404": "Approval not found or already withdrawn" } },
+  "PUT /api/content/:id/checks": { ...ok("ContentApprovals"), errors: { "400": "Not on this type's checklist", "404": "Content item not found" } },
   "GET /api/health": ok("Health"),
   "GET /api/health-checks": ok("HealthChecks", "Every system/integration health check with latest result and history"),
   "POST /api/health-checks/run": { ...ok("HealthCheckRun", "Fresh health-check results, persisted to history"), errors: { "404": "Unknown check id" } },
@@ -2986,6 +3056,11 @@ export const API_REQUEST_BODIES: Record<string, { schema: string; example?: stri
   "POST /api/content/characters": { schema: "ContentCharacterCreate", example: "ContentCharacterCreate" },
   "POST /api/content/library/:id/review": { schema: "ContentTakeReviewBody", example: "ContentTakeReviewBody" },
   "POST /api/content/library/:id/choose": { schema: "ContentTakeChoiceBody", example: "ContentTakeChoiceBody" },
+  "POST /api/content/rights": { schema: "ContentRightsBody", example: "ContentRightsBody" },
+  "POST /api/content/rights/:id/revoke": { schema: "ContentReasonBody", example: "ContentReasonBody" },
+  "POST /api/content/:id/approvals": { schema: "ContentApprovalBody", example: "ContentApprovalBody" },
+  "POST /api/content/:id/approvals/:approval/revoke": { schema: "ContentReasonBody", example: "ContentReasonBody" },
+  "PUT /api/content/:id/checks": { schema: "ContentCheckBody", example: "ContentCheckBody" },
   "PATCH /api/content/characters/:id": { schema: "ContentCharacterPatch", example: "ContentCharacterPatch" },
   "PUT /api/content/characters/:id/references": { schema: "ContentCharacterReferences", example: "ContentCharacterReferences" },
   "PATCH /api/content/library/:id": { schema: "ContentAssetPatch", example: "ContentAssetPatch" },

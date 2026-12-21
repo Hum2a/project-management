@@ -34,6 +34,7 @@ import type { Hono } from "hono";
 import { type Sql, num, text } from "./db.ts";
 import type { Env } from "./env.ts";
 import { agentWrite, dbJson } from "./http.ts";
+import { approvalGate, publishInputs } from "./content-approvals.ts";
 
 type Via = "ui" | "api" | "mcp" | "system";
 export const viaOf = (auth: Pick<AgentAuth, "via">): Via => (auth.via === "session" ? "ui" : auth.via === "mcp" ? "mcp" : "api");
@@ -47,8 +48,14 @@ export interface ContentItem {
   tags: string[]; topics: string[]; franchises: string[]; characters: string[]; collaborators: string[];
   rightsOrigin: string; rightsStatus: string; ipRisk: string; ipFlags: string[]; licenceNotes: string | null;
   aiGenerated: boolean | null; parentId: string | null; metadata: Record<string, unknown>;
-  version: number; createdBy: string; createdAt: string | null; updatedAt: string | null; archivedAt: string | null;
+  version: number;
+  /** Bumps only when what gets published changes (PRJ-1840); approvals and checks pin this. */
+  contentVersion: number;
+  createdBy: string; createdAt: string | null; updatedAt: string | null; archivedAt: string | null;
 }
+
+/** Fields that change what gets published. Editing any of them makes approvals and checks stale. */
+export const PUBLISHED_FIELDS = ["title", "type", "summary", "metadata", "characters", "franchises", "aiGenerated", "language", "rightsOrigin"] as const;
 
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
 const json = <T>(value: unknown, fallback: T): T => {
@@ -74,7 +81,7 @@ export function itemRow(row: Record<string, unknown>): ContentItem {
     tags: list(row.tags), topics: list(row.topics), franchises, characters: list(row.characters), collaborators: list(row.collaborators),
     rightsOrigin, rightsStatus: String(row.rights_status ?? "unknown"), ipRisk, ipFlags: ipFlags({ rightsOrigin, franchises, ipRisk }),
     licenceNotes: text(row.licence_notes), aiGenerated: bool(row.ai_generated), parentId: text(row.parent_id),
-    metadata: json<Record<string, unknown>>(row.metadata, {}), version: num(row.version) || 1, createdBy: String(row.created_by ?? ""),
+    metadata: json<Record<string, unknown>>(row.metadata, {}), version: num(row.version) || 1, contentVersion: num(row.content_version) || 1, createdBy: String(row.created_by ?? ""),
     createdAt: text(row.created_at), updatedAt: text(row.updated_at), archivedAt: text(row.archived_at),
   };
 }
@@ -274,7 +281,10 @@ export async function patchItem(sql: Sql, ref: string, draft: ContentDraft, expe
     if (parent.id === before.id) return { status: 400, body: { error: "an item cannot be its own parent" } };
     merged.parentId = parent.id;
   }
+  const snap = snapshot(before) as Record<string, unknown>;
+  const contentChanged = PUBLISHED_FIELDS.some((key) => key in draft && JSON.stringify(merged[key] ?? null) !== JSON.stringify(snap[key] ?? null));
   const rows = await sql`UPDATE content_items SET
+      content_version = content_version + ${contentChanged ? 1 : 0},
       title = ${merged.title as string}, type = ${merged.type as string}, summary = ${(merged.summary as string | null) ?? null},
       project_id = ${(merged.projectId as string | null) ?? null}, series = ${(merged.series as string | null) ?? null}, owner = ${(merged.owner as string | null) ?? null},
       assignees = ${merged.assignees as string[]}, priority = ${merged.priority as number}, due_at = ${(merged.dueAt as string | null) ?? null},
@@ -300,8 +310,11 @@ export async function transitionItem(sql: Sql, ref: string, body: Record<string,
   const expected = parseExpectedVersion(body);
   if (expected != null && expected !== item.version) return { status: 409, body: { error: `someone else changed this item (now version ${item.version}); reload and try again`, currentVersion: item.version } };
   const rawBlocker = body.blocker && typeof body.blocker === "object" ? body.blocker as Record<string, unknown> : null;
+  const to = String(body.to ?? "");
+  // Scheduling needs a live approval for this exact content version on every target (PRJ-1840).
+  const approvals = to === "scheduled" ? (await approvalGate(sql, item)).state : null;
   const plan = planStageTransition(item, {
-    to: String(body.to ?? ""),
+    to, approvals,
     reason: typeof body.reason === "string" ? body.reason : null,
     blocker: rawBlocker ? { kind: String(rawBlocker.kind ?? "") as ContentBlocker["kind"], note: String(rawBlocker.note ?? ""), ref: typeof rawBlocker.ref === "string" ? rawBlocker.ref : null } : null,
   });
@@ -392,11 +405,12 @@ export async function publishCheck(sql: Sql, ref: string, body: Record<string, u
   const rows = await sql`SELECT * FROM content_platform_accounts WHERE key = ${key}`;
   if (!rows[0]) return { status: 400, body: { error: `unknown platform account "${key}"` } };
   const account = accountRow(rows[0]);
-  // Approvals arrive in phase 4: until then no approval exists for any version.
-  const result = checkPublish({ actor, account, item: { type: item.type, series: item.series, stage: item.stage, rightsStatus: item.rightsStatus, ipRisk: item.ipRisk }, approval: null });
+  // The approval must be live for the item's current content version and this account (PRJ-1840).
+  const inputs = await publishInputs(sql, item, account.key);
+  const result = checkPublish({ actor, account, item: { type: item.type, series: item.series, stage: item.stage, rightsStatus: item.rightsStatus, ipRisk: item.ipRisk }, approval: inputs.approval, ipDecision: inputs.ipDecision });
   await recordEvent(sql, { itemId: item.id, platformAccount: account.key, actor, via, action: result.systemRuleHit ? "rule_blocked" : "publish_check",
     after: { allowed: result.allowed, rules: result.blocks.map((b) => b.rule) }, note: result.systemRuleHit ? `System rule ${result.systemRuleHit} stopped ${actor}` : null });
-  return { status: 200, body: { item: item.id, platformAccount: account.key, actor, ...result } };
+  return { status: 200, body: { item: item.id, platformAccount: account.key, actor, approvalId: inputs.approvalId, contentVersion: item.contentVersion, ...result } };
 }
 
 // ---- Platform accounts -----------------------------------------------------

@@ -21,6 +21,7 @@ import { deskUpdates } from "./desk-actions.ts";
 import type { Sql } from "./db.ts";
 import { nullableNum, num, text } from "./db.ts";
 import { enrichWithTicketContext, ticketContextCards, type TicketContextCard } from "./inbox.ts";
+import { approvalQueue } from "./content-approvals.ts";
 
 type Row = Record<string, unknown>;
 
@@ -598,5 +599,19 @@ export async function desk(sql: Sql, agent: string) {
     blocked: { waitingOnYou, yours: yourBlocked },
     inbox,
     watching: { stale, recentlyCompleted },
+    // Content waiting for a person's approval (PRJ-1840). Only people approve, so only Humza's desk shows it.
+    content: { waiting: ownerLabels ? await contentWaiting(sql) : [] },
   };
+}
+
+async function contentWaiting(sql: Sql) {
+  try {
+    return (await approvalQueue(sql)).items.map((item) => ({
+      id: item.id, title: item.title, typeLabel: item.typeLabel, missing: item.missing, ready: item.ready, ipFlags: item.ipFlags,
+      waitingSince: item.waitingSince, href: `/content/${item.id}`,
+    }));
+  } catch {
+    // My Desk never fails because one card's source does.
+    return [];
+  }
 }

@@ -50,6 +50,16 @@ describe("stage transitions", () => {
     expect(planStageTransition(item(), { to: "brief" })).toMatchObject({ ok: true, stage: "brief" });
     expect(planStageTransition(item(), { to: "review" })).toMatchObject({ ok: true, stage: "review" });
   });
+  it("schedules only with a live approval on every target, and never publishes by a stage move (PRJ-1840)", () => {
+    const waiting = item({ stage: "approval" });
+    expect(planStageTransition(waiting, { to: "scheduled", approvals: { ready: false, missing: ["bounce-ig"] } })).toMatchObject({ ok: false, status: 409, missing: ["bounce-ig"] });
+    expect(planStageTransition(waiting, { to: "scheduled", approvals: { ready: true, missing: [] } })).toMatchObject({ ok: true, stage: "scheduled" });
+    expect(planStageTransition(item({ stage: "edit" }), { to: "scheduled", approvals: { ready: true, missing: [] } })).toMatchObject({ ok: false, status: 409 });
+    for (const to of ["publishing", "published", "analytics"]) {
+      expect(planStageTransition(waiting, { to, approvals: { ready: true, missing: [] } }), to).toMatchObject({ ok: false, status: 409 });
+    }
+  });
+
   it("refuses every approval-gated stage until approvals exist", () => {
     for (const to of ["scheduled", "publishing", "published", "analytics", "archived"]) {
       const plan = planStageTransition(item({ stage: "approval", metadata: { provider: "Kling", durationSeconds: 5 } }), { to });

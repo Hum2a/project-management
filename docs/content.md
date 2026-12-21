@@ -18,16 +18,25 @@ auth and are audited.
 | 3 ([PRJ-1837](https://projects.humza.website/issues/PRJ-1837)) | Library: file, folder and link import, gallery and list, playback, search and filters, versions, collections, tag tidy-up, frame-rate and rights flags | Shipped |
 | 4 ([PRJ-1838](https://projects.humza.website/issues/PRJ-1838)) | Character sheets: turnarounds, expressions, palette, voice, personality, relationships, reference pack | Shipped |
 | 5 ([PRJ-1839](https://projects.humza.website/issues/PRJ-1839)) | Takes compare (side by side, keep / maybe / reject, choose with a reason) and finished work (the animation archive and the story behind each piece) | Shipped |
-| 6 | Approvals, rights/IP records, review checklists, My Desk cards | Planned |
+| 6 ([PRJ-1840](https://projects.humza.website/issues/PRJ-1840)) | Approvals per platform and version, review and rights checklists, rights/IP records, Humza's IP decisions, My Desk card | Shipped |
 | 7 | Captions per platform, export packages, manual publish with URL capture | Planned |
 | 8 onward | Calendar, series, campaigns, templates, prompts, providers, costs, analytics, official API adapters | Planned |
 
 ## Rules that are code, not notes
 
-- **No silent publishing.** Scheduled, publishing, published, analytics and
-  archived need a recorded approval for that exact item, version and platform.
-  Approvals arrive in phase 6, so until then those moves return 409 and say
-  why. Scheduling is never approval.
+- **No silent publishing.** Scheduled needs a live approval for the item's
+  current content version on every platform it goes to. Publishing,
+  published, analytics and archived are never reached by moving the stage:
+  each platform is published by hand (phase 7), which checks again. Only a
+  person signed in to Projects can approve; agents get 403 and the refusal is
+  audited. Scheduling is never approval.
+- **Approvals are for one exact version.** `contentVersion` bumps only when
+  what gets published changes (title, type, summary, details, characters,
+  franchises, AI generated, language, where it comes from). That makes earlier
+  approvals and checklist ticks stale. Stage moves and owner or tag edits do not.
+- **Video approvals name one file** whose frame rate was measured on that file
+  and meets the type's export minimum (60 fps for reels). A claimed frame rate
+  is not enough.
 - **Turtwig never posts Bounce Reels to Instagram @bounceyballer** (Humza,
   18 Dec 2026). `SYSTEM_PLATFORM_RULES` in `packages/core/src/content.ts`
   blocks `muse` (any alias: Turtwig, `agent:muse`) on `instagram` /
@@ -163,6 +172,28 @@ size, maker, cost and things to check, with the rows that differ highlighted.
   its verdict and note, what was chosen and why, the characters' sheets and
   the history of the whole family.
 
+## Approvals and rights
+
+The item page has three cards:
+
+- **Checklists**: the type's review and rights lines as tick boxes. A tick
+  counts for the current content version only. After a content edit it shows
+  "Checked on an earlier version: check again".
+- **Approvals**: one row per platform account, with **Approve**, **Ask for
+  changes** or **Reject** (the last two need a note) and **Withdraw**. Before
+  anyone can approve, the item must be waiting for approval, its checklists
+  finished, its rights cleared and, for fan-inspired or high-risk work, Humza
+  must have recorded an IP decision that says allow. The card lists whatever
+  is still missing. Withdrawing needs a reason and is open to agents too,
+  because it can only stop a post. History keeps every decision.
+- **Rights records**: licences, permissions, original-work declarations,
+  takedowns and Humza's IP decisions (allow or deny with a reason, person
+  only), with holder, terms, evidence link and end date. Expired and withdrawn
+  records stay listed and stop counting.
+
+**My Desk** shows "Content waiting for approval" on Humza's desk: each item
+waiting, and which platforms still need a decision.
+
 ## API
 
 `GET /api/content/types` · `GET /api/content/summary` · `GET /api/content`
@@ -185,6 +216,12 @@ Takes: `GET /api/content/library/:id/takes` · `POST /api/content/library/:id/re
 (verdict keep, maybe, reject or null, and/or note) · `POST /api/content/library/:id/choose`
 (reason, optional final) · `GET /api/content/archive` (filters: year, series, character, q)
 · `GET /api/content/archive/:id` (404 with a reason until the file is final).
+
+Approvals: `GET /api/content/approvals` (the queue) · `GET /api/content/:id/approvals` ·
+`POST /api/content/:id/approvals` (platformAccount, decision, note, assetId, expectedVersion =
+the contentVersion you looked at; person only) · `POST /api/content/:id/approvals/:approval/revoke`
+(reason) · `PUT /api/content/:id/checks` (list, label, checked) · `GET|POST /api/content/rights`
+(filters: item, asset, kind, revoked) · `POST /api/content/rights/:id/revoke` (reason).
 
 Characters: `GET|POST /api/content/characters` (filters: q, series, archived) ·
 `GET|PATCH /api/content/characters/:id` (id, number or exact name) ·
@@ -232,3 +269,13 @@ final, archive list, facets and entry, archived takes cannot be chosen, against
 Postgres in CI), `apps/web/src/lib/content-takes.test.ts` and
 `apps/web/e2e/content-takes.spec.ts` (compare, verdicts, notes, choose, finished
 work, 375px phone).
+
+Approvals: `packages/core/test/content-approvals.test.ts` (parsing, ticks per
+version, per-platform status including stale and withdrawn, the approval gate
+with the frame-rate rule, the publish check with IP decisions and the Turtwig
+rule still winning), `apps/worker/test/content-approvals.test.ts` (agents
+refused and audited, checklists, the scheduling gate, a publish check that
+passes only with a live approval, an edit making it stale, withdrawing, and
+rights records, against Postgres in CI), `apps/web/src/lib/content-approvals.test.ts`
+and `apps/web/e2e/content-approvals.spec.ts` (tick, ask for changes, history,
+a rights record, a 375px phone, and no publish call).

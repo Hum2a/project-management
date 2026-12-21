@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 330 endpoints · generated from the
+Version v1.0.0 · 338 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (330 endpoints)
+## Full endpoint reference (338 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 330, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 338, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 330, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 338, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -3154,7 +3154,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Content (44)
+### Content (52)
 
 #### `GET /api/content/types`
 
@@ -3876,6 +3876,145 @@ Response (trimmed):
 
 ```json
 { ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/content/approvals`
+
+Items waiting for approval, with the platforms that still need a decision for the current content version.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/approvals" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/content/:id/approvals`
+
+Where an item stands before it can be scheduled: review and rights checklists for the current content version (stale ticks shown), each platform's approval status, decision history, rights records, Humza's IP decision and what still blocks an approval.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/1/approvals" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/:id/approvals`
+
+Record a decision for one platform account and the exact content version you looked at: approved, changes_requested or rejected (the last two need a note). Only a person signed in to Projects can decide; agents get 403 and should move the item to Waiting for approval instead. Approving needs finished checklists, cleared rights, Humza's IP decision for fan-inspired or high-risk work and, for video types, a named current file whose frame rate was measured on that file and meets the type's minimum. Approving never publishes.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `platformAccount` (string — Platform account key (required)); `decision` (string — approved, changes_requested or rejected); `note` (string — Required unless approved); `assetId` (string — The exact file approved (video types)); `expectedVersion` (number — The contentVersion you looked at (required))
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/1/approvals" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"platformAccount":"<platformAccount>","decision":"<decision>","note":"<note>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/:id/approvals/:approval/revoke`
+
+Withdraw an approval with a reason. Anyone may withdraw, agents included, because it can only stop a post; the row is kept.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`, `approval`
+- **Body (JSON):** `reason` (string — Why (required))
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/1/approvals/:approval/revoke" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"reason":"<reason>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PUT /api/content/:id/checks`
+
+Tick or untick one line of the item's review or rights checklist for its current content version. A later content edit makes the tick stale.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `list` (string — review or rights); `label` (string — The checklist line, exactly); `checked` (boolean)
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/content/1/checks" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"list":"<list>","label":"<label>","checked":true}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/rights`
+
+Rights and IP records: licences, permissions, original-work declarations, Humza's IP decisions and takedowns.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `item` (CNT-n); `asset` (ASSET-n); `kind` (licence, permission, original-work, ip-decision, takedown or other); `revoked` (include to list withdrawn ones too)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/rights" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/rights`
+
+Keep a rights record on an item or file. IP decisions (kind ip-decision, allow or deny with a reason) are Humza's: only a person signed in to Projects can record them.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `kind` (string — licence, permission, original-work, ip-decision, takedown or other); `decision` (string — allow or deny (ip-decision)); `holder` (string); `terms` (string); `evidenceUrl` (string — https link); `expiresOn` (string — YYYY-MM-DD); `itemId` (string); `assetId` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/rights" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"kind":"<kind>","decision":"<decision>","holder":"<holder>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/rights/:id/revoke`
+
+Withdraw a rights record with a reason; IP decisions are withdrawn by a person only.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `reason` (string — Why (required))
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/rights/1/revoke" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"reason":"<reason>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
 #### `GET /api/content/archive/:id`

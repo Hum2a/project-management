@@ -6,7 +6,7 @@ const item = (over: Partial<ContentItem> = {}): ContentItem => ({
   resumeStage: null, nextStage: "edit", blocker: null, stageReason: null, summary: null, projectId: null, series: null, owner: null,
   assignees: [], priority: 0, dueAt: null, timezone: "Europe/London", language: "en", tags: ["a"], topics: [], franchises: [],
   characters: [], collaborators: [], rightsOrigin: "unknown", rightsStatus: "unknown", ipRisk: "unknown", ipFlags: [], licenceNotes: null,
-  aiGenerated: null, parentId: null, metadata: {}, version: 3, createdBy: "claude", createdAt: null, updatedAt: null, archivedAt: null, ...over,
+  aiGenerated: null, parentId: null, metadata: {}, version: 3, contentVersion: 1, createdBy: "claude", createdAt: null, updatedAt: null, archivedAt: null, ...over,
 });
 
 describe("content view helpers", () => {

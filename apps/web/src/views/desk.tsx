@@ -59,6 +59,7 @@ import {
 } from "@/lib/desk";
 import { formatWhen, formatWhenTime } from "@/lib/format";
 import { isShortcutSuppressed, isTypingTarget } from "@/lib/keyboard";
+import { waitingLine } from "@/lib/content-approvals";
 import { routeIcon } from "@/lib/nav-config";
 import { useRefresh } from "@/lib/refresh";
 
@@ -1156,6 +1157,28 @@ export function DeskPage() {
             </li>
           ))}
         </Section>
+
+        {data.content?.waiting.length ? (
+          <Section
+            title="Content waiting for approval"
+            count={data.content.waiting.length}
+            href="/content"
+            linkLabel="Content board"
+            emptyTitle="Nothing waiting"
+            emptyDescription="Content that needs your approval shows here."
+          >
+            {data.content.waiting.slice(0, 8).map((item) => (
+              <li key={`content-${item.id}`} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 transition-colors first:pt-0 last:pb-0">
+                <Link to={item.href} className="flex min-w-48 flex-1 items-baseline gap-2 hover:underline">
+                  <span className="shrink-0 font-mono text-xs font-medium text-muted-foreground">{item.id}</span>
+                  <span className="min-w-0 truncate text-sm">{item.title}</span>
+                </Link>
+                <span className="text-xs text-muted-foreground">{item.typeLabel} · {waitingLine(item.missing)}</span>
+                {item.ipFlags.length ? <Badge variant="outline">IP check</Badge> : null}
+              </li>
+            ))}
+          </Section>
+        ) : null}
       </div>
     </Page>
   );

@@ -8,6 +8,7 @@ import { registerContentRoutes } from "./content.ts";
 import { registerContentLibraryRoutes } from "./content-library.ts";
 import { registerContentCharacterRoutes } from "./content-characters.ts";
 import { registerContentTakeRoutes } from "./content-takes.ts";
+import { registerContentApprovalRoutes } from "./content-approvals.ts";
 import { registerCommsRoutes, ticketListQueryOf } from "./routes-comms.ts";
 import { labelCatalog, receiptStorageId, registerCategoryRoutes, stampForWorkspace } from "./routes-categories.ts";
 import {
@@ -501,6 +502,7 @@ registerHealthRoutes(app);
 registerContentLibraryRoutes(app);
 registerContentCharacterRoutes(app);
 registerContentTakeRoutes(app);
+registerContentApprovalRoutes(app);
 registerContentRoutes(app);
 registerCommsRoutes(app);
 registerCategoryRoutes(app);
