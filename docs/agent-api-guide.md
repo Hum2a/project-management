@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 338 endpoints · generated from the
+Version v1.0.0 · 342 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (338 endpoints)
+## Full endpoint reference (342 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 338, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 342, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 338, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 342, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -3154,7 +3154,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Content (52)
+### Content (56)
 
 #### `GET /api/content/types`
 
@@ -3957,6 +3957,76 @@ Tick or untick one line of the item's review or rights checklist for its current
 
 ```bash
 curl -sS -X PUT "https://projects.humza.website/api/content/1/checks" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"list":"<list>","label":"<label>","checked":true}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/:id/publishing`
+
+Per platform: the caption (with the full text as pasted), what is wrong with it for that platform, where it stands (planned, published) and the post link; plus every recorded post.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/1/publishing" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PUT /api/content/:id/captions/:account`
+
+Write the caption for one platform account: text, title, hashtags, alt text and the AI label. A caption is part of what gets published, so a change makes earlier approvals and checklist ticks stale. Problems against the platform's limits are reported, not refused.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`, `account`
+- **Body (JSON):** `text` (string — The caption (may be empty)); `title` (string); `hashtags` (array — Words without #); `altText` (string); `aiLabel` (boolean — Platform AI-generated label on)
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/content/1/captions/:account" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"text":"<text>","title":"<title>","hashtags":[]}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/:id/package/:account`
+
+Everything needed to post by hand to one platform account: the approved file, caption, hashtags, alt text, AI label, approval and a copyable text, with ready=false and the problems when it must not be posted. Nothing is uploaded anywhere.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`, `account`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/1/package/:account" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/:id/publish`
+
+Record a post you made by hand: platform account and the post's https link on that platform's own site. Needs a live approval for this content version and account and passes every platform rule; a system rule (Turtwig on Instagram @bounceyballer) returns 403 and is audited. One record per item, account and version: repeating the same link returns the first record, a different link is a 409. The item becomes Published when every platform is posted.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `platformAccount` (string — Platform account key (required)); `postUrl` (string — The live post's link (required)); `postedAt` (string — When it went live (default now)); `note` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/1/publish" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"platformAccount":"<platformAccount>","postUrl":"<postUrl>","postedAt":"<postedAt>"}'
 ```
 
 Response (trimmed):

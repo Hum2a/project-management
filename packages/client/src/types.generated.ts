@@ -967,6 +967,116 @@ export type ContentReasonBody = {
   reason: string;
 };
 
+export type ContentCaption = {
+  text: string;
+  title: string | null;
+  hashtags: string[];
+  altText: string | null;
+  aiLabel: boolean;
+  updatedBy: string;
+  updatedAt: string | null;
+  /** Caption plus listed hashtags, as pasted */
+  fullText: string;
+};
+
+export type ContentPublication = {
+  /** PUB-n */
+  id: string;
+  platformAccount: string;
+  itemVersion: number;
+  approvalId: string;
+  assetId: string | null;
+  postUrl: string;
+  postedBy: string;
+  via: string;
+  postedAt: string | null;
+  note: string | null;
+};
+
+export type ContentPublishing = {
+  item: {
+    id: string;
+    title: string;
+    stage: string;
+    contentVersion: number;
+    aiGenerated: boolean | null;
+  };
+  targets: Array<{
+    platformAccount: string;
+    platform: string;
+    handle: string;
+    publishState: string;
+    postUrl: string | null;
+    caption: ContentCaption | null;
+    problems: string[];
+  }>;
+  publications: ContentPublication[];
+};
+
+export type ContentPackage = {
+  item: {
+    id: string;
+    title: string;
+    type: string;
+    contentVersion: number;
+    aiGenerated: boolean | null;
+  };
+  account: {
+    key: string;
+    platform: string;
+    handle: string;
+    aiDisclosureRequired: boolean;
+  };
+  file: {
+    id: string;
+    title: string;
+    downloadUrl: string | null;
+    fpsMeasured: number | null;
+    fpsMethod: string | null;
+  } | null;
+  approval: {
+    id: string;
+    itemVersion: number;
+    decidedBy: string;
+  } | null;
+  /** May also carry updatedBy and updatedAt */
+  caption: {
+    text: string;
+    title: string | null;
+    hashtags: string[];
+    altText: string | null;
+    aiLabel: boolean;
+    fullText: string;
+  } | null;
+  /** Safe to post: approved, checklists finished, caption fits the platform */
+  ready: boolean;
+  problems: string[];
+  /** Copyable instructions */
+  text: string;
+};
+
+export type ContentPublished = {
+  publication: ContentPublication;
+  /** True when this exact post was already recorded */
+  duplicate: boolean;
+  view: ContentPublishing;
+};
+
+export type ContentCaptionBody = {
+  text: string;
+  title?: string;
+  hashtags?: string[];
+  altText?: string;
+  aiLabel?: boolean;
+};
+
+export type ContentPublishBody = {
+  platformAccount: string;
+  postUrl: string;
+  postedAt?: string;
+  note?: string;
+};
+
 export type Version = {
   version: string;
   time: string;
@@ -3995,6 +4105,13 @@ export interface SchemaMap {
   ContentCheckBody: ContentCheckBody;
   ContentRightsBody: ContentRightsBody;
   ContentReasonBody: ContentReasonBody;
+  ContentCaption: ContentCaption;
+  ContentPublication: ContentPublication;
+  ContentPublishing: ContentPublishing;
+  ContentPackage: ContentPackage;
+  ContentPublished: ContentPublished;
+  ContentCaptionBody: ContentCaptionBody;
+  ContentPublishBody: ContentPublishBody;
   Version: Version;
   HealthCheck: HealthCheck;
   HealthCheckSummary: HealthCheckSummary;

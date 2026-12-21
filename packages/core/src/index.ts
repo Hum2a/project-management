@@ -937,3 +937,18 @@ export {
   type TargetApproval,
   type TargetApprovalStatus,
 } from "./content-approvals.ts";
+export {
+  CAPTION_LIMITS,
+  PLATFORM_HOSTS,
+  allHashtags,
+  buildExportPackage,
+  captionProblems,
+  checkPostUrl,
+  fullText,
+  parseCaption,
+  parsePublishRecord,
+  type CaptionInput,
+  type CaptionLimits,
+  type PackageInput,
+  type PublishRecordInput,
+} from "./content-publishing.ts";
