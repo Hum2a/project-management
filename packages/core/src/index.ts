@@ -879,3 +879,17 @@ export {
   titleFromFilename,
 } from "./content-library.ts";
 export type { AssetDraft, AssetKind, AssetMedia, AssetRole, AssetStorage } from "./content-library.ts";
+export {
+  CHARACTER_LIMITS,
+  RELATIONSHIP_KINDS,
+  REFERENCE_SLOTS,
+  SLOT_LABEL,
+  TURNAROUND_SLOTS,
+  buildReferencePack,
+  characterFlags,
+  normaliseHex,
+  parseCharacterDraft,
+  parseReferences,
+  referencePackText,
+} from "./content-characters.ts";
+export type { CharacterDraft, PackAsset, PackCharacter, PaletteColour, ReferenceInput, ReferenceSlot, Relationship } from "./content-characters.ts";

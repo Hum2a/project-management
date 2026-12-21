@@ -1,4 +1,4 @@
-import { ArrowRight, CircleAlert, Clock, FolderOpen, Layers, Pause, Plus, ShieldCheck, TriangleAlert } from "@/components/animate-ui";
+import { ArrowRight, CircleAlert, Clock, FolderOpen, Layers, Users, Pause, Plus, ShieldCheck, TriangleAlert } from "@/components/animate-ui";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -174,6 +174,7 @@ export function ContentPage() {
     <Page title="Content" description="Everything being made, what stage it is at and who owns it. Nothing publishes without a recorded approval."
       actions={<div className="flex flex-wrap gap-2">
         <Button asChild variant="outline" className="transition-all hover:scale-[1.03] active:scale-95"><Link to="/content/library"><FolderOpen className="size-4" /> Library</Link></Button>
+        <Button asChild variant="outline" className="transition-all hover:scale-[1.03] active:scale-95"><Link to="/content/characters"><Users className="size-4" /> Characters</Link></Button>
         <Button asChild variant="outline" className="transition-all hover:scale-[1.03] active:scale-95"><Link to="/content/accounts"><ShieldCheck className="size-4" /> Platform accounts</Link></Button>
       </div>}>
       <div className="bits-stagger grid grid-cols-2 gap-3 xl:grid-cols-5">

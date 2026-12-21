@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 317 endpoints · generated from the
+Version v1.0.0 · 325 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (317 endpoints)
+## Full endpoint reference (325 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 317, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 325, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 317, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 325, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -3154,7 +3154,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Content (31)
+### Content (39)
 
 #### `GET /api/content/types`
 
@@ -3662,6 +3662,144 @@ Restore an archived asset.
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/content/library/1/restore" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/characters`
+
+Character sheets (CHAR-n) with a cover image, reference count and open flags.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `q` (Search names, aliases and descriptions); `series` (Series name); `archived` (hide (default), only or include)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/characters" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/characters`
+
+Create a character sheet. Only the name is required; one live sheet per name. Fan-inspired characters can never be IP risk none.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Body (JSON):** `name` (string); `aliases` (array); `series` (string); `description` (string — What they look like); `personality` (string); `voice` (string — Voice and way of speaking); `palette` (array — Colours as {name, hex}); `relationships` (array — {character, kind (friend, rival, family, partner, mentor, student, enemy, teammate, other), note}); `rightsOrigin` (string); `rightsStatus` (string); `ipRisk` (string); `franchises` (array); `owner` (string); `notes` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/characters" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"name":"<name>","aliases":[],"series":"<series>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/characters/:id`
+
+One character sheet (CHAR-n, number or exact name) with references in slots, open flags, library files and content items that feature them, and history.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/characters/1" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PATCH /api/content/characters/:id`
+
+Edit a sheet. expectedVersion is required. Renaming also renames the character on library files and content items.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `expectedVersion` (integer); `name` (string); `aliases` (array); `series` (string); `description` (string — What they look like); `personality` (string); `voice` (string — Voice and way of speaking); `palette` (array — Colours as {name, hex}); `relationships` (array — {character, kind (friend, rival, family, partner, mentor, student, enemy, teammate, other), note}); `rightsOrigin` (string); `rightsStatus` (string); `ipRisk` (string); `franchises` (array); `owner` (string); `notes` (string)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/content/characters/1" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"expectedVersion":1,"name":"<name>","aliases":[]}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PUT /api/content/characters/:id/references`
+
+Replace the sheet's references, in order: library assets in slots (turnaround-front, turnaround-three-quarter, turnaround-side, turnaround-back, expression, pose, outfit, palette, other). Expressions, poses and outfits need a label; one primary image; one image per turnaround view. Referenced files are tagged with the character.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `references` (array — {assetId, slot, label, primary})
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/content/characters/1/references" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"references":[]}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/characters/:id/pack`
+
+Reference pack: the sheet plus the current version of every live reference with absolute file links, what was skipped and why, every open flag, ready=true only when nothing needs checking, and a plain-text version for prompts.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/characters/1/pack" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/characters/:id/archive`
+
+Archive a sheet (restorable; its references stay).
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/characters/1/archive" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/content/characters/:id/restore`
+
+Restore an archived sheet (refused while another live sheet has the same name).
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/characters/1/restore" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"
 ```
 
 Response (trimmed):

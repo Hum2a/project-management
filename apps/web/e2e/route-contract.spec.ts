@@ -13,6 +13,7 @@ const examples: Record<string, string> = {
   "documents/:id": "documents/qa-missing-document",
   "content/:id": "content/qa-missing-content",
   "content/library/:id": "content/library/ASSET-999999",
+  "content/characters/:id": "content/characters/CHAR-999999",
   "digests/:week": "digests/2026-06-01",
   "recap/:year": "recap/2026",
   search: "search?q=projects",
@@ -62,6 +63,7 @@ const exceptions: Record<string, string> = {
   "/documents/qa-missing-document": "GET /api/documents/qa-missing-document 404", // No seeded documents
   "/content/qa-missing-content": "GET /api/content/qa-missing-content 404", // No seeded content items
   "/content/library/ASSET-999999": "GET /api/content/library/ASSET-999999 404", // No seeded library assets
+  "/content/characters/CHAR-999999": "GET /api/content/characters/CHAR-999999 404", // No seeded character sheets
 };
 
 function observe(page: Page, route: string) {

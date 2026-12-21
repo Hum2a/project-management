@@ -501,6 +501,22 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("POST", "/api/content/library/:id/final", "Content", "Mark (or unmark) this as the final version in its family; only one can be final", "agent"),
   e("POST", "/api/content/library/:id/archive", "Content", "Archive an asset (hidden from the library, restorable; the file is kept)", "agent"),
   e("POST", "/api/content/library/:id/restore", "Content", "Restore an archived asset", "agent"),
+  e("GET", "/api/content/characters", "Content", "Character sheets (CHAR-n) with a cover image, reference count and open flags", "public", ["q=Search names, aliases and descriptions", "series=Series name", "archived=hide (default), only or include"]),
+  e("POST", "/api/content/characters", "Content", "Create a character sheet. Only the name is required; one live sheet per name. Fan-inspired characters can never be IP risk none", "agent", [], [
+    "name:string", "aliases:array", "series:string", "description:string:What they look like", "personality:string", "voice:string:Voice and way of speaking",
+    "palette:array:Colours as {name, hex}", "relationships:array:{character, kind (friend, rival, family, partner, mentor, student, enemy, teammate, other), note}",
+    "rightsOrigin:string", "rightsStatus:string", "ipRisk:string", "franchises:array", "owner:string", "notes:string",
+  ]),
+  e("GET", "/api/content/characters/:id", "Content", "One character sheet (CHAR-n, number or exact name) with references in slots, open flags, library files and content items that feature them, and history"),
+  e("PATCH", "/api/content/characters/:id", "Content", "Edit a sheet. expectedVersion is required. Renaming also renames the character on library files and content items", "agent", [], [
+    "expectedVersion:integer", "name:string", "aliases:array", "series:string", "description:string:What they look like", "personality:string", "voice:string:Voice and way of speaking",
+    "palette:array:Colours as {name, hex}", "relationships:array:{character, kind (friend, rival, family, partner, mentor, student, enemy, teammate, other), note}",
+    "rightsOrigin:string", "rightsStatus:string", "ipRisk:string", "franchises:array", "owner:string", "notes:string",
+  ]),
+  e("PUT", "/api/content/characters/:id/references", "Content", "Replace the sheet's references, in order: library assets in slots (turnaround-front, turnaround-three-quarter, turnaround-side, turnaround-back, expression, pose, outfit, palette, other). Expressions, poses and outfits need a label; one primary image; one image per turnaround view. Referenced files are tagged with the character", "agent", [], ["references:array:{assetId, slot, label, primary}"]),
+  e("GET", "/api/content/characters/:id/pack", "Content", "Reference pack: the sheet plus the current version of every live reference with absolute file links, what was skipped and why, every open flag, ready=true only when nothing needs checking, and a plain-text version for prompts"),
+  e("POST", "/api/content/characters/:id/archive", "Content", "Archive a sheet (restorable; its references stay)", "agent"),
+  e("POST", "/api/content/characters/:id/restore", "Content", "Restore an archived sheet (refused while another live sheet has the same name)", "agent"),
   e("POST", "/api/content/:id/publish-check", "Content", "Dry run: may the calling agent publish this item to this platform account now? Returns every blocking rule (system rules marked system) and warnings. Nothing is posted. Every check is audited; system-rule hits are recorded as rule_blocked", "agent", [], ["platformAccount:string:Platform account key"]),
   // Not ticket categories (/api/tickets/types): nestable folders grouping
   // projects, with auto-assign rules and per-agent/product permissions that

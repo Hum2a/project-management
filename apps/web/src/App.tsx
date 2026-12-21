@@ -37,6 +37,8 @@ const DialogPage = lazy(() => import("@/views/dialog").then((module) => ({ defau
 const IssuePage = lazy(() => import("@/views/issue").then((module) => ({ default: module.IssuePage })));
 const ContentPage = lazy(() => import("@/views/content").then((module) => ({ default: module.ContentPage })));
 const ContentItemPage = lazy(() => import("@/views/content-item").then((module) => ({ default: module.ContentItemPage })));
+const ContentCharactersPage = lazy(() => import("@/views/content-characters").then((module) => ({ default: module.ContentCharactersPage })));
+const ContentCharacterPage = lazy(() => import("@/views/content-character").then((module) => ({ default: module.ContentCharacterPage })));
 const ContentLibraryPage = lazy(() => import("@/views/content-library").then((module) => ({ default: module.ContentLibraryPage })));
 const ContentAssetPage = lazy(() => import("@/views/content-asset").then((module) => ({ default: module.ContentAssetPage })));
 const ContentAccountsPage = lazy(() => import("@/views/content-accounts").then((module) => ({ default: module.ContentAccountsPage })));
@@ -103,6 +105,8 @@ export function App() {
           <Route path="dialog" element={<PageRoute><DialogPage /></PageRoute>} />
           <Route path="issues/*" element={<PageRoute><IssuePage /></PageRoute>} />
           <Route path="content" element={<PageRoute><ContentPage /></PageRoute>} />
+          <Route path="content/characters" element={<PageRoute><ContentCharactersPage /></PageRoute>} />
+          <Route path="content/characters/:id" element={<PageRoute><ContentCharacterPage /></PageRoute>} />
           <Route path="content/library" element={<PageRoute><ContentLibraryPage /></PageRoute>} />
           <Route path="content/library/:id" element={<PageRoute><ContentAssetPage /></PageRoute>} />
           <Route path="content/accounts" element={<PageRoute><ContentAccountsPage /></PageRoute>} />
