@@ -1244,7 +1244,10 @@ app.post("/api/tickets/:key/attachments", async (c) => {
   const number = parseTicketKey(c.req.param("key"));
   if (number == null) return c.json({ error: "not found" }, 404);
   if (await limited(c.req.raw, c.env, "ticket-attachment-upload", 20)) return c.json({ error: "rate limited" }, 429);
-  if (!bearerToken(c.req.header("authorization") ?? null)) return c.json({ error: "unauthorized" }, 401);
+  // Internal MCP dispatch carries a verified principal, no bearer token.
+  const uploadPrincipal = principalOf(c.req.raw)?.kind;
+  if (uploadPrincipal !== "session" && uploadPrincipal !== "mcp" &&
+      !bearerToken(c.req.header("authorization") ?? null)) return c.json({ error: "unauthorized" }, 401);
   if (!c.env.DATABASE_URL) return c.json({ error: "database not configured" }, 503);
   const declaredLength = Number(c.req.header("content-length") ?? 0);
   if (declaredLength > ATTACHMENT_LIMITS.payloadBytes + 100_000) {
