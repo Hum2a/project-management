@@ -7,7 +7,33 @@
  * for that exact content version and account plus every platform rule, and
  * is unique per item, account and version, so a retry never double-posts.
  */
-import { CONTENT_PLATFORM_LABELS, isContentPlatform, type ContentPlatform } from "./content.ts";
+import { CONTENT_PLATFORM_LABELS, isContentPlatform, type ContentPlatform, type PlatformRules } from "./content.ts";
+
+/** The account rules a caption is checked against (PRJ-1849). */
+export type CaptionRules = Pick<PlatformRules, "aiDisclosureRequired" | "forbiddenWords" | "keywordFirst" | "hashtagCount" | "fanDisclaimer">;
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Account rules: names kept out of public text, keyword first, an exact hashtag count, a fan disclaimer. */
+export function captionRuleProblems(caption: CaptionInput, rules: Partial<CaptionRules>, item: { ipRisk?: string | null } = {}): string[] {
+  const out: string[] = [];
+  const publicText = [caption.text, caption.title ?? "", caption.altText ?? "", ...caption.hashtags].join("\n");
+  const named = (rules.forbiddenWords ?? []).filter((word) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(word)}($|[^\\p{L}\\p{N}])`, "iu").test(publicText));
+  if (named.length) out.push(`Keep these out of public text: ${named.join(", ")}`);
+  if (rules.keywordFirst) {
+    const first = caption.text.trim().split(/\s+/)[0] ?? "";
+    if (!first || !/^[\p{L}\p{N}]/u.test(first) || /^https?:/i.test(first)) out.push("Start the caption with a keyword, not an emoji, hashtag, mention or link");
+  }
+  if (rules.hashtagCount != null) {
+    const count = allHashtags(caption).length;
+    if (count !== rules.hashtagCount) out.push(`This account uses exactly ${rules.hashtagCount} hashtags; this has ${count}`);
+  }
+  const risk = String(item.ipRisk ?? "unknown");
+  if (rules.fanDisclaimer && risk !== "none" && !caption.text.toLowerCase().includes(rules.fanDisclaimer.toLowerCase())) {
+    out.push(`Fan-made or unclear rights (IP risk ${risk}): the caption must include "${rules.fanDisclaimer}"`);
+  }
+  return out;
+}
 
 type Parse<T> = { ok: true; value: T } | { ok: false; error: string };
 const asRecord = (input: unknown): Record<string, unknown> | null =>
@@ -63,7 +89,7 @@ export function allHashtags(caption: Pick<CaptionInput, "text" | "hashtags">): s
 }
 
 /** What is wrong with a caption for this platform. Problems block publishing; the caption still saves. */
-export function captionProblems(platform: string, caption: CaptionInput, opts: { aiGenerated?: boolean | null; aiDisclosureRequired?: boolean } = {}): string[] {
+export function captionProblems(platform: string, caption: CaptionInput, opts: { aiGenerated?: boolean | null; aiDisclosureRequired?: boolean; rules?: Partial<CaptionRules>; ipRisk?: string | null } = {}): string[] {
   const limits = isContentPlatform(platform) ? CAPTION_LIMITS[platform] : CAPTION_LIMITS.other;
   const name = isContentPlatform(platform) ? CONTENT_PLATFORM_LABELS[platform] : platform;
   const out: string[] = [];
@@ -75,6 +101,7 @@ export function captionProblems(platform: string, caption: CaptionInput, opts: {
   if (limits.hashtags != null && tags > limits.hashtags) out.push(`${name} takes at most ${limits.hashtags} hashtags; this has ${tags}`);
   if (limits.altText != null && caption.altText && [...caption.altText].length > limits.altText) out.push(`${name} alt text is at most ${limits.altText} characters`);
   if ((opts.aiDisclosureRequired || opts.aiGenerated) && !caption.aiLabel) out.push("AI-generated content must be labelled: turn on the AI label");
+  if (opts.rules) out.push(...captionRuleProblems(caption, opts.rules, { ipRisk: opts.ipRisk }));
   return out;
 }
 
@@ -129,8 +156,8 @@ export function checkPostUrl(platform: string, raw: string): Parse<string> {
 }
 
 export interface PackageInput {
-  item: { id: string; title: string; type: string; contentVersion: number; aiGenerated: boolean | null };
-  account: { key: string; platform: string; handle: string; aiDisclosureRequired: boolean };
+  item: { id: string; title: string; type: string; contentVersion: number; aiGenerated: boolean | null; ipRisk?: string | null };
+  account: { key: string; platform: string; handle: string; aiDisclosureRequired: boolean; rules?: Partial<CaptionRules> };
   caption: CaptionInput | null;
   file: { id: string; title: string; downloadUrl: string | null; fpsMeasured: number | null; fpsMethod: string | null } | null;
   approval: { id: string; itemVersion: number; decidedBy: string } | null;
@@ -143,7 +170,7 @@ export function buildExportPackage(input: PackageInput) {
   if (!input.approval) problems.push(`No live approval for version ${input.item.contentVersion} on ${input.account.key}`);
   if (!input.checklistComplete) problems.push("Checklists are not finished for this version");
   if (!input.caption) problems.push("No caption written for this platform yet");
-  else problems.push(...captionProblems(input.account.platform, input.caption, { aiGenerated: input.item.aiGenerated, aiDisclosureRequired: input.account.aiDisclosureRequired }));
+  else problems.push(...captionProblems(input.account.platform, input.caption, { aiGenerated: input.item.aiGenerated, aiDisclosureRequired: input.account.aiDisclosureRequired, rules: input.account.rules, ipRisk: input.item.ipRisk }));
   const text = input.caption ? fullText(input.caption) : "";
   const handle = input.account.handle.replace(/^@+/, "");
   const lines = [

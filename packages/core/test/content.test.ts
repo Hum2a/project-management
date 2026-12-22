@@ -48,7 +48,15 @@ describe("content type registry", () => {
 describe("stage transitions", () => {
   it("moves forward within the pipeline, skipping allowed up to approval", () => {
     expect(planStageTransition(item(), { to: "brief" })).toMatchObject({ ok: true, stage: "brief" });
-    expect(planStageTransition(item(), { to: "review" })).toMatchObject({ ok: true, stage: "review" });
+    expect(planStageTransition(item(), { to: "review", generationApproved: true })).toMatchObject({ ok: true, stage: "review" });
+  });
+  it("animation generation waits for a person to confirm it (PRJ-1849)", () => {
+    expect(planStageTransition(item({ stage: "script" }), { to: "production" })).toMatchObject({ ok: false, status: 409 });
+    expect(planStageTransition(item(), { to: "review" })).toMatchObject({ ok: false, status: 409 });
+    expect(planStageTransition(item({ stage: "script" }), { to: "production", generationApproved: true })).toMatchObject({ ok: true, stage: "production" });
+    // Sending back past production, or a type that costs nothing to make, is never gated.
+    expect(planStageTransition(item({ stage: "review" }), { to: "production", reason: "retake" })).toMatchObject({ ok: true });
+    expect(planStageTransition(item({ type: "reel", stage: "script" }), { to: "production" })).toMatchObject({ ok: true });
   });
   it("schedules only with a live approval on every target, and never publishes by a stage move (PRJ-1840)", () => {
     const waiting = item({ stage: "approval" });

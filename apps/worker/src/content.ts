@@ -10,6 +10,7 @@ import {
   CONTENT_TYPES,
   SYSTEM_PLATFORM_RULES,
   checkPublish,
+  GENERATION_GATED_TYPES,
   contentRegistry,
   contentSlug,
   contentType,
@@ -304,6 +305,13 @@ export async function patchItem(sql: Sql, ref: string, draft: ContentDraft, expe
   return { status: 200, body: await itemDetail(sql, after) };
 }
 
+/** Whether a person confirmed generation for the item's current content version (PRJ-1849). */
+export async function generationApprovedFor(sql: Sql, item: ContentItem): Promise<boolean> {
+  const rows = await sql`SELECT 1 FROM content_events WHERE item_id = ${item.id} AND action = 'generation_approved'
+    AND (after->>'contentVersion')::int = ${item.contentVersion} LIMIT 1`;
+  return Boolean(rows[0]);
+}
+
 export async function transitionItem(sql: Sql, ref: string, body: Record<string, unknown>, actor: string, via: Via) {
   const item = await loadItem(sql, ref);
   if (!item) return { status: 404, body: { error: "not found" } };
@@ -313,8 +321,9 @@ export async function transitionItem(sql: Sql, ref: string, body: Record<string,
   const to = String(body.to ?? "");
   // Scheduling needs a live approval for this exact content version on every target (PRJ-1840).
   const approvals = to === "scheduled" ? (await approvalGate(sql, item)).state : null;
+  const generationApproved = GENERATION_GATED_TYPES.includes(item.type) ? await generationApprovedFor(sql, item) : null;
   const plan = planStageTransition(item, {
-    to, approvals,
+    to, approvals, generationApproved,
     reason: typeof body.reason === "string" ? body.reason : null,
     blocker: rawBlocker ? { kind: String(rawBlocker.kind ?? "") as ContentBlocker["kind"], note: String(rawBlocker.note ?? ""), ref: typeof rawBlocker.ref === "string" ? rawBlocker.ref : null } : null,
   });

@@ -59,8 +59,8 @@ async function packageFor(sql: Sql, item: ContentItem, account: PlatformAccount)
   const approved = latest && latest.id === live?.id ? live : null;
   const checklist = checklistState(item.type, checks.map((r) => ({ list: String(r.list) as "review" | "rights", label: String(r.label), itemVersion: num(r.item_version), checkedBy: String(r.checked_by), checkedAt: text(r.checked_at) })), item.contentVersion);
   return buildExportPackage({
-    item: { id: item.id, title: item.title, type: item.type, contentVersion: item.contentVersion, aiGenerated: item.aiGenerated },
-    account: { key: account.key, platform: account.platform, handle: account.handle, aiDisclosureRequired: account.rules.aiDisclosureRequired },
+    item: { id: item.id, title: item.title, type: item.type, contentVersion: item.contentVersion, aiGenerated: item.aiGenerated, ipRisk: item.ipRisk },
+    account: { key: account.key, platform: account.platform, handle: account.handle, aiDisclosureRequired: account.rules.aiDisclosureRequired, rules: account.rules },
     caption: captions[0] ? captionRow(captions[0]) : null,
     file: await fileFor(sql, item, approved?.assetId ?? null),
     approval: approved ? { id: approved.id, itemVersion: approved.itemVersion, decidedBy: approved.decidedBy } : null,
@@ -82,7 +82,7 @@ export async function publishingView(sql: Sql, item: ContentItem) {
       return {
         platformAccount: account.key, platform: account.platform, handle: account.handle, publishState, postUrl, plannedAt,
         caption: caption ? { ...caption, fullText: fullText(caption) } : null,
-        problems: caption ? captionProblems(account.platform, caption, { aiGenerated: item.aiGenerated, aiDisclosureRequired: account.rules.aiDisclosureRequired }) : ["No caption written yet"],
+        problems: caption ? captionProblems(account.platform, caption, { aiGenerated: item.aiGenerated, aiDisclosureRequired: account.rules.aiDisclosureRequired, rules: account.rules, ipRisk: item.ipRisk }) : ["No caption written yet"],
       };
     }),
     publications: publications.map(publicationRow),

@@ -411,6 +411,14 @@ export function createClient(options: ClientOptions = {}) {
       },
       /** Analytics (PRJ-1847): numbers typed in by hand from each platform's own dashboard, once the post is recorded. */
       /** Chunked uploads (PRJ-1848): start here, PUT the parts to their links with any HTTP client, then complete. */
+      /** Humza confirms animation generation before it starts (PRJ-1849). Person only. */
+      generation: {
+        approve: (id: string, body: SchemaMap["ContentGenerationApprovalBody"] = {}, opts?: RequestOptions) => call("content.generation.approve", { path: [id], body, options: opts }),
+      },
+      /** Published videos for public sites, no sign-in needed (PRJ-1849). */
+      public: {
+        videos: (query?: QueryOf<"content.public.videos">, opts?: RequestOptions) => call("content.public.videos", { query, options: opts }),
+      },
       uploads: {
         start: (body: SchemaMap["ContentUploadBody"], opts?: RequestOptions) => call("content.uploads.start", { body, options: opts }),
         manifest: (body: SchemaMap["ContentManifestBody"], opts?: RequestOptions) => call("content.uploads.manifest", { body, options: opts }),

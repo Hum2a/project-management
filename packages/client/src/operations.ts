@@ -157,6 +157,8 @@ export const OPERATIONS = {
   "content.finished.get": { method: "GET", path: "/api/content/archive/:id", auth: "read", response: "ContentArchiveEntry", query: [] },
   "content.approvals.queue": { method: "GET", path: "/api/content/approvals", auth: "read", response: "ContentApprovalQueue", query: [] },
   "content.approvals.get": { method: "GET", path: "/api/content/:id/approvals", auth: "read", response: "ContentApprovals", query: [] },
+  "content.generation.approve": { method: "POST", path: "/api/content/:id/generation-approval", auth: "agent", response: "ContentGenerationApproval", query: [], body: "ContentGenerationApprovalBody", status: 201 },
+  "content.public.videos": { method: "GET", path: "/api/public/content/videos", auth: "public", response: "PublicVideoList", query: ["account", "series"] },
   "content.approvals.decide": { method: "POST", path: "/api/content/:id/approvals", auth: "agent", response: "ContentApprovalDecided", query: [], body: "ContentApprovalBody", status: 201 },
   "content.approvals.revoke": { method: "POST", path: "/api/content/:id/approvals/:approval/revoke", auth: "agent", response: "ContentApprovalDecided", query: [], body: "ContentReasonBody" },
   "content.approvals.check": { method: "PUT", path: "/api/content/:id/checks", auth: "agent", response: "ContentApprovals", query: [], body: "ContentCheckBody" },

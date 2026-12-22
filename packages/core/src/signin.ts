@@ -125,6 +125,8 @@ export const OPEN_API_PATHS: ReadonlySet<string> = new Set([
   "/api/whoami",
   "/api/auth/methods",
   "/api/auth/me",
+  // Published videos for public sites such as moonpost.humza.website (PRJ-1849). Published only.
+  "/api/public/content/videos",
 ]);
 
 /** The sign-in flow itself, which has to work before anyone is signed in. */

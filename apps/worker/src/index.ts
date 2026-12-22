@@ -14,6 +14,7 @@ import { registerContentPlanningRoutes } from "./content-planning.ts";
 import { registerContentCostRoutes } from "./content-costs.ts";
 import { registerContentAnalyticsRoutes } from "./content-analytics.ts";
 import { UPLOAD_PART_PATHS, registerContentUploadRoutes } from "./content-uploads.ts";
+import { registerContentPublicRoutes } from "./content-public.ts";
 import { registerCommsRoutes, ticketListQueryOf } from "./routes-comms.ts";
 import { labelCatalog, receiptStorageId, registerCategoryRoutes, stampForWorkspace } from "./routes-categories.ts";
 import {
@@ -515,6 +516,7 @@ registerContentPlanningRoutes(app);
 registerContentCostRoutes(app);
 registerContentAnalyticsRoutes(app);
 registerContentUploadRoutes(app);
+registerContentPublicRoutes(app);
 registerContentRoutes(app);
 registerCommsRoutes(app);
 registerCategoryRoutes(app);
