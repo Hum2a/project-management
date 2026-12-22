@@ -36,6 +36,7 @@ const EXEMPT_ROUTES: Record<string, string> = {
   "POST /api/tickets/import-pending": "operator import (agent-or-admin)",
   "POST /api/tickets/import-linear": "operator import (agent-or-admin)",
   "POST /api/content/library/upload": "multipart file upload (the web library and curl), not JSON",
+  "PUT /api/content/uploads/:token/parts/:part": "raw bytes to a single-use link (curl), not JSON",
   "GET /api/content/library/:id/file": "raw file bytes, not JSON",
 };
 /** Catalog tags the Operations exemption does not cover. */
@@ -56,7 +57,7 @@ function isExempt(key: string): boolean {
 const opRoutes = new Set(Object.values(OPERATIONS).map((operation) => `${operation.method} ${operation.path}`));
 
 function workerRoutes(): string[] {
-  const source = ["index.ts", "routes-meta.ts", "routes-comms.ts", "routes-categories.ts", "routes-webhooks.ts", "accounts/routes.ts", "health-checks.ts", "content.ts", "content-library.ts", "content-characters.ts", "content-takes.ts", "content-approvals.ts", "content-publishing.ts", "content-planning.ts", "content-costs.ts", "content-analytics.ts"]
+  const source = ["index.ts", "routes-meta.ts", "routes-comms.ts", "routes-categories.ts", "routes-webhooks.ts", "accounts/routes.ts", "health-checks.ts", "content.ts", "content-library.ts", "content-characters.ts", "content-takes.ts", "content-approvals.ts", "content-publishing.ts", "content-planning.ts", "content-costs.ts", "content-analytics.ts", "content-uploads.ts"]
     .map((file) => readFileSync(resolve(repo, "apps/worker/src", file), "utf8")).join("\n");
   return [...source.matchAll(/^app\.(get|post|put|patch|delete)\("([^"]+)"/gm)].map((match) => `${match[1]!.toUpperCase()} ${match[2]}`);
 }
