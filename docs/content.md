@@ -22,7 +22,8 @@ auth and are audited.
 | 7 | Captions per platform, export packages, manual publish with URL capture | Shipped ([PRJ-1841](https://projects.humza.website/issues/PRJ-1841)) |
 | 8 | Calendar, series, campaigns, templates, planned post dates | Shipped ([PRJ-1842](https://projects.humza.website/issues/PRJ-1842)) |
 | 9 | Prompt library, provider registry, costs and budgets | Shipped ([PRJ-1846](https://projects.humza.website/issues/PRJ-1846)) |
-| 10 onward | Analytics, health checks, official API adapters | Planned |
+| 10 | Analytics: numbers per post, typed in by hand | Shipped ([PRJ-1847](https://projects.humza.website/issues/PRJ-1847)) |
+| 11 onward | Health checks, official API adapters | Planned |
 
 ## Rules that are code, not notes
 
@@ -260,6 +261,21 @@ provider paid, or raising its monthly budget, needs a person signed in to Projec
 403. Lowering a budget or going back to free is open to anyone. Spend over the budget, or any spend
 on a free-only provider, is recorded and flagged on the provider and in the reply, never hidden.
 
+## Analytics
+
+**Content > Analytics** (`/content/analytics`) shows how posts did over the last 30 days, 90 days
+or year: posts, views, engagement (likes, comments, shares and saves per view), top posts, and
+totals by platform, series and type.
+
+The numbers are read off each platform's own dashboard and typed in. Nothing is scraped and no
+platform API is called. **Posts that need numbers** lists every post in the period with none yet;
+**Add numbers** takes views, likes, comments, shares, saves and followers gained.
+
+Numbers can only be recorded for a platform once the post itself is recorded, so every number
+belongs to a real, approved post. One snapshot per post per day: a later one that day replaces
+it, and earlier days stay as history. A number nobody typed in shows as a dash, never as zero.
+Each recording is audited on the item.
+
 ## API
 
 `GET /api/content/types` · `GET /api/content/summary` · `GET /api/content`
@@ -299,6 +315,10 @@ Planning: `GET /api/content/calendar` (from, to; at most 92 days) ·
 `GET|PATCH /api/content/campaigns/:id` · `PUT /api/content/campaigns/:id/items` (add, remove) ·
 `GET|POST /api/content/templates` · `PATCH /api/content/templates/:id` ·
 `POST /api/content/templates/:id/use` (title, optional dueAt, owner, projectId, summary).
+
+Analytics: `GET /api/content/analytics` (from, to; default the last 30 days, at most a year) ·
+`GET /api/content/:id/analytics` · `PUT /api/content/:id/metrics/:account` (views, likes, comments,
+shares, saves, followersGained, watchSeconds, capturedOn, note).
 
 Prompts and costs: `GET|POST /api/content/prompts` (q, kind, archived) · `GET|PATCH /api/content/prompts/:id`
 (versions and costs) · `GET|POST /api/content/providers` · `PATCH /api/content/providers/:key` (paid or a
@@ -371,3 +391,7 @@ Prompts and costs: `packages/core/test/content-costs.test.ts` (keys refused, pro
 who may allow spend, costs, budgets), `apps/worker/test/content-costs.test.ts` (versions, agents
 refused a budget, flagged spend), `apps/web/src/lib/content-costs.test.ts` and
 `apps/web/e2e/content-costs.spec.ts` (versions, a refused budget, a flagged cost, 375px).
+Analytics: `packages/core/test/content-analytics.test.ts` (snapshots, engagement, newest per post,
+totals without invented zeros, ranges), `apps/worker/test/content-analytics.test.ts` (refused before
+the post is recorded, one snapshot a day, overview and needs-numbers),
+`apps/web/src/lib/content-analytics.test.ts` and `apps/web/e2e/content-analytics.spec.ts`.

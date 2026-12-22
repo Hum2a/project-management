@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 366 endpoints · generated from the
+Version v1.0.0 · 369 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (366 endpoints)
+## Full endpoint reference (369 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 366, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 369, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 366, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 369, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -3154,7 +3154,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Content (80)
+### Content (83)
 
 #### `GET /api/content/types`
 
@@ -4373,6 +4373,58 @@ Record money already spent with a provider, optionally against an item, asset or
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/content/costs" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"provider":"<provider>","amountPence":1,"spentOn":"<spentOn>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/content/analytics`
+
+Analytics for posts made in a date range (default the last 30 days, at most a year): totals, by platform, series and type, the top posts, and posts with no numbers yet. Numbers are typed in by hand from each platform's own dashboard.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Query:** `from` (Start date YYYY-MM-DD); `to` (End date YYYY-MM-DD)
+
+```bash
+curl -sS "https://projects.humza.website/api/content/analytics" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/content/:id/analytics`
+
+One item's numbers per platform it was posted to: the newest snapshot, the history and totals.
+
+- **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
+- **Path params:** `id`
+
+```bash
+curl -sS "https://projects.humza.website/api/content/1/analytics" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PUT /api/content/:id/metrics/:account`
+
+Record one day's numbers for a post, read off the platform's own dashboard (no scraping). Needs the post to be recorded first. A later snapshot the same day replaces it.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`, `account`
+- **Body (JSON):** `views` (number); `likes` (number); `comments` (number); `shares` (number); `saves` (number); `followersGained` (number); `watchSeconds` (number); `capturedOn` (string — Date, default today, not in the future); `note` (string)
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/content/1/metrics/:account" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"views":1,"likes":1,"comments":1}'
 ```
 
 Response (trimmed):

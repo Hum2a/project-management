@@ -5,6 +5,7 @@ import { fulfillApprovals, newApprovalsState, type ApprovalsState } from "./cont
 import { fulfillPublishing, newPublishingState, type PublishingState } from "./content-publishing-fixture";
 import { fulfillPlanning, newPlanningState, type PlanningState } from "./content-planning-fixture";
 import { fulfillCosts, newCostsState, type CostsState } from "./content-costs-fixture";
+import { fulfillAnalytics, newAnalyticsState, type AnalyticsState } from "./content-analytics-fixture";
 import { fulfillLibrary, itemAssets, newLibraryState, type LibraryState } from "./content-library-fixture";
 
 /**
@@ -23,7 +24,7 @@ const turtwigRule = {
 const rules = { allowedTypes: [], blockedActors: [], allowedActors: [], maxPostsPerDay: null, minMinutesBetweenPosts: null, quietHours: null, aiDisclosureRequired: false, notes: null };
 
 type Item = Record<string, unknown> & { id: string; stage: string; version: number; title: string; type: string };
-interface State { items: Item[]; events: Record<string, unknown>[]; accounts: Record<string, unknown>[]; next: number; library: LibraryState; characters: CharacterState; takes: TakesState; approvals: ApprovalsState; publishing: PublishingState; planning: PlanningState; costs: CostsState }
+interface State { items: Item[]; events: Record<string, unknown>[]; accounts: Record<string, unknown>[]; next: number; library: LibraryState; characters: CharacterState; takes: TakesState; approvals: ApprovalsState; publishing: PublishingState; planning: PlanningState; costs: CostsState; analytics: AnalyticsState }
 
 function item(id: string, title: string, stage: string, over: Record<string, unknown> = {}): Item {
   const index = flow.indexOf(stage);
@@ -60,6 +61,7 @@ function stateFor(route: Route): State {
       publishing: newPublishingState(),
       planning: newPlanningState(),
       costs: newCostsState(),
+      analytics: newAnalyticsState(),
     };
     states.set(key, state);
   }
@@ -97,6 +99,8 @@ export function fulfillContent(route: Route, path: string): Promise<void> | null
   if (planning) return planning;
   const costs = fulfillCosts(route, path, state.costs);
   if (costs) return costs;
+  const analytics = fulfillAnalytics(route, path, state.analytics);
+  if (analytics) return analytics;
   const characters = fulfillCharacters(route, path, state.characters, state.library);
   if (characters) return characters;
   const library = fulfillLibrary(route, path, state.library);

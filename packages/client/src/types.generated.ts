@@ -1206,6 +1206,106 @@ export type ContentPlanBody = {
   plannedAt: string | null;
 };
 
+export type ContentMetricSnapshot = {
+  itemId: string;
+  platformAccount: string;
+  capturedOn: string;
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  saves: number | null;
+  followersGained: number | null;
+  watchSeconds: number | null;
+  note: string | null;
+  recordedBy: string;
+  recordedAt: string | null;
+  engagementRate: number | null;
+};
+
+export type ContentMetricTotals = {
+  posts: number;
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  saves: number | null;
+  followersGained: number | null;
+  watchSeconds: number | null;
+  engagementRate: number | null;
+};
+
+export type ContentItemAnalytics = {
+  item: {
+    id: string;
+    title: string;
+    type: string;
+    series: string | null;
+    stage: string;
+  };
+  platforms: Array<{
+    platformAccount: string;
+    postUrl: string;
+    postedAt: string | null;
+    latest: ContentMetricSnapshot | null;
+    history: ContentMetricSnapshot[];
+  }>;
+  totals: ContentMetricTotals;
+};
+
+export type ContentAnalytics = {
+  from: string;
+  to: string;
+  posts: number;
+  measured: number;
+  totals: ContentMetricTotals;
+  byPlatform: {
+    label: string;
+    totals: ContentMetricTotals;
+  }[];
+  bySeries: {
+    label: string;
+    totals: ContentMetricTotals;
+  }[];
+  byType: {
+    label: string;
+    totals: ContentMetricTotals;
+  }[];
+  top: Array<{
+    itemId: string;
+    title: string;
+    type: string;
+    series: string | null;
+    platformAccount: string;
+    platform: string;
+    postUrl: string;
+    postedAt: string | null;
+    latest: ContentMetricSnapshot | null;
+  }>;
+  needsNumbers: Array<{
+    itemId: string;
+    title: string;
+    type: string;
+    series: string | null;
+    platformAccount: string;
+    platform: string;
+    postUrl: string;
+    postedAt: string | null;
+  }>;
+};
+
+export type ContentMetricsBody = {
+  views?: number;
+  likes?: number;
+  comments?: number;
+  shares?: number;
+  saves?: number;
+  followersGained?: number;
+  watchSeconds?: number;
+  capturedOn?: string;
+  note?: string;
+};
+
 export type ContentPrompt = {
   /** PRM-n */
   id: string;
@@ -4456,6 +4556,11 @@ export interface SchemaMap {
   ContentTemplate: ContentTemplate;
   ContentTemplateList: ContentTemplateList;
   ContentPlanBody: ContentPlanBody;
+  ContentMetricSnapshot: ContentMetricSnapshot;
+  ContentMetricTotals: ContentMetricTotals;
+  ContentItemAnalytics: ContentItemAnalytics;
+  ContentAnalytics: ContentAnalytics;
+  ContentMetricsBody: ContentMetricsBody;
   ContentPrompt: ContentPrompt;
   ContentPromptList: ContentPromptList;
   ContentPromptDetail: ContentPromptDetail;

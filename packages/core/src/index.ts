@@ -990,3 +990,18 @@ export {
   type ContentProviderInput,
   type ProviderPlan,
 } from "./content-costs.ts";
+export {
+  METRIC_FIELDS,
+  METRIC_LABELS,
+  engagementRate,
+  groupMetrics,
+  latestSnapshots,
+  parseAnalyticsRange,
+  parseMetrics,
+  totalMetrics,
+  type MetricField,
+  type MetricTotals,
+  type Metrics,
+  type MetricsInput,
+  type Snapshot,
+} from "./content-analytics.ts";

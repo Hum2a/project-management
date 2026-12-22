@@ -12,6 +12,7 @@ import { registerContentApprovalRoutes } from "./content-approvals.ts";
 import { registerContentPublishingRoutes } from "./content-publishing.ts";
 import { registerContentPlanningRoutes } from "./content-planning.ts";
 import { registerContentCostRoutes } from "./content-costs.ts";
+import { registerContentAnalyticsRoutes } from "./content-analytics.ts";
 import { registerCommsRoutes, ticketListQueryOf } from "./routes-comms.ts";
 import { labelCatalog, receiptStorageId, registerCategoryRoutes, stampForWorkspace } from "./routes-categories.ts";
 import {
@@ -509,6 +510,7 @@ registerContentApprovalRoutes(app);
 registerContentPublishingRoutes(app);
 registerContentPlanningRoutes(app);
 registerContentCostRoutes(app);
+registerContentAnalyticsRoutes(app);
 registerContentRoutes(app);
 registerCommsRoutes(app);
 registerCategoryRoutes(app);
