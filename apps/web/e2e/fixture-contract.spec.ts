@@ -10,7 +10,7 @@ const actions = new Set([
   "POST /api/ask", "POST /api/board/read", "POST /api/dialog", "POST /api/digest/preview",
   "POST /api/desk/actions", "POST /api/desk/actions/approve-all", "POST /api/desk/actions/undo", "POST /api/desk/quick-submit",
   "POST /api/swarm/assign", "POST /api/health-checks/run",
-  "POST /api/content", "PATCH /api/content/:id", "POST /api/content/:id/stage", "POST /api/content/:id/archive",
+  "POST /api/content", "PATCH /api/content/:id", "POST /api/content/:id/stage", "POST /api/content/:id/generation-approval", "POST /api/content/:id/archive",
   "POST /api/content/:id/restore", "POST /api/content/:id/duplicate", "PUT /api/content/:id/targets", "POST /api/content/:id/links",
   "DELETE /api/content/:id/links/:id", "POST /api/content/:id/publish-check",
   "POST /api/content/platform-accounts", "PATCH /api/content/platform-accounts/:id",

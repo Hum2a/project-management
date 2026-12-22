@@ -8,12 +8,12 @@
  * ip-decision, also person-only. Nothing here publishes anything.
  */
 import {
-  APPROVAL_DECISIONS, PERSON_ONLY, approvalBlockers, approvalState, checklistState, liveApproval, parseApprovalDecision, parseCheck, parseRightsRecord,
+  APPROVAL_DECISIONS, GENERATION_GATED_TYPES, PERSON_ONLY, approvalBlockers, approvalState, checklistState, liveApproval, parseApprovalDecision, parseCheck, parseRightsRecord,
   type AgentAuth, type ApprovalRecord, type CheckRecord,
 } from "@pm/core";
 import type { Hono } from "hono";
 import { loadAsset } from "./content-library.ts";
-import { loadItem, recordEvent, viaOf, type ContentItem } from "./content.ts";
+import { generationApprovedFor, loadItem, recordEvent, viaOf, type ContentItem } from "./content.ts";
 import { num, type Sql, text } from "./db.ts";
 import type { Env } from "./env.ts";
 import { agentWrite, dbJson } from "./http.ts";
@@ -109,6 +109,29 @@ async function setCheck(sql: Sql, ref: string, body: unknown, actor: string, via
   }
   await recordEvent(sql, { itemId: item.id, actor, via, action: checked ? "checked" : "unchecked", after: { list, label, version: item.contentVersion } });
   return { status: 200, body: await approvalsView(sql, item) };
+}
+
+/**
+ * Humza's standing rule: generating an animation costs money, so a person
+ * confirms before it starts (PRJ-1849). The confirmation covers the item's
+ * current content version; a changed brief or script needs a fresh one.
+ */
+async function approveGeneration(sql: Sql, ref: string, body: unknown, actor: string, auth: AgentAuth) {
+  const via = viaOf(auth);
+  const item = await loadItem(sql, ref);
+  if (!item) return { status: 404, body: { error: "not found" } };
+  if (!GENERATION_GATED_TYPES.includes(item.type)) return { status: 400, body: { error: `${item.type} items do not need generation approval` } };
+  if (!isPerson(auth)) {
+    await recordEvent(sql, { itemId: item.id, actor, via, action: "generation_refused", note: "Only a person signed in to Projects can approve generation" });
+    return { status: 403, body: { error: `${PERSON_ONLY} Generation is Humza's call.` } };
+  }
+  const raw = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+  const budget = raw.budgetPence;
+  if (budget != null && (!Number.isInteger(budget) || (budget as number) < 0 || (budget as number) > 10_000_000)) return { status: 400, body: { error: "budgetPence must be a whole number of pence" } };
+  const note = typeof raw.note === "string" && raw.note.trim() ? raw.note.trim().slice(0, 1000) : null;
+  if (await generationApprovedFor(sql, item)) return { status: 200, body: { itemId: item.id, contentVersion: item.contentVersion, approved: true, duplicate: true } };
+  await recordEvent(sql, { itemId: item.id, actor, via, action: "generation_approved", after: { contentVersion: item.contentVersion, budgetPence: budget ?? null }, note });
+  return { status: 201, body: { itemId: item.id, contentVersion: item.contentVersion, approved: true, duplicate: false, approvedBy: actor, budgetPence: budget ?? null, note } };
 }
 
 async function decide(sql: Sql, ref: string, body: unknown, actor: string, auth: AgentAuth) {
@@ -231,6 +254,7 @@ app.get("/api/content/:id/approvals", async (c) => {
     });
     return response;
   });
+app.post("/api/content/:id/generation-approval", (c) => agentWrite(c, "content-approve", 60, (sql, agent, body, auth) => approveGeneration(sql, c.req.param("id"), body, agent, auth)));
 app.post("/api/content/:id/approvals", (c) => agentWrite(c, "content-approve", 60, (sql, agent, body, auth) => decide(sql, c.req.param("id"), body, agent, auth)));
 app.post("/api/content/:id/approvals/:approval/revoke", (c) => agentWrite(c, "content-approve", 60, (sql, agent, body, auth) => revokeApproval(sql, c.req.param("id"), c.req.param("approval"), body, agent, viaOf(auth))));
 app.put("/api/content/:id/checks", (c) => agentWrite(c, "content-checks", 120, (sql, agent, body, auth) => setCheck(sql, c.req.param("id"), body, agent, viaOf(auth))));

@@ -206,7 +206,12 @@ export interface TransitionRequest {
   to: string; blocker?: ContentBlocker | null; reason?: string | null;
   /** Where the item's approvals stand for its current version (PRJ-1840). Absent means none. */
   approvals?: { ready: boolean; missing: string[] } | null;
+  /** Whether a person confirmed generation for this version (PRJ-1849). Absent means not confirmed. */
+  generationApproved?: boolean | null;
 }
+
+/** Types whose generation costs money, so a person confirms before it starts (Humza's standing rule). */
+export const GENERATION_GATED_TYPES: readonly string[] = ["animation"];
 export type TransitionPlan =
   | { ok: true; stage: ContentStage; resumeStage: ContentStage | null; blocker: ContentBlocker | null; reason: string | null }
   | { ok: false; status: 400 | 409; error: string; missing?: string[] };
@@ -271,6 +276,10 @@ export function planStageTransition(item: TransitionItem, request: TransitionReq
   const from = isFlowStage(item.stage) ? item.stage : flowResume(item);
   const fromIndex = from ? type.stages.indexOf(from) : -1;
   const toIndex = type.stages.indexOf(to);
+  const productionIndex = type.stages.indexOf("production");
+  if (GENERATION_GATED_TYPES.includes(type.key) && productionIndex !== -1 && toIndex >= productionIndex && fromIndex < productionIndex && !request.generationApproved) {
+    return { ok: false, status: 409, error: `${type.label} generation costs money, so Humza confirms before it starts. A person records that with "Approve generation" (POST /api/content/:id/generation-approval); then move it on.` };
+  }
   if (to === "approval") {
     const missing = missingRequiredFields(type, item.metadata);
     if (missing.length) return { ok: false, status: 409, error: `fill these before asking for approval: ${missing.join(", ")}`, missing };
@@ -312,11 +321,20 @@ export interface PlatformRules {
   /** Europe/London clock times, e.g. "23:00"-"07:00". */
   quietHours: { start: string; end: string } | null;
   aiDisclosureRequired: boolean;
+  /** Words or names that must never appear in public text (caption, title, alt text), matched as whole words. */
+  forbiddenWords: string[];
+  /** The caption must open with a plain keyword, not an emoji, hashtag, mention or link. */
+  keywordFirst: boolean;
+  /** Exactly this many hashtags, or null for no rule. */
+  hashtagCount: number | null;
+  /** Text the caption must contain when the item's IP risk is anything but "none" (a fan-made disclaimer). */
+  fanDisclaimer: string | null;
   notes: string | null;
 }
 export const DEFAULT_PLATFORM_RULES: PlatformRules = {
   allowedTypes: [], blockedActors: [], allowedActors: [], maxPostsPerDay: null,
-  minMinutesBetweenPosts: null, quietHours: null, aiDisclosureRequired: true, notes: null,
+  minMinutesBetweenPosts: null, quietHours: null, aiDisclosureRequired: true,
+  forbiddenWords: [], keywordFirst: false, hashtagCount: null, fanDisclaimer: null, notes: null,
 };
 
 export interface SystemPlatformRule {
@@ -583,9 +601,25 @@ export function parsePlatformRules(input: unknown): ParseResult<PlatformRules> {
       return { ok: false, error: "quietHours must be { start: \"HH:MM\", end: \"HH:MM\" } or null" };
     } else rules.quietHours = { start: String((q as Record<string, unknown>).start), end: String((q as Record<string, unknown>).end) };
   }
-  if ("aiDisclosureRequired" in raw) {
-    if (typeof raw.aiDisclosureRequired !== "boolean") return { ok: false, error: "aiDisclosureRequired must be true or false" };
-    rules.aiDisclosureRequired = raw.aiDisclosureRequired;
+  for (const key of ["aiDisclosureRequired", "keywordFirst"] as const) {
+    if (!(key in raw)) continue;
+    if (typeof raw[key] !== "boolean") return { ok: false, error: `${key} must be true or false` };
+    rules[key] = raw[key] as boolean;
+  }
+  if ("forbiddenWords" in raw) {
+    const parsed = optList(raw, "forbiddenWords");
+    if (!parsed.ok) return parsed;
+    rules.forbiddenWords = parsed.value ?? [];
+  }
+  if ("hashtagCount" in raw) {
+    const value = raw.hashtagCount;
+    if (value !== null && (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 30)) return { ok: false, error: "hashtagCount must be a whole number from 0 to 30, or null" };
+    rules.hashtagCount = value as number | null;
+  }
+  if ("fanDisclaimer" in raw) {
+    const text = optText(raw, "fanDisclaimer", 300);
+    if (!text.ok) return text;
+    rules.fanDisclaimer = text.value ?? null;
   }
   if ("notes" in raw) {
     const notes = optText(raw, "notes", CONTENT_LIMITS.note);

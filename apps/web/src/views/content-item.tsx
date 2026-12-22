@@ -149,6 +149,13 @@ export function ContentItemPage() {
   const stage = (to: string, extra: Record<string, unknown> = {}) =>
     run<ContentDetail>(`Moved to ${STAGE_LABEL(to)}`, () => api<ContentDetail>(`/api/content/${item.id}/stage`, { method: "POST", headers: agentOrAdminHeaders(), body: JSON.stringify({ to, expectedVersion: item.version, ...extra }) }));
   const targetKeys = new Set(detail.targets.map((t) => t.platformAccount));
+  // Humza's standing rule (PRJ-1849): animation generation costs money, so a person confirms it first. One tap confirms and starts.
+  const needsGeneration = item.type === "animation" && next === "production";
+  const approveGeneration = () =>
+    run<ContentDetail>("Generation approved and started", async () => {
+      await api(`/api/content/${item.id}/generation-approval`, { method: "POST", headers: agentOrAdminHeaders(), body: JSON.stringify({}) });
+      return api<ContentDetail>(`/api/content/${item.id}/stage`, { method: "POST", headers: agentOrAdminHeaders(), body: JSON.stringify({ to: "production", expectedVersion: item.version }) });
+    });
 
   return (
     <Page title={item.title} description={`${item.id} · ${item.typeLabel} · version ${item.version}`}
@@ -162,9 +169,9 @@ export function ContentItemPage() {
           {archived ? <Badge variant="secondary">Archived</Badge> : null}
           <div className="ml-auto flex flex-wrap gap-2">
             {!archived && next && !stuck && !stopped ? (
-              <Button disabled={busy || gated || (next === "approval" && missing.length > 0)} className={PRESS} onClick={() => void stage(next)}
+              <Button disabled={busy || gated || (next === "approval" && missing.length > 0)} className={PRESS} onClick={() => void (needsGeneration ? approveGeneration() : stage(next))}
                 title={gated ? (next === "scheduled" ? "Every platform needs an approval for this version first" : "Recorded by publishing each platform by hand") : next === "approval" && missing.length ? "Fill in the needed fields first" : undefined}>
-                {gated ? (next === "scheduled" ? "Scheduled needs approval" : `${STAGE_LABEL(next)} happens by publishing`) : `Move to ${STAGE_LABEL(next)}`} <ArrowRight className="size-4" />
+                {gated ? (next === "scheduled" ? "Scheduled needs approval" : `${STAGE_LABEL(next)} happens by publishing`) : needsGeneration ? "Approve generation and start" : `Move to ${STAGE_LABEL(next)}`} <ArrowRight className="size-4" />
               </Button>
             ) : null}
             {!archived && stuck && item.resumeStage ? (

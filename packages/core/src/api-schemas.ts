@@ -157,8 +157,13 @@ export const API_SCHEMAS: Record<string, JsonSchema> = {
   }),
   PlatformRules: obj({
     allowedTypes: arr(str()), blockedActors: arr(str()), allowedActors: arr(str()), maxPostsPerDay: nul(int()), minMinutesBetweenPosts: nul(int()),
-    quietHours: nul(obj({ start: str("HH:MM"), end: str("HH:MM") })), aiDisclosureRequired: bool(), notes: nul(str()),
+    quietHours: nul(obj({ start: str("HH:MM"), end: str("HH:MM") })), aiDisclosureRequired: bool(), forbiddenWords: arr(str()), keywordFirst: bool(),
+    hashtagCount: nul(int()), fanDisclaimer: nul(str()), notes: nul(str()),
   }),
+  ContentGenerationApproval: obj({ itemId: str(), contentVersion: int(), approved: bool(), duplicate: bool(), approvedBy: str(), budgetPence: nul(int()), note: nul(str()) }, ["approvedBy", "budgetPence", "note"]),
+  PublicVideoList: obj({ count: int(), videos: arr(obj({ id: str(), title: str(), type: str(), series: nul(str()), firstPostedAt: nul(str()),
+    posts: arr(obj({ platform: str(), platformLabel: str(), handle: str(), url: str(), embedUrl: nul(str()), postedAt: nul(str()) })) })) }),
+  ContentGenerationApprovalBody: obj({ budgetPence: int(), note: str() }, ["budgetPence", "note"]),
   SystemPlatformRule: obj({ id: str(), actors: arr(str()), platform: str(), handle: str(), types: arr(str()), seriesMatch: nul(str()), reason: str(), decidedBy: str(), decidedOn: str() }),
   PlatformAccount: obj({
     key: str(), platform: str(), handle: str(), label: nul(str()), owner: nul(str()), purpose: nul(str()), rules: ref("PlatformRules"),
@@ -2164,7 +2169,7 @@ const CONTENT_ITEM_EXAMPLE = {
   ipRisk: "medium", ipFlags: ["Fan-inspired: needs an IP-risk decision from Humza before approval."], licenceNotes: null, aiGenerated: true, parentId: null,
   metadata: { provider: "Kling", durationSeconds: 5 }, version: 3, contentVersion: 2, createdBy: "humza", createdAt: "2026-12-21T09:00:00.000Z", updatedAt: "2026-12-21T09:00:00.000Z", archivedAt: null,
 };
-const PLATFORM_RULES_EXAMPLE = { allowedTypes: ["reel"], blockedActors: [], allowedActors: [], maxPostsPerDay: 2, minMinutesBetweenPosts: 120, quietHours: null, aiDisclosureRequired: true, notes: null };
+const PLATFORM_RULES_EXAMPLE = { allowedTypes: ["reel"], blockedActors: [], allowedActors: [], maxPostsPerDay: 2, minMinutesBetweenPosts: 120, quietHours: null, aiDisclosureRequired: true, forbiddenWords: [], keywordFirst: false, hashtagCount: null, fanDisclaimer: null, notes: null };
 const SYSTEM_RULE_EXAMPLE = { id: "turtwig-bounce-instagram", actors: ["muse"], platform: "instagram", handle: "bounceyballer", types: ["reel", "animation", "long-video"], seriesMatch: "bounce",
   reason: "Turtwig (Muse) may never upload Bounce Reels to Instagram @bounceyballer (Humza, 18 Dec 2026).", decidedBy: "humza", decidedOn: "2026-12-18" };
 const PLATFORM_ACCOUNT_EXAMPLE = { key: "instagram-bounceyballer", platform: "instagram", handle: "bounceyballer", label: "Bounce Reels", owner: "humza", purpose: "Bounce Reels",
@@ -2347,6 +2352,11 @@ export const API_EXAMPLES: Record<string, unknown> = {
     bySeries: [{ label: "Bounce Reels", totals: TOTALS_EXAMPLE }], byType: [{ label: "reel", totals: TOTALS_EXAMPLE }], top: [{ ...POST_ROW_EXAMPLE, latest: SNAPSHOT_EXAMPLE }],
     needsNumbers: [{ ...POST_ROW_EXAMPLE, itemId: "CNT-2", title: "Bounce reel 12" }] },
   ContentUpload: UPLOAD_EXAMPLE,
+  ContentGenerationApproval: { itemId: "CNT-12", contentVersion: 3, approved: true, duplicate: false, approvedBy: "humza", budgetPence: 500, note: "Kling, two takes max" },
+  ContentGenerationApprovalBody: { budgetPence: 500, note: "Kling, two takes max" },
+  PublicVideoList: { count: 1, videos: [{ id: "CNT-12", title: "Kid Buu vs Beast Gohan", type: "animation", series: "Versus", firstPostedAt: "2026-12-22T19:00:00.000Z",
+    posts: [{ platform: "youtube", platformLabel: "YouTube", handle: "moonpost", url: "https://youtu.be/dQw4w9WgXcQ", embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ", postedAt: "2026-12-23T19:00:00.000Z" },
+      { platform: "instagram", platformLabel: "Instagram", handle: "moonpostframes", url: "https://www.instagram.com/reel/C1a2b3/", embedUrl: "https://www.instagram.com/reel/C1a2b3/embed", postedAt: "2026-12-22T19:00:00.000Z" }] }] },
   ContentUploadStart: { filename: "stef-sheet.png", status: "started", uploadId: "UPL-1", assetId: "ASSET-40", upload: UPLOAD_EXAMPLE,
     parts: [{ part: 1, bytes: 62000, url: "https://projects.humza.website/api/content/uploads/<single-use token>/parts/1" }], howTo: "Send each part's bytes with: curl -X PUT --data-binary @<part file> <url>." },
   ContentManifestResult: { results: [{ filename: "stef-sheet.png", status: "duplicate", assetId: "ASSET-12", duplicates: [{ id: "ASSET-12", title: "Stef sheet" }], characterSheet: { character: "CHAR-2", name: "Stef", slot: "other", label: "Character sheet", added: true }, note: "Already in the library as ASSET-12; not uploaded again." }],
@@ -2973,6 +2983,8 @@ export const API_RESPONSES: Record<string, ResponseSpec> = {
   "POST /api/content/rights": { ...created("ContentRightsRecord", "Rights record kept"), errors: { "400": "Invalid record or unknown item/file", "403": "IP decisions are made by a person signed in to Projects" } },
   "POST /api/content/rights/:id/revoke": { ...ok("ContentRightsRecord"), errors: { "400": "Missing reason", "403": "IP decisions are withdrawn by a person", "404": "Record not found", "409": "Already withdrawn" } },
   "GET /api/content/:id/approvals": { ...ok("ContentApprovals"), errors: { "404": "Content item not found" } },
+  "POST /api/content/:id/generation-approval": { ...created("ContentGenerationApproval", "Generation confirmed (or 200 if already confirmed for this version)"), errors: { "400": "Not a type that needs it, or a bad budget", "403": "Only a person signed in to Projects can confirm generation", "404": "Content item not found" } },
+  "GET /api/public/content/videos": ok("PublicVideoList"),
   "POST /api/content/:id/approvals": { ...created("ContentApprovalDecided", "Decision recorded"), errors: { "400": "Invalid decision, or not one of the item's platforms", "403": "Only a person signed in to Projects can decide", "404": "Content item not found", "409": "The item changed since you looked, or it is not ready (the reasons are listed)" } },
   "POST /api/content/:id/approvals/:approval/revoke": { ...ok("ContentApprovalDecided"), errors: { "400": "Missing reason", "404": "Approval not found or already withdrawn" } },
   "GET /api/content/calendar": { ...ok("ContentCalendar"), errors: { "400": "Bad dates or more than 92 days" } },
@@ -3273,6 +3285,7 @@ export const API_REQUEST_BODIES: Record<string, { schema: string; example?: stri
   "POST /api/content/rights": { schema: "ContentRightsBody", example: "ContentRightsBody" },
   "POST /api/content/rights/:id/revoke": { schema: "ContentReasonBody", example: "ContentReasonBody" },
   "POST /api/content/:id/approvals": { schema: "ContentApprovalBody", example: "ContentApprovalBody" },
+  "POST /api/content/:id/generation-approval": { schema: "ContentGenerationApprovalBody", example: "ContentGenerationApprovalBody" },
   "POST /api/content/:id/approvals/:approval/revoke": { schema: "ContentReasonBody", example: "ContentReasonBody" },
   "PUT /api/content/:id/checks": { schema: "ContentCheckBody", example: "ContentCheckBody" },
   "PUT /api/content/:id/targets/:account/plan": { schema: "ContentPlanBody", example: "ContentPlanBody" },

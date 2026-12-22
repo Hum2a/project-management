@@ -301,6 +301,41 @@ belongs to a real, approved post. One snapshot per post per day: a later one tha
 it, and earlier days stay as history. A number nobody typed in shows as a dash, never as zero.
 Each recording is audited on the item.
 
+## Caption rules
+
+Each platform account can carry its own caption rules, set in its rules
+(`PATCH /api/content/platform-accounts/:key`). A caption that breaks one cannot be exported or
+recorded as posted, and the publishing view lists exactly what to fix:
+
+- `forbiddenWords`: names or words kept out of public text (caption, title, alt text and hashtags),
+  matched as whole words in any case. For Moonpost, `["Humza", "Stef"]`.
+- `keywordFirst`: the caption opens with a plain keyword, not an emoji, hashtag, mention or link.
+- `hashtagCount`: exactly this many hashtags (5 for Moonpost), or null for no rule.
+- `fanDisclaimer`: text the caption must include whenever the item's IP risk is not `none`.
+
+The AI label rule (`aiDisclosureRequired`) and the Bounce system rule are unchanged.
+
+## Generation approval
+
+Generating an animation costs money, so a person confirms it first. Until then an animation cannot
+move into **Generation or production**, or skip past it. On the item page the next-stage button
+reads **Approve generation and start**: one tap records the confirmation and moves the item on.
+
+Agents get 403 from `POST /api/content/:id/generation-approval` and should ask instead. The
+confirmation covers the current content version (with an optional `budgetPence` and `note`), so a
+changed brief or script needs a fresh one. Sending an item back to production for a retake is never
+gated.
+
+## Public videos
+
+`GET /api/public/content/videos` lists published videos for public sites such as
+moonpost.humza.website. It needs no sign-in, is read-only and is cached for five minutes. Filter with
+`?account=moonpostframes` (handle or key) and `?series=`.
+
+Only items with a recorded post appear, and every recorded post was approved for that exact version.
+Each post comes with its link and, for YouTube, Instagram and TikTok, an embed link. Any account's
+`forbiddenWords` are removed from titles and series.
+
 ## API
 
 `GET /api/content/types` · `GET /api/content/summary` · `GET /api/content`

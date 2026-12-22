@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 375 endpoints · generated from the
+Version v1.0.0 · 377 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (375 endpoints)
+## Full endpoint reference (377 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 375, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 377, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 375, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 377, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -3154,7 +3154,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Content (89)
+### Content (91)
 
 #### `GET /api/content/types`
 
@@ -4005,6 +4005,41 @@ Where an item stands before it can be scheduled: review and rights checklists fo
 
 ```bash
 curl -sS "https://projects.humza.website/api/content/1/approvals" -H "Authorization: Bearer $AGENT_BOARD_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/content/:id/generation-approval`
+
+Confirm generation for an animation's current content version (Humza's standing rule: generation costs money). Until a person confirms, the item cannot move into Generation or production or past it. Person only: agents get 403 and should ask. A changed version needs a fresh confirmation.
+
+- **Auth:** Agent write (board token, or GitHub token + X-Agent)
+- **Path params:** `id`
+- **Body (JSON):** `budgetPence` (integer — Optional spending limit for this generation); `note` (string)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/content/1/generation-approval" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse" -H "Content-Type: application/json" -d '{"budgetPence":1,"note":"<note>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/public/content/videos`
+
+Published videos for public sites such as moonpost.humza.website: only items with a recorded (approved) post, with each post's link and embed link. No sign-in, read-only, cached for 5 minutes. Names an account keeps out of public text are removed.
+
+- **Auth:** Public (no token)
+- **Query:** `account` (Platform account handle or key, for example moonpostframes); `series` (Series name)
+
+```bash
+curl -sS "https://projects.humza.website/api/public/content/videos"
 ```
 
 Response (trimmed):

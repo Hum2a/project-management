@@ -1016,3 +1016,8 @@ export {
   type CharacterSheetLink,
   type UploadInit,
 } from "./content-uploads.ts";
+
+export { captionRuleProblems, type CaptionRules } from "./content-publishing.ts";
+export { GENERATION_GATED_TYPES } from "./content.ts";
+
+export { embedUrlFor, publicVideo, redactWords, type PublicPostInput, type PublicVideoInput } from "./content-public.ts";

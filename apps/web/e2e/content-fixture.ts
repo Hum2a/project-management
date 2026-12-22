@@ -143,7 +143,7 @@ export function fulfillContent(route: Route, path: string): Promise<void> | null
     log(it, "created");
     return json(route, detail(state, it), 201);
   }
-  const m = path.match(/^\/api\/content\/([^/]+)(?:\/(stage|archive|restore|duplicate|targets|links|publish-check))?/);
+  const m = path.match(/^\/api\/content\/([^/]+)(?:\/(stage|archive|restore|duplicate|targets|links|publish-check|generation-approval))?/);
   // The contract test probes the literal ":id" path.
   const it = m ? state.items.find((i) => i.id === m[1]) ?? (m[1] === ":id" ? state.items[0] : undefined) : undefined;
   if (!m) return json(route, { error: "not found" }, 404);
@@ -155,6 +155,10 @@ export function fulfillContent(route: Route, path: string): Promise<void> | null
     Object.assign(it, changes, { version: it.version + 1 });
     log(it, "edited", { after: changes });
     return json(route, detail(state, it));
+  }
+  if (m[2] === "generation-approval" && method === "POST") {
+    log(it, "generation_approved", { after: { contentVersion: it.version } });
+    return json(route, { itemId: it.id, contentVersion: it.version, approved: true, duplicate: false, approvedBy: "humza", budgetPence: null, note: null }, 201);
   }
   if (m[2] === "stage") {
     const b = body();

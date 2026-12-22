@@ -294,7 +294,45 @@ export type PlatformRules = {
     end: string;
   } | null;
   aiDisclosureRequired: boolean;
+  forbiddenWords: string[];
+  keywordFirst: boolean;
+  hashtagCount: number | null;
+  fanDisclaimer: string | null;
   notes: string | null;
+};
+
+export type ContentGenerationApproval = {
+  itemId: string;
+  contentVersion: number;
+  approved: boolean;
+  duplicate: boolean;
+  approvedBy?: string;
+  budgetPence?: number | null;
+  note?: string | null;
+};
+
+export type PublicVideoList = {
+  count: number;
+  videos: Array<{
+    id: string;
+    title: string;
+    type: string;
+    series: string | null;
+    firstPostedAt: string | null;
+    posts: Array<{
+      platform: string;
+      platformLabel: string;
+      handle: string;
+      url: string;
+      embedUrl: string | null;
+      postedAt: string | null;
+    }>;
+  }>;
+};
+
+export type ContentGenerationApprovalBody = {
+  budgetPence?: number;
+  note?: string;
 };
 
 export type SystemPlatformRule = {
@@ -4588,6 +4626,9 @@ export interface SchemaMap {
   ContentList: ContentList;
   ContentSummary: ContentSummary;
   PlatformRules: PlatformRules;
+  ContentGenerationApproval: ContentGenerationApproval;
+  PublicVideoList: PublicVideoList;
+  ContentGenerationApprovalBody: ContentGenerationApprovalBody;
   SystemPlatformRule: SystemPlatformRule;
   PlatformAccount: PlatformAccount;
   PlatformAccounts: PlatformAccounts;
