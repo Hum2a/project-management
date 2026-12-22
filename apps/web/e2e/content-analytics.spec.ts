@@ -38,7 +38,9 @@ test("analytics: totals, top posts, and typing in numbers for a post that has no
 
   if (shots) await page.screenshot({ path: `${shots}/analytics-desktop.png`, fullPage: true });
   await page.setViewportSize({ width: 375, height: 812 });
-  await expect(page.getByRole("button", { name: "Last year" })).toBeVisible();
+  // The phone layout mounts the page afresh (a brief skeleton), so wait for it on a slow runner.
+  await expect(page.getByRole("heading", { name: "Analytics" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Last year" })).toBeVisible({ timeout: 15_000 });
   expect(await noOverflow(page)).toBeLessThanOrEqual(1);
   if (shots) await page.screenshot({ path: `${shots}/analytics-phone.png`, fullPage: true });
 });
