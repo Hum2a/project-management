@@ -55,10 +55,10 @@ class Browser {
   cookies = new Map<string, string>();
   constructor(private readonly overrides: Record<string, unknown> = {}) {}
 
-  async fetch(path: string, init: { method?: string; body?: unknown; bearer?: string } = {}) {
+  async fetch(path: string, init: { method?: string; body?: unknown; bearer?: string; origin?: string | null } = {}) {
     const headers = new Headers({ "cf-connecting-ip": `198.51.100.${(ip++ % 200) + 20}` });
     if (init.body !== undefined) headers.set("content-type", "application/json");
-    if (init.method && init.method !== "GET") headers.set("origin", ORIGIN);
+    if (init.method && init.method !== "GET" && init.origin !== null) headers.set("origin", init.origin ?? ORIGIN);
     if (init.bearer) headers.set("authorization", `Bearer ${init.bearer}`);
     else if (this.cookies.size) headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
     const request = new Request(ORIGIN + path, {
@@ -84,7 +84,7 @@ class Browser {
     return response;
   }
 
-  async json<T = Record<string, unknown>>(path: string, init: { method?: string; body?: unknown; bearer?: string } = {}) {
+  async json<T = Record<string, unknown>>(path: string, init: { method?: string; body?: unknown; bearer?: string; origin?: string | null } = {}) {
     const response = await this.fetch(path, init);
     return { status: response.status, body: (await response.json().catch(() => ({}))) as T };
   }
@@ -297,6 +297,18 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     expect((await coded.json("/api/auth/me")).status).toBe(200);
     // The code also works once.
     expect((await new Browser().json("/api/auth/code", { method: "POST", body: { email: OWNER, code: message.code } })).status).toBe(401);
+  });
+
+  it("blocks cookie-authenticated writes from foreign or absent origins", async () => {
+    const target = { method: "POST", body: { account: OWNER_ACCOUNT } };
+    for (const origin of ["http://evil.test", null]) {
+      const response = await owner.fetch("/api/auth/switch", { ...target, origin });
+      expect(response.status).toBe(403);
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(await response.json()).toEqual({ error: "cross-origin write denied" });
+    }
+    expect((await owner.json("/api/auth/switch", target)).status).toBe(200);
+    expect((await owner.json("/api/auth/me")).status).toBe(200);
   });
 
   it("gives an invited friend a new, empty account that cannot see the owner's data", async () => {

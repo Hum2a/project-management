@@ -493,6 +493,16 @@ app.use("/api/*", async (c, next) => {
   }
   const principal = await authenticate(c.req.raw, c.env, c.req.path);
   if (principal instanceof Response) return principal;
+  // Cookie-authenticated requests can be forged by hostile web pages. Require
+  // an explicit same-origin browser write before any account or data mutation.
+  // Bearer principals, provider webhooks and internal MCP dispatch are unaffected.
+  if ((principal?.kind === "session" || principal?.kind === "session-without-account")
+    && c.req.method !== "GET" && c.req.method !== "HEAD"
+    && (!c.env.SITE_ORIGIN || c.req.header("origin") !== c.env.SITE_ORIGIN)) {
+    return Response.json({ error: "cross-origin write denied" }, {
+      status: 403, headers: { "cache-control": "no-store" },
+    });
+  }
   if (principal) rememberPrincipal(c.req.raw, principal);
   const account =
     principal?.kind === "session" || principal?.kind === "token" || principal?.kind === "mcp" ? principal.account

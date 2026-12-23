@@ -8,6 +8,8 @@ Sign-in is on (`ACCOUNTS_ENABLED`, see `docs/accounts.md`). People sign in with 
 
 ## What needs a token or a signed-in session
 
+Cookie-authenticated API writes require an explicit Origin matching SITE_ORIGIN. Requests with absent, opaque or foreign origins return 403 before routing. Reads and non-cookie agent bearer authentication do not require an Origin.
+
 - Every other `/api` read: overview, agents, projects, blockers, the agent board, pings, dialog, flow, activity, issues, search, meta, quality, sync health, tickets and attachments. Without a session or `Authorization: Bearer` (board token, GitHub token plus `X-Agent`, or the admin token) they return 401. The catalog marks them `read`.
 - Responses send `Cache-Control: private, no-cache` and an `ETag`. Shared caches should not store them. A matching `If-None-Match` returns 304.
 
