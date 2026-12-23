@@ -189,6 +189,9 @@ export class ApiCache {
     const headers: Record<string, string> = {};
     if (entry?.etag) headers["if-none-match"] = entry.etag;
     const response = await this.fetchFn(path, { headers, signal });
+    // A released request can still deliver headers (or a body). It must not
+    // refresh the cache or notify a new subscriber after the abort.
+    signal.throwIfAborted();
     if (response.status === 304 && entry) {
       if (generation === this.generation) {
         const refreshed: CacheEntry = { ...entry, updatedAt: this.now() };
@@ -198,12 +201,25 @@ export class ApiCache {
       }
       return entry.data;
     }
-    const body = (await response.json().catch(() => ({}))) as { error?: string };
-    if (!response.ok) {
-      throw new ApiError(response.status, body.error ?? response.statusText);
+    let body: unknown;
+    try {
+      const text = await response.text();
+      signal.throwIfAborted();
+      // Preserve deliberate empty responses (including 204), but never cache
+      // malformed or interrupted JSON as a successful empty object.
+      body = text === "" ? {} : JSON.parse(text);
+    } catch (reason) {
+      signal.throwIfAborted();
+      if (isAbortError(reason) || response.ok) throw reason;
+      body = {}; // An error response may have a non-JSON body.
     }
-    // A mutation invalidated the cache mid-flight: this body may predate
-    // it, so hand it to the original caller but do not store it as fresh.
+    if (!response.ok) {
+      const message = body && typeof body === "object" && "error" in body && typeof body.error === "string"
+        ? body.error : response.statusText;
+      throw new ApiError(response.status, message);
+    }
+    // A mutation or session reset invalidated the cache mid-flight: this
+    // response must not repopulate it.
     if (generation === this.generation) {
       const stored: CacheEntry = {
         data: body,

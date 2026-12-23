@@ -110,6 +110,76 @@ describe("ApiCache (PRJ-611)", () => {
     expect(cache.peek("/api/meta")).toBeNull();
   });
 
+  it("does not cache an aborted JSON body during an immediate remount", async () => {
+    const path = "/api/content/analytics?days=90";
+    let body: ReadableStreamDefaultController<Uint8Array> | undefined;
+    let resolveFresh: (response: Response) => void = () => undefined;
+    const interrupted = new Response(new ReadableStream<Uint8Array>({
+      start(controller) { body = controller; },
+    }), { headers: { "content-type": "application/json" } });
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(interrupted)
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveFresh = resolve; }));
+    const cache = new ApiCache({ fetchFn: fetchFn as unknown as typeof fetch });
+    const old = cache.load(path);
+    const oldResult = expect(old.promise).rejects.toMatchObject({ name: "AbortError" });
+    await vi.waitFor(() => expect(interrupted.bodyUsed).toBe(true));
+
+    old.release(); // The desktop shell unmounts while the response body is being read.
+    const notify = vi.fn();
+    cache.subscribe(path, notify);
+    const fresh = cache.load(path); // The mobile shell immediately mounts the same page.
+    body!.error(new DOMException("aborted", "AbortError"));
+    await oldResult;
+    expect(cache.peek(path)).toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+
+    const valid = { totals: { views: 2 } };
+    resolveFresh(jsonResponse(valid));
+    await expect(fresh.promise).resolves.toEqual(valid);
+    expect(cache.peek(path)?.data).toEqual(valid);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("cannot overwrite a replacement response with a late decoded body from a released request", async () => {
+    const path = "/api/content/analytics?days=90";
+    let body: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const interrupted = new Response(new ReadableStream<Uint8Array>({
+      start(controller) { body = controller; },
+    }), { headers: { "content-type": "application/json" } });
+    const valid = { totals: { views: 2 } };
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(interrupted)
+      .mockResolvedValueOnce(jsonResponse(valid));
+    const cache = new ApiCache({ fetchFn: fetchFn as unknown as typeof fetch });
+    const old = cache.load(path);
+    const oldResult = expect(old.promise).rejects.toMatchObject({ name: "AbortError" });
+    await vi.waitFor(() => expect(interrupted.bodyUsed).toBe(true));
+    old.release();
+    await expect(cache.load(path).promise).resolves.toEqual(valid);
+    // A transport can finish despite the abort.
+    body!.enqueue(new TextEncoder().encode(JSON.stringify({ totals: { views: 1 } })));
+    body!.close();
+    await oldResult;
+    expect(cache.peek(path)?.data).toEqual(valid);
+  });
+
+  it("rejects malformed successful JSON instead of caching an empty object", async () => {
+    const path = "/api/content/analytics";
+    const { cache } = harness([new Response("{", { status: 200 })]);
+    await expect(cache.load(path).promise).rejects.toBeInstanceOf(SyntaxError);
+    expect(cache.peek(path)).toBeNull();
+  });
+
+  it("keeps intentional no-content and explicitly empty responses compatible", async () => {
+    const { cache } = harness([
+      new Response(null, { status: 204 }),
+      new Response("", { status: 200 }),
+    ]);
+    await expect(cache.load("/api/no-content").promise).resolves.toEqual({});
+    await expect(cache.load("/api/empty").promise).resolves.toEqual({});
+  });
+
   it("does not cache errors, and a failed revalidation keeps the stale body", async () => {
     const { cache, advance } = harness([
       jsonResponse({ error: "boom" }, { status: 500 }),

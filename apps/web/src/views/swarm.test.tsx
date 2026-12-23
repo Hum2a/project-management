@@ -113,13 +113,11 @@ function swarmBody(agent: string): SwarmResponse {
 }
 
 function jsonResponse(body: unknown, status = 200) {
-  return {
-    ok: status >= 200 && status < 300,
+  return new Response(JSON.stringify(body), {
     status,
     statusText: status === 200 ? "OK" : "Error",
-    headers: new Headers({ "content-type": "application/json" }),
-    json: async () => body,
-  };
+    headers: { "content-type": "application/json" },
+  });
 }
 
 describe("SwarmPage (PRJ-988)", () => {
