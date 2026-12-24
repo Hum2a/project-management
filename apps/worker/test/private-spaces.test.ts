@@ -124,7 +124,7 @@ describe("private space metadata API", () => {
 
   it("uses an explicit deny-by-default policy for every staged route", () => {
     const paths = API_ENDPOINTS.filter(e => e.path.startsWith("/api/v2/accounts/:accountId/spaces"));
-    expect(paths).toHaveLength(24);
+    expect(paths).toHaveLength(26);
     for (const endpoint of paths) expect(privateSpaceRoutePolicy(endpoint.method, endpoint.path)).not.toBeNull();
     expect(privateSpaceRoutePolicy("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets")).toBeNull();
     expect(privateSpaceRoutePolicy("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/files")).toBeNull();

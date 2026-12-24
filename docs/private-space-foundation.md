@@ -571,3 +571,44 @@ official store, exact policies, verifier quota column rights, reader role,
 unique/FK binding contract and trigger, and exact fixed-definer function
 checksums, signatures and EXECUTE grants; any mismatch fails closed. No live
 credentials or production flags are touched as part of this phase.
+
+
+### Disabled official owner lifecycle (1028)
+
+The pinned plugin's server-only create API awaits the database adapter's
+create operation before returning raw key material. The PostgreSQL Kysely
+adapter uses INSERT with RETURNING; its optional transaction callback is
+an adapter-internal facility, not a public transaction argument on the
+plugin create API. Issuing via that API, then performing an independent
+binding write, cannot establish atomicity across those writes. The existing
+test fixture's owner-only setup is a fixture, not a permissible runtime
+implementation.
+
+Migration 1028 implements a narrow, owner-approved rehearsal-only lifecycle.
+The new separate GET/POST `/api/v2/accounts/:accountId/spaces/:spaceId/service/official-keys`
+requires the existing rehearsal/management/read gates plus
+`PRIVATE_SPACE_BETTER_AUTH_LIFECYCLE_ENABLED=true` and the exact runtime database
+guard. The flag defaults off; it is not enabled in production. Remote database
+URLs fail closed. Only a real owner session and existing explicit read grant
+may be used, with same-origin writes. The issuer cannot act as the verifier
+or a content reader and can insert only its preallocated single key ID and
+verified owner reference. The PostgreSQL AFTER INSERT trigger ensures that the official verifier insert, explicit scope binding, old-key retirement
+and audit commit together or all roll back in the same PostgreSQL
+transaction. The trigger rechecks and locks owner/session, active principal,
+space and explicit grant, serializing rotation and issuance on the grant.
+The owner inventory and idempotent revocation use a separate exact definer;
+they never return the verifier hash, raw key, prefix or reference. The verifier-only role must remain unable to
+create or alter identity/scope. Raw key material must be returned only after
+commit; management inventory and audit must be redacted. The key is returned once only; if the response is lost, the committed
+binding remains visible in inventory and can be revoked. The active budget
+limits each principal and space to five keys. A repeated rotation against the
+now retired key is rejected.
+
+The restricted PostgreSQL fixture checks rollback of the existing retirement
+trigger, verifies the actual official create API, and injects a failure into
+the final audit write: the original key remains valid with no new bound
+verifier. Concurrent rotations of the same key allow one winner. The
+migration creates no keys, data or tenant grants. Existing key paths are
+unchanged. No actual production issuance, activation, deployment or migration
+is authorized by this draft. Owner UI, broad account/provider route fencing,
+real memberships and rollout remain separate review gates.

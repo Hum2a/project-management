@@ -15,7 +15,7 @@ const PERMISSIONS={space:["read"]};
  * verification has database role rights only for verifier lookup and quotas.
  * Exported options also let the controlled local test fixture mint a
  * synthetic key directly as the migration owner; no runtime mint API. */
-export async function officialSpaceKeyOptions(database:BetterAuthOptions["database"],secret:string,origin:string) {
+export async function officialSpaceKeyOptions(database:BetterAuthOptions["database"],secret:string,origin:string,issuerKeyId?:string) {
   // Keep plugin initialization out of ordinary Worker boot while disabled.
   const { apiKey }=await import("@better-auth/api-key");
   return {
@@ -25,7 +25,7 @@ export async function officialSpaceKeyOptions(database:BetterAuthOptions["databa
     // user/session/account/verification tables. The Worker exact catalog
     // guard checks every verifier field, constraint, role and reader
     // function instead. Never disable validation on the browser instance.
-    advanced:{database:{validateSchema:false}},
+    advanced:{database:{validateSchema:false,...(issuerKeyId?{generateId:({model}: {model:string})=>model==="apikey"?issuerKeyId:false as const}:{})}},
     plugins:[apiKey({
       configId:OFFICIAL_SPACE_KEY_CONFIG,references:"user",storage:"database",fallbackToDatabase:false,
       deferUpdates:false,disableKeyHashing:false,enableSessionForAPIKeys:false,enableMetadata:false,

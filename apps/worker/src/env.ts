@@ -21,6 +21,7 @@ export interface Env {
   PRIVATE_SPACE_SERVICE_MCP_ENABLED?: string;
   /** Default-off loopback-only official plugin verifier; no issuance route. */
   PRIVATE_SPACE_BETTER_AUTH_KEYS_ENABLED?: string;
+  PRIVATE_SPACE_BETTER_AUTH_LIFECYCLE_ENABLED?: string;
   /** Explicit account/project grants for dedicated MCP credentials. Never log. */
   MCP_READ_GRANTS?: string;
   /** Optional named, explicit project lists shared by grants in one account. Never log. */

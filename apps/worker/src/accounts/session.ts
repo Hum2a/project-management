@@ -10,7 +10,7 @@ import {
 import { OWNER_ACCOUNT } from "../account-scope.ts";
 import { getSystemSql, type Sql } from "../db.ts";
 import type { Env } from "../env.ts";
-import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT, SPACE_MANAGEMENT_CONTRACT, SPACE_PLUGIN_FUNCTION_CONTRACT, SPACE_PLUGIN_COLUMNS, SPACE_PLUGIN_CONSTRAINTS } from "./space-isolation-contract.ts";
+import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT, SPACE_MANAGEMENT_CONTRACT, SPACE_PLUGIN_FUNCTION_CONTRACT, SPACE_PLUGIN_LIFECYCLE_FUNCTION_CONTRACT, SPACE_PLUGIN_COLUMNS, SPACE_PLUGIN_CONSTRAINTS } from "./space-isolation-contract.ts";
 
 /**
  * Who is calling, and for which account.
@@ -208,6 +208,13 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
         ), plugin_functions AS (
           SELECT * FROM jsonb_to_recordset(${JSON.stringify(SPACE_PLUGIN_FUNCTION_CONTRACT)}::jsonb)
             AS e(signature text, body_md5 text, language text, volatility text, return_type text, returns_set boolean, all_types text,modes text,names text,account_exec boolean, reader_exec boolean)
+        ), plugin_lifecycle_functions AS (
+          SELECT * FROM jsonb_to_recordset(${JSON.stringify(SPACE_PLUGIN_LIFECYCLE_FUNCTION_CONTRACT)}::jsonb)
+            AS e(signature text,body_md5 text,language text,volatility text,return_type text,names text,account_exec boolean,issuer_exec boolean)
+        ), plugin_lifecycle AS (
+          SELECT EXISTS (SELECT 1 FROM public.schema_migrations WHERE id='1028_private_space_official_key_lifecycle.sql')
+            OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname='pm_space_plugin_issuer')
+            OR EXISTS (SELECT 1 FROM plugin_lifecycle_functions e WHERE to_regprocedure(e.signature) IS NOT NULL) AS installed
         ), plugin_columns AS (
           SELECT * FROM jsonb_to_recordset(${JSON.stringify(SPACE_PLUGIN_COLUMNS)}::jsonb)
             AS e(name text,type text,required boolean)
@@ -390,6 +397,7 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
                    WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
             )
           ))
+          AND (NOT lifecycle.installed OR plugin.installed)
           AND (NOT plugin.installed OR (
             management.installed
             AND EXISTS (
@@ -417,7 +425,7 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
                   AND pg_get_constraintdef(c.oid)='FOREIGN KEY (plugin_key_id) REFERENCES pm_space_plugin.apikey(id) ON DELETE RESTRICT')
                 AND EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid=b.oid AND c.contype='f' AND c.confrelid=to_regclass('public.space_service_grants') AND c.confdeltype='c'
                   AND pg_get_constraintdef(c.oid)='FOREIGN KEY (account_id, space_id, principal_id) REFERENCES space_service_grants(account_id, space_id, principal_id) ON DELETE CASCADE')
-                AND (SELECT count(*) FROM pg_policy p WHERE p.polrelid=k.oid)=2
+                AND (SELECT count(*) FROM pg_policy p WHERE p.polrelid=k.oid)=CASE WHEN lifecycle.installed THEN 4 ELSE 2 END
                 AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid=k.oid AND p.polname='plugin_verify_read'
                   AND p.polcmd='r' AND p.polroles=ARRAY[v.oid] AND p.polpermissive AND pg_get_expr(p.polqual,p.polrelid)='true' AND p.polwithcheck IS NULL)
                 AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid=k.oid AND p.polname='plugin_verify_quota'
@@ -465,13 +473,56 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
                     AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a
                        WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
                 ))
+                AND (NOT lifecycle.installed OR EXISTS (
+                  SELECT 1 FROM pg_roles i WHERE i.rolname='pm_space_plugin_issuer'
+                    AND NOT (i.rolcanlogin OR i.rolsuper OR i.rolbypassrls OR i.rolcreaterole OR i.rolcreatedb OR i.rolreplication)
+                    AND i.oid<>r.oid AND pg_has_role(r.oid,i.oid,'SET') AND NOT pg_has_role(r.oid,i.oid,'USAGE')
+                    AND NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=i.oid)
+                    AND NOT has_schema_privilege(i.oid,'public','CREATE') AND NOT has_schema_privilege(i.oid,ns.oid,'CREATE')
+                    AND has_schema_privilege(i.oid,ns.oid,'USAGE')
+                    AND NOT pg_has_role(i.oid,k.relowner,'MEMBER') AND NOT pg_has_role(i.oid,b.relowner,'MEMBER')
+                    AND has_table_privilege(i.oid,k.oid,'select') AND has_table_privilege(i.oid,k.oid,'insert')
+                    AND NOT has_table_privilege(i.oid,k.oid,'update,delete,truncate,references,trigger')
+                    AND NOT has_any_column_privilege(i.oid,k.oid,'update,references')
+                    AND NOT EXISTS (SELECT 1 FROM pg_class t WHERE t.relnamespace IN ('public'::regnamespace,ns.oid)
+                      AND t.oid<>k.oid AND t.relkind IN ('r','p','v','m','f') AND
+                      (has_table_privilege(i.oid,t.oid,'select,insert,update,delete,truncate,references,trigger')
+                        OR has_any_column_privilege(i.oid,t.oid,'select,insert,update,references')))
+                    AND NOT EXISTS (SELECT 1 FROM pg_class t WHERE t.relnamespace IN ('public'::regnamespace,ns.oid)
+                      AND t.relkind='S' AND has_sequence_privilege(i.oid,t.oid,'USAGE,SELECT,UPDATE'))
+                    AND NOT EXISTS (SELECT 1 FROM pg_proc f WHERE f.pronamespace IN ('public'::regnamespace,ns.oid) AND f.prosecdef
+                      AND has_function_privilege(i.oid,f.oid,'EXECUTE') AND NOT EXISTS (
+                        SELECT 1 FROM plugin_lifecycle_functions e WHERE e.issuer_exec AND f.oid=to_regprocedure(e.signature)))
+                    AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid=k.oid AND p.polname='plugin_issuer_read'
+                      AND p.polroles=ARRAY[i.oid] AND p.polcmd='r' AND p.polpermissive AND p.polwithcheck IS NULL
+                      AND pg_get_expr(p.polqual,p.polrelid)='pm_space_plugin_issuer_row_allowed(id, "referenceId")')
+                    AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid=k.oid AND p.polname='plugin_issuer_insert'
+                      AND p.polroles=ARRAY[i.oid] AND p.polcmd='a' AND p.polpermissive AND p.polqual IS NULL
+                      AND pg_get_expr(p.polwithcheck,p.polrelid)='pm_space_plugin_issuer_row_allowed(id, "referenceId")')
+                    AND EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid=k.oid AND t.tgname='plugin_key_bind_on_issue'
+                      AND t.tgfoid=to_regprocedure('public.pm_space_plugin_bind_issued_key()') AND t.tgenabled='O'
+                      AND t.tgtype=5 AND NOT t.tgisinternal AND pg_get_expr(t.tgqual,t.tgrelid)='(CURRENT_USER = ''pm_space_plugin_issuer''::name)')
+                    AND NOT EXISTS (SELECT 1 FROM plugin_lifecycle_functions e WHERE NOT EXISTS (
+                      SELECT 1 FROM pg_proc f JOIN pg_language l ON l.oid=f.prolang WHERE f.oid=to_regprocedure(e.signature)
+                        AND f.prosecdef AND f.provolatile::text=e.volatility AND l.lanname=e.language
+                        AND f.prorettype::regtype::text=e.return_type AND NOT f.proretset AND f.pronargdefaults=0
+                        AND f.proallargtypes IS NULL AND f.proargmodes IS NULL AND f.proargnames::text IS NOT DISTINCT FROM e.names
+                        AND f.proconfig=ARRAY['search_path=pg_catalog, public']::text[]
+                        AND md5(replace(f.prosrc,chr(13)||chr(10),chr(10)))=e.body_md5
+                        AND NOT pg_has_role(r.oid,f.proowner,'MEMBER') AND NOT pg_has_role(i.oid,f.proowner,'MEMBER')
+                        AND has_function_privilege(r.oid,f.oid,'EXECUTE')=e.account_exec
+                        AND has_function_privilege(i.oid,f.oid,'EXECUTE')=e.issuer_exec
+                        AND NOT has_function_privilege(v.oid,f.oid,'EXECUTE') AND NOT has_function_privilege(read_role.oid,f.oid,'EXECUTE')
+                        AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+                    ))
+                ))
                 AND EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid=b.oid AND t.tgname='space_plugin_binding_retire'
                   AND t.tgfoid=to_regprocedure('public.pm_space_plugin_retire_binding()') AND t.tgenabled='O'
                   AND t.tgtype=27 AND NOT t.tgisinternal)
             )
           )) AS protected
         FROM pg_roles r CROSS JOIN space_runtime stage CROSS JOIN service_runtime service
-          CROSS JOIN management_runtime management CROSS JOIN plugin_runtime plugin WHERE r.rolname = current_user`;
+          CROSS JOIN management_runtime management CROSS JOIN plugin_runtime plugin CROSS JOIN plugin_lifecycle lifecycle WHERE r.rolname = current_user`;
       const row = rows[0];
       return Boolean(row && row.bypass === false && row.migrated === true && row.protected === true);
     } catch {

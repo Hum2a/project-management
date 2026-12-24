@@ -23,7 +23,7 @@ try {
   await db.query(`${exists ? "ALTER" : "CREATE"} ROLE pm_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '${password}'`);
   await db.query("GRANT pm_space_app TO pm_app WITH INHERIT FALSE");
   await db.query("GRANT pm_space_service TO pm_app WITH INHERIT FALSE");
-  await db.query("GRANT pm_space_plugin_verifier,pm_space_plugin_reader TO pm_app WITH INHERIT FALSE");
+  await db.query("GRANT pm_space_plugin_verifier,pm_space_plugin_reader,pm_space_plugin_issuer TO pm_app WITH INHERIT FALSE");
   // The same grants as the end of migrations/1000_accounts.sql.
   await db.query(`
     GRANT USAGE ON SCHEMA public TO pm_app;
@@ -39,7 +39,7 @@ try {
   await db.query("GRANT EXECUTE ON FUNCTION account_for_space_service_token(text) TO pm_app");
   await db.query("GRANT EXECUTE ON FUNCTION pm_space_manage_service(uuid,uuid,text,text,uuid,text,text,text,integer,integer) TO pm_app");
   await db.query("REVOKE ALL ON public.space_service_credentials,public.space_plugin_bindings FROM pm_app");
-  await db.query("GRANT EXECUTE ON FUNCTION public.account_for_space_plugin_key(text,text) TO pm_app");
+  await db.query("GRANT EXECUTE ON FUNCTION public.account_for_space_plugin_key(text,text),public.pm_space_plugin_owner_manage(uuid,uuid,text,text,text,text,integer) TO pm_app");
 } finally {
   await db.end();
 }

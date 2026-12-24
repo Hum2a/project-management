@@ -90,3 +90,10 @@ export const SPACE_PLUGIN_CONSTRAINTS=[
   'PRIMARY KEY (id)',
   'UNIQUE (key)',
 ] as const;
+
+export const SPACE_PLUGIN_LIFECYCLE_FUNCTION_CONTRACT=[
+  {signature:"public.pm_space_plugin_owner_email(uuid,text,text)",body_md5:"efe04bd4888976a634f25d62a0b4042c",language:"sql",volatility:"s",return_type:"text",names:"{p_account,p_user,p_session}",account_exec:false,issuer_exec:false},
+  {signature:"public.pm_space_plugin_issuer_row_allowed(text,text)",body_md5:"c4fedcd6f4b7b3a967c9895218dbd918",language:"sql",volatility:"s",return_type:"boolean",names:"{row_id,row_reference}",account_exec:false,issuer_exec:true},
+  {signature:"public.pm_space_plugin_bind_issued_key()",body_md5:"a6c63d29d03770e6f1750581d31c6b77",language:"plpgsql",volatility:"v",return_type:"trigger",names:null,account_exec:false,issuer_exec:false},
+  {signature:"public.pm_space_plugin_owner_manage(uuid,uuid,text,text,text,text,integer)",body_md5:"401da0942de90b63fdfd123b354d99db",language:"plpgsql",volatility:"v",return_type:"jsonb",names:"{p_account,p_space,p_actor,p_session,p_action,p_key,p_offset}",account_exec:true,issuer_exec:false},
+];

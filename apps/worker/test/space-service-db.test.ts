@@ -235,6 +235,20 @@ describe.skipIf(!enabled)("private-space synthetic service credential on restric
         await expect(read`SELECT key FROM pm_space_plugin.apikey`).rejects.toThrow(/permission denied/);
         expect((await read`SELECT id FROM public.pm_space_plugin_project_rows(${account}::uuid,${spaceId}::uuid,${keyA.id},11,0)`).map(r=>r.id)).toEqual([project]);
       });
+      // The existing retirement trigger must share the binding's transaction.
+      // A rolled-back synthetic revoke must neither disable the verifier nor
+      // leave the binding marked revoked. No additional key is created.
+      await db.query("BEGIN");
+      try {
+        await db.query("UPDATE public.space_plugin_bindings SET revoked_at=now() WHERE plugin_key_id=$1",[keyA.id]);
+        const retired=(await db.query("SELECT NOT enabled AS retired FROM pm_space_plugin.apikey WHERE id=$1",[keyA.id])).rows[0];
+        expect(retired?.retired).toBe(true);
+        const binding=(await db.query("SELECT revoked_at IS NOT NULL AS revoked FROM public.space_plugin_bindings WHERE plugin_key_id=$1",[keyA.id])).rows[0];
+        expect(binding?.revoked).toBe(true);
+      } finally { await db.query("ROLLBACK"); }
+      expect((await db.query("SELECT enabled FROM pm_space_plugin.apikey WHERE id=$1",[keyA.id])).rows[0].enabled).toBe(true);
+      expect((await db.query("SELECT revoked_at IS NULL AS active FROM public.space_plugin_bindings WHERE plugin_key_id=$1",[keyA.id])).rows[0].active).toBe(true);
+      expect((await call(base,keyA.key,"GET",env)).status).toBe(200);
       // Revoke after the verifier resolved: the same resource statement must
       // now reject the cached scope. No legacy key row is touched.
       await db.query("UPDATE public.space_plugin_bindings SET revoked_at=now() WHERE plugin_key_id=$1",[keyA.id]);
@@ -258,6 +272,9 @@ describe.skipIf(!enabled)("private-space synthetic service credential on restric
   it("official plugin store drift fails the account gate, including unauthorized key or binding writes and trigger loss",async()=>{
     const env={DATABASE_URL:appUrl} as Env;
     for(const [breakSql,restoreSql] of [
+      ['GRANT UPDATE (enabled) ON pm_space_plugin.apikey TO pm_space_plugin_issuer','REVOKE UPDATE (enabled) ON pm_space_plugin.apikey FROM pm_space_plugin_issuer'],
+      ['ALTER TABLE pm_space_plugin.apikey DISABLE TRIGGER plugin_key_bind_on_issue','ALTER TABLE pm_space_plugin.apikey ENABLE TRIGGER plugin_key_bind_on_issue'],
+      ['GRANT SELECT ON public.space_plugin_bindings TO pm_space_plugin_issuer','REVOKE SELECT ON public.space_plugin_bindings FROM pm_space_plugin_issuer'],
       ['GRANT UPDATE (enabled) ON pm_space_plugin.apikey TO pm_space_plugin_verifier','REVOKE UPDATE (enabled) ON pm_space_plugin.apikey FROM pm_space_plugin_verifier'],
       ['GRANT SELECT ON public.space_plugin_bindings TO pm_app','REVOKE SELECT ON public.space_plugin_bindings FROM pm_app'],
       ['ALTER TABLE public.space_plugin_bindings DISABLE TRIGGER space_plugin_binding_retire','ALTER TABLE public.space_plugin_bindings ENABLE TRIGGER space_plugin_binding_retire'],
