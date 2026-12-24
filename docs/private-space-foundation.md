@@ -645,3 +645,82 @@ migration creates no keys, data or tenant grants. Existing key paths are
 unchanged. No actual production issuance, activation, deployment or migration
 is authorized by this draft. Owner UI, broad account/provider route fencing,
 real memberships and rollout remain separate review gates.
+
+### Human native ticket summaries (closed rehearsal only)
+
+The human space switcher can optionally open a mapped project's native
+ticket summaries. It uses the existing restricted human GET list with
+`rehearsal=human-summary&limit=50&offset=0`; the optional marker only tightens
+access. In addition to the existing disabled-by-default metadata, project
+and native-ticket flags, it requires the closed rehearsal fence and a
+loopback database URL without query overrides. The original unmarked
+GET's behavior is unchanged. The marker grants no membership, account
+authority or project assignment. The same restricted SQL statement still
+checks the real session's explicit membership, active space, same-account
+project assignment and native local ticket relation on every page.
+
+Only PRJ key, title, status and updated timestamp are projected; provider
+mirrors/imports, raw data, descriptions, links, attachments, relations, history,
+and all writes remain unavailable in this UI. It makes no account-wide or
+generic MCP request. Selection changes cancel in-flight requests and
+discard their old results, and failed refresh/pagination clears visible
+summary data. A guessed/unmapped resource, revoked membership, or wrong
+account has the same not-found result. Real data transfer, provider content,
+credentials, memberships and production activation are not part of this
+phase.
+
+### Human native ticket detail metadata (closed rehearsal only)
+
+The selected visible native PRJ ticket may be opened using the existing
+member-scoped detail GET with `rehearsal=human-detail`. This marker
+requires the same loopback database without query overrides, enabled
+metadata/project/native-ticket stages and closed fence as the summary
+view. Unmarked detail GET retains the original four-field projection;
+the marker cannot authorize a guessed key. A single restricted SQL
+statement rechecks authenticated account, explicit space membership,
+current project assignment, native resource relation and the same exclusions
+as the list. An unrelated or revoked target returns the same 404 as a
+nonexistent ticket. Native PRJ numbers are globally unique; the isolation
+test guesses the same existing key across spaces, projects and a foreign
+account with the same-looking space UUID.
+
+The detail adds only bounded, validated native type, priority, estimate,
+due date and created/completed timestamps. It does not return arbitrary
+descriptions (which may contain copied confidential text), raw payloads,
+people, provider records, links, attachments, relationships, exports or
+history. Unknown/invalid metadata maps to null; no data is fetched from
+another API or external URL. The UI treats these values as text, aborts
+and clears pending detail requests on ticket/project/space changes and
+list refresh, and clears detail on denied/invalid responses. No writes or
+new grants are provided. Full native body/attachments and non-native
+content access remain unimplemented and require separate review.
+
+### Explicit confidential native description read (closed rehearsal only)
+
+The owner specifically approved the next code-only phase for native ticket
+descriptions. The human detail metadata view is unchanged; a person can
+separately choose **Show native description** for the selected visible PRJ
+ticket, using the same scoped detail GET with `rehearsal=human-body`.
+The marker requires existing disabled-by-default human metadata/project/native
+ticket flags, the closed rehearsal fence, and a loopback database URL without
+query overrides. Neither the marker nor an owner account role grants content
+access: the existing restricted-role SQL statement still checks authenticated
+account, explicit active space membership, active project assignment and the
+same native resource relation. No new grants or migration are needed; the
+native ticket creator already stores the authored body in the canonical
+`issues.description` column under existing RLS. Guessed, provider-linked,
+imported, foreign, unmapped and revoked resources return the same 404.
+
+The query returns only key, first 4,000 Unicode code points of canonical
+native description, and a truncation boolean. This cap is enforced in SQL
+before returning a value and defensively in application/UI. Null body
+becomes empty text. The ordinary summary and metadata GETs still never
+return a body. No provider, raw payload, comments, attached file, external
+URL, relationship, export, history, or write is read or enabled. The React
+view renders private text as inert text; no HTML, Markdown, anchors,
+image embeds, link previews or external fetches. No body is stored in
+browser persistence, sent to logs, or reused across spaces, tickets or
+projects. Closing/hiding/changing scope aborts pending responses; a failed
+read or recheck clears the earlier text. The rest of the body, comments and
+other confidential content types remain unavailable. No production flags,
+membership, permissions, data or deployment changes are included.
