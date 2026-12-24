@@ -3,6 +3,7 @@ import { hashBoardToken } from "@pm/core";
 import { currentAccount } from "../src/account-scope.ts";
 import { rememberPrincipal, resetIsolationCheckForTests, type Principal } from "../src/accounts/session.ts";
 import * as database from "../src/db.ts";
+import * as official from "../src/accounts/official-space-key.ts";
 import type { Env } from "../src/env.ts";
 import worker from "../src/index.ts";
 
@@ -66,6 +67,31 @@ describe("synthetic read-only space service API", () => {
     expect((await call(`/api/v2/accounts/${account}/spaces/${spaceId}`)).status).toBe(401);
     expect((await call("/api/mcp",fixtureKey,{...env,PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED:undefined,MCP_ENABLED:"true"},"POST")).status).toBe(401);
     expect(system).not.toHaveBeenCalled(); expect(sql).not.toHaveBeenCalled();
+  });
+  it("official plugin key never falls through to legacy hash lookup; default-off and non-loopback fail closed",async()=>{
+    const key="pm_space_service_plugin_"+"c".repeat(64);
+    expect((await call(base,key)).status).toBe(401);
+    expect((await call(base,key,{...env,PRIVATE_SPACE_BETTER_AUTH_KEYS_ENABLED:"true",DATABASE_URL:"postgres://remote.example.test/fixture"})).status).toBe(401);
+    expect((await call("/api/tickets",key,{...env,ACCOUNTS_ENABLED:undefined,PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED:undefined})).status).toBe(401);
+    expect((await call("/api/mcp",key,{...env,PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED:undefined,MCP_ENABLED:"true"},"POST")).status).toBe(401);
+    expect(system).not.toHaveBeenCalled();expect(sql).not.toHaveBeenCalled();
+  });
+  it("official key uses independent verified binding and restricted reader without legacy hash or fallback",async()=>{
+    const key="pm_space_service_plugin_"+"c".repeat(64),pluginKeyId="official-key-fixture";
+    const flags={...env,AUTH_SECRET:"fixture-only-long-placeholder-not-a-real-secret",PRIVATE_SPACE_BETTER_AUTH_KEYS_ENABLED:"true"};
+    system.mockResolvedValueOnce([{bypass:false,migrated:true,protected:true}]);
+    const resolve=vi.spyOn(official,"resolveOfficialSpaceKey").mockResolvedValueOnce({account,spaceId,principalId,pluginKeyId});
+    sql.mockImplementationOnce((parts:TemplateStringsArray,...args:unknown[])=>{
+      expect(parts.join("?")).toContain("pm_space_plugin_project_rows");expect(args).toEqual([account,spaceId,pluginKeyId,51,0]);
+      return Promise.resolve([{id:"visible",name:"Example",state:null,progress:null,updated_at:null}]);
+    });
+    const result=await call(base,key,flags);expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({projects:[{id:"visible"}]});
+    expect(database.getSql).toHaveBeenCalledWith(env.DATABASE_URL,{kind:"plugin",spaceId,pluginKeyId});
+    resolve.mockResolvedValueOnce(null);
+    expect((await call(base,key,flags)).status).toBe(401);
+    expect(system).toHaveBeenCalledTimes(1); // guard only; no legacy token query
+    expect(sql).toHaveBeenCalledOnce();
   });
   it("uses verified account/space/credential scope and a distinct DB role, not submitted labels", async () => {
     authorize();

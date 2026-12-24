@@ -8,12 +8,13 @@ import { limited } from "./http.ts";
 import { privateSpaceFenceEnabled } from "./private-space-fence.ts";
 import { handleProjectsMcp } from "./mcp-http.ts";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { OFFICIAL_SPACE_KEY_PREFIX, officialSpaceKeyEnabled, resolveOfficialSpaceKey, type OfficialSpaceKeyScope } from "./accounts/official-space-key.ts";
 
 export const SPACE_SERVICE_TOKEN_PREFIX = "pm_space_service_";
 const KEY = /^pm_space_service_[a-f0-9]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type AppContext = Context<{ Bindings: Env }>;
-type VerifiedService = { account: string; spaceId: string; credentialId: string; principalId: string };
+type VerifiedService = { kind:"legacy"; account: string; spaceId: string; credentialId: string; principalId: string } | ({kind:"plugin"} & OfficialSpaceKeyScope);
 
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
@@ -35,9 +36,16 @@ async function verified(c: AppContext): Promise<VerifiedService | Response> {
   if (!spaceServiceReadsEnabled(c.env)) return json({ error: "space service reads are not enabled" }, 503);
   const present = bearerToken(c.req.header("authorization") ?? null);
   // No cookies, owner/admin token, board token, upstream token, or agent label.
-  if (!present || !KEY.test(present)) return json({ error: "unauthorized" }, 401);
+  const plugin=present?.startsWith(OFFICIAL_SPACE_KEY_PREFIX)===true;
+  if (!present || (plugin?!officialSpaceKeyEnabled(c.env):!KEY.test(present))) return json({ error: "unauthorized" }, 401);
   if (await limited(c.req.raw, c.env, "space-service-read", 60)) return json({ error: "rate limited" }, 429);
   if (!(await databaseEnforcesIsolation(c.env))) return json({ error: "space service database is unavailable" }, 503);
+  if(plugin){
+    const scope=await resolveOfficialSpaceKey(c.env,present);
+    if(!scope)return json({error:"unauthorized"},401);
+    if(c.req.param("accountId")!==scope.account||c.req.param("spaceId")!==scope.spaceId)return json({error:"not found"},404);
+    return {kind:"plugin",...scope};
+  }
   const hash = await hashBoardToken(present);
   const rows = await getSystemSql(c.env.DATABASE_URL!)`SELECT account_id,space_id,credential_id,principal_id
     FROM public.account_for_space_service_token(${hash})`;
@@ -46,7 +54,7 @@ async function verified(c: AppContext): Promise<VerifiedService | Response> {
   const account = String(row.account_id), spaceId = String(row.space_id), credentialId = String(row.credential_id), principalId = String(row.principal_id);
   if (![account, spaceId, credentialId, principalId].every(id => UUID.test(id))) return json({ error: "unauthorized" }, 401);
   if (c.req.param("accountId") !== account || c.req.param("spaceId") !== spaceId) return json({ error: "not found" }, 404);
-  return { account, spaceId, credentialId, principalId };
+  return { kind:"legacy",account, spaceId, credentialId, principalId };
 }
 
 function nextOffset(rows: unknown[], limit: number, offset: number) {
@@ -56,7 +64,9 @@ function nextOffset(rows: unknown[], limit: number, offset: number) {
 type Pagination = { limit: number; offset: number };
 
 async function projectSummaries(sql: Sql, grant: VerifiedService, {limit, offset}: Pagination) {
-  const rows = await sql`SELECT visible_space,id,name,state,progress,updated_at
+  const rows = grant.kind==="plugin"?await sql`SELECT visible_space,id,name,state,progress,updated_at
+    FROM public.pm_space_plugin_project_rows(${grant.account}::uuid,${grant.spaceId}::uuid,${grant.pluginKeyId},${limit + 1},${offset})`
+    :await sql`SELECT visible_space,id,name,state,progress,updated_at
     FROM public.pm_space_service_project_rows(${grant.account}::uuid,${grant.spaceId}::uuid,${grant.credentialId}::uuid,${limit + 1},${offset})`;
   // Recheck current grant inside the same database statement, never cache
   // the result from token resolution.
@@ -68,7 +78,9 @@ async function projectSummaries(sql: Sql, grant: VerifiedService, {limit, offset
 }
 
 async function ticketSummaries(sql: Sql, grant: VerifiedService, projectId:string, {limit, offset}:Pagination) {
-  const rows = await sql`SELECT visible_project,identifier,title,status,updated_at
+  const rows = grant.kind==="plugin"?await sql`SELECT visible_project,identifier,title,status,updated_at
+    FROM public.pm_space_plugin_ticket_rows(${grant.account}::uuid,${grant.spaceId}::uuid,${grant.pluginKeyId},${projectId},${limit + 1},${offset})`
+    :await sql`SELECT visible_project,identifier,title,status,updated_at
     FROM public.pm_space_service_ticket_rows(${grant.account}::uuid,${grant.spaceId}::uuid,${grant.credentialId}::uuid,${projectId},${limit + 1},${offset})`;
   if (!rows.length) return null;
   const visible = rows.filter(r => r.identifier !== null);
@@ -77,9 +89,9 @@ async function ticketSummaries(sql: Sql, grant: VerifiedService, projectId:strin
 }
 
 function scopedSql<T>(c:AppContext, grant:VerifiedService, read:(sql:Sql)=>Promise<T>):Promise<T> {
-  return withAccount(grant.account, () => read(getSql(c.env.DATABASE_URL!, {
-    kind: "service", spaceId: grant.spaceId, credentialId: grant.credentialId,
-  })));
+  return withAccount(grant.account, () => read(getSql(c.env.DATABASE_URL!, grant.kind==="plugin"
+    ?{kind:"plugin",spaceId:grant.spaceId,pluginKeyId:grant.pluginKeyId}
+    :{kind:"service", spaceId: grant.spaceId, credentialId: grant.credentialId})));
 }
 
 function spaceServiceMcpEnabled(env:Env):boolean {

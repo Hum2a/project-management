@@ -949,6 +949,76 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     }
   });
 
+  it("official plugin owner lifecycle is atomic, explicit, redacted and disabled unless rehearsal is opted in", async () => {
+    const flags={PRIVATE_SPACE_METADATA_ENABLED:"true",PRIVATE_SPACE_PROJECTS_ENABLED:"true",PRIVATE_SPACE_NATIVE_TICKETS_ENABLED:"true",
+      PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED:"true",PRIVATE_SPACE_SERVICE_READS_ENABLED:"true",PRIVATE_SPACE_SERVICE_MANAGEMENT_ENABLED:"true",
+      PRIVATE_SPACE_BETTER_AUTH_KEYS_ENABLED:"true",PRIVATE_SPACE_BETTER_AUTH_LIFECYCLE_ENABLED:"true"};
+    const actualOwner=new Browser(flags);actualOwner.cookies=new Map(friend.cookies);
+    const member=new Browser(flags);member.cookies=new Map(collaborator.cookies);
+    const bearer=new Browser(flags);
+    const base=`/api/v2/accounts/${friendAccount}/spaces`;
+    const a=(await actualOwner.json<{space:{id:string}}>(base,{method:"POST",body:{name:"Synthetic official lifecycle A"}})).body.space.id;
+    const b=(await actualOwner.json<{space:{id:string}}>(base,{method:"POST",body:{name:"Synthetic official lifecycle B"}})).body.space.id;
+    const pathA=`${base}/${a}/service`,pathB=`${base}/${b}/service`,keys=pathA+"/official-keys";
+    const ownerId=(await friend.json<{user:{id:string}}>("/api/auth/me")).body.user.id;
+    let principal="";
+    const ids:string[]=[];
+    try {
+      expect((await friend.json(keys)).status).toBe(503);
+      expect((await member.json(keys)).status).toBe(403);
+      expect((await actualOwner.json(keys.replace(friendAccount,OWNER_ACCOUNT))).status).toBe(404);
+      expect((await actualOwner.json(keys)).body).toEqual({credentials:[],nextOffset:null});
+      const created=await actualOwner.json<{principal:{id:string}}>(pathA+"/principals",{method:"POST",body:{agentKey:"dot",label:"Synthetic official lifecycle"}});
+      expect(created.status).toBe(201);principal=created.body.principal.id;
+      type KeyResponse={key:{id:string;expiresAt:string};token:string};
+      const issue=await actualOwner.json<KeyResponse>(keys,{method:"POST",body:{action:"issue",principalId:principal,expiresInDays:7}});
+      expect(issue.status).toBe(201);
+      expect(/^pm_space_service_plugin_[a-f0-9]{64}$/.test(issue.body.token)).toBe(true);
+      ids.push(issue.body.key.id);
+      expect((await bearer.json(pathA+"/projects",{bearer:issue.body.token})).status).toBe(200);
+      expect((await bearer.json(pathB+"/projects",{bearer:issue.body.token})).status).toBe(404);
+      expect((await bearer.json(keys,{bearer:issue.body.token})).status).toBe(401);
+      expect((await actualOwner.json(pathB+"/official-keys",{method:"POST",body:{action:"rotate",keyId:issue.body.key.id,expiresInDays:7}})).status).toBe(409);
+      expect((await actualOwner.json(keys,{method:"POST",body:{action:"rotate",keyId:issue.body.key.id,expiresInDays:7},origin:"https://other.example.test"})).status).toBe(403);
+      const inventory=await actualOwner.json<{credentials:{id:string;principalId:string;enabled:boolean}[]}>(keys);
+      expect(inventory.body.credentials).toMatchObject([{id:issue.body.key.id,principalId:principal,enabled:true}]);
+      expect(JSON.stringify(inventory.body).includes(issue.body.token)).toBe(false);
+      // Inject a failure in the final audit insert. The official create call
+      // must roll back the new verifier/binding and old-key retirement.
+      await admin.query(`CREATE FUNCTION public.synthetic_lifecycle_reject_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN IF NEW.action='space.plugin.key.rotate' THEN RAISE EXCEPTION 'synthetic audit failure'; END IF; RETURN NEW; END $$;
+        CREATE TRIGGER synthetic_lifecycle_reject_audit BEFORE INSERT ON public.account_audit FOR EACH ROW EXECUTE FUNCTION public.synthetic_lifecycle_reject_audit()`);
+      try {
+        expect((await actualOwner.json(keys,{method:"POST",body:{action:"rotate",keyId:issue.body.key.id,expiresInDays:7}})).status).toBe(409);
+      } finally {await admin.query("DROP TRIGGER synthetic_lifecycle_reject_audit ON public.account_audit; DROP FUNCTION public.synthetic_lifecycle_reject_audit()");}
+      expect((await bearer.json(pathA+"/projects",{bearer:issue.body.token})).status).toBe(200);
+      expect((await admin.query("SELECT count(*)::int AS n FROM space_plugin_bindings WHERE account_id=$1 AND space_id=$2 AND principal_id=$3",[friendAccount,a,principal])).rows[0].n).toBe(1);
+      const rotations=await Promise.all([1,2].map(()=>actualOwner.json<KeyResponse>(keys,{method:"POST",body:{action:"rotate",keyId:issue.body.key.id,expiresInDays:7}})));
+      expect(rotations.map(r=>r.status).sort()).toEqual([201,409]);
+      const rotated=rotations.find(r=>r.status===201)!.body;
+      ids.push(rotated.key.id);
+      expect((await bearer.json(pathA+"/projects",{bearer:issue.body.token})).status).toBe(401);
+      expect((await bearer.json(pathA+"/projects",{bearer:rotated.token})).status).toBe(200);
+      expect((await actualOwner.json(pathB+"/official-keys",{method:"POST",body:{action:"revoke",keyId:rotated.key.id}})).status).toBe(404);
+      expect((await actualOwner.json(keys,{method:"POST",body:{action:"revoke",keyId:rotated.key.id}})).status).toBe(200);
+      expect((await actualOwner.json(keys,{method:"POST",body:{action:"revoke",keyId:rotated.key.id}})).status).toBe(200);
+      expect((await bearer.json(pathA+"/projects",{bearer:rotated.token})).status).toBe(401);
+      const audit=(await admin.query("SELECT action,target,detail FROM account_audit WHERE account_id=$1 AND actor_user=$2 AND detail->>'principalId'=$3 AND action LIKE 'space.plugin.%'",[friendAccount,ownerId,principal])).rows;
+      expect(audit.map(r=>r.action).sort()).toEqual(["space.plugin.key.issue","space.plugin.key.revoke","space.plugin.key.rotate"]);
+      expect(JSON.stringify(audit).includes(issue.body.token)||JSON.stringify(audit).includes(rotated.token)).toBe(false);
+    } finally {
+      // Isolated fixture keys only; delete binding first to exercise retire trigger.
+      if(principal){
+        const createdIds=(await admin.query("SELECT plugin_key_id FROM space_plugin_bindings WHERE account_id=$1 AND principal_id=$2",[friendAccount,principal])).rows.map(r=>String(r.plugin_key_id));
+        await admin.query("DELETE FROM space_plugin_bindings WHERE account_id=$1 AND principal_id=$2",[friendAccount,principal]);
+        await admin.query("DELETE FROM pm_space_plugin.apikey WHERE id=ANY($1::text[])",[[...new Set([...createdIds,...ids])]]);
+        await admin.query("DELETE FROM account_audit WHERE account_id=$1 AND detail->>'principalId'=$2",[friendAccount,principal]);
+        await admin.query("DELETE FROM space_service_principals WHERE account_id=$1 AND id=$2",[friendAccount,principal]);
+      }
+      await admin.query("DELETE FROM account_spaces WHERE account_id=$1 AND id IN ($2,$3)",[friendAccount,a,b]);
+    }
+  });
+
   it("token lifecycle, audit log, export and removal revocation (PRJ-722/723/724/772)", async () => {
     const issued = await friend.json<{ token: string; expiresAt: string }>("/api/account/tokens", {
       method: "POST", body: { agent: "dot", expiresInDays: 30 },

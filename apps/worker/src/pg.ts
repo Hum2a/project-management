@@ -95,7 +95,10 @@ async function inTransaction<T>(pool: pg.Pool, account: string | null, space: Sp
     if (account !== null) await client.query("SELECT set_config('app.account', $1, true)", [account]);
     if (space) {
       await client.query("SELECT set_config('app.space_id', $1, true)", [space.spaceId]);
-      if ("credentialId" in space) {
+      if ("pluginKeyId" in space) {
+        await client.query("SELECT set_config('app.space_plugin_key', $1, true)", [space.pluginKeyId]);
+        await client.query("SET LOCAL ROLE pm_space_plugin_reader");
+      } else if ("credentialId" in space) {
         await client.query("SELECT set_config('app.space_credential', $1, true)", [space.credentialId]);
         await client.query("SET LOCAL ROLE pm_space_service");
       } else {
