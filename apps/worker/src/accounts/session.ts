@@ -269,7 +269,7 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
                 ))
           )
           AND (NOT stage.installed OR (
-            -- Never accept partial removal of the reviewed seven-table runtime.
+            -- Never accept partial removal of the reviewed eight-table runtime.
             NOT EXISTS (SELECT 1 FROM space_policies e
               WHERE NOT EXISTS (SELECT 1 FROM tenant_tables t WHERE t.relname=e.table_name))
             AND EXISTS (
@@ -287,9 +287,9 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
                 AND NOT EXISTS (
                   SELECT 1 FROM public_relations t WHERE
                     has_table_privilege(space_role.oid,t.oid,'SELECT')
-                      <> (t.relname IN ('projects','issues','native_tickets','account_spaces','space_memberships','space_project_assignments'))
+                      <> (t.relname IN ('projects','issues','native_tickets','comments','account_spaces','space_memberships','space_project_assignments'))
                     OR has_any_column_privilege(space_role.oid,t.oid,'SELECT')
-                      <> (t.relname IN ('projects','issues','native_tickets','account_spaces','space_memberships','space_project_assignments'))
+                      <> (t.relname IN ('projects','issues','native_tickets','comments','account_spaces','space_memberships','space_project_assignments'))
                     OR has_table_privilege(space_role.oid,t.oid,'INSERT') <> (t.relname='issue_events')
                     OR has_any_column_privilege(space_role.oid,t.oid,'INSERT') <> (t.relname='issue_events')
                     OR has_table_privilege(space_role.oid,t.oid,'update,delete,truncate,references,trigger')

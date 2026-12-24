@@ -378,6 +378,50 @@ describe("human private space content switcher", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify native description access");
     expect(screen.queryByText("x".repeat(4001))).not.toBeInTheDocument();
   });
+  it("native comments are explicitly requested as inert bounded text and cleared on denial", async () => {
+    let revoked=false;
+    const calls:string[]=[];
+    const synthetic="<img src='https://example.invalid/fixture.png'/> <script>fixture</script> [link](https://example.invalid/fixture)";
+    vi.stubGlobal("fetch",vi.fn(async(path:string,init?:RequestInit)=>{
+      calls.push(path);expect(init?.method??"GET").toBe("GET");
+      if(path.endsWith("/spaces"))return Response.json({spaces:[spaceA]});
+      if(path.includes("/projects?"))return Response.json({projects:[projectA],nextOffset:null});
+      if(path.includes("human-summary"))return Response.json({tickets:[{key:"PRJ-20",title:"Native summary",status:"todo",updatedAt:null}],nextOffset:null});
+      if(path.includes("human-detail"))return Response.json({ticket:{key:"PRJ-20",title:"Metadata title",status:"todo",updatedAt:null,type:"task",priority:1,estimate:null,dueDate:null,createdAt:null,completedAt:null}});
+      if(path.includes("human-comments"))return revoked?Response.json({error:"not found"},{status:404}):Response.json({comments:[
+        {authorName:"Synthetic Author",authorAgent:"dot",body:synthetic,truncated:true,createdAt:"2027-01-02T03:04:05.000Z",raw:"Excluded raw",url:"https://example.invalid/private"},
+        {authorName:null,authorAgent:"muse",body:"",truncated:false,createdAt:null},
+      ],nextOffset:null});
+      throw Error("unexpected route");
+    }));
+    render(<HumanSpaceContents account="synthetic-account" user="synthetic-member"/>);
+    await screen.findByText(projectA.name);
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectA.name}));
+    await screen.findByText("Native summary");
+    fireEvent.click(screen.getByRole("button",{name:"View details for PRJ-20"}));
+    await screen.findByText("Metadata title");
+    expect(calls.filter(path=>path.includes("human-comments"))).toEqual([]);
+    fireEvent.click(screen.getByRole("button",{name:"Show native comments"}));
+    const region=await screen.findByRole("region",{name:"Selected native ticket comments"});
+    await waitFor(()=>expect(region.textContent?.includes(synthetic)).toBe(true));
+    expect(region.querySelector("img,script,a")).toBeNull();
+    expect(region.textContent).toContain("Synthetic Author · 2027-01-02T03:04:05.000Z");
+    expect(region.textContent).toContain("muse · Unknown time");
+    expect(region.textContent).toContain("Empty comment.");
+    expect(region.textContent).toContain("Showing the first 2,000 characters of this comment.");
+    expect(screen.queryByText(/Excluded raw|example\.invalid\/private/)).not.toBeInTheDocument();
+    revoked=true;
+    fireEvent.click(screen.getByRole("button",{name:"Refresh native comments"}));
+    expect(region.textContent?.includes(synthetic)).toBe(false);
+    expect(await screen.findByRole("alert")).toHaveTextContent("no longer available");
+    fireEvent.click(screen.getByRole("button",{name:"Hide native comments"}));
+    expect(screen.queryByRole("region",{name:"Selected native ticket comments"})).not.toBeInTheDocument();
+    expect(calls.filter(path=>path.includes("human-comments"))).toEqual([
+      "/api/v2/accounts/synthetic-account/spaces/synthetic-space-a/projects/project-a/tickets/PRJ-20/comments?rehearsal=human-comments&limit=20&offset=0",
+      "/api/v2/accounts/synthetic-account/spaces/synthetic-space-a/projects/project-a/tickets/PRJ-20/comments?rehearsal=human-comments&limit=20&offset=0",
+    ]);
+  });
+
   it("keeps project controls closed when the project flag is disabled", async () => {
     vi.stubGlobal("fetch", vi.fn(async (path: string) => path.endsWith("/spaces")
       ? Response.json({ spaces: [spaceA] })

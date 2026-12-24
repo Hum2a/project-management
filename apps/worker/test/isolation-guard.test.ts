@@ -32,9 +32,10 @@ describe("database isolation guard", () => {
       const name = entry.signature.split("(")[0]!.split(".")[1]!;
       expect(createHash("md5").update(bodies.get(name)!).digest("hex"), name).toBe(entry.body_md5);
     }
-    expect(SPACE_POLICY_CONTRACT.map(e => e.table_name).sort()).toEqual(
-      Array.from(migration.matchAll(/CREATE POLICY pm_space_boundary ON public\.([a-z_]+)/g), m => m[1]).sort(),
-    );
+    expect(SPACE_POLICY_CONTRACT.map(e => e.table_name).sort()).toEqual([
+      ...Array.from(migration.matchAll(/CREATE POLICY pm_space_boundary ON public\.([a-z_]+)/g), m => m[1]),
+      ...Array.from(readFileSync(new URL("../migrations/1029_private_space_comments.sql", import.meta.url), "utf8").replace(/\r\n/g, "\n").matchAll(/CREATE POLICY pm_space_boundary ON public\.([a-z_]+)/g), m => m[1]),
+    ].sort());
   });
 
   it("binds the exact four service definer bodies to migration 1025", () => {

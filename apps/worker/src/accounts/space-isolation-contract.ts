@@ -1,6 +1,6 @@
 /**
  * Canonical staged 1024 policy definitions, from pg_get_expr on PostgreSQL.
- * Only these seven restrictive PUBLIC policies may accompany the existing
+ * Only these eight restrictive PUBLIC policies may accompany the existing
  * account policy. Whitespace in pg_get_expr is folded, not the SQL itself.
  * Changes to the migration or a later reviewed space policy require updating
  * this explicit contract and the restricted-role drift tests together.
@@ -13,6 +13,7 @@ export const SPACE_POLICY_CONTRACT = [
   { table_name: "space_memberships", qual: "((CURRENT_USER <> 'pm_space_app'::name) OR ((space_id = (NULLIF(current_setting('app.space_id'::text, true), ''::text))::uuid) AND (user_id = NULLIF(current_setting('app.space_user'::text, true), ''::text))))", check_expr: null },
   { table_name: "space_project_assignments", qual: "((CURRENT_USER <> 'pm_space_app'::name) OR pm_space_project_allowed(account_id, project_id, false))", check_expr: null },
   { table_name: "issue_events", qual: null, check_expr: "((CURRENT_USER <> 'pm_space_app'::name) OR pm_space_issue_allowed(account_id, issue_id, true))" },
+  { table_name: "comments", qual: "((CURRENT_USER <> 'pm_space_app'::name) OR pm_space_issue_allowed(account_id, issue_id, false))", check_expr: "((CURRENT_USER <> 'pm_space_app'::name) OR pm_space_issue_allowed(account_id, issue_id, true))" },
 ] as const;
 
 /** The policy predicates delegate to these narrow security-definer helpers.

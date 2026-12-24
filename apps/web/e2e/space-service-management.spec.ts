@@ -215,6 +215,53 @@ test("mobile human native ticket detail selection aborts old detail and clears o
   } finally {releaseFirst?.();}
 });
 
+test("mobile scoped native comments are explicit, inert, bounded and cleared on denied or scope change", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const commentPaths: string[] = [];
+  let revoked = false;
+  const inert = "<img src='https://example.invalid/fixture.png'/> <script>fixture</script> [link](https://example.invalid/fixture)";
+  await page.route("**/api/**", async route => {
+    const url = new URL(route.request().url()), path = url.pathname, marker = url.searchParams.get("rehearsal");
+    expect(route.request().method()).toBe("GET");
+    if (path === "/api/auth/me") return route.fulfill({ json: { enabled: true, user: { id: "fixture-member", name: "Member", email: "member@example.test" }, account: { ...account, role: "member" }, accounts: [{ ...account, role: "member" }], siteAdmin: false } });
+    if (path === base + "/spaces") return route.fulfill({ json: { spaces: [{ id: "space-a", name: "Synthetic A", role: "reader" }, { id: "space-b", name: "Synthetic B", role: "reader" }] } });
+    if (path === base + "/spaces/space-a/projects") return route.fulfill({ json: { projects: [{ id: "a", name: "Alpha only", state: "active" }], nextOffset: null } });
+    if (path === base + "/spaces/space-b/projects") return route.fulfill({ json: { projects: [{ id: "b", name: "Beta only", state: "active" }], nextOffset: null } });
+    if (path === base + "/spaces/space-a/projects/a/tickets") return route.fulfill({ json: { tickets: [{ key: "PRJ-20", title: "Comment native summary", status: "todo", updatedAt: null }], nextOffset: null } });
+    if (path === base + "/spaces/space-a/projects/a/tickets/PRJ-20" && marker === "human-detail") return route.fulfill({ json: { ticket: { key: "PRJ-20", title: "Comment metadata", status: "todo", updatedAt: null, type: "task", priority: 1, estimate: null, dueDate: null, createdAt: null, completedAt: null } } });
+    if (path === base + "/spaces/space-a/projects/a/tickets/PRJ-20/comments" && marker === "human-comments") {
+      commentPaths.push(path + url.search);
+      if (revoked) return route.fulfill({ status: 404, json: { error: "not found" } });
+      return route.fulfill({ json: { comments: [{ authorName: "Synthetic Author", authorAgent: "dot", body: inert, truncated: true, createdAt: "2027-01-02T03:04:05.000Z" }], nextOffset: null } });
+    }
+    return route.fulfill({ status: 404, json: { error: "unexpected fixture route" } });
+  });
+  await page.goto("/settings/spaces");
+  await page.getByRole("button", { name: "View ticket summaries for Alpha only" }).click();
+  await page.getByRole("button", { name: "View details for PRJ-20" }).click();
+  await expect(page.getByText("Comment metadata")).toBeVisible();
+  expect(commentPaths).toEqual([]);
+  const show = page.getByRole("button", { name: "Show native comments" });
+  expect((await show.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await show.click();
+  const panel = page.getByRole("region", { name: "Selected native ticket comments" });
+  await expect(panel).toContainText(inert);
+  await expect(panel.locator("a,img,script")).toHaveCount(0);
+  await expect(panel).toContainText("Showing the first 2,000 characters of this comment.");
+  revoked = true;
+  await page.getByRole("button", { name: "Refresh native comments" }).click();
+  await expect(panel.getByRole("alert")).toContainText("no longer available");
+  await expect(panel.getByText(inert)).toHaveCount(0);
+  await page.getByLabel("Your space membership").selectOption("space-b");
+  await expect(panel).toHaveCount(0);
+  expect(commentPaths).toEqual([
+    base + "/spaces/space-a/projects/a/tickets/PRJ-20/comments?rehearsal=human-comments&limit=20&offset=0",
+    base + "/spaces/space-a/projects/a/tickets/PRJ-20/comments?rehearsal=human-comments&limit=20&offset=0",
+  ]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test("mobile scoped native description is explicit, inert, bounded and discarded when ticket scope changes", async ({ page }) => {
   await page.setViewportSize({ width:375,height:812 });
   await page.emulateMedia({ reducedMotion:"reduce" });

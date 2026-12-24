@@ -4,7 +4,7 @@ import { withAccount } from "./account-scope.ts";
 import { principalOf, type Principal } from "./accounts/session.ts";
 import { getSql, text, type Sql } from "./db.ts";
 import type { Env } from "./env.ts";
-import { getPrivateNativeTicket, getPrivateNativeTicketBody, getPrivateNativeTicketDetail, listPrivateNativeTickets, renamePrivateNativeTicket, type PrivateTicketScope } from "./private-space-tickets.ts";
+import { getPrivateNativeTicket, getPrivateNativeTicketBody, getPrivateNativeTicketDetail, listPrivateNativeTickets, listPrivateNativeTicketComments, renamePrivateNativeTicket, type PrivateTicketScope } from "./private-space-tickets.ts";
 
 type AppContext = Context<{ Bindings: Env }>;
 type Session = Extract<Principal, { kind: "session" }>;
@@ -24,6 +24,7 @@ const policy = new Map<string, "metadata" | "projects" | "tickets" | "service" |
   [`PUT ${S}/:spaceId/projects/:projectId`, "projects"], [`DELETE ${S}/:spaceId/projects/:projectId`, "projects"],
   [`GET ${S}/:spaceId/projects/:projectId/tickets`, "tickets"],
   [`GET ${S}/:spaceId/projects/:projectId/tickets/:ticketKey`, "tickets"],
+  [`GET ${S}/:spaceId/projects/:projectId/tickets/:ticketKey/comments`, "tickets"],
   [`PATCH ${S}/:spaceId/projects/:projectId/tickets/:ticketKey`, "tickets"],
   [`GET ${S}/:spaceId/service/projects`, "service"],
   [`GET ${S}/:spaceId/service/projects/:projectId/tickets`, "service"],
@@ -108,7 +109,7 @@ function requireProjectsEnabled(c: AppContext): void {
  * closed local rehearsal. Unmarked GETs retain their previous contract. The
  * marker tightens access; it never replaces session, account, membership,
  * project assignment, or resource checks below. */
-function humanTicketRehearsal(c: AppContext, marker: "human-summary" | "human-detail" | "human-body"): boolean {
+function humanTicketRehearsal(c: AppContext, marker: "human-summary" | "human-detail" | "human-body" | "human-comments"): boolean {
   const rehearsal = c.req.query("rehearsal");
   if (rehearsal === undefined) return false;
   if (rehearsal !== marker) throw new SpaceError(404, "not found");
@@ -118,12 +119,15 @@ function humanTicketRehearsal(c: AppContext, marker: "human-summary" | "human-de
     local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && !url.search;
   } catch { /* fail closed */ }
   if (!local || c.env.PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED !== "true") {
-    throw new SpaceError(503, marker === "human-summary" ? "human ticket summaries are not enabled" : marker === "human-body" ? "human ticket descriptions are not enabled" : "human ticket details are not enabled");
+    const message = marker === "human-summary" ? "human ticket summaries are not enabled"
+      : marker === "human-body" ? "human ticket descriptions are not enabled"
+      : marker === "human-comments" ? "human ticket comments are not enabled" : "human ticket details are not enabled";
+    throw new SpaceError(503, message);
   }
   return true;
 }
 
-function projectPage(c: AppContext) {
+function projectPage(c: AppContext, defaultLimit = 50, maxLimit = 200) {
   const integer = (key: string, fallback: number, min: number, max: number): number => {
     const raw = c.req.query(key);
     if (raw === undefined) return fallback;
@@ -132,7 +136,7 @@ function projectPage(c: AppContext) {
     }
     return Number(raw);
   };
-  return { limit: integer("limit", 50, 1, 200), offset: integer("offset", 0, 0, 10_000) };
+  return { limit: integer("limit", defaultLimit, 1, maxLimit), offset: integer("offset", 0, 0, 10_000) };
 }
 
 /** Keep this projection narrow: no URLs, raw provider payload, teams,
@@ -421,6 +425,13 @@ export function registerSpaceRoutes(app: Hono<{ Bindings: Env }>): void {
     humanTicketRehearsal(c, "human-summary");
     const { limit, offset } = projectPage(c);
     const result = await listPrivateNativeTickets(sql, scoped(c, actor), limit, offset);
+    if (!result) throw new SpaceError(404, "not found");
+    return json(result);
+  }));
+  app.get("/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey/comments", (c) => run(c, async (actor, sql) => {
+    if (!humanTicketRehearsal(c, "human-comments")) throw new SpaceError(404, "not found");
+    const { limit, offset } = projectPage(c, 20, 50);
+    const result = await listPrivateNativeTicketComments(sql, scoped(c, actor), number(c), limit, offset);
     if (!result) throw new SpaceError(404, "not found");
     return json(result);
   }));

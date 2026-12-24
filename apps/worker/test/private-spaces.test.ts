@@ -125,7 +125,7 @@ describe("private space metadata API", () => {
 
   it("uses an explicit deny-by-default policy for every staged route", () => {
     const paths = API_ENDPOINTS.filter(e => e.path.startsWith("/api/v2/accounts/:accountId/spaces"));
-    expect(paths).toHaveLength(26);
+    expect(paths).toHaveLength(27);
     for (const endpoint of paths) expect(privateSpaceRoutePolicy(endpoint.method, endpoint.path)).not.toBeNull();
     expect(privateSpaceRoutePolicy("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets")).toBeNull();
     expect(privateSpaceRoutePolicy("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/files")).toBeNull();
@@ -209,6 +209,54 @@ describe("private space metadata API", () => {
       expect(statement).toContain("left(i.description,$6)");expect(statement).toContain("char_length(i.description)");
       expect(statement).not.toContain("SELECT *");expect(statement).not.toContain("attachments");expect(statement).not.toContain("comments");
       expect(args).toEqual([account,owner.userId,space,"p-one",12,4000]);
+    }
+  });
+  it("native comments read is separately loopback-gated, bounded, and uses the same exact scope", async () => {
+    const path = `${base}/${space}/projects/p-one/tickets/PRJ-12/comments?rehearsal=human-comments`;
+    const synthetic = "<script>not executable</script> [text](https://example.invalid/fixture)";
+    const rows = [
+      { identifier: "PRJ-12", id: "c-1", user_name: "Synthetic Author", author_agent: "dot", body: synthetic, truncated: false, created_at: "2027-01-02T03:04:05Z" },
+      { identifier: "PRJ-12", id: "c-2", user_name: null, author_agent: "muse", body: "x".repeat(2000), truncated: true, created_at: null },
+    ];
+    const query = vi.fn()
+      .mockResolvedValueOnce(rows)
+      .mockResolvedValueOnce([{ identifier: "PRJ-12", id: "c-3", body: "x".repeat(2001), truncated: true }])
+      .mockResolvedValueOnce([]);
+    (sql as unknown as { query: typeof query }).query = query;
+    const unmarked = `${base}/${space}/projects/p-one/tickets/PRJ-12/comments`;
+    expect((await call(unmarked, owner, "GET", undefined, true, true, true, true)).status).toBe(404);
+    expect((await call(path, owner, "GET", undefined, true, true, false, true)).status).toBe(503);
+    expect((await call(path, owner, "GET", undefined, true, true, true, false)).status).toBe(503);
+    expect((await call(path, owner, "GET", undefined, true, true, true, true, "postgres://remote.example.test/fixture")).status).toBe(503);
+    expect((await call(path, owner, "GET", undefined, true, true, true, true, "postgres://localhost/fixture?host=remote.example.test")).status).toBe(503);
+    expect((await call(`${base}/${space}/projects/p-one/tickets?rehearsal=human-comments`, owner, "GET", undefined, true, true, true, true)).status).toBe(404);
+    expect(query).not.toHaveBeenCalled();
+    const result = await call(path, owner, "GET", undefined, true, true, true, true);
+    expect(result.status).toBe(200);
+    expect(result.headers.get("cache-control")).toBe("private, no-store");
+    expect(await result.json()).toEqual({
+      comments: [
+        { authorName: "Synthetic Author", authorAgent: "dot", body: synthetic, truncated: false, createdAt: "2027-01-02T03:04:05.000Z" },
+        { authorName: null, authorAgent: "muse", body: "x".repeat(2000), truncated: true, createdAt: null },
+      ],
+      nextOffset: null,
+    });
+    expect((await call(path, owner, "GET", undefined, true, true, true, true)).status).toBe(404);
+    expect((await call(path, owner, "GET", undefined, true, true, true, true)).status).toBe(404);
+    for (const [statement, args] of query.mock.calls) {
+      expect(statement).toContain("JOIN space_memberships");
+      expect(statement).toContain("JOIN space_project_assignments");
+      expect(statement).toContain("n.account_id=i.account_id");
+      expect(statement).toContain("n.origin='api'");
+      expect(statement).toContain("i.scope_key IS NULL");
+      expect(statement).toContain("JOIN comments c");
+      expect(statement).toContain("c.deleted_at IS NULL");
+      expect(statement).toContain("left(p.body,$7)");
+      expect(statement).not.toContain("SELECT *");
+      expect(statement).not.toContain("c.raw");
+      expect(statement).not.toContain("c.url");
+      expect(statement).not.toContain("author_login");
+      expect(args).toEqual([account, owner.userId, space, "p-one", 12, 21, 2000, 0]);
     }
   });
   it("requires every gate, uses one exact scoped SQL statement and admits only title-only changes", async () => {

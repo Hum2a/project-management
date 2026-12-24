@@ -20,6 +20,10 @@ const foreignProject = `space-foreign-${crypto.randomUUID()}`;
 const issue = `space-issue-${crypto.randomUUID()}`;
 const otherIssue = `space-issue-${crypto.randomUUID()}`;
 const importedIssue = `space-import-${crypto.randomUUID()}`;
+const commentVisible = `space-comment-${crypto.randomUUID()}`;
+const commentLong = `space-comment-${crypto.randomUUID()}`;
+const commentSibling = `space-comment-${crypto.randomUUID()}`;
+const commentDeleted = `space-comment-${crypto.randomUUID()}`;
 let number = 0;
 let otherNumber = 0;
 let importedNumber = 0;
@@ -59,9 +63,17 @@ describe.skipIf(!enabled)("private-space restricted PostgreSQL runtime", () => {
       [importedIssue,`PRJ-${importedNumber}`,project,account]);
     await db.query("INSERT INTO native_tickets(issue_id,number,creator_agent,origin,account_id) VALUES ($1,$2,'dot','linear',$3)",
       [importedIssue,importedNumber,account]);
+    await db.query(`INSERT INTO comments(id,account_id,issue_id,body,user_name,author_agent,author_login,url,raw,created_at,deleted_at) VALUES
+      ($1,$4,$5,'Synthetic first comment','Synthetic Author','dot','excluded-login','https://example.invalid/private','{"private":"excluded"}'::jsonb,'2027-01-02T03:04:05Z',NULL),
+      ($2,$4,$5,$6,NULL,'muse','excluded-login-2','https://example.invalid/private-2','{}'::jsonb,'2027-01-02T04:00:00Z',NULL),
+      ($3,$4,$7,'Synthetic sibling comment','Sibling Author','dot',NULL,NULL,'{}'::jsonb,'2027-01-02T05:00:00Z',NULL)`,
+      [commentVisible, commentLong, commentSibling, account, issue, "y".repeat(2001), otherIssue]);
+    await db.query("INSERT INTO comments(id,account_id,issue_id,body,user_name,author_agent,created_at,deleted_at) VALUES ($1,$2,$3,'Synthetic deleted comment','Deleted Author','dot','2027-01-02T06:00:00Z','2027-01-03T00:00:00Z')",
+      [commentDeleted, account, issue]);
   });
   afterAll(async () => {
     if (!db) return;
+    await db.query("DELETE FROM comments WHERE id IN ($1,$2,$3,$4)", [commentVisible,commentLong,commentSibling,commentDeleted]);
     await db.query("DELETE FROM native_tickets WHERE issue_id IN ($1,$2,$3)", [issue,otherIssue,importedIssue]);
     await db.query("DELETE FROM issue_events WHERE issue_id IN ($1,$2,$3)", [issue,otherIssue,importedIssue]);
     await db.query("DELETE FROM issues WHERE id IN ($1,$2,$3)", [issue,otherIssue,importedIssue]);
@@ -84,6 +96,7 @@ describe.skipIf(!enabled)("private-space restricted PostgreSQL runtime", () => {
       expect((await sql`SELECT id FROM projects ORDER BY id`).map((r) => r.id)).toEqual([project]);
       expect((await sql`SELECT id FROM issues`).map((r) => r.id)).toEqual([issue]);
       expect((await sql`SELECT issue_id FROM native_tickets`).map((r) => r.issue_id)).toEqual([issue]);
+      expect((await sql`SELECT id FROM comments ORDER BY id`).map((r) => r.id)).toEqual([commentVisible, commentLong].sort());
       expect(await sql`UPDATE issues SET title='Forbidden' WHERE id=${otherIssue} RETURNING id`).toEqual([]);
       expect(await sql`UPDATE issues SET title='Forbidden' WHERE id=${importedIssue} RETURNING id`).toEqual([]);
       await expect(sql`SELECT * FROM attachments`).rejects.toThrow(/permission denied/);
@@ -186,6 +199,38 @@ describe.skipIf(!enabled)("private-space restricted PostgreSQL runtime", () => {
     } finally {
       await db.query("UPDATE issues SET scope_key=NULL WHERE id=$1",[issue]);
       await db.query("INSERT INTO space_project_assignments(account_id,space_id,project_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",[account,space,project]);
+      await db.query("INSERT INTO space_memberships(account_id,space_id,user_id,role) VALUES($1,$2,$3,'editor') ON CONFLICT(account_id,space_id,user_id) DO UPDATE SET role='editor'",[account,space,user]);
+    }
+  });
+  it("native comments projection is reader-scoped, bounded and excludes deleted and raw provider fields", async () => {
+    await db.query("UPDATE space_memberships SET role='reader' WHERE account_id=$1 AND space_id=$2 AND user_id=$3",[account,space,user]);
+    const suffix=`/tickets/PRJ-${number}/comments?rehearsal=human-comments&limit=20&offset=0`;
+    try {
+      const own=await route(path(space)+suffix,"GET",undefined,true);
+      expect(own.status).toBe(200);expect(own.headers.get("cache-control")).toBe("private, no-store");
+      const data=await own.json() as {comments:Record<string,unknown>[];nextOffset:number|null};
+      expect(data.comments).toHaveLength(2);
+      expect(data.comments[0]).toEqual({authorName:"Synthetic Author",authorAgent:"dot",body:"Synthetic first comment",truncated:false,createdAt:"2027-01-02T03:04:05.000Z"});
+      expect(data.comments[1]).toEqual({authorName:null,authorAgent:"muse",body:"y".repeat(2000),truncated:true,createdAt:"2027-01-02T04:00:00.000Z"});
+      expect(Object.keys(data.comments[0]!).sort()).toEqual(["authorAgent","authorName","body","createdAt","truncated"]);
+      const text=JSON.stringify(data);
+      expect(text).not.toContain("Synthetic deleted comment");
+      expect(text).not.toContain("Synthetic sibling comment");
+      expect(text).not.toContain("excluded-login");
+      expect(text).not.toContain("example.invalid/private");
+      expect(text).not.toContain('"private":"excluded"');
+      expect(data.nextOffset).toBeNull();
+      for(const guessed of [path(otherSpace,sibling)+suffix,path(space,sibling)+suffix,path(space,foreignProject)+suffix,
+        path(space)+suffix.replace(`PRJ-${number}`,`PRJ-${otherNumber}`),path(space)+suffix.replace(`PRJ-${number}`,`PRJ-${importedNumber}`),
+        path(space)+suffix.replace(`PRJ-${number}`,"PRJ-2147483647"),path(space).replace(account,otherAccount)+suffix]){
+        const denied=await route(guessed,"GET",undefined,true);
+        expect(denied.status).toBe(404);expect(await denied.json()).toEqual({error:"not found"});
+      }
+      expect((await route(`${path(space)}/tickets/PRJ-${number}/comments`,"GET",undefined,true)).status).toBe(404);
+      expect((await route(path(space)+suffix)).status).toBe(503);
+      await db.query("DELETE FROM space_memberships WHERE account_id=$1 AND space_id=$2 AND user_id=$3",[account,space,user]);
+      expect((await route(path(space)+suffix,"GET",undefined,true)).status).toBe(404);
+    } finally {
       await db.query("INSERT INTO space_memberships(account_id,space_id,user_id,role) VALUES($1,$2,$3,'editor') ON CONFLICT(account_id,space_id,user_id) DO UPDATE SET role='editor'",[account,space,user]);
     }
   });

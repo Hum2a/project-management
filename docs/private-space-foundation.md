@@ -241,7 +241,7 @@ Do not connect to PostgreSQL as the table owner for account or space traffic.
 The #335 sign-in drift guard still requires exactly the canonical account
 policy on every tenant table. Before migration 1024 it accepts no extra
 policy; once the marker, role or any space policy exists, it additionally
-requires all seven exact restrictive `pm_space_boundary` policies with
+requires all eight exact restrictive `pm_space_boundary` policies with
 correct USING/WITH CHECK and role. Missing, permissive, altered or unknown
 policies fail closed. The guard also verifies five fixed-search-path definer
 helpers (exact normalized body checksum, signature, security mode, volatility,
@@ -724,3 +724,25 @@ projects. Closing/hiding/changing scope aborts pending responses; a failed
 read or recheck clears the earlier text. The rest of the body, comments and
 other confidential content types remain unavailable. No production flags,
 membership, permissions, data or deployment changes are included.
+
+### Confidential native comments (closed rehearsal only)
+
+A separate explicit **Show native comments** request reads the selected visible
+native PRJ ticket's comments with `rehearsal=human-comments&limit=20&offset=0`
+(limit 1–50, bounded pages). The unmarked route is 404. The same closed
+loopback fence, metadata/project/native-ticket flags and restricted
+`pm_space_app` SQL checks apply: current explicit membership, active space,
+project assignment and native provenance are rechecked in the same statement.
+Migration 1029 adds the restrictive `pm_space_boundary` policy on `comments`
+and the narrow `SELECT` grant for the restricted role; no existing comment,
+space mapping or production flag is changed.
+
+Each comment projects only bounded inert body text (first 2,000 characters,
+with a truncation flag), optional author display name/agent key and creation
+time. Deleted rows, provider login/URL/raw payload fields, arbitrary metadata,
+other tickets, attachments, writes and exports are excluded. The UI treats
+text as inert text (no HTML, Markdown, links, previews or persistence), aborts
+and clears pending requests on close/refresh/ticket/project/space change, and
+clears comments on denial or failed validation. This is one further reviewed
+read surface; per-space RLS on every other derived/confidential table, real
+memberships and production cutover remain open under #202.
