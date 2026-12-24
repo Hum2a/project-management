@@ -139,3 +139,12 @@ verified board token even on published scopes.
 ## Accounts
 
 With `ACCOUNTS_ENABLED=true` the whole site requires sign-in and every row belongs to one account. Isolation is enforced by Postgres row-level security on every data table, keyed to `app.account`, which the Worker sets per query from the signed-in session or the agent token. The Worker connects as a role that cannot bypass row-level security; sign-in refuses to open if it can. The rules above apply when sign-in is off. See [accounts.md](accounts.md) for the model, threat notes and the owner checklist.
+
+The default-off v2 private-space project and native-ticket rehearsal uses a
+separate no-login `pm_space_app` role within each transaction. Restrictive
+policies require the signed-in user's explicit current space membership and
+project assignment for reads and title edits. The role has no direct access
+to attachments, cross-resource links, providers or service credentials. This
+does not change legacy account-wide route visibility; see
+[private-space-foundation.md](private-space-foundation.md) for the remaining
+cutover gates.

@@ -143,9 +143,10 @@ describe("private space metadata API", () => {
     expect(statement).toContain("m.role IN ('editor','admin')");
     expect(statement).toContain("JOIN space_project_assignments");
     expect(statement).toContain("n.account_id=i.account_id");
-    expect(statement).toContain("INSERT INTO account_audit");
+    expect(statement).toContain("pm_space_log_rename");
     expect(statement).toContain("INSERT INTO issue_events");
-    expect(statement).toContain("NOT EXISTS (SELECT 1 FROM issue_relations");
+    expect(statement).toContain("pm_space_lock_project(p.account_id,p.id)");
+    expect(statement).toContain("pm_space_ticket_rename_safe(i.account_id,i.id,i.identifier,v.slug)");
     expect(args.slice(0,6)).toEqual([account,owner.userId,space,"p-one",12,"New"]);
     expect(query).toHaveBeenCalledTimes(1);
   });

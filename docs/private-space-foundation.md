@@ -196,6 +196,32 @@ closed synthetic HTTP/cron boundary; it does not replace database isolation.
 
 ## Remaining independent implementation gates
 
+Migration 1024 adds a transaction-local `pm_space_app` role for the staged v2
+project reads and native ticket reads/title edit. The Worker supplies the
+verified session's account, user ID and requested space as transaction-local
+settings before `SET LOCAL ROLE`; the no-login role has narrow table grants.
+Restrictive RLS policies require an active space, explicit current membership,
+single-space project assignment and same-account native ticket provenance.
+Owner/admin account status alone grants nothing. Linked-ticket edit exclusions
+are checked by a fixed-search-path definer function so the restricted role has
+no direct access to relation, attachment or restriction tables. Account audit
+insertion uses a checked definer function; the role cannot write the
+account-wide audit table directly. The role has no provider, credential,
+export or service-principal grants. The normal
+`pm_app` role retains its prior account-level behavior for legacy compatibility;
+do not treat those paths as private. The four rehearsal switches remain off by
+default. The local restricted-role suite exercises the actual v2 Worker entry
+point plus direct row-level probes; production cutover remains separate.
+
+The runtime membership grant is non-inheriting (`pm_app` may enter
+`pm_space_app` in a transaction). When provisioning `pm_app` after migrations,
+grant `pm_space_app TO pm_app WITH INHERIT FALSE` as the local fixture does.
+Do not connect to PostgreSQL as the table owner for account or space traffic.
+The #335 sign-in drift guard on `main` requires exactly one policy per tenant
+table. Before this migration is merged into that line, reconcile the guard
+with the exact additional restrictive `pm_space_boundary` policies while
+preserving its fail-closed checks for unknown policies and account isolation.
+
 1. Extend the shared principal contract with verified service principal/key
    binding, expiry/revocation and explicit per-key space/action scope; never
    turn a service key into a human session. Implement a space-scoped database

@@ -168,7 +168,9 @@ export function registerSpaceRoutes(app: Hono<{ Bindings: Env }>): void {
         throw new SpaceError(503, "space native tickets are not enabled");
       }
       if (!c.env.DATABASE_URL) throw new SpaceError(503, "database is not configured");
-      return await withAccount(actor.account, () => action(actor, getSql(c.env.DATABASE_URL!)));
+      const restricted = (access === "projects" && c.req.method === "GET") || access === "tickets";
+      return await withAccount(actor.account, () => action(actor, getSql(c.env.DATABASE_URL!,
+        restricted ? { spaceId: spaceId(c), userId: actor.userId } : undefined)));
     } catch (error) {
       if (error instanceof SpaceError) return json({ error: error.message }, error.status);
       console.error(JSON.stringify({ route: "private-space-metadata", error: error instanceof Error ? error.name : "unknown" }));

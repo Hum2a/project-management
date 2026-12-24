@@ -62,21 +62,12 @@ export async function getPrivateNativeTicket(sql: Sql, scope: PrivateTicketScope
 export async function renamePrivateNativeTicket(sql: Sql, scope: PrivateTicketScope, number: number, title: string, actorEmail: string, actorName: string) {
   const rows = await sql.query(`WITH visible AS MATERIALIZED (
       ${scopeSql} AND m.role IN ('editor','admin')
-      FOR UPDATE OF s,m,a,p
+        AND pm_space_lock_project(p.account_id,p.id)
     ), eligible AS MATERIALIZED (
       SELECT i.account_id,i.id,i.identifier,i.title,n.status
       FROM visible v ${nativeSql}
       WHERE n.number=$5 AND i.parent_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM issues child WHERE child.account_id=i.account_id AND child.parent_id=i.id)
-        AND NOT EXISTS (SELECT 1 FROM issue_relations r WHERE r.account_id=i.account_id AND (r.issue_id=i.id OR r.related_issue_id=i.id))
-        AND NOT EXISTS (SELECT 1 FROM ticket_links l WHERE l.account_id=i.account_id
-          AND (l.from_ticket IN (i.id,i.identifier) OR l.to_ticket IN (i.id,i.identifier)))
-        AND NOT EXISTS (SELECT 1 FROM content_ticket_links l WHERE l.account_id=i.account_id
-          AND l.ticket_ref IN (i.id,i.identifier))
-        AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.account_id=i.account_id AND a.issue_id=i.id)
-        AND v.slug IS NOT NULL AND lower(trim(v.slug)) ~ '^[a-z0-9][a-z0-9._:-]{0,119}$'
-        AND NOT EXISTS (SELECT 1 FROM project_agent_restrictions r
-          WHERE r.account_id=v.account_id AND r.project_slug=lower(trim(v.slug)) AND cardinality(r.allowed_agents)>0)
+        AND pm_space_ticket_rename_safe(i.account_id,i.id,i.identifier,v.slug)
       FOR UPDATE OF i,n
     ), changed AS (
       UPDATE issues i SET title=$6,updated_at=now(),synced_at=now()
@@ -86,15 +77,14 @@ export async function renamePrivateNativeTicket(sql: Sql, scope: PrivateTicketSc
       UPDATE native_tickets n SET updated_at=c.updated_at
       FROM changed c WHERE n.account_id=c.account_id AND n.issue_id=c.id
       RETURNING n.issue_id
-    ), audit AS (
-      INSERT INTO account_audit(account_id,actor_user,actor_email,action,target,detail)
-      SELECT account_id,$2,$7,'space.ticket.rename',identifier,jsonb_build_object('spaceId',$3::text,'projectId',$4::text) FROM changed
+    ), audit AS MATERIALIZED (
+      SELECT pm_space_log_rename(account_id,id,identifier,$2,$7,$3::uuid,$4) AS ok FROM changed
     ), event AS (
       INSERT INTO issue_events(account_id,issue_id,event_type,occurred_at,actor_id,actor_name,source,external_id,payload,source_id,source_kind,raw)
       SELECT account_id,id,'updated',updated_at,'projects:user:' || $2,$8,'projects',$9,
         jsonb_build_object('fields',jsonb_build_array('title'),'changes',jsonb_build_object('title',jsonb_build_object('from',old_title,'to',new_title))),
         'projects','projects','{}'::jsonb FROM changed
     ) SELECT c.identifier,c.new_title AS title,c.status,c.updated_at FROM changed c
-      JOIN native_updated n ON n.issue_id=c.id`, [...baseParams(scope), number, title, actorEmail, actorName, `projects:event:${crypto.randomUUID()}`]);
+      JOIN native_updated n ON n.issue_id=c.id JOIN audit ON audit.ok`, [...baseParams(scope), number, title, actorEmail, actorName, `projects:event:${crypto.randomUUID()}`]);
   return rows[0] ? ticket(rows[0]) : null;
 }

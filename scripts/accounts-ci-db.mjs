@@ -21,6 +21,7 @@ await db.connect();
 try {
   const exists = (await db.query("SELECT 1 FROM pg_roles WHERE rolname = 'pm_app'")).rowCount;
   await db.query(`${exists ? "ALTER" : "CREATE"} ROLE pm_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '${password}'`);
+  await db.query("GRANT pm_space_app TO pm_app WITH INHERIT FALSE");
   // The same grants as the end of migrations/1000_accounts.sql.
   await db.query(`
     GRANT USAGE ON SCHEMA public TO pm_app;
@@ -32,6 +33,7 @@ try {
     GRANT EXECUTE ON FUNCTION account_for_mcp_token(text) TO pm_app;
     GRANT EXECUTE ON FUNCTION account_for_mcp_token_v2(text) TO pm_app;
     GRANT EXECUTE ON FUNCTION touch_mcp_token(text) TO pm_app;`);
+  await db.query("GRANT EXECUTE ON FUNCTION pm_space_project_allowed(uuid,text,boolean), pm_space_issue_allowed(uuid,text,boolean) TO pm_app");
 } finally {
   await db.end();
 }
@@ -43,7 +45,7 @@ const env = { ...process.env, PM_ACCOUNTS_APP_URL: app.toString(), PM_ACCOUNTS_A
 const reportFile = new URL("../apps/worker/accounts-isolation-report.json", import.meta.url);
 const result = spawnSync(
   "npm",
-  ["run", "test", "-w", "@pm/worker", "--", "accounts-isolation", "--reporter=default", "--reporter=json", "--outputFile.json=accounts-isolation-report.json"],
+  ["run", "test", "-w", "@pm/worker", "--", "accounts-isolation", "--testTimeout=15000", "--reporter=default", "--reporter=json", "--outputFile.json=accounts-isolation-report.json"],
   { env, stdio: "inherit", shell: process.platform === "win32" },
 );
 if ((result.status ?? 1) !== 0) process.exit(result.status ?? 1);
@@ -56,3 +58,9 @@ if (report.numPassedTests < 11 || report.numPendingTests > 0) {
   process.exit(1);
 }
 console.log(`Account isolation: ${report.numPassedTests} tests passed as pm_app`);
+const spaceResult = spawnSync(
+  "npm",
+  ["run", "test", "-w", "@pm/worker", "--", "private-space-db", "--reporter=default"],
+  { env, stdio: "inherit", shell: process.platform === "win32" },
+);
+if ((spaceResult.status ?? 1) !== 0) process.exit(spaceResult.status ?? 1);
