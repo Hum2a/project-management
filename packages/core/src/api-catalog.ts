@@ -85,6 +85,7 @@ function samplePath(path: string): string {
   return path
     .replace(":accountId", "00000000-0000-4000-8000-000000000100")
     .replace(":spaceId", "00000000-0000-4000-8000-000000000101")
+    .replace(":projectId", "example-project")
     .replace(":userId", "example-member")
     .replace(":key", "PRJ-601")
     .replace(":week", "2026-12-14")
@@ -224,6 +225,10 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/members", "Accounts", "Space membership metadata (current-account owner only; staged)", "session"),
   e("PUT", "/api/v2/accounts/:accountId/spaces/:spaceId/members/:userId", "Accounts", "Explicitly grant/change space membership for an existing account member (owner only; staged)", "session", [], ["role:string:reader, editor or admin"]),
   e("DELETE", "/api/v2/accounts/:accountId/spaces/:spaceId/members/:userId", "Accounts", "Revoke a human space membership (owner only; staged)", "session"),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects", "Accounts", "Staged member-only mapped project metadata; requires PRIVATE_SPACE_PROJECTS_ENABLED and metadata flag, no raw provider or tickets; hidden space 404", "session", ["limit=1-200 (default 50)", "offset=0-10000 (default 0)"]),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId", "Accounts", "Read minimal metadata of a project mapped to an explicit human member's space; ungranted/wrong/foreign ID 404 (staged)", "session"),
+  e("PUT", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId", "Accounts", "Account-owner explicit project-to-space assignment for an unassigned/same-space project; conflict 409, no source move or data migration (staged)", "session"),
+  e("DELETE", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId", "Accounts", "Account-owner unassign project metadata mapping only; project remains intact (staged)", "session"),
   e("GET", "/api/account/audit", "Accounts", "Account administration audit log: invites, roles, suspensions, tokens (owner/admin)", "session"),
   e("GET", "/api/account/connections", "Accounts", "List this account's Linear/GitHub connections (credentials are write-only, never returned)", "session"),
   e("POST", "/api/account/connections", "Accounts", "Save a Linear/GitHub connection; secret is encrypted at rest and used only by scheduled sync", "session", [], ["provider:string:linear|github", "secret:string", "label?:string", "sources?:string (github owners/repos)"]),

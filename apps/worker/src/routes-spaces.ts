@@ -7,7 +7,7 @@ import type { Env } from "./env.ts";
 type AppContext = Context<{ Bindings: Env }>;
 type Session = Extract<Principal, { kind: "session" }>;
 type SpaceRole = "reader" | "editor" | "admin";
-type Status = 200 | 201 | 400 | 401 | 403 | 404 | 413 | 500 | 503;
+type Status = 200 | 201 | 400 | 401 | 403 | 404 | 409 | 413 | 500 | 503;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ROLE = new Set<SpaceRole>(["reader", "editor", "admin"]);
 
@@ -43,6 +43,36 @@ function memberId(c: AppContext): string {
   const id = c.req.param("userId");
   if (!id || id.length > 200) throw new SpaceError(404, "not found");
   return id;
+}
+
+function projectId(c: AppContext): string {
+  const id = c.req.param("projectId");
+  if (!id || id.length > 200 || /[\u0000-\u001f\u007f]/.test(id)) throw new SpaceError(404, "not found");
+  return id;
+}
+
+function requireProjectsEnabled(c: AppContext): void {
+  if (c.env.PRIVATE_SPACE_PROJECTS_ENABLED !== "true") throw new SpaceError(503, "space project metadata is not enabled");
+}
+
+function projectPage(c: AppContext) {
+  const integer = (key: string, fallback: number, min: number, max: number): number => {
+    const raw = c.req.query(key);
+    if (raw === undefined) return fallback;
+    if (!/^\d+$/.test(raw) || Number(raw) < min || Number(raw) > max) {
+      throw new SpaceError(400, `${key} must be an integer from ${min} to ${max}`);
+    }
+    return Number(raw);
+  };
+  return { limit: integer("limit", 50, 1, 200), offset: integer("offset", 0, 0, 10_000) };
+}
+
+/** Keep this projection narrow: no URLs, raw provider payload, teams,
+ * issue counts, activity, attachment references or cross-space aggregates. */
+function project(row: Record<string, unknown>) {
+  return { id: String(row.id), name: text(row.name), state: text(row.state),
+    progress: typeof row.progress === "number" && Number.isFinite(row.progress) ? row.progress : null,
+    updatedAt: text(row.updated_at) };
 }
 
 function requireManager(actor: Session, ownerOnly = false): void {
@@ -88,9 +118,10 @@ function space(row: Record<string, unknown>) {
   return { id: String(row.id), name: String(row.name), createdAt: text(row.created_at), role: row.role ?? null };
 }
 
-/** No project content is exposed by these routes. Every membership query is
- * resolved in the active account and includes the verified human identity.
- * Owner/admin control-plane visibility is not content membership. */
+/** Staged metadata only: every scoped read resolves explicit membership in
+ * the active account, joined to project assignment when reading projects.
+ * Owner/admin control-plane visibility is not content membership. Legacy
+ * account-wide routes remain unchanged and are not a private-space boundary. */
 export function registerSpaceRoutes(app: Hono<{ Bindings: Env }>): void {
   const run = async (c: AppContext, action: (actor: Session, sql: Sql) => Promise<Response>) => {
     try {
@@ -204,6 +235,100 @@ export function registerSpaceRoutes(app: Hono<{ Bindings: Env }>): void {
       SELECT account_id, ${actor.userId}, ${actor.email}, 'space.member.revoke', space_id::text,
         jsonb_build_object('userId', user_id) FROM revoked
     ) SELECT user_id FROM revoked`;
+    if (!rows[0]) throw new SpaceError(404, "not found");
+    return json({ ok: true });
+  }));
+
+  // Project metadata is a separately disabled rehearsal route. Membership
+  // and the mapping are checked together with the project in the same query;
+  // a project id, category, or account owner role is never a read grant.
+  app.get("/api/v2/accounts/:accountId/spaces/:spaceId/projects", (c) => run(c, async (actor, sql) => {
+    requireProjectsEnabled(c);
+    const { limit, offset } = projectPage(c);
+    const rows = await sql`SELECT s.id AS visible_space, p.id, p.name, p.state, p.progress, p.updated_at
+      FROM account_spaces s
+      JOIN space_memberships m ON m.account_id = s.account_id AND m.space_id = s.id
+        AND m.user_id = ${actor.userId}
+      LEFT JOIN LATERAL (
+        SELECT p.id, p.name, p.state, p.progress, p.updated_at FROM space_project_assignments a
+        JOIN projects p ON p.account_id = a.account_id AND p.id = a.project_id AND p.archived_at IS NULL
+        WHERE a.account_id = s.account_id AND a.space_id = s.id
+        ORDER BY p.name NULLS LAST, p.id LIMIT ${limit + 1} OFFSET ${offset}
+      ) p ON true
+      WHERE s.account_id = ${actor.account}::uuid AND s.id = ${spaceId(c)}::uuid AND s.archived_at IS NULL
+      ORDER BY p.name NULLS LAST, p.id`;
+    if (!rows.length) throw new SpaceError(404, "not found");
+    const visible = rows.filter((row) => row.id !== null);
+    const nextOffset = visible.length > limit && offset + limit <= 10_000 ? offset + limit : null;
+    return json({ projects: visible.slice(0, limit).map(project), nextOffset });
+  }));
+
+  app.get("/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId", (c) => run(c, async (actor, sql) => {
+    requireProjectsEnabled(c);
+    const rows = await sql`SELECT p.id, p.name, p.state, p.progress, p.updated_at
+      FROM account_spaces s
+      JOIN space_memberships m ON m.account_id = s.account_id AND m.space_id = s.id AND m.user_id = ${actor.userId}
+      JOIN space_project_assignments a ON a.account_id = s.account_id AND a.space_id = s.id
+      JOIN projects p ON p.account_id = a.account_id AND p.id = a.project_id AND p.archived_at IS NULL
+      WHERE s.account_id = ${actor.account}::uuid AND s.id = ${spaceId(c)}::uuid
+        AND s.archived_at IS NULL AND p.id = ${projectId(c)}`;
+    if (!rows[0]) throw new SpaceError(404, "not found");
+    return json({ project: project(rows[0]) });
+  }));
+
+  // Owner-only mapping, not a move or a data migration. The existing
+  // uniqueness constraint makes concurrent assignment to two spaces safe.
+  // An idempotent assignment to the same space stays in place.
+  app.put("/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId", (c) => run(c, async (actor, sql) => {
+    requireProjectsEnabled(c);
+    requireManager(actor, true);
+    const targetSpace = spaceId(c);
+    const targetProject = projectId(c);
+    const rows = await sql`WITH assigned AS (
+      INSERT INTO space_project_assignments (account_id, space_id, project_id)
+      SELECT s.account_id, s.id, p.id FROM account_spaces s
+      JOIN account_members owner ON owner.account_id = s.account_id AND owner.user_id = ${actor.userId} AND owner.role = 'owner'
+      JOIN projects p ON p.account_id = s.account_id AND p.id = ${targetProject} AND p.archived_at IS NULL
+      WHERE s.account_id = ${actor.account}::uuid AND s.id = ${targetSpace}::uuid AND s.archived_at IS NULL
+      ON CONFLICT (account_id, project_id) DO UPDATE SET space_id = excluded.space_id
+        WHERE space_project_assignments.space_id = excluded.space_id
+      RETURNING account_id, space_id, project_id
+    ), audited AS (
+      INSERT INTO account_audit (account_id, actor_user, actor_email, action, target, detail)
+      SELECT account_id, ${actor.userId}, ${actor.email}, 'space.project.assign', space_id::text,
+        jsonb_build_object('projectId', project_id) FROM assigned
+    ) SELECT project_id FROM assigned`;
+    if (!rows[0]) {
+      // Only reveal a conflict to a current owner after validating both
+      // target objects within their active account. Never reveal the other
+      // space's ID or name.
+      const targets = await sql`SELECT EXISTS (
+        SELECT 1 FROM account_spaces s
+        JOIN account_members owner ON owner.account_id = s.account_id AND owner.user_id = ${actor.userId} AND owner.role = 'owner'
+        JOIN projects p ON p.account_id = s.account_id AND p.id = ${targetProject} AND p.archived_at IS NULL
+        WHERE s.account_id = ${actor.account}::uuid AND s.id = ${targetSpace}::uuid AND s.archived_at IS NULL
+      ) AS known`;
+      if (targets[0]?.known === true) throw new SpaceError(409, "project assignment conflicts; retry or explicitly unassign first");
+      throw new SpaceError(404, "not found");
+    }
+    return json({ projectId: rows[0].project_id });
+  }));
+
+  // Unassign only; never delete, move or publish the source project.
+  app.delete("/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId", (c) => run(c, async (actor, sql) => {
+    requireProjectsEnabled(c);
+    requireManager(actor, true);
+    const rows = await sql`WITH unassigned AS (
+      DELETE FROM space_project_assignments a USING account_spaces s, account_members owner
+      WHERE s.account_id = ${actor.account}::uuid AND s.id = ${spaceId(c)}::uuid AND s.archived_at IS NULL
+        AND a.account_id = s.account_id AND a.space_id = s.id AND a.project_id = ${projectId(c)}
+        AND owner.account_id = s.account_id AND owner.user_id = ${actor.userId} AND owner.role = 'owner'
+      RETURNING a.account_id, a.space_id, a.project_id
+    ), audited AS (
+      INSERT INTO account_audit (account_id, actor_user, actor_email, action, target, detail)
+      SELECT account_id, ${actor.userId}, ${actor.email}, 'space.project.unassign', space_id::text,
+        jsonb_build_object('projectId', project_id) FROM unassigned
+    ) SELECT project_id FROM unassigned`;
     if (!rows[0]) throw new SpaceError(404, "not found");
     return json({ ok: true });
   }));

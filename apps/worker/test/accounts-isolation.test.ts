@@ -576,6 +576,73 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     }
   });
 
+  it("assigns synthetic project metadata only to explicit spaces and immediately denies revoked/guessed access", async () => {
+    const flags = { PRIVATE_SPACE_METADATA_ENABLED: "true", PRIVATE_SPACE_PROJECTS_ENABLED: "true" };
+    const activeOwner = new Browser(flags);
+    activeOwner.cookies = new Map(friend.cookies);
+    const member = new Browser(flags);
+    member.cookies = new Map(collaborator.cookies);
+    const metadataOnly = new Browser({ PRIVATE_SPACE_METADATA_ENABLED: "true" });
+    metadataOnly.cookies = new Map(friend.cookies);
+    const memberId = (await collaborator.json<{ user: { id: string } }>("/api/auth/me")).body.user.id;
+    const base = `/api/v2/accounts/${friendAccount}/spaces`;
+    const createdA = await activeOwner.json<{ space: { id: string } }>(base, { method: "POST", body: { name: "Company A" } });
+    const createdB = await activeOwner.json<{ space: { id: string } }>(base, { method: "POST", body: { name: "Company B" } });
+    expect(createdA.status).toBe(201);
+    expect(createdB.status).toBe(201);
+    const a = createdA.body.space.id, b = createdB.body.space.id;
+    const pa = `${base}/${a}/projects`, pb = `${base}/${b}/projects`;
+    const ids = ["space-mapped-a", "space-mapped-a2", "space-mapped-b", "space-unassigned", "space-foreign"];
+    try {
+      for (const id of ids) await admin.query(
+        "INSERT INTO projects(id,name,account_id,raw,url,state,progress) VALUES ($1,$1,$2,$3,'https://private.example.test','active',0.5)",
+        [id, id === ids[4] ? OWNER_ACCOUNT : friendAccount, JSON.stringify({ privateFixture: "not visible" })],
+      );
+      expect((await metadataOnly.json(pa)).status).toBe(503);
+      expect((await activeOwner.json(`${base}/${a}/members/${memberId}`, { method: "PUT", body: { role: "reader" } })).status).toBe(200);
+      for (const id of ids.slice(0, 2)) expect((await activeOwner.json(`${pa}/${id}`, { method: "PUT" })).status).toBe(200);
+      expect((await activeOwner.json(`${pb}/${ids[2]}`, { method: "PUT" })).status).toBe(200);
+      expect((await activeOwner.json(`${pa}/${ids[0]}`, { method: "PUT" })).status).toBe(200); // idempotent same target
+      expect((await activeOwner.json(`${pb}/${ids[0]}`, { method: "PUT" })).status).toBe(409);
+      expect((await member.json(`${pa}/${ids[3]}`, { method: "PUT" })).status).toBe(403);
+      expect((await activeOwner.json(`${pa}/${ids[4]}`, { method: "PUT" })).status).toBe(404);
+      expect((await activeOwner.json(pa)).status).toBe(404); // no owner read fallback
+      expect((await member.json(pb)).status).toBe(404);
+
+      const page = await member.json<{ projects: { id: string }[]; nextOffset: number | null }>(pa + "?limit=1");
+      expect(page.status).toBe(200);
+      expect(page.body.projects.map((p) => p.id)).toEqual([ids[0]]);
+      expect(page.body.nextOffset).toBe(1);
+      const next = await member.json<{ projects: { id: string }[]; nextOffset: number | null }>(pa + "?limit=1&offset=1");
+      expect(next.body.projects.map((p) => p.id)).toEqual([ids[1]]);
+      expect(next.body.nextOffset).toBeNull();
+      const detail = await member.fetch(`${pa}/${ids[0]}`);
+      expect(detail.status).toBe(200);
+      expect(detail.headers.get("cache-control")).toBe("private, no-store");
+      const result = await detail.json() as { project: Record<string, unknown> };
+      expect(Object.keys(result.project).sort()).toEqual(["id","name","progress","state","updatedAt"].sort());
+      expect(result.project.id).toBe(ids[0]);
+      for (const guessed of ids.slice(2)) expect((await member.json(`${pa}/${guessed}`)).status).toBe(404);
+      // The rehearsal mapping is not a live private-content boundary: old
+      // account-wide data routes are deliberately unchanged until cutover.
+      const legacy = await friend.json<{ projects: { id: string }[] }>("/api/projects");
+      expect(legacy.body.projects.map((p) => p.id)).toContain(ids[2]);
+
+      expect((await activeOwner.json(`${base}/${a}/members/${memberId}`, { method: "DELETE" })).status).toBe(200);
+      expect((await member.json(pa)).status).toBe(404);
+      expect((await member.json(`${pa}/${ids[0]}`)).status).toBe(404);
+      expect((await activeOwner.json(`${base}/${a}/members/${memberId}`, { method: "PUT", body: { role: "reader" } })).status).toBe(200);
+      expect((await activeOwner.json(`${pa}/${ids[0]}`, { method: "DELETE" })).status).toBe(200);
+      expect((await member.json(`${pa}/${ids[0]}`)).status).toBe(404);
+      expect((await admin.query("SELECT id FROM projects WHERE id=$1", [ids[0]])).rowCount).toBe(1); // never delete source data
+      const audit = await admin.query("SELECT action FROM account_audit WHERE account_id=$1 AND target=$2 AND action LIKE 'space.project.%'", [friendAccount, a]);
+      expect(audit.rows.map((row) => row.action).sort()).toEqual(["space.project.assign","space.project.assign","space.project.assign","space.project.unassign"].sort());
+    } finally {
+      await admin.query("DELETE FROM account_spaces WHERE account_id=$1 AND id IN ($2,$3)", [friendAccount, a, b]);
+      await admin.query("DELETE FROM projects WHERE id=ANY($1)", [ids]);
+    }
+  });
+
   it("token lifecycle, audit log, export and removal revocation (PRJ-722/723/724/772)", async () => {
     const issued = await friend.json<{ token: string; expiresAt: string }>("/api/account/tokens", {
       method: "POST", body: { agent: "dot", expiresInDays: 30 },

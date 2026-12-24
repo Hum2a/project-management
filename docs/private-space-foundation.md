@@ -13,7 +13,7 @@ without the separately reviewed rollout decision.
 | --- | --- |
 | account_spaces | Immutable UUID within its account; display name is not authority. Two accounts may have the same-looking UUID. |
 | space_memberships | Explicit role reader/editor/admin, FK to both the account-space and the account member. Removing account membership cascades this grant. An account owner/admin is not implicitly a content member. |
-| space_project_assignments | One private space at most for a project, composite account-space and account-project foreign keys; starts empty. Unlike categories, not many-to-many. There is no route or worker assigning a project in this phase. |
+| space_project_assignments | One private space at most for a project, composite account-space and account-project foreign keys; starts empty. Unlike categories, not many-to-many. The separately disabled owner mapping route below permits only an explicit assignment/unassignment in rehearsal; no automated movement. |
 | space_service_principals | Immutable per-account ID independent of an agent label, optional disabled timestamp; starts empty. No key is bound to this principal yet. |
 | space_service_grants | Explicit read/write capability list, FK to same-account space and principal; no admin/credential/provider scope by default. No key authorization uses this table yet. |
 
@@ -58,10 +58,47 @@ owner can deliberately add themselves as a member using the same grant action.
 The five new control-plane tables are explicitly excluded from legacy account
 archive/export and restore; scoped export and retention remain rollout gates.
 
+### Separately staged project metadata
+
+`PRIVATE_SPACE_PROJECTS_ENABLED=true` additionally enables the explicit
+project mapping and minimal metadata routes below (requires metadata flag
+too). Both flags are unset in production. They must not be enabled for a real
+private-content rollout yet: **legacy account-wide paths are intentionally
+unchanged**, so a mapping alone cannot guarantee private project data.
+
+Use the same active-account, real-session contract:
+
+- `GET /api/v2/accounts/:accountId/spaces/:spaceId/projects?limit=50&offset=0`
+  — only mapped projects in the member's explicit space; paginated, no total
+  of invisible projects. A visible space with no projects returns an empty
+  list; a nonmember or guessed space returns 404.
+- `GET /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId`
+  — only minimal id, name, state, progress and updatedAt. Guessed IDs,
+  another space's projects or another account's projects return the same 404;
+  no owner fallback and no raw/provider URLs, related issues or files.
+- `PUT /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId`
+  — current account owner explicitly maps an existing unassigned project (or
+  reasserts the same mapping). Mapping a project already assigned to a
+  different space returns 409 without revealing the other space. No automatic
+  movement, provider change, copy, source write or data migration.
+- `DELETE /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId`
+  — current account owner removes only this mapping; the actual project
+  remains intact. Moving between spaces needs separate explicit unassignment
+  and assignment; an atomic move-review UI is future work before real rollout.
+
+Membership, mapping and resource account are checked together in a single
+SQL read, with private/no-store responses and no positive membership cache.
+Revocation and unassignment deny the next read. Owner-only assignments and
+unassignments include audit in the same statement. Existing account RLS is
+still the database defense against cross-account reads; the new project
+route uses an explicit membership+space SQL predicate. Per-space RLS for
+all confidential and derived tables must still be built. Account-wide legacy
+routes, including exports and project detail, continue to see existing account
+data: do not infer privacy from this staged metadata mapping.
+
 These paths are in the canonical endpoint catalog, onsite API/OpenAPI
-and generated agent guide. There is no new space-switcher UI or private data
-route in this phase. The old account/category/agent routes continue to behave
-as before.
+and generated agent guide. There is no new space-switcher UI, private
+ticket/file/provider route or active content cutover in this phase.
 
 ## Remaining independent implementation gates
 

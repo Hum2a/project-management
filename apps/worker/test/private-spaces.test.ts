@@ -16,7 +16,7 @@ const owner: Principal = {
   accounts: [{ id: account, name: "Example", role: "owner" }],
 };
 
-async function call(path: string, actor: Principal = owner, method = "GET", body?: unknown, enabled = true) {
+async function call(path: string, actor: Principal = owner, method = "GET", body?: unknown, enabled = true, projectsEnabled = false) {
   const request = new Request(origin + path, {
     method, headers: { "content-type": "application/json", origin },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -25,6 +25,7 @@ async function call(path: string, actor: Principal = owner, method = "GET", body
   return worker.fetch(request, {
     DATABASE_URL: "postgres://localhost/fixture", SITE_ORIGIN: origin,
     PRIVATE_SPACE_METADATA_ENABLED: enabled ? "true" : undefined,
+    PRIVATE_SPACE_PROJECTS_ENABLED: projectsEnabled ? "true" : undefined,
   } as Env);
 }
 
@@ -68,6 +69,54 @@ describe("private space metadata API", () => {
     expect(sql).toHaveBeenCalledTimes(before);
     const member: Principal = { ...owner, role: "member" };
     expect((await call(`${base}/manage`, member)).status).toBe(403);
+  });
+
+  it("requires the second project flag, explicit membership and a same-account assignment for paginated project reads", async () => {
+    const path = `${base}/${space}/projects`;
+    expect((await call(path)).status).toBe(503);
+    expect((await call(path + "?limit=0", owner, "GET", undefined, true, true)).status).toBe(400);
+    expect(sql).not.toHaveBeenCalled();
+    sql.mockImplementationOnce((parts: TemplateStringsArray, ...args: unknown[]) => {
+      const statement = parts.join("?");
+      expect(currentAccount()).toBe(account);
+      expect(statement).toContain("JOIN space_memberships");
+      expect(statement).toContain("FROM space_project_assignments");
+      expect(statement).toContain("p.account_id = a.account_id");
+      expect(args).toEqual([owner.userId, 2, 0, account, space]);
+      return Promise.resolve([
+        { id: "p-one", name: "One", state: "active", progress: 0.5, updated_at: null, raw: { hidden: true }, url: "private-url" },
+        { id: "p-two", name: "Two", state: "active", progress: null, updated_at: null },
+      ]);
+    }).mockResolvedValueOnce([]);
+    const listed = await call(path + "?limit=1", owner, "GET", undefined, true, true);
+    expect(listed.headers.get("cache-control")).toBe("private, no-store");
+    expect(await listed.json()).toEqual({ projects: [{ id: "p-one", name: "One", state: "active", progress: 0.5, updatedAt: null }], nextOffset: 1 });
+    expect((await call(path + "/guessed-id", owner, "GET", undefined, true, true)).status).toBe(404);
+  });
+
+  it("makes assignments owner-only and never silently moves a conflicting project", async () => {
+    const path = `${base}/${space}/projects/p-one`;
+    expect((await call(path, { ...owner, role: "admin" }, "PUT", undefined, true, true)).status).toBe(403);
+    expect(sql).not.toHaveBeenCalled();
+    sql.mockImplementationOnce((parts: TemplateStringsArray, ...args: unknown[]) => {
+      const statement = parts.join("?");
+      expect(statement).toContain("ON CONFLICT (account_id, project_id)");
+      expect(statement).toContain("space_project_assignments.space_id = excluded.space_id");
+      expect(statement).toContain("INSERT INTO account_audit");
+      expect(args).toContain(account);
+      expect(args).toContain(space);
+      expect(args).toContain(owner.userId);
+      return Promise.resolve([]);
+    }).mockResolvedValueOnce([{ known: true }]);
+    expect((await call(path, owner, "PUT", undefined, true, true)).status).toBe(409);
+    sql.mockResolvedValueOnce([]).mockResolvedValueOnce([{ known: false }]);
+    expect((await call(path, owner, "PUT", undefined, true, true)).status).toBe(404);
+    sql.mockImplementationOnce((parts: TemplateStringsArray) => {
+      expect(parts.join("?")).toContain("DELETE FROM space_project_assignments");
+      expect(parts.join("?")).not.toContain("DELETE FROM projects");
+      return Promise.resolve([{ project_id: "p-one" }]);
+    });
+    expect(await (await call(path, owner, "DELETE", undefined, true, true)).json()).toEqual({ ok: true });
   });
 
   it("validates grant role and binds explicit actor, account, space and member with audit in one statement", async () => {
