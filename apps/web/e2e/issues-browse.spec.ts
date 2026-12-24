@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { fulfillApi } from "./api-fixture";
+import { apiBodies, fulfillApi } from "./api-fixture";
 
 function issue(id: string, identifier: string, title: string, sourceKind = "projects") {
   return {
@@ -91,6 +91,7 @@ async function setupIssues(page: Page, calls: { path: string; body: unknown }[] 
       }
       return json(route, { page: 1, pageSize: 40, total: issues.length, issues });
     }
+    if (path === "/api/issues/stats") return json(route, apiBodies.issueStats);
     const direct = /^\/api\/issues\/([^/]+)$/.exec(path);
     if (direct) {
       const key = decodeURIComponent(direct[1]!);
@@ -241,4 +242,34 @@ test("legacy issue layout bookmarks recover on mobile without overflow (PRJ-1831
   expect(issueRequests.every((request) => !/[?&]view=(table|board)(&|$)/.test(request))).toBe(true);
   const tableOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(tableOverflow).toBeLessThanOrEqual(1);
+});
+
+test("issues page shows insight cards and filters the list from them", async ({ page }) => {
+  await setupIssues(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/issues");
+
+  const insights = page.getByRole("region", { name: "Issue insights" });
+  await expect(insights).toBeVisible();
+  await expect(insights.getByText("Total issues")).toBeVisible();
+  await expect(insights.getByText("306")).toBeVisible();
+  await expect(insights.getByText("28 in progress · 12 in review")).toBeVisible();
+  await expect(insights.getByText("2 stale · 3 urgent")).toBeVisible();
+
+  // Status, priority, source, agent and project rows all link to filtered lists.
+  await insights.getByRole("link", { name: /^Done: 120 issues/ }).click();
+  await expect(page).toHaveURL(/state=Done/);
+  await insights.getByRole("link", { name: "Urgent priority: 3 open issues" }).click();
+  await expect(page).toHaveURL(/priority=1/);
+  await insights.getByRole("link", { name: "linear: 220 issues" }).click();
+  await expect(page).toHaveURL(/source=linear/);
+  await insights.getByRole("link", { name: "Turtwig (Muse): 3 open, 40 done, 2 in progress, 1 in review" }).click();
+  await expect(page).toHaveURL(/agent=muse/);
+  await insights.getByRole("link", { name: "Ledger: 12 open, 8 done" }).click();
+  await expect(page).toHaveURL(/project=project-ledger/);
+
+  // Clicking an active slice again clears it without losing the other filters.
+  await insights.getByRole("link", { name: /^Done: 120 issues/ }).click();
+  await expect(page).not.toHaveURL(/state=Done/);
+  await expect(page).toHaveURL(/priority=1/);
 });

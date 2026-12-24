@@ -39,6 +39,7 @@ export function MobileIssues({
   page,
   pages,
   top,
+  insights,
   bulkBar,
   bulkIds,
   onBulkToggle,
@@ -51,6 +52,7 @@ export function MobileIssues({
   page: number;
   pages: number;
   top?: ReactNode;
+  insights?: ReactNode;
   bulkBar?: ReactNode;
   bulkIds?: ReadonlySet<string>;
   onBulkToggle?: (issue: IssueItem, event: MouseEvent<HTMLInputElement>) => void;
@@ -178,6 +180,7 @@ export function MobileIssues({
           <Button variant="ghost" size="sm" className="min-h-11" onClick={clearFilters}>Clear filters</Button>
         </div>
       ) : null}
+      {insights ? <div className="mb-3">{insights}</div> : null}
       {bulkBar ? <div className="mb-3">{bulkBar}</div> : null}
       {issues.length === 0 ? (
         <EmptyState

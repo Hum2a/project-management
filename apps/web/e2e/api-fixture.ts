@@ -138,6 +138,45 @@ export const apiBodies = {
     ],
   },
   issues: { page: 1, pageSize: 40, total: 306, issues: [issue] },
+  issueStats: {
+    total: 306,
+    open: 40,
+    done: 120,
+    blocked: 3,
+    archived: 9,
+    deleted: 1,
+    inFlight: 40,
+    inProgress: 28,
+    inReview: 12,
+    canceled: 4,
+    stale: 2,
+    bySource: [
+      { key: "linear", count: 220 },
+      { key: "github", count: 50 },
+      { key: "projects", count: 36 },
+    ],
+    byState: [
+      { key: "Done", count: 120 },
+      { key: "Backlog", count: 80 },
+      { key: "Todo", count: 52 },
+      { key: "In Progress", count: 28 },
+      { key: "In Review", count: 12 },
+      { key: "Canceled", count: 4 },
+    ],
+    openByAgent: [{ key: "muse", count: 3 }],
+    byAgent: [
+      { key: "muse", open: 3, inProgress: 2, inReview: 1, done: 40, blocked: 0, canceled: 0 },
+      { key: "agent:quill", open: 4, inProgress: 2, inReview: 1, done: 40, blocked: 1, canceled: 0 },
+    ],
+    byPriority: [
+      { key: "1", count: 3 },
+      { key: "2", count: 12 },
+      { key: "3", count: 18 },
+      { key: "4", count: 5 },
+      { key: "0", count: 2 },
+    ],
+    byProject: [{ key: "project-ledger", name: "Ledger", open: 12, done: 8, total: 20 }],
+  },
   issue: {
     ...issue,
     description: "Loaded from the issue endpoint.",
@@ -526,6 +565,7 @@ export async function fulfillApi(route: Route) {
     return json(route, { authenticated: false, agent: null });
   }
   if (path === "/api/issues") return json(route, apiBodies.issues);
+  if (path === "/api/issues/stats") return json(route, apiBodies.issueStats);
   if (/^\/api\/issues\/[^/]+$/.test(path)) {
     if (path.includes("PRJ-")) {
       return json(route, {

@@ -5,7 +5,7 @@ import { draftColumn } from "./draft.ts";
  * the UI shows reachable in one or two calls. Additive only; existing
  * endpoints keep their shapes. Catalog: packages/core/src/api-catalog.ts.
  */
-import { AWAITING_RECEIPT_THRESHOLD_MS, NOTIFICATION_RULES, awaitingReceipts, canonicalAgentKey } from "@pm/core";
+import { AWAITING_RECEIPT_THRESHOLD_MS, NOTIFICATION_RULES, awaitingReceipts, canonicalAgentKey, canonicalAgentSql } from "@pm/core";
 import type { Sql } from "./db.ts";
 import { num, text } from "./db.ts";
 import { boardInbox, getBoardPost } from "./board.ts";
@@ -482,25 +482,71 @@ export async function blockersStats(sql: Sql) {
 }
 
 export async function issueStats(sql: Sql) {
-  const [totals, bySource, byState, byAgent] = await Promise.all([
+  const [totals, bySource, byState, openByAgent, byAgent, byPriority, byProject] = await Promise.all([
     sql`SELECT count(*)::int AS total,
         count(*) FILTER (WHERE ${sql.unsafe(OPEN)})::int AS open,
         count(*) FILTER (WHERE i.state_type = 'completed' AND i.deleted_at IS NULL)::int AS done,
         count(*) FILTER (WHERE i.blocked AND ${sql.unsafe(OPEN)})::int AS blocked,
         count(*) FILTER (WHERE i.archived_at IS NOT NULL)::int AS archived,
-        count(*) FILTER (WHERE i.deleted_at IS NOT NULL)::int AS deleted
+        count(*) FILTER (WHERE i.deleted_at IS NOT NULL)::int AS deleted,
+        count(*) FILTER (WHERE i.state_type = 'started' AND i.deleted_at IS NULL)::int AS in_flight,
+        count(*) FILTER (WHERE i.state_type = 'started' AND coalesce(i.state_name, '') NOT ILIKE '%review%' AND i.deleted_at IS NULL)::int AS in_progress,
+        count(*) FILTER (WHERE i.state_type = 'started' AND coalesce(i.state_name, '') ILIKE '%review%' AND i.deleted_at IS NULL)::int AS in_review,
+        count(*) FILTER (WHERE i.state_type = 'canceled' AND i.deleted_at IS NULL)::int AS canceled,
+        count(*) FILTER (WHERE i.state_type = 'started' AND coalesce(i.state_name, '') NOT ILIKE '%review%' AND i.deleted_at IS NULL AND coalesce(i.updated_at, i.started_at) < now() - interval '7 days')::int AS stale
       FROM issues i`,
     sql`SELECT coalesce(source_kind, 'linear') AS key, count(*)::int AS count FROM issues WHERE deleted_at IS NULL GROUP BY 1 ORDER BY count DESC`,
     sql`SELECT coalesce(state_name, 'Unknown') AS key, count(*)::int AS count FROM issues WHERE deleted_at IS NULL GROUP BY 1 ORDER BY count DESC LIMIT 30`,
     sql`SELECT lower(agent_key) AS key, count(*)::int AS count FROM issues
       WHERE deleted_at IS NULL AND archived_at IS NULL AND coalesce(state_type, '') NOT IN ('completed', 'canceled') AND agent_key IS NOT NULL
       GROUP BY 1 ORDER BY count DESC`,
+    sql`SELECT lower(${sql.unsafe(canonicalAgentSql("i.agent_key"))}) AS key,
+        count(*) FILTER (WHERE ${sql.unsafe(OPEN)})::int AS open,
+        count(*) FILTER (WHERE ${sql.unsafe(OPEN)} AND i.blocked)::int AS blocked,
+        count(*) FILTER (WHERE i.deleted_at IS NULL AND i.state_type = 'started' AND coalesce(i.state_name, '') NOT ILIKE '%review%')::int AS in_progress,
+        count(*) FILTER (WHERE i.deleted_at IS NULL AND i.state_type = 'started' AND coalesce(i.state_name, '') ILIKE '%review%')::int AS in_review,
+        count(*) FILTER (WHERE i.deleted_at IS NULL AND i.state_type = 'completed')::int AS done,
+        count(*) FILTER (WHERE i.deleted_at IS NULL AND i.state_type = 'canceled')::int AS canceled
+      FROM issues i
+      WHERE i.agent_key IS NOT NULL AND i.agent_key <> ''
+      GROUP BY 1 ORDER BY open DESC, done DESC, key`,
+    sql`SELECT coalesce(i.priority, 0)::text AS key, count(*)::int AS count FROM issues i
+      WHERE ${sql.unsafe(OPEN)} GROUP BY 1 ORDER BY 1`,
+    sql`SELECT coalesce(p.id, '') AS key, coalesce(p.name, 'No project') AS name,
+        count(*) FILTER (WHERE ${sql.unsafe(OPEN)})::int AS open,
+        count(*) FILTER (WHERE i.state_type = 'completed' AND i.deleted_at IS NULL)::int AS done,
+        count(*) FILTER (WHERE i.deleted_at IS NULL)::int AS total
+      FROM issues i LEFT JOIN projects p ON p.id = i.project_id
+      WHERE i.deleted_at IS NULL
+      GROUP BY p.id, p.name
+      ORDER BY open DESC, total DESC, name
+      LIMIT 12`,
   ]);
   const row = totals[0] ?? {};
+  const agentRows = rows(byAgent).map((agent) => ({
+    key: text(agent.key) ?? "",
+    open: num(agent.open),
+    inProgress: num(agent.in_progress),
+    inReview: num(agent.in_review),
+    done: num(agent.done),
+    blocked: num(agent.blocked),
+    canceled: num(agent.canceled),
+  })).filter((agent) => agent.key);
   return {
     total: num(row.total), open: num(row.open), done: num(row.done), blocked: num(row.blocked),
     archived: num(row.archived), deleted: num(row.deleted),
-    bySource: counts(bySource), byState: counts(byState), openByAgent: counts(byAgent),
+    inFlight: num(row.in_flight), inProgress: num(row.in_progress), inReview: num(row.in_review),
+    canceled: num(row.canceled), stale: num(row.stale),
+    bySource: counts(bySource), byState: counts(byState), openByAgent: counts(openByAgent),
+    byAgent: agentRows,
+    byPriority: counts(byPriority),
+    byProject: rows(byProject).map((project) => ({
+      key: text(project.key) ?? "",
+      name: text(project.name) ?? "No project",
+      open: num(project.open),
+      done: num(project.done),
+      total: num(project.total),
+    })),
   };
 }
 

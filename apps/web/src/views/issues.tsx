@@ -1,11 +1,12 @@
 import { TicketTypePicker } from "@/components/ticket-type-picker";
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { applySearchToParams, groupIssues, isIssueGroup, priorityLabel, SEARCH_HINTS, type IssueGroupBy } from "@pm/core";
 import { ArrowUpDown, ChevronDown, ChevronUp, Download, Eye, Kanban, RotateCcw, Search, SlidersHorizontal } from "@/components/animate-ui";
 import { Columns3, LayoutList, Table2, X } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { HistoricalIssues } from "@/components/historical";
+import { IssueInsights } from "@/components/issue-insights";
 import { IssueBoard, IssueGroups } from "@/components/issue-layouts";
 import { TimeTravelBar } from "@/components/time-travel-bar";
 import { SavedViewsBar } from "@/components/saved-views-bar";
@@ -41,7 +42,7 @@ import { issuesCsvHref } from "@/lib/export-href";
 import { useApi, useSourcedApi } from "@/lib/api";
 import { agentLabel, groupedAgentOptions } from "@/lib/agents";
 import { formatDuration, formatWhen } from "@/lib/format";
-import type { IssueItem, MetaResponse } from "@/lib/types";
+import type { IssueItem, IssueStatsResponse, MetaResponse } from "@/lib/types";
 
 import { IssueTable, Filter, announceIssue, readColumns, setFilterPage } from "./issues-table";
 const COLUMN_KEY = "pm-issue-columns";
@@ -114,6 +115,7 @@ export function IssuesPage() {
   const navigate = useNavigate();
   const searchRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const scrollSelectedRef = useRef(false);
   const mode = useLayoutMode();
   const [params, setParams] = useSearchParams();
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -128,6 +130,7 @@ export function IssuesPage() {
   const queryText = params.get("q") ?? "";
   const [draft, setDraft] = useState(queryText);
   const meta = useApi<MetaResponse>("/api/meta?include=filters");
+  const stats = useSourcedApi<IssueStatsResponse>("/api/issues/stats");
   const layout = issuesLayoutOf(params);
   const table = layout === "table";
   const board = layout === "board";
@@ -160,7 +163,7 @@ export function IssuesPage() {
     if (normalized.toString() !== params.toString()) setParams(normalized, { replace: true });
   }, [params, setParams]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setSelectedIndex(0);
   }, [query, list.data?.page, issues.length]);
 
@@ -170,6 +173,8 @@ export function IssuesPage() {
   }, [query, list.data?.page]);
 
   useEffect(() => {
+    if (!scrollSelectedRef.current) return;
+    scrollSelectedRef.current = false;
     rowRefs.current[selectedIndex]?.scrollIntoView({ block: "nearest" });
   }, [selectedIndex, issues.length]);
 
@@ -181,6 +186,7 @@ export function IssuesPage() {
       const key = event.key;
       if (key === "j" || key === "ArrowDown") {
         event.preventDefault();
+        scrollSelectedRef.current = true;
         setSelectedIndex((index) => {
           const next = Math.min(issues.length - 1, index + 1);
           announceIssue(issues[next], setAnnouncement);
@@ -190,6 +196,7 @@ export function IssuesPage() {
       }
       if (key === "k" || key === "ArrowUp") {
         event.preventDefault();
+        scrollSelectedRef.current = true;
         setSelectedIndex((index) => {
           const next = Math.max(0, index - 1);
           announceIssue(issues[next], setAnnouncement);
@@ -315,7 +322,13 @@ export function IssuesPage() {
   );
 
   if (params.get("at")) return <HistoricalIssues />;
-  if ((meta.loading && !meta.data) || (list.loading && !list.data)) return <PageSkeleton />;
+  if (
+    (meta.loading && !meta.data) ||
+    (list.loading && !list.data) ||
+    (stats.loading && !stats.data && !stats.error)
+  ) {
+    return <PageSkeleton />;
+  }
   if (meta.error || list.error || !meta.data || !list.data) {
     return <Page title="Issues"><ErrorState message={meta.error ?? list.error ?? "No data"} /></Page>;
   }
@@ -338,6 +351,9 @@ export function IssuesPage() {
       <MobileFrame title={board ? "Board" : "Issues"} description={`${list.data.total} matching the current filters.`}>
         <TimeTravelBar />
         <SavedViewsBar query={query} />
+        {stats.data ? (
+          <IssueInsights compact stats={stats.data} params={params} states={meta.data.states} />
+        ) : null}
         {bulkBar}
         {board ? (
           <IssueBoard
@@ -365,6 +381,9 @@ export function IssuesPage() {
     return (
       <MobileIssues
         top={<TimeTravelBar />}
+        insights={
+          stats.data ? <IssueInsights compact stats={stats.data} params={params} states={meta.data.states} /> : null
+        }
         params={params}
         setParams={setParams}
         meta={meta.data}
@@ -404,6 +423,8 @@ export function IssuesPage() {
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
+
+      {stats.data ? <IssueInsights stats={stats.data} params={params} states={meta.data.states} /> : null}
 
       <ToolbarCard>
         <div className="flex flex-wrap items-center gap-2">
