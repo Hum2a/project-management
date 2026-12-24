@@ -12,7 +12,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ROLE = new Set<SpaceRole>(["reader", "editor", "admin"]);
 
 class SpaceError extends Error {
-  constructor(readonly status: Status, message: string) { super(message); }
+  readonly status: Status;
+  constructor(status: Status, message: string) { super(message); this.status = status; }
 }
 
 function json(body: unknown, status: Status = 200): Response {
