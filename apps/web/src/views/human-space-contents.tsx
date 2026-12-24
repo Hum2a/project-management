@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
+import { isTicketType, parseTicketDueDate, parseTicketEstimate, priorityLabel, ticketTypeLabel, TICKET_STATUSES, type TicketType } from "@pm/core";
 import { SettingsSection } from "@/components/settings-shell";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 
 type Membership = { id: string; name: string; role: "reader" | "editor" | "admin" };
 type Project = { id: string; name: string | null; state: string | null };
-type ViewState = "loading" | "ready" | "unavailable" | "error";
+type ViewState = "loading" | "ready" | "unavailable" | "denied" | "error";
+type TicketSummary = { key: string; title: string | null; status: string; updatedAt: string | null };
+type TicketBody = { key:string; body:string; truncated:boolean };
+type TicketDetail = TicketSummary & { type: TicketType | null; priority: number | null; estimate: number | null; dueDate: string | null; createdAt: string | null; completedAt: string | null };
 const selectClass = "min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 async function read<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(path, { signal, credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } });
-  if (!response.ok) throw new Error(response.status === 503 ? "unavailable" : "error");
+  if (!response.ok) throw new Error(response.status === 503 ? "unavailable" : response.status === 404 || response.status === 401 || response.status === 403 ? "denied" : "error");
   return await response.json() as T;
 }
 
@@ -37,7 +41,7 @@ export function HumanSpaceContents({ account, user }: { account: string; user: s
     setMemberships([]); setSpace(""); setState("loading"); setRevision(value => value + 1);
   }
   const selected = memberships.find(item => item.id === space);
-  return <SettingsSection title="Your private space content" description="Read-only local rehearsal of your own explicit memberships and mapped project metadata. Account owner or admin status does not grant content access.">
+  return <SettingsSection title="Your private space content" description="Read-only local rehearsal of your own explicit memberships and mapped project metadata and selected native ticket summaries. Account owner or admin status does not grant content access.">
     <div className="space-y-3">
       {state === "loading" && <p role="status">Checking your current space memberships…</p>}
       {state === "unavailable" && <p role="status">Private space content is disabled for this account and database.</p>}
@@ -62,6 +66,7 @@ export function HumanSpaceContents({ account, user }: { account: string; user: s
 function SpaceProjects({ base, space }: { base: string; space: string }) {
   const [state, setState] = useState<ViewState>("loading");
   const [projects, setProjects] = useState<Project[]>([]);
+  const [selectedProject, setSelectedProject] = useState("");
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -76,7 +81,7 @@ function SpaceProjects({ base, space }: { base: string; space: string }) {
     }).catch(error => { if (!ctl.signal.aborted) setState(error instanceof Error && error.message === "unavailable" ? "unavailable" : "error"); });
     return () => ctl.abort();
   }, [path, revision]);
-  function refresh() { moreRef.current?.abort(); setBusy(false); setProjects([]); setNextOffset(null); setState("loading"); setRevision(value => value + 1); }
+  function refresh() { moreRef.current?.abort(); setBusy(false); setSelectedProject(""); setProjects([]); setNextOffset(null); setState("loading"); setRevision(value => value + 1); }
   async function more() {
     if (busy || nextOffset === null) return;
     const ctl = new AbortController();
@@ -86,7 +91,7 @@ function SpaceProjects({ base, space }: { base: string; space: string }) {
       const result = await read<{ projects: Project[]; nextOffset: number | null }>(path + "?limit=50&offset=" + nextOffset, ctl.signal);
       if (ctl.signal.aborted) return;
       setProjects(current => [...current, ...result.projects]); setNextOffset(result.nextOffset);
-    } catch { if (!ctl.signal.aborted) { setProjects([]); setNextOffset(null); setState("error"); } }
+    } catch { if (!ctl.signal.aborted) { setProjects([]); setSelectedProject(""); setNextOffset(null); setState("error"); } }
     finally { if (!ctl.signal.aborted) setBusy(false); if (moreRef.current === ctl) moreRef.current = null; }
   }
   return <section aria-label="Mapped projects in selected space" className="space-y-3 rounded-lg border border-border p-3 transition-all duration-200 focus-within:border-ring">
@@ -100,9 +105,222 @@ function SpaceProjects({ base, space }: { base: string; space: string }) {
         <p className="font-medium break-words">{item.name ?? "Unnamed project"}</p>
         <p className="text-xs text-muted-foreground break-all">Project ID: {item.id}</p>
         <p className="text-sm text-muted-foreground">{item.state ?? "No state"}</p>
+        <Button type="button" size="sm" variant="outline" className="mt-2 min-h-11"
+          aria-pressed={selectedProject === item.id}
+          aria-label={"View ticket summaries for " + (item.name ?? "Unnamed project")}
+          onClick={() => setSelectedProject(item.id)}>View ticket summaries</Button>
       </li>)}</ul>
+      {projects.some(item => item.id === selectedProject) && <SpaceTicketSummaries key={path + ":" + selectedProject}
+        path={path + "/" + encodeURIComponent(selectedProject) + "/tickets"}
+        projectName={projects.find(item => item.id === selectedProject)?.name ?? "Unnamed project"} />}
       {nextOffset !== null && <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void more()}>{busy ? "Loading…" : "Load more mapped projects"}</Button>}
     </>}
     <Button type="button" variant="outline" className="min-h-11" onClick={refresh} disabled={state === "loading"}>Refresh selected space</Button>
+  </section>;
+}
+
+
+/** Reject malformed pages and retain only the four reviewed summary fields.
+ * Membership, project assignment, source filtering and account isolation are
+ * enforced by the existing restricted Worker query, never the client. */
+async function readTickets(path: string, offset: number, signal: AbortSignal) {
+  const result = await read<{ tickets: TicketSummary[]; nextOffset: number | null }>(
+    path + "?rehearsal=human-summary&limit=50&offset=" + offset, signal);
+  if (!Array.isArray(result.tickets) || result.tickets.length > 50 ||
+    (result.nextOffset !== null && (!Number.isInteger(result.nextOffset) || result.nextOffset <= offset || result.nextOffset > 10000))) {
+    throw new Error("invalid response");
+  }
+  const tickets = result.tickets.map(item => {
+    if (!item || typeof item.key !== "string" || !/^PRJ-[1-9]\d{0,9}$/.test(item.key) ||
+      (item.title !== null && typeof item.title !== "string") || typeof item.status !== "string" ||
+      (item.updatedAt !== null && typeof item.updatedAt !== "string")) throw new Error("invalid response");
+    return { key: item.key, title: item.title, status: item.status, updatedAt: item.updatedAt };
+  });
+  return { tickets, nextOffset: result.nextOffset };
+}
+
+function ticketError(error: unknown): ViewState {
+  return error instanceof Error && (error.message === "unavailable" || error.message === "denied")
+    ? error.message : "error";
+}
+
+function SpaceTicketSummaries({ path, projectName }: { path: string; projectName: string }) {
+  const [state, setState] = useState<ViewState>("loading");
+  const [tickets, setTickets] = useState<TicketSummary[]>([]);
+  const [selectedKey, setSelectedKey] = useState("");
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const moreRef = useRef<AbortController | null>(null);
+  const initialRef = useRef<AbortController | null>(null);
+  useEffect(() => () => { initialRef.current?.abort(); moreRef.current?.abort(); }, [path]);
+  useEffect(() => {
+    const ctl = new AbortController();
+    initialRef.current = ctl;
+    void readTickets(path, 0, ctl.signal).then(result => {
+      if (ctl.signal.aborted) return;
+      setTickets(result.tickets); setNextOffset(result.nextOffset); setState("ready");
+    }).catch(error => {
+      if (!ctl.signal.aborted) { setTickets([]); setSelectedKey(""); setNextOffset(null); setState(ticketError(error)); }
+    });
+    return () => ctl.abort();
+  }, [path, revision]);
+  function refresh() {
+    initialRef.current?.abort(); moreRef.current?.abort(); moreRef.current = null;
+    setBusy(false); setTickets([]); setSelectedKey(""); setNextOffset(null); setState("loading"); setRevision(value => value + 1);
+  }
+  async function more() {
+    if (moreRef.current || busy || nextOffset === null) return;
+    const ctl = new AbortController();
+    moreRef.current = ctl; setBusy(true);
+    try {
+      const result = await readTickets(path, nextOffset, ctl.signal);
+      if (ctl.signal.aborted) return;
+      setTickets(current => [...current, ...result.tickets]); setNextOffset(result.nextOffset);
+    } catch (error) {
+      if (!ctl.signal.aborted) { setTickets([]); setSelectedKey(""); setNextOffset(null); setState(ticketError(error)); }
+    } finally {
+      if (!ctl.signal.aborted) setBusy(false);
+      if (moreRef.current === ctl) moreRef.current = null;
+    }
+  }
+  return <section aria-label="Native ticket summaries in selected project" className="space-y-3 rounded-lg border border-border p-3">
+    <h4 className="font-medium break-words">Native ticket summaries: {projectName}</h4>
+    <p className="text-sm text-muted-foreground">Local rehearsal, read-only. Select a ticket for bounded metadata and explicitly requested native text; provider imports, links, attachments and history are not available here.</p>
+    {state === "loading" && <p role="status">Checking native ticket access…</p>}
+    {state === "unavailable" && <p role="status">Native ticket summaries are disabled for this database.</p>}
+    {state === "denied" && <p role="alert">Ticket summaries are no longer available for this project. Refresh your memberships.</p>}
+    {state === "error" && <p role="alert">Could not verify ticket access. Refresh this project before reading summaries.</p>}
+    {state === "ready" && <>
+      {tickets.length === 0 ? <p role="status">No native tickets visible in this project.</p> :
+        <ul className="space-y-2">{tickets.map(item => <li key={item.key} className="rounded-md border border-border p-3">
+          <p className="text-xs text-muted-foreground">{item.key} · {item.status}</p>
+          <p className="font-medium break-words">{item.title ?? "Untitled ticket"}</p>
+          {item.updatedAt && <p className="text-xs text-muted-foreground break-words">Updated: {item.updatedAt}</p>}
+          <Button type="button" size="sm" variant="outline" className="mt-2 min-h-11"
+            aria-label={"View details for " + item.key} aria-pressed={selectedKey === item.key}
+            onClick={() => setSelectedKey(item.key)}>View details</Button>
+        </li>)}</ul>}
+      {tickets.some(item => item.key === selectedKey) && <NativeTicketDetails key={path + ":" + selectedKey}
+        path={path + "/" + encodeURIComponent(selectedKey)} ticketKey={selectedKey} close={() => setSelectedKey("")} />}
+
+      {nextOffset !== null && <Button type="button" variant="outline" className="min-h-11" disabled={busy}
+        onClick={() => void more()}>{busy ? "Loading…" : "Load more ticket summaries"}</Button>}
+    </>}
+    <Button type="button" variant="outline" className="min-h-11" disabled={state === "loading"} onClick={refresh}>Refresh ticket summaries</Button>
+  </section>;
+}
+
+
+function validTime(value: unknown): value is string | null {
+  if (value === null) return true;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString() === value;
+}
+
+async function readTicketDetail(path: string, expected: string, signal: AbortSignal): Promise<TicketDetail> {
+  const result = await read<{ ticket: TicketDetail }>(path + "?rehearsal=human-detail", signal);
+  const item = result.ticket;
+  if (!item || item.key !== expected || !/^PRJ-[1-9]\d{0,9}$/.test(item.key) ||
+    (item.title !== null && typeof item.title !== "string") || !TICKET_STATUSES.some(status => status === item.status) ||
+    !validTime(item.updatedAt) ||
+    (item.type !== null && !isTicketType(item.type)) ||
+    (item.priority !== null && (typeof item.priority !== "number" || !Number.isInteger(item.priority) || item.priority < 0 || item.priority > 4)) ||
+    (item.estimate !== null && (typeof item.estimate !== "number" || !parseTicketEstimate(item.estimate).ok)) ||
+    (item.dueDate !== null && (typeof item.dueDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(item.dueDate) || !parseTicketDueDate(item.dueDate).ok)) ||
+    !validTime(item.createdAt) || !validTime(item.completedAt)) throw new Error("invalid response");
+  return { key:item.key,title:item.title,status:item.status,updatedAt:item.updatedAt,type:item.type,priority:item.priority,
+    estimate:item.estimate,dueDate:item.dueDate,createdAt:item.createdAt,completedAt:item.completedAt };
+}
+
+function NativeTicketDetails({ path, ticketKey, close }: {path:string;ticketKey:string;close:()=>void}) {
+  const [state,setState] = useState<ViewState>("loading");
+  const [detail,setDetail] = useState<TicketDetail|null>(null);
+  const [showBody,setShowBody] = useState(false);
+  const [revision,setRevision] = useState(0);
+  const controller = useRef<AbortController|null>(null);
+  useEffect(() => {
+    const ctl = new AbortController();
+    controller.current = ctl;
+    void readTicketDetail(path,ticketKey,ctl.signal).then(result => {
+      if (!ctl.signal.aborted) { setDetail(result); setState("ready"); }
+    }).catch(error => {
+      if (!ctl.signal.aborted) { setDetail(null); setShowBody(false); setState(ticketError(error)); }
+    });
+    return () => ctl.abort();
+  }, [path,ticketKey,revision]);
+  function refresh() {
+    controller.current?.abort(); setDetail(null); setShowBody(false); setState("loading"); setRevision(value => value+1);
+  }
+  return <section aria-label="Selected native ticket details" className="space-y-3 rounded-lg border border-border p-3">
+    <h5 className="font-medium">Ticket details: {ticketKey}</h5>
+    {state === "loading" && <p role="status">Checking ticket detail access…</p>}
+    {state === "unavailable" && <p role="status">Native ticket details are disabled for this database.</p>}
+    {state === "denied" && <p role="alert">Ticket details are no longer available. Refresh your ticket summaries.</p>}
+    {state === "error" && <p role="alert">Could not verify ticket detail access. Refresh to try again.</p>}
+    {state === "ready" && detail && <>
+      <p className="font-medium break-words">{detail.title ?? "Untitled ticket"}</p>
+      <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+        {[
+          ["Status",detail.status],["Type",detail.type ? ticketTypeLabel(detail.type) : null],
+          ["Priority",detail.priority === null ? null : priorityLabel(detail.priority)],["Estimate",detail.estimate],
+          ["Due date",detail.dueDate],["Created",detail.createdAt],["Updated",detail.updatedAt],["Completed",detail.completedAt],
+        ].map(([label,value])=><div key={label} className="min-w-0 rounded-md bg-muted/30 p-2">
+          <dt className="text-muted-foreground">{label}</dt><dd className="break-words">{value ?? "Not set"}</dd>
+        </div>)}
+      </dl>
+      <Button type="button" variant="outline" className="min-h-11" aria-expanded={showBody}
+        onClick={()=>setShowBody(value=>!value)}>{showBody ? "Hide native description" : "Show native description"}</Button>
+      {showBody && <NativeTicketBody key={path+":"+ticketKey+":body"} path={path} ticketKey={ticketKey} />}
+    </>}
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" className="min-h-11" disabled={state === "loading"} onClick={refresh}>Refresh ticket details</Button>
+      <Button type="button" variant="outline" className="min-h-11" onClick={close}>Close ticket details</Button>
+    </div>
+  </section>;
+}
+
+
+// This is a separate, explicitly selected read. Never use Markdown, HTML,
+// link previews, external fetches, or local/session storage for private text.
+async function readTicketBody(path:string, expected:string, signal:AbortSignal):Promise<TicketBody> {
+  const result = await read<{ticket:TicketBody}>(path+"?rehearsal=human-body",signal);
+  const item=result.ticket;
+  if (!item || item.key!==expected || !/^PRJ-[1-9]\d{0,9}$/.test(item.key) || typeof item.body!=="string" ||
+    item.body.length>8000 || Array.from(item.body).length>4000 || typeof item.truncated!=="boolean") throw new Error("invalid response");
+  return {key:item.key,body:item.body,truncated:item.truncated};
+}
+
+function NativeTicketBody({path,ticketKey}:{path:string;ticketKey:string}) {
+  const [state,setState]=useState<ViewState>("loading");
+  const [body,setBody]=useState<TicketBody|null>(null);
+  const [revision,setRevision]=useState(0);
+  const controller=useRef<AbortController|null>(null);
+  useEffect(()=>{
+    const ctl=new AbortController();
+    controller.current=ctl;
+    void readTicketBody(path,ticketKey,ctl.signal).then(result=>{
+      if (!ctl.signal.aborted) {setBody(result);setState("ready");}
+    }).catch(error=>{
+      if (!ctl.signal.aborted) {setBody(null);setState(ticketError(error));}
+    });
+    return ()=>ctl.abort();
+  },[path,ticketKey,revision]);
+  function refresh() {
+    controller.current?.abort();setBody(null);setState("loading");setRevision(value=>value+1);
+  }
+  return <section aria-label="Selected native ticket description" className="space-y-3 rounded-lg border border-border p-3">
+    <h6 className="font-medium">Native description</h6>
+    <p className="text-sm text-muted-foreground">Confidential text for this explicitly assigned project only. Links and formatting are not activated.</p>
+    {state==="loading" && <p role="status">Checking native description access…</p>}
+    {state==="unavailable" && <p role="status">Native descriptions are disabled for this database.</p>}
+    {state==="denied" && <p role="alert">Native description is no longer available. Refresh your ticket summaries.</p>}
+    {state==="error" && <p role="alert">Could not verify native description access. Refresh to try again.</p>}
+    {state==="ready" && body && <>
+      {body.body.length>0?<p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{body.body}</p>:<p role="status">This native ticket has no description.</p>}
+      {body.truncated && <p role="status" className="text-sm text-muted-foreground">Showing the first 4,000 characters. The remainder is not available in this read-only rehearsal.</p>}
+    </>}
+    <Button type="button" variant="outline" className="min-h-11" disabled={state==="loading"} onClick={refresh}>Refresh native description</Button>
   </section>;
 }

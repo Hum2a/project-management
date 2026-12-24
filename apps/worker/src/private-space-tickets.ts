@@ -1,3 +1,4 @@
+import { isTicketType, parseTicketDueDate, parseTicketEstimate } from "@pm/core";
 import type { Sql } from "./db.ts";
 import { text } from "./db.ts";
 
@@ -52,6 +53,50 @@ export async function getPrivateNativeTicket(sql: Sql, scope: PrivateTicketScope
   const rows = await sql.query(`WITH visible AS MATERIALIZED (${scopeSql})
     SELECT i.identifier,i.title,n.status,i.updated_at FROM visible v ${nativeSql} WHERE n.number=$5`, [...baseParams(scope), number]);
   return rows[0] ? ticket(rows[0]) : null;
+}
+
+function safeTimestamp(value: unknown): string | null {
+  const date = value instanceof Date ? value : typeof value === "string" ? new Date(value) : null;
+  return date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+/** An explicit, closed-rehearsal extension of the native summary projection.
+ * No arbitrary description/body, raw provider fields, links, people, related
+ * resources, history, or attachments. The exact same scope and native filters
+ * are evaluated in one restricted SQL statement. */
+export async function getPrivateNativeTicketDetail(sql: Sql, scope: PrivateTicketScope, number: number) {
+  const rows = await sql.query(`WITH visible AS MATERIALIZED (${scopeSql})
+    SELECT i.identifier,i.title,n.status,i.updated_at,i.ticket_type,i.priority,i.estimate,i.due_date,
+      n.created_at,i.completed_at FROM visible v ${nativeSql} WHERE n.number=$5`, [...baseParams(scope), number]);
+  const row = rows[0];
+  if (!row) return null;
+  const due = parseTicketDueDate(row.due_date);
+  const estimate = parseTicketEstimate(row.estimate);
+  return { ...ticket(row), updatedAt: safeTimestamp(row.updated_at),
+    type: isTicketType(row.ticket_type) ? row.ticket_type : null,
+    priority: typeof row.priority === "number" && Number.isInteger(row.priority) && row.priority >= 0 && row.priority <= 4 ? row.priority : null,
+    estimate: estimate.ok ? estimate.value : null,
+    dueDate: due.ok ? due.value : null,
+    createdAt: safeTimestamp(row.created_at),
+    completedAt: safeTimestamp(row.completed_at),
+  };
+}
+
+/** Bounded confidential native text, requested separately from the detail
+ * metadata. The canonical body is issues.description, set from draft.body by
+ * the native ticket creator. SQL bounds the transferred value before it
+ * leaves the existing restricted role; no provider or other resource read. */
+const HUMAN_BODY_LIMIT = 4000;
+export async function getPrivateNativeTicketBody(sql: Sql, scope: PrivateTicketScope, number: number) {
+  const rows = await sql.query(`WITH visible AS MATERIALIZED (${scopeSql})
+    SELECT i.identifier,coalesce(left(i.description,$6),'') AS body,
+      coalesce(char_length(i.description),0)>$6 AS truncated
+      FROM visible v ${nativeSql} WHERE n.number=$5`, [...baseParams(scope), number, HUMAN_BODY_LIMIT]);
+  const row = rows[0];
+  if (!row || typeof row.identifier !== "string" || row.identifier !== "PRJ-" + number ||
+    typeof row.body !== "string" || row.body.length > HUMAN_BODY_LIMIT * 2 || Array.from(row.body).length > HUMAN_BODY_LIMIT ||
+    typeof row.truncated !== "boolean") return null;
+  return { key: row.identifier, body: row.body, truncated: row.truncated };
 }
 
 /** Rehearsal title-only write: no agent impersonation, provider forwarding,
