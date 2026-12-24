@@ -78,6 +78,7 @@ function responseExample(endpoint: ApiEndpoint): string {
 
 const AUTH_LABEL: Record<ApiEndpoint["auth"], string> = {
   "space-service": "Dedicated synthetic single-space read key (closed rehearsal only; no generic agent/admin/session)",
+  "space-management": "Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token",
   logs: "Dedicated read-only bearer LOG_READ_TOKEN",
   "source-grant": "Any token or signed-in session; private scopes also need a granted board token",
   public: "Public (no token)",
@@ -220,8 +221,17 @@ and requires a current explicit read grant. It is not a human session,
 generic MCP or account token. The Worker rechecks the credential and grant
 in the same database statement as each read. The separate read-only DB
 role has no relation/sequence privileges and only two fixed projections.
-No issuance, write, provider forwarding or production key access exists;
-examples use REHEARSAL_ORIGIN, never the live site.
+No service principal data mutation, provider forwarding or production key
+access exists; examples use REHEARSAL_ORIGIN, never the live site.
+
+A sixth inactive management switch is further limited to a **loopback
+database** in the closed rehearsal, with verified human account owner plus
+same-origin requests for changes. It lists redacted metadata and audit,
+creates explicit read grants, issues synthetic expiring keys once, rotates
+atomically, revokes keys/grants and disables a principal across its account.
+Never copy real session cookies into chat or logs. Production/shared DB
+management is deliberately unavailable; examples refer only to a local
+rehearsal cookie jar and origin. The production explorer cannot execute them.
 
 ## Authentication
 

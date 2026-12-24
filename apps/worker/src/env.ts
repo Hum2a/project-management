@@ -14,6 +14,9 @@ export interface Env {
   /** Off by default, and usable only in the closed synthetic rehearsal.
    * Explicit hashed service credentials, read-only fixed summaries. */
   PRIVATE_SPACE_SERVICE_READS_ENABLED?: string;
+  /** Synthetic owner key/grant lifecycle; additionally requires a loopback DB
+   * and the closed rehearsal. Never enabled on a shared/production database. */
+  PRIVATE_SPACE_SERVICE_MANAGEMENT_ENABLED?: string;
   /** Explicit account/project grants for dedicated MCP credentials. Never log. */
   MCP_READ_GRANTS?: string;
   /** Optional named, explicit project lists shared by grants in one account. Never log. */

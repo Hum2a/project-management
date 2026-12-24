@@ -155,14 +155,15 @@ public video projections and provider/upload handlers, allows only:
 - exact sign-in and session-switch/revocation routes, with their existing
   authentication, same-origin and rate limits; health/version/API discovery
   and generated static documentation;
-- the fourteen explicitly registered v2 space routes, with the current
-  verified real human session, active-account match, stage flags, member
-  permissions and resource-specific SQL joins still required;
+- the explicitly inventoried v2 routes: fourteen original human-space
+  paths, two staged read-only service paths and eight loopback-only owner
+  management paths. Each retains its separate stage flags, verified active
+  account/space identity, current permissions and checked database boundary;
 - root/sign-in shells and the static compiled assets handler.
 
 Everything else (including normal admin/agent/owner requests) returns
 `503` with `Cache-Control: private, no-store`, before any data/auth/provider
-lookup. This includes account export and credential management, all search,
+lookup. This includes legacy account export and legacy account credential management, all search,
 statistics and derived reads, the MCP transport, direct or single-use upload
 links, public content, logs, webhook ingestion/replay and manual provider
 sync. Unknown routes, methods, noncanonical encoded path separators and
@@ -291,12 +292,77 @@ explorer documents the service auth and deliberately does not send these
 calls; use only an isolated rehearsal origin and synthetic keys. Scoped
 MCP transport routing is future work, not this phase.
 
-1. Build the explicit owner-controlled service key/grant lifecycle (issue, rotate,
-   revoke, expiry, recovery, audit UI and management API) and a dedicated
-   scoped MCP tool dispatcher. The synthetic 1025 read-only service path
-   already verifies account+space+credential+read grant without human
-   impersonation. Expand capability/resource policies only with exact
-   reviewed guard contracts, never by weakening account isolation.
+### Owner-only synthetic service lifecycle (migration 1026)
+
+A sixth independent `PRIVATE_SPACE_SERVICE_MANAGEMENT_ENABLED=true` switch
+adds management of 1025's credential/grant records **only when the configured
+database hostname is exactly localhost, 127.0.0.1 or [::1] and all five
+earlier closed-rehearsal switches are enabled**. This additional loopback
+gate is intentional: even an erroneously enabled set of flags cannot issue
+credentials against the actual remote/production database. All switches
+remain off by default. No actual service token is issued by the migration.
+
+A current verified human session acting in its active account must be the
+actual account owner (not an account admin, space member, service token,
+ordinary admin token or synthetic MCP session). Changes additionally require
+the exact same Origin. The checked PostgreSQL definer repeats the current
+owner/account relationship inside the mutation statement and records the
+server-resolved owner and atomic account audit, never the key or hash.
+An owner may explicitly manage a space's service grants without being a
+data member; control-plane authority still does not grant content access.
+
+Under `/api/v2/accounts/:accountId/spaces/:spaceId/service`:
+
+- GET `/manage?offset=0`: bounded pages of 100 principal, current-space
+  grant, redacted key metadata and redacted audit entries; each stream has
+  a shared next offset. This is owner control-plane metadata, not ticket data.
+- POST `/principals` with agentKey, label: create a new immutable service
+  principal and one explicit read grant for this space. Labels identify
+  neither authentication nor account scope; no key issued here.
+- PUT `/grants/:principalId`: explicitly add a read grant for an active
+  existing principal to this space only; identical regrant is idempotent.
+  An existing different capability grant returns conflict rather than
+  silently changing it. DELETE the same target removes this grant and only
+  its verifier rows, keeping the audit; regrant cannot resurrect old keys.
+- POST `/credentials` with principalId and expiresInDays (1–90):
+  synthetic one-time issuance of a CSPRNG key for this exact read grant.
+  It is returned in the successful no-store response once after commit;
+  neither list nor audit returns the verifier hash, raw key or raw detail.
+  Lost response: revoke the affected credential and issue another, never
+  attempt to recover the old secret.
+- POST `/credentials/:credentialId/rotate` with expiresInDays atomically
+  revokes the old key and issues a one-time replacement for the identical
+  principal/space. If insertion fails, the old key is not revoked.
+  POST `/credentials/:credentialId/revoke` revokes this exact key;
+  repeating an already completed revoke returns success without another
+  state change or audit.
+
+The separate explicit account-level POST
+`/api/v2/accounts/:accountId/service-principals/:principalId/disable`
+disables that principal and revokes its keys **across the active account**.
+It cannot affect another account, cannot re-enable or resurrect keys, and
+cannot implicitly broaden grants. Every successful mutation appends an audit
+with safe IDs, event and attribution; no raw secret or verifier. Definer
+privileges and body are added to the exact catalog drift contract without
+relaxing the ordinary and two restricted roles. Both data roles remain
+unable to call it. DB credential table access remains revoked from pm_app
+except through the checked functions.
+
+The onsite explorer documents these routes, shows a loopback-only notice
+and does not render any executable request form or accept a key/session
+secret. Examples use only a local rehearsal origin and cookie-jar
+placeholder. This release provides management API/lifecycle code and
+synthetic tests; no production issuance, remote DB management, interactive
+owner management screen, service mutation, generic MCP delegation or
+provider authorization. These are separate reviewed rollout gates.
+
+1. Add the actual owner management UI and a dedicated scoped MCP tool
+   dispatcher. The 1025 read-only service boundary and 1026 loopback-only
+   owner key/grant lifecycle API now provide audited synthetic issuance,
+   rotation, revoke, expiry and disable without human impersonation. Remote
+   management, production issuance/recovery and additional capabilities
+   require separate reviewed activation and audit policy; never weaken
+   account isolation.
 2. Inventory and migrate every confidential/derived store and route: projects,
    issues/tickets, comments, attachments, docs, cross-resource links, search/
    facets/counts, analytics, pings/board/digests, archives and export,

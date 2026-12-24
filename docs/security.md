@@ -19,7 +19,12 @@ partial creation/removal, changed policy expression or broadened grants fail
 closed. The optional 1025 service-read stage separately verifies an empty-by-
 default hashed credential table, a no-login role with zero direct data grants,
 and the exact resolver/fixed-projection helper signatures, bodies and ACLs.
-No generic account/MCP authentication or service key issuance is enabled. Successful checks are shared for up to 60 seconds per database binding,
+No generic account/MCP service authentication is enabled. Optional 1026
+owner management also requires the closed rehearsal and a loopback database,
+so no production/remote issuance can be authorized by this phase. Its fixed
+definer and EXECUTE grants are part of the exact drift contract; the service
+and human data roles cannot manage keys. Owner lifecycle writes append an
+atomic redacted audit and never store or return raw verifier material in lists. Successful checks are shared for up to 60 seconds per database binding,
 so this is a bounded drift guard rather than an immediate DDL detector.
 Failures recheck after five seconds. This complements, rather than replaces,
 the restricted-role PostgreSQL tests. Sign-in-off mode may fall back to the

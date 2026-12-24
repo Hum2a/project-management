@@ -33,6 +33,10 @@ describe("api catalog", () => {
         expect(endpoint.example).toContain("$REHEARSAL_ORIGIN");
         expect(endpoint.example).toContain("Bearer $SPACE_SERVICE_TOKEN");
         expect(endpoint.example).not.toContain("https://projects.humza.website");
+      } else if (endpoint.auth === "space-management") {
+        expect(endpoint.example).toContain("$REHEARSAL_ORIGIN");
+        expect(endpoint.example).toContain("$REHEARSAL_COOKIE_JAR");
+        expect(endpoint.example).not.toContain("https://projects.humza.website");
       } else expect(endpoint.example).toContain("https://projects.humza.website");
       if (endpoint.auth === "agent" || endpoint.auth === "agent-or-admin") {
         expect(endpoint.example).toContain("X-Agent: muse");

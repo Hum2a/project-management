@@ -128,3 +128,25 @@ test("space service docs explain the synthetic-only boundary and never send a pr
   expect(curl).not.toContain("projects.humza.website");
   expect(serviceRequests).toBe(0);
 });
+
+test("synthetic owner management docs cannot issue or rotate a production key", async ({ page }) => {
+  let writes=0;
+  await page.route("**/api/**",(route)=>{
+    const pathname=new URL(route.request().url()).pathname;
+    if(pathname==="/api/openapi.json")return route.continue();
+    if(pathname.includes("/service/credentials"))writes++;
+    return fulfillApi(route);
+  });
+  await page.goto("/api-docs");
+  await page.getByLabel("Search endpoints").fill("Loopback rehearsal owner issues one synthetic expiring");
+  await page.getByRole("button",{name:"Try POST /api/v2/accounts/{accountId}/spaces/{spaceId}/service/credentials",exact:true}).click();
+  await expect(page.getByText(/Loopback rehearsal only/)).toBeVisible();
+  await expect(page.getByRole("button",{name:"Send POST",exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"Close POST /api/v2/accounts/{accountId}/spaces/{spaceId}/service/credentials",exact:true}).click();
+  await page.getByRole("button",{name:"Copy curl",exact:true}).click();
+  const curl=await page.evaluate(()=>navigator.clipboard.readText());
+  expect(curl).toContain("$REHEARSAL_ORIGIN");
+  expect(curl).toContain("$REHEARSAL_COOKIE_JAR");
+  expect(curl).not.toContain("projects.humza.website");
+  expect(writes).toBe(0);
+});

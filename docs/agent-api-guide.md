@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 393 endpoints · generated from the
+Version v1.0.0 · 401 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -91,8 +91,17 @@ and requires a current explicit read grant. It is not a human session,
 generic MCP or account token. The Worker rechecks the credential and grant
 in the same database statement as each read. The separate read-only DB
 role has no relation/sequence privileges and only two fixed projections.
-No issuance, write, provider forwarding or production key access exists;
-examples use REHEARSAL_ORIGIN, never the live site.
+No service principal data mutation, provider forwarding or production key
+access exists; examples use REHEARSAL_ORIGIN, never the live site.
+
+A sixth inactive management switch is further limited to a **loopback
+database** in the closed rehearsal, with verified human account owner plus
+same-origin requests for changes. It lists redacted metadata and audit,
+creates explicit read grants, issues synthetic expiring keys once, rotates
+atomically, revokes keys/grants and disables a principal across its account.
+Never copy real session cookies into chat or logs. Production/shared DB
+management is deliberately unavailable; examples refer only to a local
+rehearsal cookie jar and origin. The production explorer cannot execute them.
 
 ## Authentication
 
@@ -529,7 +538,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (393 endpoints)
+## Full endpoint reference (401 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -550,7 +559,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 393, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 401, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -567,7 +576,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 393, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 401, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -1205,7 +1214,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (61)
+### Accounts (69)
 
 #### `GET /api/auth/methods`
 
@@ -2053,6 +2062,146 @@ Response (trimmed):
 
 ```json
 { ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/service/manage`
+
+Loopback rehearsal owner-only redacted principal/grant/credential/audit metadata; paginated, no verifier or raw token.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`
+- **Query:** `offset` (0-10000 (default 0; pages of 100))
+
+```bash
+curl -sS "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/manage" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces/:spaceId/service/principals`
+
+Loopback rehearsal owner creates an explicit service principal and read grant for this space; no key issued.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`
+- **Body (JSON):** `agentKey` (string — lowercase agent key, not humza); `label` (string — 1-100 characters)
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/principals" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN" -H "Content-Type: application/json" -d '{"agentKey":"<agentKey>","label":"<label>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PUT /api/v2/accounts/:accountId/spaces/:spaceId/service/grants/:principalId`
+
+Loopback rehearsal owner explicitly grants an existing active principal read access to this space only; differing grant conflicts.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`, `principalId`
+
+```bash
+curl -sS -X PUT "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/grants/00000000-0000-4000-8000-000000000102" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/v2/accounts/:accountId/spaces/:spaceId/service/grants/:principalId`
+
+Loopback rehearsal owner revokes this space grant and cascades its verifier rows only; audit retained, old keys never resurrect.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`, `principalId`
+
+```bash
+curl -sS -X DELETE "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/grants/00000000-0000-4000-8000-000000000102" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces/:spaceId/service/credentials`
+
+Loopback rehearsal owner issues one synthetic expiring single-space read key, returned once after commit; no production issuance.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`
+- **Body (JSON):** `principalId` (string — existing read-granted principal UUID); `expiresInDays` (integer — 1-90 days)
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/credentials" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN" -H "Content-Type: application/json" -d '{"principalId":"<principalId>","expiresInDays":1}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces/:spaceId/service/credentials/:credentialId/rotate`
+
+Loopback rehearsal owner atomically revokes old key and issues replacement for same principal/space, returned once.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`, `credentialId`
+- **Body (JSON):** `expiresInDays` (integer — 1-90 days)
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/credentials/00000000-0000-4000-8000-000000000103/rotate" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN" -H "Content-Type: application/json" -d '{"expiresInDays":1}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces/:spaceId/service/credentials/:credentialId/revoke`
+
+Loopback rehearsal owner revokes exact credential in this space; does not reveal token or verifier.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`, `credentialId`
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/credentials/00000000-0000-4000-8000-000000000103/revoke" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/v2/accounts/:accountId/service-principals/:principalId/disable`
+
+Loopback rehearsal account owner disables this principal across the account and revokes all its credentials; never issues replacements.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `principalId`
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/service-principals/00000000-0000-4000-8000-000000000102/disable" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
 #### `GET /api/account/audit`

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT } from "../src/accounts/space-isolation-contract.ts";
+import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT, SPACE_MANAGEMENT_CONTRACT } from "../src/accounts/space-isolation-contract.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { databaseEnforcesIsolation, ownerModeIsSafe, resetIsolationCheckForTests } from "../src/accounts/session.ts";
 import * as database from "../src/db.ts";
@@ -45,6 +45,13 @@ describe("database isolation guard", () => {
       const name = entry.signature.split("(")[0]!.split(".")[1]!;
       expect(createHash("md5").update(bodies.get(name)!).digest("hex"), name).toBe(entry.body_md5);
     }
+  });
+
+  it("binds the exact owner management definer body to migration 1026", () => {
+    const migration=readFileSync(new URL("../migrations/1026_private_space_service_management.sql",import.meta.url),"utf8").replace(/\r\n/g,"\n");
+    const source=migration.match(/CREATE OR REPLACE FUNCTION public\.pm_space_manage_service\([\s\S]*? AS \$\$([\s\S]*?)\$\$;/)?.[1];
+    expect(source).toBeTruthy();
+    expect(createHash("md5").update(source!).digest("hex")).toBe(SPACE_MANAGEMENT_CONTRACT.body_md5);
   });
 
   it("coalesces checks but never retains a positive result indefinitely", async () => {

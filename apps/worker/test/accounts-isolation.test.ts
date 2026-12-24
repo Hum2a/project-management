@@ -1,9 +1,10 @@
-import { parseMagicFragment } from "@pm/core";
+import { hashBoardToken, parseMagicFragment } from "@pm/core";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { OWNER_ACCOUNT } from "../src/account-scope.ts";
+import { OWNER_ACCOUNT, withAccount } from "../src/account-scope.ts";
 import { databaseEnforcesIsolation, resetIsolationCheckForTests, SYSTEM_TABLES } from "../src/accounts/session.ts";
 import worker from "../src/index.ts";
+import { getSql } from "../src/db.ts";
 import { loopback } from "./seeded-database.ts";
 
 // Runs only from scripts/accounts-ci-db.mjs, which creates the restricted
@@ -253,6 +254,24 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     await assertBlocked("ALTER FUNCTION pm_space_service_project_rows(uuid,uuid,uuid,integer,integer) SECURITY INVOKER", "ALTER FUNCTION pm_space_service_project_rows(uuid,uuid,uuid,integer,integer) SECURITY DEFINER");
     await assertBlocked("GRANT EXECUTE ON FUNCTION pm_space_service_context_allowed(uuid,uuid,uuid) TO PUBLIC", "REVOKE EXECUTE ON FUNCTION pm_space_service_context_allowed(uuid,uuid,uuid) FROM PUBLIC");
     await assertBlocked("ALTER ROLE pm_space_service LOGIN", "ALTER ROLE pm_space_service NOLOGIN");
+  });
+
+  it("fails closed on 1026 owner-management helper permissions and definition drift", async () => {
+    const caller=new Browser();
+    const signature="pm_space_manage_service(uuid,uuid,text,text,uuid,text,text,text,integer,integer)";
+    async function assertBlocked(change:string,restore:string) {
+      await admin.query(change);
+      try {resetIsolationCheckForTests();expect((await caller.json("/api/projects")).status).toBe(503);}
+      finally {await admin.query(restore);resetIsolationCheckForTests();}
+      expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    }
+    expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    await assertBlocked(`GRANT EXECUTE ON FUNCTION ${signature} TO PUBLIC`,`REVOKE EXECUTE ON FUNCTION ${signature} FROM PUBLIC`);
+    await assertBlocked(`GRANT EXECUTE ON FUNCTION ${signature} TO pm_space_app`,`REVOKE EXECUTE ON FUNCTION ${signature} FROM pm_space_app`);
+    await assertBlocked(`GRANT EXECUTE ON FUNCTION ${signature} TO pm_space_service`,`REVOKE EXECUTE ON FUNCTION ${signature} FROM pm_space_service`);
+    await assertBlocked(`ALTER FUNCTION ${signature} SECURITY INVOKER`,`ALTER FUNCTION ${signature} SECURITY DEFINER`);
+    await assertBlocked(`ALTER FUNCTION ${signature} SET search_path TO public`,`ALTER FUNCTION ${signature} SET search_path TO pg_catalog,public`);
+    await assertBlocked(`REVOKE EXECUTE ON FUNCTION ${signature} FROM pm_app`,`GRANT EXECUTE ON FUNCTION ${signature} TO pm_app`);
   });
 
   it("rechecks the sign-in-off fallback after a second account is created", async () => {
@@ -819,6 +838,95 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
       await admin.query("DELETE FROM issues WHERE id=ANY($1::text[])",[ids]);
       await admin.query("DELETE FROM account_spaces WHERE account_id=$1 AND id IN ($2,$3)",[friendAccount,a,b]);
       await admin.query("DELETE FROM projects WHERE id IN ($1,$2)",[projectA,projectB]);
+    }
+  });
+
+  it("owner-only synthetic service key/grant lifecycle, one-time key delivery, exact scopes and atomic audit", async () => {
+    const flags={PRIVATE_SPACE_METADATA_ENABLED:"true",PRIVATE_SPACE_PROJECTS_ENABLED:"true",PRIVATE_SPACE_NATIVE_TICKETS_ENABLED:"true",
+      PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED:"true",PRIVATE_SPACE_SERVICE_READS_ENABLED:"true",PRIVATE_SPACE_SERVICE_MANAGEMENT_ENABLED:"true"};
+    const actualOwner=new Browser(flags);actualOwner.cookies=new Map(friend.cookies);
+    const member=new Browser(flags);member.cookies=new Map(collaborator.cookies);
+    const bearerClient=new Browser(flags);
+    const memberId=(await collaborator.json<{user:{id:string}}>("/api/auth/me")).body.user.id;
+    const actualOwnerId=(await friend.json<{user:{id:string}}>("/api/auth/me")).body.user.id;
+    const base=`/api/v2/accounts/${friendAccount}/spaces`;
+    const a=(await actualOwner.json<{space:{id:string}}>(base,{method:"POST",body:{name:"Synthetic management A"}})).body.space.id;
+    const b=(await actualOwner.json<{space:{id:string}}>(base,{method:"POST",body:{name:"Synthetic management B"}})).body.space.id;
+    const pathA=`${base}/${a}/service`, pathB=`${base}/${b}/service`;
+    const projects=["synthetic-management-project-a","synthetic-management-project-b"];
+    let principal="";
+    const tokens:string[]=[];
+    try {
+      expect((await member.json(pathA+"/manage")).status).toBe(403);
+      await admin.query("UPDATE account_members SET role='admin' WHERE account_id=$1 AND user_id=$2",[friendAccount,memberId]);
+      expect((await member.json(pathA+"/principals",{method:"POST",body:{agentKey:"dot",label:"Forbidden"}})).status).toBe(403);
+      await admin.query("UPDATE account_members SET role='member' WHERE account_id=$1 AND user_id=$2",[friendAccount,memberId]);
+      expect((await actualOwner.json(pathA.replace(friendAccount,OWNER_ACCOUNT)+"/manage")).status).toBe(404);
+      expect((await actualOwner.json(pathA+"/principals",{method:"POST",body:{agentKey:"dot",label:"Forbidden"},origin:"https://other.example.test"})).status).toBe(403);
+      const created=await actualOwner.json<{principal:{id:string}}>(pathA+"/principals",{method:"POST",body:{agentKey:"dot",label:"Synthetic management fixture"}});
+      expect(created.status).toBe(201);principal=created.body.principal.id;
+      expect((await actualOwner.json(pathB+"/grants/"+principal,{method:"PUT"})).status).toBe(200);
+      await admin.query("UPDATE space_service_grants SET capabilities=ARRAY['write'] WHERE account_id=$1 AND space_id=$2 AND principal_id=$3",[friendAccount,b,principal]);
+      expect((await actualOwner.json(pathB+"/grants/"+principal,{method:"PUT"})).status).toBe(409);
+      expect((await admin.query("SELECT capabilities FROM space_service_grants WHERE account_id=$1 AND space_id=$2 AND principal_id=$3",[friendAccount,b,principal])).rows[0].capabilities).toEqual(["write"]);
+      await admin.query("UPDATE space_service_grants SET capabilities=ARRAY['read'] WHERE account_id=$1 AND space_id=$2 AND principal_id=$3",[friendAccount,b,principal]);
+      for(const id of projects) await admin.query("INSERT INTO projects(id,name,slug,account_id) VALUES ($1,$1,$1,$2)",[id,friendAccount]);
+      expect((await actualOwner.json(`${base}/${a}/projects/${projects[0]}`,{method:"PUT"})).status).toBe(200);
+      expect((await actualOwner.json(`${base}/${b}/projects/${projects[1]}`,{method:"PUT"})).status).toBe(200);
+      async function issue(path:string) {
+        const result=await actualOwner.json<{credential:{id:string};token:string}>(path+"/credentials",{method:"POST",body:{principalId:principal,expiresInDays:7}});
+        expect(result.status).toBe(201);expect(/^pm_space_service_[a-f0-9]{64}$/.test(result.body.token)).toBe(true);tokens.push(result.body.token);return result.body;
+      }
+      const first=await issue(pathA);
+      const read=await bearerClient.json<{projects:{id:string}[]}>(pathA+"/projects",{bearer:first.token});
+      expect(read.status).toBe(200);expect(read.body.projects.map(p=>p.id)).toEqual([projects[0]]);
+      expect((await bearerClient.json(pathB+"/projects",{bearer:first.token})).status).toBe(404);
+      expect((await bearerClient.json(pathA+"/manage",{bearer:first.token})).status).toBe(401);
+      // A duplicate verifier is impossible to intentionally submit through
+      // the HTTP endpoint, but the database rotation must still be atomic on
+      // insertion failure: the old key must survive a rolled-back change.
+      const duplicate=await hashBoardToken(first.token);
+      await withAccount(friendAccount,async()=>await expect(getSql(appUrl)`SELECT pm_space_manage_service(
+        ${friendAccount}::uuid,${a}::uuid,${actualOwnerId},'rotate-key',${first.credential.id}::uuid,NULL,NULL,${duplicate},7,NULL)
+      `).rejects.toThrow(/duplicate key/));
+      expect((await bearerClient.json(pathA+"/projects",{bearer:first.token})).status).toBe(200);
+      const rotated=await actualOwner.json<{credential:{id:string};token:string}>(pathA+"/credentials/"+first.credential.id+"/rotate",{method:"POST",body:{expiresInDays:7}});
+      expect(rotated.status).toBe(201);tokens.push(rotated.body.token);
+      expect((await bearerClient.json(pathA+"/projects",{bearer:first.token})).status).toBe(401);
+      expect((await bearerClient.json(pathA+"/projects",{bearer:rotated.body.token})).status).toBe(200);
+      expect((await actualOwner.json(pathA+"/credentials/"+first.credential.id+"/rotate",{method:"POST",body:{expiresInDays:7}})).status).toBe(404);
+      expect((await actualOwner.json(pathB+"/credentials/"+rotated.body.credential.id+"/revoke",{method:"POST"})).status).toBe(404);
+      expect((await actualOwner.json(pathA+"/credentials/"+rotated.body.credential.id+"/revoke",{method:"POST"})).status).toBe(200);
+      expect((await bearerClient.json(pathA+"/projects",{bearer:rotated.body.token})).status).toBe(401);
+      const third=await issue(pathA);
+      expect((await actualOwner.json(pathA+"/grants/"+principal,{method:"DELETE"})).status).toBe(200);
+      expect((await actualOwner.json(pathA+"/grants/"+principal,{method:"PUT"})).status).toBe(200);
+      expect((await bearerClient.json(pathA+"/projects",{bearer:third.token})).status).toBe(401);
+      const liveA=await issue(pathA), liveB=await issue(pathB);
+      // Both real restricted data roles are barred from management definer.
+      for(const scope of [{spaceId:a,userId:memberId},{kind:"service" as const,spaceId:a,credentialId:liveA.credential.id}]){
+        await withAccount(friendAccount,async()=>await expect(getSql(appUrl,scope)`SELECT pm_space_manage_service(${friendAccount}::uuid,${a}::uuid,${memberId},'list',NULL,NULL,NULL,NULL,NULL,0)`).rejects.toThrow(/permission denied/));
+      }
+      const disabled=await actualOwner.json<{revokedCredentials:number}>(`/api/v2/accounts/${friendAccount}/service-principals/${principal}/disable`,{method:"POST"});
+      expect(disabled.status).toBe(200);expect(disabled.body.revokedCredentials).toBe(2);
+      expect((await bearerClient.json(pathA+"/projects",{bearer:liveA.token})).status).toBe(401);
+      expect((await bearerClient.json(pathB+"/projects",{bearer:liveB.token})).status).toBe(401);
+      expect((await actualOwner.json(pathA+"/credentials",{method:"POST",body:{principalId:principal,expiresInDays:7}})).status).toBe(404);
+      const listed=await actualOwner.json<{audit:{action:string}[]}>(pathA+"/manage");
+      expect(listed.status).toBe(200);expect(listed.body.audit.map(r=>r.action)).toEqual(expect.arrayContaining(["space.service.key.issue","space.service.key.rotate","space.service.key.revoke","space.service.grant.revoke","space.service.principal.disable"]));
+      const audited=(await admin.query("SELECT action,detail FROM account_audit WHERE account_id=$1 AND detail->>'principalId'=$2",[friendAccount,principal])).rows;
+      for(const token of tokens){
+        const digest=await hashBoardToken(token);
+        expect(JSON.stringify(listed.body).includes(token)).toBe(false);
+        expect(JSON.stringify(listed.body).includes(digest)).toBe(false);
+        expect(JSON.stringify(audited).includes(token)).toBe(false);
+        expect(JSON.stringify(audited).includes(digest)).toBe(false);
+      }
+    }finally{
+      await admin.query("UPDATE account_members SET role='member' WHERE account_id=$1 AND user_id=$2",[friendAccount,memberId]);
+      await admin.query("DELETE FROM account_spaces WHERE account_id=$1 AND id IN ($2,$3)",[friendAccount,a,b]);
+      if(principal){await admin.query("DELETE FROM space_service_principals WHERE account_id=$1 AND id=$2",[friendAccount,principal]);await admin.query("DELETE FROM account_audit WHERE account_id=$1 AND detail->>'principalId'=$2",[friendAccount,principal]);}
+      await admin.query("DELETE FROM projects WHERE id=ANY($1::text[])",[projects]);
     }
   });
 

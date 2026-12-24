@@ -42,3 +42,10 @@ export const SPACE_SERVICE_FUNCTION_CONTRACT = [
   { signature: "public.pm_space_service_ticket_rows(uuid,uuid,uuid,text,integer,integer)", body_md5: "a25bc0c715980a06850d2d92c021ee65", return_type: "record", returns_set: true,
     all_types: "{2950,2950,2950,25,23,23,25,25,25,25,1184}", modes: "{i,i,i,i,i,i,t,t,t,t,t}", names: "{row_account,row_space,row_credential,row_project,row_limit,row_offset,visible_project,identifier,title,status,updated_at}", account_exec: false, service_exec: true },
 ] as const;
+
+/** 1026 owner-only fixed-dispatch lifecycle. This function alone may write
+ * verifier rows; no service or human restricted role receives EXECUTE. */
+export const SPACE_MANAGEMENT_CONTRACT = {
+  signature: "public.pm_space_manage_service(uuid,uuid,text,text,uuid,text,text,text,integer,integer)",
+  body_md5: "856ee1befdde05a75fbbd3dee26c2fa6",
+} as const;

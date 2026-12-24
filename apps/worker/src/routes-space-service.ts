@@ -17,7 +17,7 @@ function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 }
 
-function enabled(env: Env): boolean {
+export function spaceServiceReadsEnabled(env: Env): boolean {
   return env.PRIVATE_SPACE_SERVICE_READS_ENABLED === "true" && privateSpaceFenceEnabled(env) &&
     env.PRIVATE_SPACE_METADATA_ENABLED === "true" && env.PRIVATE_SPACE_PROJECTS_ENABLED === "true" &&
     env.PRIVATE_SPACE_NATIVE_TICKETS_ENABLED === "true" && accountsEnabled(env) && accountsConfigured(env);
@@ -30,7 +30,7 @@ function page(c: AppContext): { limit: number; offset: number } | null {
 }
 
 async function verified(c: AppContext): Promise<VerifiedService | Response> {
-  if (!enabled(c.env)) return json({ error: "space service reads are not enabled" }, 503);
+  if (!spaceServiceReadsEnabled(c.env)) return json({ error: "space service reads are not enabled" }, 503);
   const present = bearerToken(c.req.header("authorization") ?? null);
   // No cookies, owner/admin token, board token, upstream token, or agent label.
   if (!present || !KEY.test(present)) return json({ error: "unauthorized" }, 401);

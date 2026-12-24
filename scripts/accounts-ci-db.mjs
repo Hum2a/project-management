@@ -36,6 +36,7 @@ try {
     GRANT EXECUTE ON FUNCTION touch_mcp_token(text) TO pm_app;`);
   await db.query("GRANT EXECUTE ON FUNCTION pm_space_project_allowed(uuid,text,boolean), pm_space_issue_allowed(uuid,text,boolean) TO pm_app");
   await db.query("GRANT EXECUTE ON FUNCTION account_for_space_service_token(text) TO pm_app");
+  await db.query("GRANT EXECUTE ON FUNCTION pm_space_manage_service(uuid,uuid,text,text,uuid,text,text,text,integer,integer) TO pm_app");
   await db.query("REVOKE ALL ON public.space_service_credentials FROM pm_app");
 } finally {
   await db.end();

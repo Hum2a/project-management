@@ -16,7 +16,7 @@ const ROLE = new Set<SpaceRole>(["reader", "editor", "admin"]);
 /** Explicit policy inventory: a new scoped route must be registered here
  * before it can execute. This is not a policy for legacy account-wide paths. */
 const S = "/api/v2/accounts/:accountId/spaces";
-const policy = new Map<string, "metadata" | "projects" | "tickets" | "service">([
+const policy = new Map<string, "metadata" | "projects" | "tickets" | "service" | "management">([
   [`GET ${S}`, "metadata"], [`GET ${S}/manage`, "metadata"], [`POST ${S}`, "metadata"],
   [`GET ${S}/:spaceId`, "metadata"], [`GET ${S}/:spaceId/members`, "metadata"],
   [`PUT ${S}/:spaceId/members/:userId`, "metadata"], [`DELETE ${S}/:spaceId/members/:userId`, "metadata"],
@@ -27,6 +27,14 @@ const policy = new Map<string, "metadata" | "projects" | "tickets" | "service">(
   [`PATCH ${S}/:spaceId/projects/:projectId/tickets/:ticketKey`, "tickets"],
   [`GET ${S}/:spaceId/service/projects`, "service"],
   [`GET ${S}/:spaceId/service/projects/:projectId/tickets`, "service"],
+  [`GET ${S}/:spaceId/service/manage`, "management"],
+  [`POST ${S}/:spaceId/service/principals`, "management"],
+  [`PUT ${S}/:spaceId/service/grants/:principalId`, "management"],
+  [`DELETE ${S}/:spaceId/service/grants/:principalId`, "management"],
+  [`POST ${S}/:spaceId/service/credentials`, "management"],
+  [`POST ${S}/:spaceId/service/credentials/:credentialId/rotate`, "management"],
+  [`POST ${S}/:spaceId/service/credentials/:credentialId/revoke`, "management"],
+  ["POST /api/v2/accounts/:accountId/service-principals/:principalId/disable", "management"],
 ]);
 export function privateSpaceRoutePolicy(method: string, path: string) { return policy.get(`${method} ${path}`) ?? null; }
 
@@ -164,7 +172,7 @@ export function registerSpaceRoutes(app: Hono<{ Bindings: Env }>): void {
     try {
       const actor = session(c);
       const access = privateSpaceRoutePolicy(c.req.method, routePath(c));
-      if (!access || access === "service") throw new SpaceError(404, "not found");
+      if (!access || access === "service" || access === "management") throw new SpaceError(404, "not found");
       if (access !== "metadata") requireProjectsEnabled(c);
       if (access === "tickets" && c.env.PRIVATE_SPACE_NATIVE_TICKETS_ENABLED !== "true") {
         throw new SpaceError(503, "space native tickets are not enabled");

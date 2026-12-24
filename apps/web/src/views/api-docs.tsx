@@ -67,7 +67,7 @@ interface EndpointItem {
   path: string;
   tag: string;
   summary: string;
-  auth: "public" | "read" | "agent" | "admin" | "logs" | "space-service";
+  auth: "public" | "read" | "agent" | "admin" | "logs" | "space-service" | "space-management";
   params: OpenApiParam[];
   bodyFields: { name: string; type: string; description?: string }[];
 }
@@ -163,6 +163,7 @@ function authOf(op: OpenApiOperation): EndpointItem["auth"] {
   const declared = op["x-pm-auth"];
   if (declared === "logs") return "logs";
   if (declared === "space-service") return "space-service";
+  if (declared === "space-management") return "space-management";
   if (declared === "admin") return "admin";
   if (declared === "agent" || declared === "agent-or-admin") return "agent";
   if (declared === "read" || declared === "source-grant") return "read";
@@ -181,6 +182,13 @@ function explorerDomId(id: string): string {
 
 /** Curl for an endpoint with its sample inputs; auth headers are placeholders only. */
 function buildCurl(baseUrl: string, item: EndpointItem): string {
+  if (item.auth === "space-management") {
+    const path=item.path.replace("{accountId}","$ACCOUNT_ID").replace("{spaceId}","$SPACE_ID")
+      .replace("{principalId}","$PRINCIPAL_ID").replace("{credentialId}","$CREDENTIAL_ID");
+    const sample=checkBody(sampleBody(item.bodyFields));
+    const body=item.bodyFields.length && sample.ok ? " -H \"Content-Type: application/json\" -d '" + sample.text.replaceAll("'", "'\\''") + "'" : "";
+    return 'curl -sS'+(item.method==="GET"?"":" -X "+item.method)+' "$REHEARSAL_ORIGIN'+path+'" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"'+body;
+  }
   if (item.auth === "space-service") return 'curl -sS "$REHEARSAL_ORIGIN' + item.path.replace("{accountId}", "$ACCOUNT_ID").replace("{spaceId}", "$SPACE_ID").replace("{projectId}", "$PROJECT_ID") + '" -H "Authorization: Bearer $SPACE_SERVICE_TOKEN"';
   if (item.auth === "logs") return 'curl -sS "' + baseUrl + '/api/logs" -H "Authorization: Bearer $LOG_READ_TOKEN"';
   const body = supportsBody(item.method) ? checkBody(sampleBody(item.bodyFields)) : null;
@@ -413,7 +421,7 @@ export function ApiDocsPage() {
                 />
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                {(["all", "public", "read", "agent", "admin", "logs", "space-service"] as const).map((level) => (
+                {(["all", "public", "read", "agent", "admin", "logs", "space-service", "space-management"] as const).map((level) => (
                   <Button
                     key={level}
                     size="xs"
@@ -421,7 +429,7 @@ export function ApiDocsPage() {
                     onClick={() => setAuthFilter(level)}
                     className="capitalize"
                   >
-                    {level === "all" ? "All auth" : level === "space-service" ? "Space service" : level}
+                    {level === "all" ? "All auth" : level === "space-service" ? "Space service" : level === "space-management" ? "Space owner" : level}
                   </Button>
                 ))}
               </div>
@@ -514,9 +522,9 @@ export function ApiDocsPage() {
                         ) : null}
                         {open ? (
                           <div id={explorerDomId(item.id)}>
-                            {item.auth === "space-service" ? (
+                            {item.auth === "space-service" || item.auth === "space-management" ? (
                               <div className="rounded-md border bg-muted/35 p-3 text-xs text-muted-foreground transition-colors">
-                                Synthetic rehearsal only. The production request explorer cannot send these requests or accept a space service key. Copy the example and use an isolated rehearsal environment.
+                                {item.auth === "space-service" ? "Synthetic rehearsal only. The production request explorer cannot send these requests or accept a space service key. Copy the example and use an isolated rehearsal environment." : "Loopback rehearsal only. Real account-owner sign-in is required; the production explorer cannot issue, rotate or revoke service credentials. Use a synthetic local environment."}
                               </div>
                             ) : item.auth === "logs" ? <a className="underline" href="/traffic">Open API traffic with your log reader token</a> : <EndpointExplorer
                               item={{ ...item, auth: item.auth }}

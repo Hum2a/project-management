@@ -10,7 +10,7 @@ import {
 import { OWNER_ACCOUNT } from "../account-scope.ts";
 import { getSystemSql, type Sql } from "../db.ts";
 import type { Env } from "../env.ts";
-import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT } from "./space-isolation-contract.ts";
+import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT, SPACE_MANAGEMENT_CONTRACT } from "./space-isolation-contract.ts";
 
 /**
  * Who is calling, and for which account.
@@ -205,6 +205,11 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
           SELECT * FROM jsonb_to_recordset(${JSON.stringify(SPACE_SERVICE_FUNCTION_CONTRACT)}::jsonb)
             AS e(signature text, body_md5 text, return_type text, returns_set boolean, all_types text,
               modes text, names text, account_exec boolean, service_exec boolean)
+        ), management_runtime AS (
+          SELECT EXISTS (SELECT 1 FROM public.schema_migrations WHERE id='1026_private_space_service_management.sql')
+            OR to_regprocedure(${SPACE_MANAGEMENT_CONTRACT.signature}) IS NOT NULL
+            OR EXISTS (SELECT 1 FROM pg_attribute a JOIN tenant_tables t ON t.oid=a.attrelid
+              WHERE t.relname='space_service_credentials' AND a.attname='created_by' AND NOT a.attisdropped) AS installed
         ), service_runtime AS (
           SELECT EXISTS (SELECT 1 FROM public.schema_migrations WHERE id='1025_private_space_service_reads.sql')
             OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname='pm_space_service')
@@ -352,8 +357,28 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
                   )
                 )
             )
+          ))
+          AND (NOT management.installed OR (
+            service.installed
+            AND EXISTS (SELECT 1 FROM pg_attribute a JOIN tenant_tables t ON t.oid=a.attrelid
+              WHERE t.relname='space_service_credentials' AND a.attname='created_by' AND NOT a.attisdropped
+                AND a.atttypid='text'::regtype)
+            AND EXISTS (
+              SELECT 1 FROM pg_proc f JOIN pg_language l ON l.oid=f.prolang
+               WHERE f.oid=to_regprocedure(${SPACE_MANAGEMENT_CONTRACT.signature}) AND f.prosecdef
+                 AND f.provolatile='v' AND l.lanname='plpgsql' AND f.prorettype='jsonb'::regtype
+                 AND NOT f.proretset AND f.pronargdefaults=0 AND f.proconfig=ARRAY['search_path=pg_catalog, public']::text[]
+                 AND md5(replace(f.prosrc,chr(13)||chr(10),chr(10)))=${SPACE_MANAGEMENT_CONTRACT.body_md5}
+                 AND NOT pg_has_role(r.oid,f.proowner,'MEMBER')
+                 AND has_function_privilege(r.oid,f.oid,'EXECUTE')
+                 AND NOT EXISTS (SELECT 1 FROM pg_roles restricted WHERE restricted.rolname IN ('pm_space_app','pm_space_service')
+                   AND (pg_has_role(restricted.oid,f.proowner,'MEMBER') OR has_function_privilege(restricted.oid,f.oid,'EXECUTE')))
+                 AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a
+                   WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+            )
           )) AS protected
-        FROM pg_roles r CROSS JOIN space_runtime stage CROSS JOIN service_runtime service WHERE r.rolname = current_user`;
+        FROM pg_roles r CROSS JOIN space_runtime stage CROSS JOIN service_runtime service
+          CROSS JOIN management_runtime management WHERE r.rolname = current_user`;
       const row = rows[0];
       return Boolean(row && row.bypass === false && row.migrated === true && row.protected === true);
     } catch {
