@@ -18,6 +18,7 @@ beforeEach(()=>{
   state.role="owner";state.account="acct-one";state.statusEnabled=true;state.officialEnabled=false;state.officialKeys=[];calls=[];
   vi.stubGlobal("fetch",vi.fn(async(path:string,init?:RequestInit)=>{
     calls.push({path,method:init?.method??"GET",body:init?.body?JSON.parse(String(init.body)):null});
+    if(path.endsWith("/spaces"))return Response.json({spaces:[]});
     if(path.endsWith("/service-management/status"))return Response.json({enabled:state.statusEnabled,accountId:state.account},{status:state.statusEnabled?200:503});
     if(path.endsWith("/spaces/manage"))return Response.json({spaces:[{id:"space-a",name:"Space A"},{id:"space-b",name:"Space B"}]});
     if(path.endsWith("/service/manage?offset=0"))return Response.json({principals:[principal],grants:[{principalId:principal.id,capabilities:["read"]}],credentials:[],audit:[],nextOffset:null});
@@ -30,15 +31,16 @@ beforeEach(()=>{
 afterEach(()=>vi.unstubAllGlobals());
 const page=()=> <MemoryRouter><SpaceServiceManagementPage /></MemoryRouter>;
 describe("Private space owner management",()=>{
-  it("never requests account data for a member",()=>{
+  it("does not request owner management for a member",async()=>{
     state.role="member";render(page());
-    expect(screen.getByText(/verified account owners/)).toBeInTheDocument();
-    expect(calls).toEqual([]);
+    expect(await screen.findByText(/No explicit private space memberships/)).toBeInTheDocument();
+    expect(calls.map(c=>c.path)).toEqual(["/api/v2/accounts/acct-one/spaces"]);
   });
   it("checks readiness before querying space data; disabled accounts do not get controls",async()=>{
     state.statusEnabled=false;render(page());
     expect(await screen.findByText(/not enabled for this account and database/)).toBeInTheDocument();
-    expect(calls.map(c=>c.path)).toEqual(["/api/v2/accounts/acct-one/service-management/status"]);
+    expect(calls.map(c=>c.path)).toContain("/api/v2/accounts/acct-one/service-management/status");
+    expect(calls.map(c=>c.path)).not.toContain("/api/v2/accounts/acct-one/spaces/manage");
     expect(screen.queryByRole("button",{name:"Issue rehearsal key"})).not.toBeInTheDocument();
   });
   it("removes a displayed raw key if the active account changes",async()=>{

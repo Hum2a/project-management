@@ -97,8 +97,28 @@ routes, including exports and project detail, continue to see existing account
 data: do not infer privacy from this staged metadata mapping.
 
 These paths are in the canonical endpoint catalog, onsite API/OpenAPI
-and generated agent guide. There is no new space-switcher UI, private
-file/provider route or active content cutover in this phase.
+and generated agent guide. There is no private file/provider route or active
+content cutover in this phase.
+
+### Read-only human content switcher (inactive rehearsal)
+
+The standalone `/settings/spaces` page now includes a personal account/space
+content switcher for signed-in humans, including ordinary account members.
+It calls only `GET /spaces` for the active account to inventory that person's
+**explicit** memberships and roles, then `GET /spaces/:spaceId/projects` for
+the selected space's mapped, minimal project metadata. An account owner or
+admin with no space membership sees no content space. Project lists come
+only from the scoped API's restricted `pm_space_app` path; the browser never
+filters an account-wide response. Account and space changes unmount the old
+view and abort pending requests; refresh clears cached rows before rechecking
+the server. No selection is stored in browser storage.
+
+The existing metadata and project flags remain default off. This view is
+for isolated synthetic fixtures and shows disabled states while either gate
+is off. It does not manage human grants, assign projects, or expose native
+ticket detail, comments, search/facets/counts, attachments, provider data,
+content library, history, export, or account-wide legacy views as private
+space content. Those surfaces remain separate rollout blockers.
 
 ### Separately staged native tickets
 
@@ -370,7 +390,8 @@ provider authorization. These are separate reviewed rollout gates.
    webhook/replay, and content. Explicitly fence legacy account-wide paths
    from any migrated private records, even during rollback. No raw project
    assignment can be treated as private until that closure is verified.
-3. Add scoped routes and human switch UI, space-admin delegation, no-member
+3. Extend scoped routes and the rehearsal-only human switch UI to all reviewed
+   content surfaces; add space-admin delegation, no-member
    account management, service-principal grant and key lifecycle, and account/
    space audit/export/retention. Account-wide legacy keys cannot bypass a
    private space policy. Actual project movement requires a dry-run mapping

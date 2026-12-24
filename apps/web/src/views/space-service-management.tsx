@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useSession } from "@/lib/session";
+import { HumanSpaceContents } from "./human-space-contents";
 
 type Space = { id: string; name: string };
 type Principal = { id: string; agentKey: string; label: string; disabledAt: string | null };
@@ -54,7 +55,7 @@ export function SpaceServiceManagementPage() {
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
         <div className="min-w-0 space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Private spaces</h1>
-          <p className="text-sm text-muted-foreground">Isolated service access · local rehearsal only</p>
+          <p className="text-sm text-muted-foreground">Human content and isolated service access · local rehearsal only</p>
         </div>
         {account && <Button variant="outline" className="min-h-11" disabled={switching} onClick={() => void logout()}>Sign out</Button>}
       </header>
@@ -64,12 +65,13 @@ export function SpaceServiceManagementPage() {
         </select>
       </Field>}
       {sessionError&&<p role="alert" className="text-sm text-destructive">{sessionError}</p>}
-      {switching?<p role="status">Checking session…</p>:account?.role === "owner" && session.status === "signed-in"
-        ? <OwnerManagement key={session.user.id + ":" + account.id} account={account.id} accountName={account.name} />
-        : <div role="status" className="rounded-lg border border-border bg-card p-4">
-          <p>Private space service management is available to verified account owners in a local rehearsal only.</p>
-          <Button asChild variant="link"><Link to="/settings/account" reloadDocument>Back to account settings</Link></Button>
-        </div>}
+      {switching?<p role="status">Checking session…</p>:session.status === "signed-in" && account ? <>
+        <HumanSpaceContents key={session.user.id + ":" + account.id} account={account.id} user={session.user.id} />
+        {account.role === "owner" && <OwnerManagement key={"owner:" + session.user.id + ":" + account.id} account={account.id} accountName={account.name} />}
+      </>:<div role="status" className="rounded-lg border border-border bg-card p-4">
+        <p>Sign in to inspect your explicit private space memberships in a local rehearsal.</p>
+        <Button asChild variant="link"><Link to="/settings/account" reloadDocument>Back to account settings</Link></Button>
+      </div>}
     </div>
   </main>;
 }
