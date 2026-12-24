@@ -87,7 +87,7 @@ const serviceResult = spawnSync(
 if ((serviceResult.status ?? 1) !== 0) process.exit(serviceResult.status ?? 1);
 const serviceReport = JSON.parse(readFileSync(serviceReportFile, "utf8"));
 rmSync(serviceReportFile, { force: true });
-if (serviceReport.numPassedTests < 3 || serviceReport.numPendingTests > 0) {
+if (serviceReport.numPassedTests < 4 || serviceReport.numPendingTests > 0) {
   console.error(`Expected dedicated service database tests to run: ${serviceReport.numPassedTests} passed, ${serviceReport.numPendingTests} skipped`);
   process.exit(1);
 }

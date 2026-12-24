@@ -470,3 +470,45 @@ separately approved isolated deployment, explicit assignment of real human
 and service memberships, review of all remaining content/provider routes
 and integration/storage authorization, and a restricted-role cutover. No
 production key or setting has been changed.
+
+### Official Better Auth API key compatibility (synthetic fixture only)
+
+The repository pins `better-auth` and `@better-auth/api-key` at 1.7.30. The
+official plugin supports hashing, a named verifier configuration, expiration,
+fixed action permissions, database usage/rate tracking and server-only
+`verifyApiKey`. Its `referenceId` is a user or organization reference, not a
+Projects account, private company space or service-principal grant. We must not
+use this ID, client-supplied metadata, or a user's owner role as agent content
+authority. `enableSessionForAPIKeys` stays false.
+
+The isolated test fixture `apps/worker/test/fixtures/space-api-key-plugin.ts`
+uses an entirely separate, never-mounted Better Auth instance. It issues
+synthetic keys using the official direct server API and verifies the named
+configuration with the fixed read action, then resolves the verified key ID
+through a separate explicit active single-space binding. It does not look up
+a scope from submitted key metadata or user identity. The actual content
+reader still rechecks the existing credential/grant/mapping inside its
+restricted PostgreSQL statement, including revocation after verifier success.
+
+The memory-adapter test runs in the normal unit suite; the existing
+`space-service-db` restricted loopback PostgreSQL fixture additionally
+generates the official plugin schema in a randomly named disposable schema,
+gives non-owner `pm_app` access only to that fixture's key store and read-only
+binding, checks hashed storage and redacted key prefix, and demonstrates exact
+scope rejection and independent revocation, no session impersonation and no
+legacy credential fallback. The test cleans up the disposable schema. No
+plugin schema, secret or endpoint is added to the real Worker or production
+database; the existing synthetic hash-only service implementation remains
+unchanged.
+
+This is compatibility evidence, not authorization to replace the production
+credential system. A separate reviewed additive migration must define the
+actual plugin table, a key-ID binding with composite account/space/grant
+foreign keys and restrictive authorization, key-owner/admin control-plane
+checks, atomic issue/retire semantics and key inventory/backfill strategy.
+Plugin verification alone does not enforce the company boundary or replace
+the restricted SQL grant/mapping checks. Rehearsal before enabling any real
+credential must include live worker adapter behavior in the approved
+isolated environment, and tests for plugin revocation racing a resource read.
+The human Better Auth instance must never mount unreviewed API-key endpoints
+or enable API-key-to-session conversion.

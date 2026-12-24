@@ -1,4 +1,6 @@
 import pg from "pg";
+import { getMigrations } from "better-auth/db/migration";
+import { pluginConfig, pluginOptions, syntheticPluginAdapter } from "./fixtures/space-api-key-plugin.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hashBoardToken } from "@pm/core";
 import { withAccount } from "../src/account-scope.ts";
@@ -106,6 +108,79 @@ describe.skipIf(!enabled)("private-space synthetic service credential on restric
       expect((await ordinary`SELECT id FROM projects WHERE id IN (${project},${sibling}) ORDER BY id`).map(r=>r.id).sort()).toEqual([project,sibling].sort());
     });
     await expect(getSystemSql(appUrl)`SELECT token_hash FROM space_service_credentials`).rejects.toThrow(/permission denied/);
+  });
+
+  it("official Better Auth key plugin interoperates with loopback PostgreSQL and explicit restricted service binding without legacy authorization",async()=>{
+    // Dedicated ephemeral fixture schema. This is not a product migration.
+    // The plugin instance is unmounted; the ordinary runtime has no plugin
+    // create/verify paths, and the two sets of tables/credentials stay apart.
+    const schema="space_plugin_fixture_"+crypto.randomUUID().replaceAll("-","");
+    await db.query(`CREATE SCHEMA "${schema}"`);
+    const options="-c search_path="+schema;
+    const migrationPool=new pg.Pool({connectionString:adminUrl,options,max:1});
+    const runtimePool=new pg.Pool({connectionString:appUrl,options,max:1});
+    try {
+      const plan=await getMigrations(pluginOptions(migrationPool));
+      expect(plan.toBeCreated.map(t=>t.table)).toContain("apikey");
+      expect(plan.unsafeChanges).toEqual([]);
+      await plan.runMigrations();
+      await db.query(`CREATE TABLE "${schema}".scope_binding (
+        plugin_key_id text PRIMARY KEY REFERENCES "${schema}".apikey(id),
+        account_id uuid NOT NULL, space_id uuid NOT NULL, principal_id uuid NOT NULL, credential_id uuid NOT NULL,
+        owner_reference text NOT NULL, active boolean NOT NULL DEFAULT true,
+        FOREIGN KEY(account_id,credential_id) REFERENCES public.space_service_credentials(account_id,id),
+        FOREIGN KEY(account_id,space_id,principal_id) REFERENCES public.space_service_grants(account_id,space_id,principal_id)
+      )`);
+      await db.query(`GRANT USAGE ON SCHEMA "${schema}" TO pm_app; GRANT SELECT,INSERT,UPDATE,DELETE ON "${schema}".apikey TO pm_app; GRANT SELECT ON "${schema}".scope_binding TO pm_app`);
+      expect((await runtimePool.query("SELECT current_user AS role, current_schema() AS schema")).rows[0]).toEqual({role:"pm_app",schema});
+      const ownerReference="synthetic-managing-owner";
+      const instance=syntheticPluginAdapter(runtimePool,async keyId=>{
+        const {rows}=await runtimePool.query(`SELECT plugin_key_id,account_id,space_id,principal_id,credential_id,owner_reference,active
+          FROM scope_binding WHERE plugin_key_id=$1`,[keyId]);
+        if(rows.length!==1)return null;
+        const row=rows[0];
+        return {keyId:row.plugin_key_id,account:row.account_id,spaceId:row.space_id,principalId:row.principal_id,
+          credentialId:row.credential_id,ownerReference:row.owner_reference,active:row.active,capabilities:["read"]};
+      });
+      const minted=await instance.issue(ownerReference,"restricted synthetic fixture");
+      const normal=await instance.auth.api.verifyApiKey({body:{configId:pluginConfig,key:minted.key,permissions:{space:["read"]}}});
+      expect(normal.valid).toBe(true);
+      // Key bytes/verification digest must never be output; compare only
+      // booleans. Plugin's official verifier hash is distinct from the REST
+      // verifier table; no fallback or duplicate key registration.
+      const stored=(await runtimePool.query('SELECT key,start,enabled,"requestCount","lastRequest" FROM apikey WHERE id=$1',[minted.id])).rows[0];
+      expect(typeof stored.key==="string"&&stored.key!==minted.key&&stored.key.length>=32).toBe(true);
+      expect(typeof stored.start==="string"&&minted.key.startsWith(stored.start)&&stored.start.length<minted.key.length).toBe(true);
+      expect(Number(stored.requestCount)>0&&stored.lastRequest instanceof Date).toBe(true);
+      expect(await instance.resolve(minted.key,account,spaceId,"read")).toBeNull();
+      await db.query(`INSERT INTO "${schema}".scope_binding(plugin_key_id,account_id,space_id,principal_id,credential_id,owner_reference) VALUES($1,$2,$3,$4,$5,$6)`,[minted.id,account,spaceId,principalId,credentialId,ownerReference]);
+      const scope=await instance.resolve(minted.key,account,spaceId,"read");
+      expect(scope).toEqual({account,spaceId,principalId,credentialId,ownerReference});
+      expect(await instance.resolve(minted.key,foreignAccount,spaceId,"read")).toBeNull();
+      expect(await instance.resolve(minted.key,account,siblingSpace,"read")).toBeNull();
+      expect(await instance.resolve(minted.key,account,spaceId,"write")).toBeNull();
+      expect(await instance.auth.api.getSession({headers:new Headers({"x-api-key":minted.key})})).toBeNull();
+      await expect(runtimePool.query("UPDATE scope_binding SET active=false")).rejects.toThrow(/permission denied/);
+      expect((await call(base,minted.key)).status).toBe(401); // cannot use existing REST paths
+      expect((await call("/api/projects",minted.key)).status).toBe(503); // closed fence
+      async function readProject(){
+        if(!scope)throw Error("Synthetic key scope absent");
+        return withAccount(scope.account,()=>getSql(appUrl,{kind:"service",spaceId:scope.spaceId,credentialId:scope.credentialId})`SELECT id FROM pm_space_service_project_rows(${scope.account}::uuid,${scope.spaceId}::uuid,${scope.credentialId}::uuid,11,0)`);
+      }
+      expect((await readProject()).map(r=>r.id)).toEqual([project]);
+      await db.query("UPDATE space_service_credentials SET revoked_at=now() WHERE account_id=$1 AND id=$2",[account,credentialId]);
+      try {expect(await readProject()).toEqual([]);} // grant/credential check atomically repeated by exact restricted reader
+      finally {await db.query("UPDATE space_service_credentials SET revoked_at=NULL WHERE account_id=$1 AND id=$2",[account,credentialId]);}
+      await db.query(`UPDATE "${schema}".scope_binding SET active=false WHERE plugin_key_id=$1`,[minted.id]);
+      expect(await instance.resolve(minted.key,account,spaceId,"read")).toBeNull();
+      await db.query(`UPDATE "${schema}".scope_binding SET active=true WHERE plugin_key_id=$1`,[minted.id]);
+      await instance.auth.api.updateApiKey({body:{configId:pluginConfig,keyId:minted.id,userId:ownerReference,enabled:false}});
+      expect(await instance.resolve(minted.key,account,spaceId,"read")).toBeNull();
+    } finally {
+      await runtimePool.end();
+      await migrationPool.end();
+      await db.query(`DROP SCHEMA "${schema}" CASCADE`);
+    }
   });
 
   it("reauthorizes within every read after revocation, expiry, disable, grant change, and mapping removal", async () => {
