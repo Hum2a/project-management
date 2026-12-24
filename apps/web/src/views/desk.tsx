@@ -363,7 +363,7 @@ function DecisionCardItem({
                 aria-keyshortcuts={
                   entry.action === "done" ? "d" : entry.action === "approve" ? "a" : entry.action === "unblock" ? "u" : undefined
                 }
-                className={`min-h-12 min-w-28 flex-1 px-5 text-base font-semibold ${entry.primary ? "flex-[1.4] shadow-sm" : ""}`}
+                className={`min-h-[50px] min-w-28 flex-1 px-5 text-base font-semibold ${entry.primary ? "flex-[1.4] shadow-sm" : ""}`}
                 onClick={() => onAction(card, entry)}
               >
                 <Icon className="size-5" />
