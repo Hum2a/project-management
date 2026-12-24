@@ -16,6 +16,7 @@ test("mobile owner console confirms issuance, reveals once, clears key on close 
     const path=new URL(route.request().url()).pathname;
     paths.push(path);
     if(path==="/api/auth/me") return route.fulfill({json:{enabled:true,user:{id:"fixture-user",name:"Owner",email:"owner@example.test"},account,accounts:[account],siteAdmin:false}});
+    if(path===base+"/spaces")return route.fulfill({json:{spaces:[]}});
     if(path===base+"/service-management/status")return route.fulfill({json:{enabled:true,accountId:account.id}});
     if(path===base+"/spaces/manage")return route.fulfill({json:{spaces:[{id:"space-a",name:"Space A"},{id:"space-b",name:"Space B"}]}});
     if(path===base+"/spaces/space-a/service/manage")return route.fulfill({json:{principals:[principal],grants:[{principalId:principal.id,capabilities:["read"]}],credentials:issued?[key]:[],audit:[],nextOffset:null}});
@@ -59,15 +60,41 @@ test("nonowners and unavailable owners never query space data or enable writes",
     const path=new URL(route.request().url()).pathname;
     requests.push(path);
     if(path==="/api/auth/me") return route.fulfill({json:{enabled:true,user:{id:"fixture-user",name:"Member",email:"member@example.test"},account:{...account,role},accounts:[{...account,role}],siteAdmin:false}});
+    if(path===base+"/spaces")return route.fulfill({status:503,json:{error:"disabled"}});
     if(path===base+"/service-management/status")return route.fulfill({status:503,json:{error:"disabled"}});
     return route.fulfill({status:404,json:{}});
   });
   await page.goto("/settings/spaces");
-  await expect(page.getByText(/verified account owners/)).toBeVisible();
-  expect(requests).toEqual(["/api/auth/me"]);
+  await expect(page.getByText(/Private space content is disabled/)).toBeVisible();
+  expect(requests).toEqual(["/api/auth/me",base+"/spaces"]);
   role="owner";
   await page.reload();
   await expect(page.getByText(/not enabled for this account and database/)).toBeVisible();
   await expect(page.getByRole("button",{name:"Issue rehearsal key",exact:true})).toHaveCount(0);
-  expect(requests).toEqual(["/api/auth/me","/api/auth/me",base+"/service-management/status"]);
+  expect(requests.filter(path=>path===base+"/service-management/status")).toHaveLength(1);
+  expect(requests.filter(path=>path===base+"/spaces")).toHaveLength(2);
+});
+
+test("human member switches two synthetic spaces without account-wide content requests", async ({ page }) => {
+  await page.setViewportSize({ width:390, height:844 });
+  await page.emulateMedia({ reducedMotion:"reduce" });
+  const paths:string[]=[];
+  await page.route("**/api/**", async route => {
+    const path=new URL(route.request().url()).pathname;
+    paths.push(path);
+    expect(route.request().method()).toBe("GET");
+    if(path==="/api/auth/me")return route.fulfill({json:{enabled:true,user:{id:"fixture-member",name:"Member",email:"member@example.test"},account:{...account,role:"member"},accounts:[{...account,role:"member"}],siteAdmin:false}});
+    if(path===base+"/spaces")return route.fulfill({json:{spaces:[{id:"space-a",name:"Synthetic A",role:"reader"},{id:"space-b",name:"Synthetic B",role:"editor"}]}});
+    if(path===base+"/spaces/space-a/projects")return route.fulfill({json:{projects:[{id:"a",name:"Alpha only",state:"active",progress:0.5,updatedAt:null}],nextOffset:null}});
+    if(path===base+"/spaces/space-b/projects")return route.fulfill({json:{projects:[{id:"b",name:"Beta only",state:"planned",progress:0,updatedAt:null}],nextOffset:null}});
+    return route.fulfill({status:404,json:{error:"unexpected fixture route"}});
+  });
+  await page.goto("/settings/spaces");
+  await expect(page.getByText("Alpha only")).toBeVisible();
+  await page.getByLabel("Your space membership").selectOption("space-b");
+  await expect(page.getByText("Beta only")).toBeVisible();
+  await expect(page.getByText("Alpha only")).toHaveCount(0);
+  await expect(page.getByText(/Current role in this space:/)).toContainText("editor");
+  expect(paths.filter(path=>path!=="/api/auth/me")).toEqual([base+"/spaces",base+"/spaces/space-a/projects",base+"/spaces/space-b/projects"]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });

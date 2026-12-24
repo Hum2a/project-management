@@ -487,7 +487,7 @@ describe("DeskPage", () => {
     renderDesk();
     expect(await screen.findByText("PRJ-984: Ship human-first My Desk")).toBeInTheDocument();
     // Huge one-tap target.
-    expect(screen.getByRole("button", { name: "Done" }).className).toContain("min-h-12");
+    expect(screen.getByRole("button", { name: "Done" }).className).toContain("min-h-[50px]");
     expect(screen.getByText(/Recommended: Approve/)).toBeInTheDocument();
 
     // Search filters both cards and updates.

@@ -33,6 +33,8 @@ const policy = new Map<string, "metadata" | "projects" | "tickets" | "service" |
   [`POST ${S}/:spaceId/service/principals`, "management"],
   [`PUT ${S}/:spaceId/service/grants/:principalId`, "management"],
   [`DELETE ${S}/:spaceId/service/grants/:principalId`, "management"],
+  [`GET ${S}/:spaceId/service/official-keys`, "management"],
+  [`POST ${S}/:spaceId/service/official-keys`, "management"],
   [`POST ${S}/:spaceId/service/credentials`, "management"],
   [`POST ${S}/:spaceId/service/credentials/:credentialId/rotate`, "management"],
   [`POST ${S}/:spaceId/service/credentials/:credentialId/revoke`, "management"],

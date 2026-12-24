@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 403 endpoints · generated from the
+Version v1.0.0 · 405 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -538,7 +538,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (403 endpoints)
+## Full endpoint reference (405 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -559,7 +559,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 403, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 405, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -576,7 +576,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 403, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 405, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -1214,7 +1214,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (71)
+### Accounts (73)
 
 #### `GET /api/auth/methods`
 
@@ -2161,6 +2161,42 @@ Loopback rehearsal owner revokes this space grant and cascades its verifier rows
 
 ```bash
 curl -sS -X DELETE "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/grants/00000000-0000-4000-8000-000000000102" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/service/official-keys`
+
+Disabled-by-default loopback owner-only official key inventory (redacted).
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`
+- **Query:** `offset` (0-10000 (default 0; pages of 100))
+
+```bash
+curl -sS "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/official-keys" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces/:spaceId/service/official-keys`
+
+Disabled-by-default loopback owner-only official key issue/rotate/revoke; exact space read grant and atomic audit; returned once.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`
+- **Body (JSON):** `action` (string — issue, rotate or revoke); `principalId` (string — issue only); `expiresInDays` (integer — 1-90 for issue/rotate); `keyId` (string — rotate/revoke only)
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/official-keys" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN" -H "Content-Type: application/json" -d '{"action":"issue","principalId":"<principal-id>","expiresInDays":7}'
 ```
 
 Response (trimmed):

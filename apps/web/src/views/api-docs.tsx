@@ -185,7 +185,7 @@ function buildCurl(baseUrl: string, item: EndpointItem): string {
   if (item.auth === "space-management") {
     const path=item.path.replace("{accountId}","$ACCOUNT_ID").replace("{spaceId}","$SPACE_ID")
       .replace("{principalId}","$PRINCIPAL_ID").replace("{credentialId}","$CREDENTIAL_ID");
-    const sample=checkBody(sampleBody(item.bodyFields));
+    const sample=checkBody(item.method==="POST" && item.path.endsWith("/service/official-keys") ? JSON.stringify({action:"issue",principalId:"<principal-id>",expiresInDays:7}) : sampleBody(item.bodyFields));
     const body=item.bodyFields.length && sample.ok ? " -H \"Content-Type: application/json\" -d '" + sample.text.replaceAll("'", "'\\''") + "'" : "";
     return 'curl -sS'+(item.method==="GET"?"":" -X "+item.method)+' "$REHEARSAL_ORIGIN'+path+'" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"'+body;
   }

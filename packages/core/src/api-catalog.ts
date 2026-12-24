@@ -125,7 +125,8 @@ function e(
     : method === "PATCH" && path === "/api/account/mcp-credentials/:id"
       ? { scopeKind: "project-list", projectIds: ["<project-id>"] } : null;
   const serviceMcp = path === "/api/v2/accounts/:accountId/spaces/:spaceId/service/mcp";
-  const exampleBody = ticketExample ?? explicitMcpExample ?? (serviceMcp ? {jsonrpc:"2.0",id:1,method:"tools/list"} : null);
+  const lifecycleExample = method==="POST" && path.endsWith("/service/official-keys") ? {action:"issue",principalId:"<principal-id>",expiresInDays:7} : null;
+  const exampleBody = ticketExample ?? explicitMcpExample ?? lifecycleExample ?? (serviceMcp ? {jsonrpc:"2.0",id:1,method:"tools/list"} : null);
   const bodyPart = exampleBody
     ? ` -H "Content-Type: application/json" -d '${JSON.stringify(exampleBody)}'`
     : body.length
@@ -243,6 +244,8 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/service/principals", "Accounts", "Loopback rehearsal owner creates an explicit service principal and read grant for this space; no key issued", "space-management", [], ["agentKey:string:lowercase agent key, not humza", "label:string:1-100 characters"]),
   e("PUT", "/api/v2/accounts/:accountId/spaces/:spaceId/service/grants/:principalId", "Accounts", "Loopback rehearsal owner explicitly grants an existing active principal read access to this space only; differing grant conflicts", "space-management"),
   e("DELETE", "/api/v2/accounts/:accountId/spaces/:spaceId/service/grants/:principalId", "Accounts", "Loopback rehearsal owner revokes this space grant and cascades its verifier rows only; audit retained, old keys never resurrect", "space-management"),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/service/official-keys", "Accounts", "Disabled-by-default loopback owner-only official key inventory (redacted)", "space-management", ["offset=0-10000 (default 0; pages of 100)"]),
+  e("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/service/official-keys", "Accounts", "Disabled-by-default loopback owner-only official key issue/rotate/revoke; exact space read grant and atomic audit; returned once", "space-management", [], ["action:string:issue, rotate or revoke", "principalId:string:issue only", "expiresInDays:integer:1-90 for issue/rotate", "keyId:string:rotate/revoke only"]),
   e("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/service/credentials", "Accounts", "Loopback rehearsal owner issues one synthetic expiring single-space read key, returned once after commit; no production issuance", "space-management", [], ["principalId:string:existing read-granted principal UUID", "expiresInDays:integer:1-90 days"]),
   e("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/service/credentials/:credentialId/rotate", "Accounts", "Loopback rehearsal owner atomically revokes old key and issues replacement for same principal/space, returned once", "space-management", [], ["expiresInDays:integer:1-90 days"]),
   e("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/service/credentials/:credentialId/revoke", "Accounts", "Loopback rehearsal owner revokes exact credential in this space; does not reveal token or verifier", "space-management"),
@@ -1078,7 +1081,7 @@ export function openApiSpec(version: string) {
       operation.parameters = endpoint.params.map((param) => ({
         name: param.name,
         in: param.in,
-        required: param.required ?? (endpoint.auth === "source-grant" && param.name === "id"),
+        ...((param.required ?? (endpoint.auth === "source-grant" && param.name === "id")) ? {required:true} : {}),
         description: param.description,
         schema: { type: "string" },
       }));

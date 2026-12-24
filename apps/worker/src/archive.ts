@@ -37,6 +37,9 @@ export const ARCHIVE_EXCLUDED_TABLES = [
   // classification or agent grants through a legacy account-wide export.
   // Scoped export/restore is a later #202 rollout gate.
   "account_spaces", "space_memberships", "space_project_assignments", "space_service_principals", "space_service_grants", "space_service_credentials",
+  // Dedicated official verifier is outside public schema; exclude explicitly
+  // along with its immutable private scope binding.
+  "pm_space_plugin.apikey", "space_plugin_bindings",
   // Credentials and replay state, never part of a data backup.
   "agent_board_tokens", "mcp_credentials", "idempotency_keys", "account_connections",
   // Outbound webhook subscriptions hold signing secrets; delivery logs hold raw payloads.

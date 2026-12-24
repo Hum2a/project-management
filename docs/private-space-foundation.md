@@ -97,8 +97,28 @@ routes, including exports and project detail, continue to see existing account
 data: do not infer privacy from this staged metadata mapping.
 
 These paths are in the canonical endpoint catalog, onsite API/OpenAPI
-and generated agent guide. There is no new space-switcher UI, private
-file/provider route or active content cutover in this phase.
+and generated agent guide. There is no private file/provider route or active
+content cutover in this phase.
+
+### Read-only human content switcher (inactive rehearsal)
+
+The standalone `/settings/spaces` page now includes a personal account/space
+content switcher for signed-in humans, including ordinary account members.
+It calls only `GET /spaces` for the active account to inventory that person's
+**explicit** memberships and roles, then `GET /spaces/:spaceId/projects` for
+the selected space's mapped, minimal project metadata. An account owner or
+admin with no space membership sees no content space. Project lists come
+only from the scoped API's restricted `pm_space_app` path; the browser never
+filters an account-wide response. Account and space changes unmount the old
+view and abort pending requests; refresh clears cached rows before rechecking
+the server. No selection is stored in browser storage.
+
+The existing metadata and project flags remain default off. This view is
+for isolated synthetic fixtures and shows disabled states while either gate
+is off. It does not manage human grants, assign projects, or expose native
+ticket detail, comments, search/facets/counts, attachments, provider data,
+content library, history, export, or account-wide legacy views as private
+space content. Those surfaces remain separate rollout blockers.
 
 ### Separately staged native tickets
 
@@ -370,7 +390,8 @@ provider authorization. These are separate reviewed rollout gates.
    webhook/replay, and content. Explicitly fence legacy account-wide paths
    from any migrated private records, even during rollback. No raw project
    assignment can be treated as private until that closure is verified.
-3. Add scoped routes and human switch UI, space-admin delegation, no-member
+3. Extend scoped routes and the rehearsal-only human switch UI to all reviewed
+   content surfaces; add space-admin delegation, no-member
    account management, service-principal grant and key lifecycle, and account/
    space audit/export/retention. Account-wide legacy keys cannot bypass a
    private space policy. Actual project movement requires a dry-run mapping
@@ -512,3 +533,115 @@ credential must include live worker adapter behavior in the approved
 isolated environment, and tests for plugin revocation racing a resource read.
 The human Better Auth instance must never mount unreviewed API-key endpoints
 or enable API-key-to-session conversion.
+
+### Official plugin runtime verifier and scoped read transport (1027)
+
+Migration 1027 stages the real official plugin verifier store and explicit
+immutable space binding, independently of the previous hash-only rehearsal
+key store. It creates no data or keys. The Worker uses a separate, never
+mounted Better Auth instance and a one-connection PostgreSQL pool in the
+`pm_space_plugin_verifier` no-login role. It can read the dedicated plugin
+table and update only the official quota counter/timestamp columns;
+the store accepts only SQL NULL or the official plugin's serialized JSON null as metadata.
+It cannot issue keys, alter authorization, delete keys, read other tenant
+data or become a browser session. The real browser Better Auth instance and
+legacy key management remain unchanged.
+
+A verified official key is identified by the reserved
+`pm_space_service_plugin_` prefix, named plugin configuration and fixed read
+permissions. The dedicated plugin instance intentionally has no user/session/account/verification tables;
+its official broad schema validation is disabled only here, replaced by the exact
+Worker verifier-only column/constraint/role catalog guard. Browser authentication
+keeps its normal schema validation. The actual server resolves official key ID and verified
+reference against the independent `space_plugin_bindings` table, whose
+composite FK ties it to the explicit account, space and service-principal
+grant. The plugin's reference is checked, not used as authority.
+The runtime verifies expiry and enabled state, then performs only the two
+existing narrow summary projections under a separate `pm_space_plugin_reader`
+transaction-local role. These SQL functions recheck the key's current
+enabled/expiry state, immutable binding, active grant, principal, space and
+project mapping in the same statement as data retrieval.
+
+Every new path requires the existing closed rehearsal/service-read flags,
+plus **`PRIVATE_SPACE_BETTER_AUTH_KEYS_ENABLED=true`** and a loopback database
+URL without query overrides. Default off; neither this flag nor any other
+private-space feature flag is configured for production. When disabled, an
+official key cannot fall back to the legacy hash-only store or generic MCP.
+The two read-only REST summaries and separate scoped MCP transport reuse the
+existing URL and tool contracts; no generic endpoint forwarding or broad
+data access is added.
+
+There is deliberately **no owner production key issuance, rotation or
+migration path**. The official plugin verifier role cannot mint keys or edit
+identity, permission, expiry, enabled state or scope. The new binding is
+immutable except one-way revoke, and its trigger disables the corresponding
+plugin key in the same database transaction when the binding is revoked or
+removed. Grant deletion cascades to the binding and retires the old key;
+regranting cannot resurrect it. The old synthetic management interface does
+not list or rotate these plugin verifier keys. The next reviewed owner-only
+lifecycle must issue keys and immutable bindings atomically and support
+audited rotation/revocation without exposing raw key bytes. Multi-space
+principal budgets, real tenant mapping, all other data routes and production
+rollout are not included.
+
+Restricted PostgreSQL tests use the actual Worker with test-only synthetic
+keys created by a disposable migration-owner fixture and exercise the real
+official plugin runtime, dedicated roles, scope isolation, native ticket
+summaries, MCP, revocation and grant cascade. The drift guard checks the
+official store, exact policies, verifier quota column rights, reader role,
+unique/FK binding contract and trigger, and exact fixed-definer function
+checksums, signatures and EXECUTE grants; any mismatch fails closed. No live
+credentials or production flags are touched as part of this phase.
+
+
+### Disabled official owner lifecycle (1028)
+
+The standalone owner console at `/settings/spaces` now has a separate
+**Official service keys** section. It first requests the selected space's
+redacted official key inventory; when the lifecycle or database gate is off,
+it displays an unavailable state and offers no official key actions. When
+ready, it offers issue only for active principals with an explicit read grant
+in that space, and rotate or revoke only for listed keys. Every write requires
+confirmation. A newly issued or rotated raw key is held in page memory for a
+one-time dialog, then cleared when the dialog closes or the account/space
+changes. Do not enable this UI by itself: all server and database gates remain
+default off, and the legacy rehearsal key section is unchanged. Use synthetic
+fixtures for local acceptance; no live key lifecycle is approved.
+
+The pinned plugin's server-only create API awaits the database adapter's
+create operation before returning raw key material. The PostgreSQL Kysely
+adapter uses INSERT with RETURNING; its optional transaction callback is
+an adapter-internal facility, not a public transaction argument on the
+plugin create API. Issuing via that API, then performing an independent
+binding write, cannot establish atomicity across those writes. The existing
+test fixture's owner-only setup is a fixture, not a permissible runtime
+implementation.
+
+Migration 1028 implements a narrow, owner-approved rehearsal-only lifecycle.
+The new separate GET/POST `/api/v2/accounts/:accountId/spaces/:spaceId/service/official-keys`
+requires the existing rehearsal/management/read gates plus
+`PRIVATE_SPACE_BETTER_AUTH_LIFECYCLE_ENABLED=true` and the exact runtime database
+guard. The flag defaults off; it is not enabled in production. Remote database
+URLs fail closed. Only a real owner session and existing explicit read grant
+may be used, with same-origin writes. The issuer cannot act as the verifier
+or a content reader and can insert only its preallocated single key ID and
+verified owner reference. The PostgreSQL AFTER INSERT trigger ensures that the official verifier insert, explicit scope binding, old-key retirement
+and audit commit together or all roll back in the same PostgreSQL
+transaction. The trigger rechecks and locks owner/session, active principal,
+space and explicit grant, serializing rotation and issuance on the grant.
+The owner inventory and idempotent revocation use a separate exact definer;
+they never return the verifier hash, raw key, prefix or reference. The verifier-only role must remain unable to
+create or alter identity/scope. Raw key material must be returned only after
+commit; management inventory and audit must be redacted. The key is returned once only; if the response is lost, the committed
+binding remains visible in inventory and can be revoked. The active budget
+limits each principal and space to five keys. A repeated rotation against the
+now retired key is rejected.
+
+The restricted PostgreSQL fixture checks rollback of the existing retirement
+trigger, verifies the actual official create API, and injects a failure into
+the final audit write: the original key remains valid with no new bound
+verifier. Concurrent rotations of the same key allow one winner. The
+migration creates no keys, data or tenant grants. Existing key paths are
+unchanged. No actual production issuance, activation, deployment or migration
+is authorized by this draft. Owner UI, broad account/provider route fencing,
+real memberships and rollout remain separate review gates.
