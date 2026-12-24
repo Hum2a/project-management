@@ -10,6 +10,8 @@ import { agentLabel } from "@/lib/agents";
 import { useSession } from "@/lib/session";
 
 interface ProjectRef { id: string; name: string }
+type ScopeKind = "legacy-unclassified" | "project-list" | "account-wide";
+const SCOPE_SELECT = "h-11 rounded-md border border-input bg-background px-3 text-sm transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9";
 interface Credential {
   id: string;
   source: "account" | "operator";
@@ -23,6 +25,7 @@ interface Credential {
   createdBy?: string | null;
   copyable?: boolean;
   capabilities?: string[];
+  scopeKind?: ScopeKind;
   /** Operator grant already converted into a copyable key. */
   superseded?: boolean;
 }
@@ -31,6 +34,7 @@ interface Payload {
   endpoint: string;
   agents: string[];
   encryptionConfigured: boolean;
+  explicitScopesEnabled?: boolean;
   projects: ProjectRef[];
   credentials: Credential[];
 }
@@ -78,10 +82,12 @@ export function McpSettingsPage() {
   const [data, setData] = useState<Payload | null>(null);
   const [agent, setAgent] = useState("muse");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [newScope, setNewScope] = useState<"project-list" | "account-wide">("project-list");
   const [projectSearch, setProjectSearch] = useState("");
   const [revealed, setRevealed] = useState<{ agent: string; token: string } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [editSelected, setEditSelected] = useState<Set<string>>(new Set());
+  const [editScope, setEditScope] = useState<ScopeKind>("legacy-unclassified");
   const [editLabel, setEditLabel] = useState("");
   const [editExpiry, setEditExpiry] = useState("");
   const [convertedKeys, setConvertedKeys] = useState<{ agent: string; token: string }[]>([]);
@@ -144,20 +150,23 @@ export function McpSettingsPage() {
     const form = event.currentTarget;
     const label = String(new FormData(form).get("label") ?? "").trim();
     const days = String(new FormData(form).get("expiresInDays") ?? "");
-    if (selected.size === 0) {
+    const accountWide = data?.explicitScopesEnabled && newScope === "account-wide";
+    if (!accountWide && selected.size === 0) {
       toast.error("Pick at least one project this key can read.");
       return;
     }
     void act(async () => {
       const issued = await call<{ agent: string; token: string }>("/api/account/mcp-credentials", "POST", {
         agent,
-        projectIds: [...selected],
+        ...(accountWide ? {} : { projectIds: [...selected] }),
+        ...(data?.explicitScopesEnabled ? { scopeKind: newScope } : {}),
         capabilities: [...capabilities],
         ...(label ? { label } : {}),
         ...(days ? { expiresInDays: Number(days) } : {}),
       });
       setRevealed(issued);
       setSelected(new Set());
+      setNewScope("project-list");
       form.reset();
       await copyText(issued.token, `MCP key for ${agentLabel(issued.agent)} issued and copied`);
     });
@@ -168,14 +177,14 @@ export function McpSettingsPage() {
   return (
     <Page
       title="MCP keys"
-      description="Super-admin credentials for every agent: MCP keys with read / write / admin / super-admin capabilities covering every API endpoint, plus board tokens. Copy an existing key any time — no need to rotate just to see it again."
+      description="Manage individual MCP and board credentials, capabilities, project scope and expiry. Existing legacy keys stay in compatibility mode until explicitly classified."
     >
       <SettingsNav />
       {confirmDialog}
       <div className="grid max-w-3xl gap-4">
         <SettingsSection
           title="Connect an agent"
-          description="Point the agent's MCP client at this endpoint with its key as a securely stored bearer header. Tools: queue reads, projects_whoami, projects_list_endpoints and projects_call_endpoint for every API endpoint, gated by the key's capabilities."
+          description="Point the agent's MCP client at this endpoint with its key as a securely stored bearer header. Fixed project tools enforce selected projects; generic account endpoints require a compatible account-wide key."
         >
           <div className="flex flex-wrap items-center gap-2">
             <code className="min-w-0 flex-1 break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{endpoint}</code>
@@ -198,7 +207,7 @@ export function McpSettingsPage() {
 
         <SettingsSection
           title="Issue a new key"
-          description="One key per agent installation. Capabilities default to everything; untick to restrict. Queue tools only see the projects you tick. Copy it again from the list below whenever you need it."
+          description="One key per agent installation. Capabilities default to everything; untick to restrict. A project list alone on a legacy key does not restrict generic account endpoints."
         >
           <form className="space-y-3" onSubmit={issue}>
             <div className="flex flex-wrap gap-2">
@@ -221,6 +230,21 @@ export function McpSettingsPage() {
                 <option value="365">Expires in 1 year</option>
               </select>
             </div>
+            {data?.explicitScopesEnabled && (
+              <div className="space-y-1">
+                <Label htmlFor="mcp-new-scope">Credential scope</Label>
+                <select id="mcp-new-scope" value={newScope} onChange={(e) => setNewScope(e.target.value as "project-list" | "account-wide")} className={SCOPE_SELECT}>
+                  <option value="project-list">Explicit project list (fixed read tools only)</option>
+                  <option value="account-wide">Entire account, including future projects</option>
+                </select>
+                <p className="text-sm text-muted-foreground">
+                  {newScope === "project-list"
+                    ? "Generic account endpoint calls are denied even with Write or Admin selected."
+                    : "Generic account data endpoints follow capabilities; human session and provider webhook endpoints are never granted."}
+                </p>
+              </div>
+            )}
+            {!(data?.explicitScopesEnabled && newScope === "account-wide") && (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium">Projects this key can read</span>
@@ -255,6 +279,7 @@ export function McpSettingsPage() {
               </ul>
               {visibleProjects.length === 0 && <p className="text-sm text-muted-foreground">No projects match.</p>}
             </div>
+            )}
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Capabilities (all on by default)</legend>
               <div className="grid gap-1 sm:grid-cols-2">
@@ -401,6 +426,7 @@ export function McpSettingsPage() {
                         onClick={() => {
                           setEditing(editing === credential.id ? null : credential.id);
                           setEditSelected(new Set(credential.projects.map((p) => p.id)));
+                          setEditScope(credential.scopeKind ?? "legacy-unclassified");
                           setEditLabel(credential.label ?? "");
                           setEditExpiry("keep");
                         }}
@@ -413,13 +439,16 @@ export function McpSettingsPage() {
                         onClick={async () => {
                           const confirmed = await requestConfirm({
                             title: "Grant all access?",
-                            description: `Grant all access to ${agentLabel(credential.agent)}'s key? Every capability, every project, no expiry.`,
+                            description: data?.explicitScopesEnabled
+                              ? `Grant account-wide access to ${agentLabel(credential.agent)}'s key, including future projects? Human-session routes remain excluded.`
+                              : `Grant all access to ${agentLabel(credential.agent)}'s key? Every capability, every project, no expiry.`,
                             confirmLabel: "Grant all access",
                           });
                           if (!confirmed) return;
                           void act(() => call(`/api/account/mcp-credentials/${credential.id}`, "PATCH", {
                             capabilities: [...ALL_CAPABILITY_KEYS],
-                            projectIds: (data?.projects ?? []).map((p) => p.id),
+                            ...(data?.explicitScopesEnabled ? { scopeKind: "account-wide" }
+                              : credential.scopeKind === "account-wide" ? {} : { projectIds: (data?.projects ?? []).map((p) => p.id) }),
                             expiresInDays: null,
                           }), `All access granted to ${agentLabel(credential.agent)}`);
                         }}
@@ -468,8 +497,15 @@ export function McpSettingsPage() {
                   )}
                 </div>
                 <p className="text-muted-foreground">
-                  Reads: {credential.projects.map((p) => p.name).join(", ") || "no projects"}
+                  Reads: {credential.scopeKind === "account-wide" ? "all current and future projects in this account" : credential.projects.map((p) => p.name).join(", ") || "no projects"}
                 </p>
+                {(data?.explicitScopesEnabled || credential.scopeKind === "account-wide" || credential.scopeKind === "project-list") && (
+                  <p className="text-muted-foreground">
+                    Scope: {credential.scopeKind === "account-wide" ? "Account-wide (not a human session)"
+                      : credential.scopeKind === "project-list" ? "Project-list (generic endpoints denied)"
+                      : "Legacy compatibility (generic endpoints are not project-scoped)"}
+                  </p>
+                )}
                 <p className="text-muted-foreground">
                   Capabilities: {(credential.capabilities ?? ["read"]).join(", ")}
                 </p>
@@ -509,6 +545,18 @@ export function McpSettingsPage() {
                 {editing === credential.id && (
                   <div className="space-y-2 rounded-md border border-border p-3">
                     <p className="font-medium">Edit key — label, expiry and projects ({editSelected.size} selected)</p>
+                    {data?.explicitScopesEnabled && (
+                      <div className="space-y-1">
+                        <Label htmlFor={`mcp-edit-scope-${credential.id}`}>Classify credential scope</Label>
+                        <select id={`mcp-edit-scope-${credential.id}`} value={editScope}
+                          onChange={(e) => setEditScope(e.target.value as ScopeKind)} className={SCOPE_SELECT}>
+                          {(!credential.scopeKind || credential.scopeKind === "legacy-unclassified") &&
+                            <option value="legacy-unclassified">Keep legacy compatibility</option>}
+                          <option value="project-list">Explicit project list (fixed read tools only)</option>
+                          <option value="account-wide">Entire account, including future projects</option>
+                        </select>
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-2">
                       <Label htmlFor={`mcp-edit-label-${credential.id}`} className="sr-only">Label</Label>
                       <Input id={`mcp-edit-label-${credential.id}`} value={editLabel} maxLength={80}
@@ -530,7 +578,7 @@ export function McpSettingsPage() {
                         Clear
                       </Button>
                     </div>
-                    <ul className="grid max-h-56 gap-1 overflow-y-auto pr-1 sm:grid-cols-2">
+                    {editScope !== "account-wide" && <ul className="grid max-h-56 gap-1 overflow-y-auto pr-1 sm:grid-cols-2">
                       {(data?.projects ?? []).map((project) => (
                         <li key={project.id}>
                           <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 hover:bg-muted/50">
@@ -543,18 +591,19 @@ export function McpSettingsPage() {
                           </label>
                         </li>
                       ))}
-                    </ul>
+                    </ul>}
                     <div className="flex gap-2">
                       <Button
                         size="sm"
                         onClick={() => {
-                          if (editSelected.size === 0) {
+                          if (editScope !== "account-wide" && editSelected.size === 0) {
                             toast.error("Pick at least one project, or revoke the key instead.");
                             return;
                           }
                           void act(async () => {
                             await call(`/api/account/mcp-credentials/${credential.id}`, "PATCH", {
-                              projectIds: [...editSelected],
+                              ...(editScope === "account-wide" ? {} : { projectIds: [...editSelected] }),
+                              ...(data?.explicitScopesEnabled && editScope !== "legacy-unclassified" ? { scopeKind: editScope } : {}),
                               label: editLabel.trim(),
                               ...(editExpiry === "keep" ? {} : { expiresInDays: editExpiry === "" ? null : Number(editExpiry) }),
                             });

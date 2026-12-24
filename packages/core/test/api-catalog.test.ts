@@ -29,7 +29,15 @@ describe("api catalog", () => {
     for (const endpoint of API_ENDPOINTS) {
       expect(endpoint.summary.length, `${endpoint.method} ${endpoint.path}`).toBeGreaterThan(8);
       expect(endpoint.example).toContain("curl -sS");
-      expect(endpoint.example).toContain("https://projects.humza.website");
+      if (endpoint.auth === "space-service") {
+        expect(endpoint.example).toContain("$REHEARSAL_ORIGIN");
+        expect(endpoint.example).toContain("Bearer $SPACE_SERVICE_TOKEN");
+        expect(endpoint.example).not.toContain("https://projects.humza.website");
+      } else if (endpoint.auth === "space-management") {
+        expect(endpoint.example).toContain("$REHEARSAL_ORIGIN");
+        expect(endpoint.example).toContain("$REHEARSAL_COOKIE_JAR");
+        expect(endpoint.example).not.toContain("https://projects.humza.website");
+      } else expect(endpoint.example).toContain("https://projects.humza.website");
       if (endpoint.auth === "agent" || endpoint.auth === "agent-or-admin") {
         expect(endpoint.example).toContain("X-Agent: muse");
       }
@@ -53,6 +61,11 @@ describe("api catalog", () => {
     expect(operations).toBe(API_ENDPOINTS.length);
     expect(spec.paths["/api/agents/{key}/inbox"]?.get).toBeTruthy();
     expect(spec.paths["/api/tickets/{key}/claim"]?.post).toBeTruthy();
+    for (const path of ["/api/v2/accounts/{accountId}/spaces/{spaceId}/service/projects", "/api/v2/accounts/{accountId}/spaces/{spaceId}/service/projects/{projectId}/tickets"]) {
+      const operation = spec.paths[path]?.get as { security?: Record<string, string[]>[] } | undefined;
+      expect(operation?.security).toEqual([{ SpaceServiceAuth: [] }]);
+      expect(spec.paths[path]?.post).toBeUndefined();
+    }
   });
 
   it("llms catalog markdown lists every path", () => {

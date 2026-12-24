@@ -13,6 +13,7 @@ const LoginPage = lazy(() => import("@/views/login").then((module) => ({ default
 const AccountSettingsPage = lazy(() =>
   import("@/views/account-settings").then((module) => ({ default: module.AccountSettingsPage })),
 );
+const SpaceServiceManagementPage = lazy(() => import("@/views/space-service-management").then((module) => ({ default: module.SpaceServiceManagementPage })));
 const ProfilePage = lazy(() => import("@/views/settings-profile").then((module) => ({ default: module.ProfilePage })));
 const AppearancePage = lazy(() => import("@/views/settings-appearance").then((module) => ({ default: module.AppearancePage })));
 const SecurityPage = lazy(() => import("@/views/settings-security").then((module) => ({ default: module.SecurityPage })));
@@ -87,6 +88,7 @@ export function App() {
       <SessionProvider>
       <Routes>
         <Route path="login" element={<PageRoute><LoginPage /></PageRoute>} />
+        <Route path="settings/spaces" element={<RequireSession><PageRoute><SpaceServiceManagementPage /></PageRoute></RequireSession>} />
         <Route element={<RequireSession><Suspense fallback={<PageSkeleton />}><Shell /></Suspense></RequireSession>}>
           <Route index element={<PageRoute><OverviewPage /></PageRoute>} />
           <Route path="desk" element={<PageRoute><DeskPage /></PageRoute>} />

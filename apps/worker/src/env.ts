@@ -1,5 +1,24 @@
 export interface Env {
   MCP_ENABLED?: string;
+  /** Off by default; permits an owner explicitly classifying/new-issuing MCP
+   * credentials. Stored restrictions always apply regardless of this flag. */
+  MCP_EXPLICIT_SCOPES?: string;
+  /** Off by default: explicit private-space metadata routes only, no content or provider cutover. */
+  PRIVATE_SPACE_METADATA_ENABLED?: string;
+  /** Off by default; staged project assignment + minimal member-scoped metadata only. */
+  PRIVATE_SPACE_PROJECTS_ENABLED?: string;
+  PRIVATE_SPACE_NATIVE_TICKETS_ENABLED?: string;
+  /** Default off. Closed synthetic rehearsal only; blocks unsafe legacy HTTP
+   * and scheduled paths for the entire worker. Never use as data migration. */
+  PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED?: string;
+  /** Off by default, and usable only in the closed synthetic rehearsal.
+   * Explicit hashed service credentials, read-only fixed summaries. */
+  PRIVATE_SPACE_SERVICE_READS_ENABLED?: string;
+  /** Synthetic owner key/grant lifecycle; additionally requires a loopback DB
+   * and the closed rehearsal. Never enabled on a shared/production database. */
+  PRIVATE_SPACE_SERVICE_MANAGEMENT_ENABLED?: string;
+  /** Off by default; dedicated loopback-only single-space read MCP transport. */
+  PRIVATE_SPACE_SERVICE_MCP_ENABLED?: string;
   /** Explicit account/project grants for dedicated MCP credentials. Never log. */
   MCP_READ_GRANTS?: string;
   /** Optional named, explicit project lists shared by grants in one account. Never log. */

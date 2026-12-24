@@ -12,6 +12,16 @@ method + concrete path; read endpoints need `read`, agent writes need
 `write`, admin/log endpoints need `admin`, session/webhook endpoints need
 `super_admin`; writes are audited in `account_audit`). An admin token, personal GitHub token, account session or client-supplied agent name is not an MCP credential. This setup does not grant access, change scheduled pickup, or start a background process.
 
+When explicit scope provisioning is enabled separately (`MCP_EXPLICIT_SCOPES`),
+the owner can classify a credential in Settings. `projects_whoami.scopeKind`
+reports its effective kind. A project-list key may use only the fixed project
+read tools (with Read); generic endpoint calls fail with 403. An explicit
+account-wide key includes new projects but cannot act as a human session or
+provider webhook. Legacy-unclassified credentials keep the historical generic
+endpoint compatibility until the owner deliberately classifies or revokes
+them. The historical project list is not a generic endpoint security boundary.
+See [scope and rollout details](projects-mcp.md#explicit-scope-selection-staged).
+
 The endpoint is `https://projects.humza.website/api/mcp`. If your client supports **Streamable HTTP with a securely stored bearer header**, point it there and configure that header using the client's credential store. Do not paste keys into chat or save them in project config. Interactive remote OAuth is not provided by this bridge. A client that requires browser OAuth and cannot launch a local MCP command cannot use this pilot.
 
 ## Stdio for Codex, Claude Desktop and headless clients

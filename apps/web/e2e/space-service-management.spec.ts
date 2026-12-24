@@ -1,0 +1,73 @@
+import { expect, test } from "@playwright/test";
+
+const account = { id: "fixture-account", name: "Synthetic account", role: "owner" };
+const base = "/api/v2/accounts/fixture-account";
+const principal = { id:"fixture-principal",agentKey:"dot",label:"Synthetic bot",disabledAt:null };
+const key = { id:"fixture-key",principalId:principal.id,expiresAt:"2099-01-01T00:00:00Z",revokedAt:null };
+const token = "pm_space_service_synthetic_fixture_not_a_real_credential";
+
+test("mobile owner console confirms issuance, reveals once, clears key on close and scope change", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion:"reduce", colorScheme:"dark" });
+  let writes=0;
+  let issued=false;
+  const paths:string[]=[];
+  await page.route("**/api/**", async route => {
+    const path=new URL(route.request().url()).pathname;
+    paths.push(path);
+    if(path==="/api/auth/me") return route.fulfill({json:{enabled:true,user:{id:"fixture-user",name:"Owner",email:"owner@example.test"},account,accounts:[account],siteAdmin:false}});
+    if(path===base+"/service-management/status")return route.fulfill({json:{enabled:true,accountId:account.id}});
+    if(path===base+"/spaces/manage")return route.fulfill({json:{spaces:[{id:"space-a",name:"Space A"},{id:"space-b",name:"Space B"}]}});
+    if(path===base+"/spaces/space-a/service/manage")return route.fulfill({json:{principals:[principal],grants:[{principalId:principal.id,capabilities:["read"]}],credentials:issued?[key]:[],audit:[],nextOffset:null}});
+    if(path===base+"/spaces/space-a/service/credentials"){
+      expect(route.request().method()).toBe("POST");
+      expect(route.request().postDataJSON()).toEqual({principalId:principal.id,expiresInDays:30});
+      writes++;issued=true;
+      return route.fulfill({status:201,json:{credential:key,token}});
+    }
+    if(path===base+"/spaces/space-b/service/manage")return route.fulfill({json:{principals:[],grants:[],credentials:[],audit:[],nextOffset:null}});
+    return route.fulfill({status:404,json:{error:"unexpected fixture route"}});
+  });
+  await page.goto("/settings/spaces");
+  await expect(page.getByRole("heading",{name:"Private spaces",exact:true})).toBeVisible();
+  await page.getByLabel("Read-granted principal").selectOption(principal.id);
+  await page.getByRole("button",{name:"Issue rehearsal key",exact:true}).click();
+  await expect(page.getByRole("dialog")).toContainText("Issue rehearsal key?");
+  await page.getByRole("button",{name:"Cancel",exact:true}).click();
+  expect(writes).toBe(0);
+  await page.getByRole("button",{name:"Issue rehearsal key",exact:true}).click();
+  await page.getByRole("button",{name:"Continue",exact:true}).click();
+  await expect(page.getByRole("dialog")).toContainText("Key issued once");
+  await expect(page.getByLabel("New rehearsal key")).toHaveAttribute("type","password");
+  await page.getByRole("button",{name:"Reveal key",exact:true}).click();
+  await expect(page.getByLabel("New rehearsal key")).toHaveValue(token);
+  await page.getByRole("button",{name:"Done",exact:true}).click();
+  await expect(page.getByLabel("New rehearsal key")).toHaveCount(0);
+  expect(writes).toBe(1);
+  await page.getByLabel("Private space",{exact:true}).selectOption("space-b");
+  await expect(page.getByRole("button",{name:"Issue rehearsal key",exact:true})).toBeDisabled();
+  await expect(page.getByText("Synthetic bot",{exact:true})).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  expect(await page.evaluate(token=>[localStorage,sessionStorage].some(s=>Object.values(s).some(v=>String(v).includes(token))),token)).toBe(false);
+  expect(paths.filter(p=>!p.startsWith(base))).toEqual(["/api/auth/me"]);
+});
+
+test("nonowners and unavailable owners never query space data or enable writes", async ({ page }) => {
+  const requests:string[]=[];
+  let role="member";
+  await page.route("**/api/**", async route=>{
+    const path=new URL(route.request().url()).pathname;
+    requests.push(path);
+    if(path==="/api/auth/me") return route.fulfill({json:{enabled:true,user:{id:"fixture-user",name:"Member",email:"member@example.test"},account:{...account,role},accounts:[{...account,role}],siteAdmin:false}});
+    if(path===base+"/service-management/status")return route.fulfill({status:503,json:{error:"disabled"}});
+    return route.fulfill({status:404,json:{}});
+  });
+  await page.goto("/settings/spaces");
+  await expect(page.getByText(/verified account owners/)).toBeVisible();
+  expect(requests).toEqual(["/api/auth/me"]);
+  role="owner";
+  await page.reload();
+  await expect(page.getByText(/not enabled for this account and database/)).toBeVisible();
+  await expect(page.getByRole("button",{name:"Issue rehearsal key",exact:true})).toHaveCount(0);
+  expect(requests).toEqual(["/api/auth/me","/api/auth/me",base+"/service-management/status"]);
+});

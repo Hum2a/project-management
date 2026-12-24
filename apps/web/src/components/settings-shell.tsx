@@ -10,6 +10,7 @@ const TABS = [
   { to: "/settings/account", label: "Account", icon: Settings },
   { to: "/settings/appearance", label: "Appearance", icon: Palette },
   { to: "/settings/security", label: "Sessions & security", icon: ShieldCheck },
+  { to: "/settings/spaces", label: "Private spaces", icon: ShieldCheck },
   { to: "/settings/mcp", label: "MCP keys", icon: KeyRound },
   { to: "/health", label: "Health checks", icon: Activity },
 ] as const;
@@ -28,6 +29,7 @@ export function SettingsNav() {
           <Link
             key={tab.to}
             to={tab.to}
+            reloadDocument={tab.to === "/settings/spaces"}
             aria-current={active ? "page" : undefined}
             className={cn(
               "inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

@@ -89,6 +89,38 @@ describe("McpSettingsPage", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("pm_mcp_existing_example"));
   });
 
+  it("requires an explicit owner choice to issue account-wide or classify a legacy key", async () => {
+    const prior = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (input === "/api/account/mcp-credentials" && !init?.method) {
+        return { ok: true, json: async () => ({ ...payload, explicitScopesEnabled: true }) } as Response;
+      }
+      if (input === "/api/account/mcp-credentials" && init?.method === "GET") {
+        return { ok: true, json: async () => ({ ...payload, explicitScopesEnabled: true }) } as Response;
+      }
+      return prior(input, init);
+    });
+    render(<MemoryRouter><McpSettingsPage /></MemoryRouter>);
+    const scope = await screen.findByLabelText("Credential scope");
+    expect(scope).toHaveValue("project-list");
+    fireEvent.change(scope, { target: { value: "account-wide" } });
+    expect(screen.getByText(/human session and provider webhook endpoints are never granted/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /issue key & copy/i }));
+    await waitFor(() => expect(posts).toContainEqual({
+      path: "/api/account/mcp-credentials",
+      body: { agent: "muse", scopeKind: "account-wide", capabilities: ["read", "write", "admin", "super_admin"] },
+    }));
+    fireEvent.click(screen.getAllByRole("button", { name: /edit key/i })[0]!);
+    const classify = screen.getByLabelText("Classify credential scope");
+    expect(classify).toHaveValue("legacy-unclassified");
+    fireEvent.change(classify, { target: { value: "project-list" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save key" }));
+    await waitFor(() => expect(posts).toContainEqual({
+      path: "/api/account/mcp-credentials/cred-1",
+      body: { scopeKind: "project-list", projectIds: ["p-one"], label: "laptop" },
+    }));
+  });
+
   it("issues a key for an agent with ticked projects", async () => {
     render(<MemoryRouter><McpSettingsPage /></MemoryRouter>);
     await screen.findAllByText(/Reads: Postmark Valley/);

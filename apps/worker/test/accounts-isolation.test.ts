@@ -1,9 +1,10 @@
-import { parseMagicFragment } from "@pm/core";
+import { hashBoardToken, parseMagicFragment } from "@pm/core";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { OWNER_ACCOUNT } from "../src/account-scope.ts";
+import { OWNER_ACCOUNT, withAccount } from "../src/account-scope.ts";
 import { databaseEnforcesIsolation, resetIsolationCheckForTests, SYSTEM_TABLES } from "../src/accounts/session.ts";
 import worker from "../src/index.ts";
+import { getSql } from "../src/db.ts";
 import { loopback } from "./seeded-database.ts";
 
 // Runs only from scripts/accounts-ci-db.mjs, which creates the restricted
@@ -27,6 +28,7 @@ const DATA_TABLES = [
   "preferences", "project_agent_restrictions", "project_restriction_denials", "project_updates", "projects", "reconcile_state", "reconciliations", "repo_ci_checks",
   "repo_commit_days", "repo_project_map", "saved_views", "sources", "sync_runs", "sync_state", "teams",
   "ticket_attachments", "ticket_links", "users", "webhook_receipts", "weekly_digest_sends", "weekly_digests",
+  "space_memberships", "space_project_assignments", "space_service_grants", "space_service_principals", "account_spaces",
 ];
 
 const mail: { to: string; url: string; code: string }[] = [];
@@ -58,6 +60,10 @@ class Browser {
   async fetch(path: string, init: { method?: string; body?: unknown; bearer?: string; origin?: string | null } = {}) {
     const headers = new Headers({ "cf-connecting-ip": `198.51.100.${(ip++ % 200) + 20}` });
     if (init.body !== undefined) headers.set("content-type", "application/json");
+    if (path === "/api/mcp" || path.endsWith("/service/mcp")) {
+      headers.set("accept", "application/json, text/event-stream");
+      headers.set("mcp-protocol-version", "2025-11-25");
+    }
     if (init.method && init.method !== "GET" && init.origin !== null) headers.set("origin", init.origin ?? ORIGIN);
     if (init.bearer) headers.set("authorization", `Bearer ${init.bearer}`);
     else if (this.cookies.size) headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
@@ -167,6 +173,105 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     );
     await assertBlocked("CREATE POLICY isolation_guard_fixture ON comments USING (true)", "DROP POLICY isolation_guard_fixture ON comments");
     await assertBlocked("CREATE TABLE isolation_guard_fixture (id text PRIMARY KEY)", "DROP TABLE isolation_guard_fixture");
+  });
+
+  it("accepts exactly migration 1024's restrictive space boundary and fails closed on policy, role, helper and ACL drift", async () => {
+    const caller = new Browser();
+    const projectBoundary = "CREATE POLICY pm_space_boundary ON projects AS RESTRICTIVE TO PUBLIC USING (current_user <> 'pm_space_app' OR public.pm_space_project_allowed(account_id,id,false))";
+    const cleanFunction = (await admin.query("SELECT pg_get_functiondef('public.pm_space_project_allowed(uuid,text,boolean)'::regprocedure) AS def")).rows[0].def as string;
+    async function assertBlocked(change: string, restore: string) {
+      await admin.query(change);
+      try {
+        resetIsolationCheckForTests();
+        expect((await caller.json("/api/projects")).status).toBe(503);
+      } finally {
+        await admin.query(restore);
+        resetIsolationCheckForTests();
+      }
+      expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    }
+    expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    await assertBlocked(
+      "ALTER POLICY pm_space_boundary ON projects USING (true)",
+      "ALTER POLICY pm_space_boundary ON projects USING (current_user <> 'pm_space_app' OR public.pm_space_project_allowed(account_id,id,false))",
+    );
+    await assertBlocked("DROP POLICY pm_space_boundary ON projects", projectBoundary);
+    await assertBlocked(
+      "DROP POLICY pm_space_boundary ON projects; CREATE POLICY pm_space_boundary ON projects TO PUBLIC USING (true)",
+      "DROP POLICY pm_space_boundary ON projects; " + projectBoundary,
+    );
+    await assertBlocked(
+      "ALTER POLICY pm_space_boundary ON issues WITH CHECK (true)",
+      "ALTER POLICY pm_space_boundary ON issues WITH CHECK (current_user <> 'pm_space_app' OR public.pm_space_issue_allowed(account_id,id,true))",
+    );
+    await assertBlocked(
+      "CREATE POLICY unknown_restrictive ON comments AS RESTRICTIVE USING (true)",
+      "DROP POLICY unknown_restrictive ON comments",
+    );
+    await assertBlocked(
+      "CREATE OR REPLACE FUNCTION public.pm_space_project_allowed(row_account uuid,row_project text,write_access boolean DEFAULT false) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$ SELECT true $$",
+      cleanFunction,
+    );
+    await assertBlocked(
+      "ALTER FUNCTION pm_space_issue_allowed(uuid,text,boolean) SET search_path TO public",
+      "ALTER FUNCTION pm_space_issue_allowed(uuid,text,boolean) SET search_path TO pg_catalog,public",
+    );
+    await assertBlocked(
+      "GRANT EXECUTE ON FUNCTION pm_space_project_allowed(uuid,text,boolean) TO PUBLIC",
+      "REVOKE EXECUTE ON FUNCTION pm_space_project_allowed(uuid,text,boolean) FROM PUBLIC",
+    );
+    await assertBlocked("ALTER ROLE pm_space_app LOGIN", "ALTER ROLE pm_space_app NOLOGIN");
+    await assertBlocked("GRANT pm_space_app TO pm_app WITH INHERIT TRUE", "GRANT pm_space_app TO pm_app WITH INHERIT FALSE");
+    await assertBlocked("GRANT SELECT ON comments TO pm_space_app", "REVOKE SELECT ON comments FROM pm_space_app");
+    await assertBlocked("GRANT SELECT (email) ON auth_user TO pm_space_app", "REVOKE SELECT (email) ON auth_user FROM pm_space_app");
+    await assertBlocked("GRANT UPDATE (project_id) ON issues TO pm_space_app", "REVOKE UPDATE (project_id) ON issues FROM pm_space_app");
+    await assertBlocked("GRANT INSERT ON account_audit TO pm_space_app", "REVOKE INSERT ON account_audit FROM pm_space_app");
+    await assertBlocked(
+      "GRANT EXECUTE ON FUNCTION account_for_board_token(text) TO pm_space_app",
+      "REVOKE EXECUTE ON FUNCTION account_for_board_token(text) FROM pm_space_app",
+    );
+  });
+
+  it("fails closed on staged service role, credential ACL, and exact helper drift", async () => {
+    const caller = new Browser();
+    async function assertBlocked(change: string, restore: string) {
+      await admin.query(change);
+      try {
+        resetIsolationCheckForTests();
+        expect((await caller.json("/api/projects")).status).toBe(503);
+      } finally {
+        await admin.query(restore);
+        resetIsolationCheckForTests();
+      }
+      expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    }
+    expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    await assertBlocked("GRANT SELECT ON projects TO pm_space_service", "REVOKE SELECT ON projects FROM pm_space_service");
+    await assertBlocked("GRANT SELECT (email) ON auth_user TO pm_space_service", "REVOKE SELECT (email) ON auth_user FROM pm_space_service");
+    await assertBlocked("GRANT SELECT ON space_service_credentials TO pm_app", "REVOKE SELECT ON space_service_credentials FROM pm_app");
+    await assertBlocked("GRANT EXECUTE ON FUNCTION account_for_space_service_token(text) TO pm_space_service", "REVOKE EXECUTE ON FUNCTION account_for_space_service_token(text) FROM pm_space_service");
+    await assertBlocked("GRANT EXECUTE ON FUNCTION pm_space_issue_allowed(uuid,text,boolean) TO pm_space_service", "REVOKE EXECUTE ON FUNCTION pm_space_issue_allowed(uuid,text,boolean) FROM pm_space_service");
+    await assertBlocked("ALTER FUNCTION pm_space_service_project_rows(uuid,uuid,uuid,integer,integer) SECURITY INVOKER", "ALTER FUNCTION pm_space_service_project_rows(uuid,uuid,uuid,integer,integer) SECURITY DEFINER");
+    await assertBlocked("GRANT EXECUTE ON FUNCTION pm_space_service_context_allowed(uuid,uuid,uuid) TO PUBLIC", "REVOKE EXECUTE ON FUNCTION pm_space_service_context_allowed(uuid,uuid,uuid) FROM PUBLIC");
+    await assertBlocked("ALTER ROLE pm_space_service LOGIN", "ALTER ROLE pm_space_service NOLOGIN");
+  });
+
+  it("fails closed on 1026 owner-management helper permissions and definition drift", async () => {
+    const caller=new Browser();
+    const signature="pm_space_manage_service(uuid,uuid,text,text,uuid,text,text,text,integer,integer)";
+    async function assertBlocked(change:string,restore:string) {
+      await admin.query(change);
+      try {resetIsolationCheckForTests();expect((await caller.json("/api/projects")).status).toBe(503);}
+      finally {await admin.query(restore);resetIsolationCheckForTests();}
+      expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    }
+    expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    await assertBlocked(`GRANT EXECUTE ON FUNCTION ${signature} TO PUBLIC`,`REVOKE EXECUTE ON FUNCTION ${signature} FROM PUBLIC`);
+    await assertBlocked(`GRANT EXECUTE ON FUNCTION ${signature} TO pm_space_app`,`REVOKE EXECUTE ON FUNCTION ${signature} FROM pm_space_app`);
+    await assertBlocked(`GRANT EXECUTE ON FUNCTION ${signature} TO pm_space_service`,`REVOKE EXECUTE ON FUNCTION ${signature} FROM pm_space_service`);
+    await assertBlocked(`ALTER FUNCTION ${signature} SECURITY INVOKER`,`ALTER FUNCTION ${signature} SECURITY DEFINER`);
+    await assertBlocked(`ALTER FUNCTION ${signature} SET search_path TO public`,`ALTER FUNCTION ${signature} SET search_path TO pg_catalog,public`);
+    await assertBlocked(`REVOKE EXECUTE ON FUNCTION ${signature} FROM pm_app`,`GRANT EXECUTE ON FUNCTION ${signature} TO pm_app`);
   });
 
   it("rechecks the sign-in-off fallback after a second account is created", async () => {
@@ -415,6 +520,66 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     await admin.query("DELETE FROM projects WHERE id = ANY($1)", [ids]);
   });
 
+  it("classifies MCP credentials explicitly without silently changing legacy grants", async () => {
+    const projects = ["explicit-scope-a", "explicit-scope-b"];
+    for (const id of projects) await admin.query("INSERT INTO projects (id, name, account_id) VALUES ($1, $1, $2)", [id, friendAccount]);
+    const activated = new Browser({ MCP_EXPLICIT_SCOPES: "true" });
+    activated.cookies = new Map(friend.cookies);
+    const ordinary = new Browser({ MCP_ENABLED: "true" }); // classification flag is off
+    const body = { agent: "dot", projectIds: [projects[0]], capabilities: ["read", "write", "admin", "super_admin"] };
+    type Issued = { id: string; token: string; scopeKind: string };
+    const legacy = await friend.json<Issued>("/api/account/mcp-credentials", { method: "POST", body });
+    expect(legacy.status).toBe(201);
+    expect(legacy.body.scopeKind).toBe("legacy-unclassified");
+    const keys = [legacy.body.id];
+    const rpc = async (token: string, name: string, args: Record<string, unknown>) => {
+      const response = await ordinary.fetch("/api/mcp", {
+        method: "POST", bearer: token, body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+      });
+      expect(response.status).toBe(200);
+      const json = await response.json() as { result: { isError?: boolean; content: { text: string }[] } };
+      return { error: json.result.isError ?? false, text: json.result.isError ? json.result.content[0]!.text : JSON.parse(json.result.content[0]!.text) };
+    };
+    try {
+      expect((await friend.json("/api/account/mcp-credentials", {
+        method: "POST", body: { ...body, scopeKind: "project-list" },
+      })).status).toBe(503);
+      expect((await rpc(legacy.body.token, "projects_call_endpoint", { method: "GET", path: "/api/projects" })).text.status).toBe(200);
+      const classified = await activated.json<Issued>(`/api/account/mcp-credentials/${legacy.body.id}`, {
+        method: "PATCH", body: { scopeKind: "project-list", projectIds: [projects[0]] },
+      });
+      expect(classified.status).toBe(200);
+      expect(classified.body.scopeKind).toBe("project-list");
+      // Same raw key, classification stays enforced even with the flag off.
+      const blocked = await rpc(legacy.body.token, "projects_call_endpoint", { method: "GET", path: "/api/projects" });
+      expect(blocked.text.status).toBe(403);
+      expect((await rpc(legacy.body.token, "projects_list_spaces", {})).text.items.map((item: { spaceId: string }) => item.spaceId)).toEqual([projects[0]]);
+      expect((await rpc(legacy.body.token, "projects_get_work", { spaceId: projects[1] })).error).toBe(true);
+
+      const wide = await activated.json<Issued>("/api/account/mcp-credentials", {
+        method: "POST", body: { agent: "muse", scopeKind: "account-wide", capabilities: ["read", "super_admin"] },
+      });
+      expect(wide.status).toBe(201);
+      keys.push(wide.body.id);
+      expect(wide.body.scopeKind).toBe("account-wide");
+      expect((await rpc(wide.body.token, "projects_call_endpoint", { method: "GET", path: "/api/projects" })).text.status).toBe(200);
+      expect((await rpc(wide.body.token, "projects_call_endpoint", { method: "GET", path: "/api/account/mcp-credentials" })).text.status).toBe(403);
+      const newProject = "explicit-scope-new";
+      projects.push(newProject);
+      await admin.query("INSERT INTO projects (id, name, account_id) VALUES ($1, $1, $2)", [newProject, friendAccount]);
+      expect((await rpc(wide.body.token, "projects_list_spaces", {})).text.items.map((item: { spaceId: string }) => item.spaceId)).toContain(newProject);
+      expect((await friend.json(`/api/account/mcp-credentials/${wide.body.id}`, {
+        method: "PATCH", body: { projectIds: [projects[0]] },
+      })).status).toBe(409);
+      expect((await activated.json(`/api/account/mcp-credentials/${wide.body.id}`, {
+        method: "PATCH", body: { scopeKind: "legacy-unclassified" },
+      })).status).toBe(400);
+    } finally {
+      for (const id of keys) await friend.json(`/api/account/mcp-credentials/${id}`, { method: "DELETE" });
+      await admin.query("DELETE FROM projects WHERE id = ANY($1)", [projects]);
+    }
+  });
+
   it("bulk grant-all-access upgrades Grokbot keys and converts legacy grants (owner action only)", async () => {
     await admin.query("INSERT INTO projects (id, name, account_id) VALUES ($1, $2, $3)", ["bulk-project", "Bulk project", friendAccount]);
     const grok = await friend.json<{ id: string }>("/api/account/mcp-credentials", {
@@ -471,6 +636,317 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     // Members cannot invite or issue tokens.
     expect((await collaborator.json("/api/account/invitations", { method: "POST", body: { email: STRANGER } })).status).toBe(403);
     expect((await collaborator.json("/api/account/tokens", { method: "POST", body: { agent: "claude" } })).status).toBe(403);
+  });
+
+  it("requires explicit private-space memberships, isolates same-looking space ids, and audits grants", async () => {
+    const activeOwner = new Browser({ PRIVATE_SPACE_METADATA_ENABLED: "true" });
+    activeOwner.cookies = new Map(friend.cookies);
+    const member = new Browser({ PRIVATE_SPACE_METADATA_ENABLED: "true" });
+    member.cookies = new Map(collaborator.cookies);
+    const memberId = (await collaborator.json<{ user: { id: string } }>("/api/auth/me")).body.user.id;
+    const originalId = (await owner.json<{ user: { id: string } }>("/api/auth/me")).body.user.id;
+    const base = `/api/v2/accounts/${friendAccount}/spaces`;
+    expect((await friend.json(base)).status).toBe(503);
+    expect((await activeOwner.json(base)).body).toEqual({ spaces: [] });
+    const created = await activeOwner.json<{ space: { id: string; role: null } }>(base, { method: "POST", body: { name: "Example company" } });
+    expect(created.status).toBe(201);
+    const id = created.body.space.id;
+    expect(created.body.space.role).toBeNull();
+    const path = `${base}/${id}`;
+    const principalId = crypto.randomUUID();
+    const cascadeUser = `space-cascade-${crypto.randomUUID()}`;
+    const otherProject = "space-foreign-project";
+    const localProject = "space-local-project";
+    try {
+      // Same immutable-looking ID in a different account is independent.
+      await admin.query("INSERT INTO account_spaces (id, account_id, name) VALUES ($1,$2,'Other company')", [id, OWNER_ACCOUNT]);
+      expect((await activeOwner.json(path)).status).toBe(404);
+      expect((await activeOwner.json(base + "/manage")).body).toMatchObject({ spaces: [{ id, name: "Example company", role: null }] });
+      expect((await member.json(path)).status).toBe(404);
+      expect((await activeOwner.json(`/api/v2/accounts/${OWNER_ACCOUNT}/spaces/${id}`)).status).toBe(404);
+      // Account admin metadata management is not a content membership and
+      // cannot grant themselves a space role.
+      await admin.query("UPDATE account_members SET role='admin' WHERE account_id=$1 AND user_id=$2", [friendAccount, memberId]);
+      expect((await member.json(base + "/manage")).status).toBe(200);
+      expect((await member.json(path)).status).toBe(404);
+      expect((await member.json(`${path}/members/${memberId}`, { method: "PUT", body: { role: "admin" } })).status).toBe(403);
+      await admin.query("UPDATE account_members SET role='member' WHERE account_id=$1 AND user_id=$2", [friendAccount, memberId]);
+      expect((await activeOwner.json(`${path}/members/${originalId}`, { method: "PUT", body: { role: "reader" } })).status).toBe(404);
+      expect((await activeOwner.json(`${path}/members/${memberId}`, { method: "PUT", body: { role: "reader" } })).status).toBe(200);
+      const detail = await member.fetch(path);
+      expect(detail.status).toBe(200);
+      expect(detail.headers.get("cache-control")).toBe("private, no-store");
+      expect(await detail.json()).toMatchObject({ space: { id, name: "Example company", role: "reader" } });
+      expect((await activeOwner.json(path)).status).toBe(404); // no implicit owner membership
+      expect((await activeOwner.json(`${path}/members`)).body).toEqual({ members: [{ userId: memberId, role: "reader" }] });
+      expect((await activeOwner.json(`${path}/members/${memberId}`, { method: "DELETE" })).status).toBe(200);
+      expect((await member.json(path)).status).toBe(404);
+      const audited = await admin.query("SELECT action FROM account_audit WHERE account_id=$1 AND target=$2 ORDER BY created_at", [friendAccount, id]);
+      expect(audited.rows.map((row) => row.action)).toEqual(["space.create", "space.member.grant", "space.member.revoke"]);
+      // Removing an account membership immediately cascades space membership.
+      await admin.query('INSERT INTO auth_user(id,name,email,"emailVerified") VALUES ($1,$1,$2,true)', [cascadeUser, cascadeUser + "@example.test"]);
+      await admin.query("INSERT INTO account_members(account_id,user_id,role) VALUES ($1,$2,'member')", [friendAccount, cascadeUser]);
+      expect((await activeOwner.json(`${path}/members/${cascadeUser}`, { method: "PUT", body: { role: "reader" } })).status).toBe(200);
+      await admin.query("DELETE FROM account_members WHERE account_id=$1 AND user_id=$2", [friendAccount, cascadeUser]);
+      expect((await activeOwner.json(`${path}/members`)).body).toEqual({ members: [] });
+
+      // The database constraints reject cross-account joins even under its
+      // owner role: membership must be an actual member of that account.
+      await expect(admin.query("INSERT INTO space_memberships(account_id,space_id,user_id,role) VALUES ($1,$2,$3,'reader')", [OWNER_ACCOUNT, id, memberId]))
+        .rejects.toThrow(/foreign key/);
+      await admin.query("INSERT INTO projects(id,name,account_id) VALUES ($1,$1,$2),($3,$3,$4)", [otherProject, OWNER_ACCOUNT, localProject, friendAccount]);
+      await expect(admin.query("INSERT INTO space_project_assignments(account_id,space_id,project_id) VALUES ($1,$2,$3)", [friendAccount, id, otherProject]))
+        .rejects.toThrow(/foreign key/);
+      await admin.query("INSERT INTO space_project_assignments(account_id,space_id,project_id) VALUES ($1,$2,$3)", [friendAccount, id, localProject]);
+      const second = (await admin.query("INSERT INTO account_spaces(account_id,name) VALUES ($1,'Second company') RETURNING id", [friendAccount])).rows[0].id;
+      try {
+        await expect(admin.query("INSERT INTO space_project_assignments(account_id,space_id,project_id) VALUES ($1,$2,$3)", [friendAccount, second, localProject]))
+          .rejects.toThrow(/duplicate key/);
+      } finally { await admin.query("DELETE FROM account_spaces WHERE account_id=$1 AND id=$2", [friendAccount, second]); }
+      await admin.query("INSERT INTO space_service_principals(account_id,id,agent_key,label) VALUES ($1,$2,'dot','Example principal')", [OWNER_ACCOUNT, principalId]);
+      await expect(admin.query("INSERT INTO space_service_grants(account_id,space_id,principal_id,capabilities) VALUES ($1,$2,$3,ARRAY['read'])", [friendAccount, id, principalId]))
+        .rejects.toThrow(/foreign key/);
+    } finally {
+      await admin.query("UPDATE account_members SET role='member' WHERE account_id=$1 AND user_id=$2", [friendAccount, memberId]);
+      await admin.query("DELETE FROM account_spaces WHERE id=$1 AND account_id IN ($2,$3)", [id, friendAccount, OWNER_ACCOUNT]);
+      await admin.query("DELETE FROM projects WHERE id IN ($1,$2)", [localProject, otherProject]);
+      await admin.query("DELETE FROM space_service_principals WHERE account_id=$1 AND id=$2", [OWNER_ACCOUNT, principalId]);
+      await admin.query("DELETE FROM auth_user WHERE id=$1", [cascadeUser]);
+    }
+  });
+
+  it("assigns synthetic project metadata only to explicit spaces and immediately denies revoked/guessed access", async () => {
+    const flags = { PRIVATE_SPACE_METADATA_ENABLED: "true", PRIVATE_SPACE_PROJECTS_ENABLED: "true" };
+    const activeOwner = new Browser(flags);
+    activeOwner.cookies = new Map(friend.cookies);
+    const member = new Browser(flags);
+    member.cookies = new Map(collaborator.cookies);
+    const metadataOnly = new Browser({ PRIVATE_SPACE_METADATA_ENABLED: "true" });
+    metadataOnly.cookies = new Map(friend.cookies);
+    const memberId = (await collaborator.json<{ user: { id: string } }>("/api/auth/me")).body.user.id;
+    const base = `/api/v2/accounts/${friendAccount}/spaces`;
+    const createdA = await activeOwner.json<{ space: { id: string } }>(base, { method: "POST", body: { name: "Company A" } });
+    const createdB = await activeOwner.json<{ space: { id: string } }>(base, { method: "POST", body: { name: "Company B" } });
+    expect(createdA.status).toBe(201);
+    expect(createdB.status).toBe(201);
+    const a = createdA.body.space.id, b = createdB.body.space.id;
+    const pa = `${base}/${a}/projects`, pb = `${base}/${b}/projects`;
+    const ids = ["space-mapped-a", "space-mapped-a2", "space-mapped-b", "space-unassigned", "space-foreign"];
+    try {
+      for (const id of ids) await admin.query(
+        "INSERT INTO projects(id,name,account_id,raw,url,state,progress) VALUES ($1,$1,$2,$3,'https://private.example.test','active',0.5)",
+        [id, id === ids[4] ? OWNER_ACCOUNT : friendAccount, JSON.stringify({ privateFixture: "not visible" })],
+      );
+      expect((await metadataOnly.json(pa)).status).toBe(503);
+      expect((await activeOwner.json(`${base}/${a}/members/${memberId}`, { method: "PUT", body: { role: "reader" } })).status).toBe(200);
+      for (const id of ids.slice(0, 2)) expect((await activeOwner.json(`${pa}/${id}`, { method: "PUT" })).status).toBe(200);
+      expect((await activeOwner.json(`${pb}/${ids[2]}`, { method: "PUT" })).status).toBe(200);
+      expect((await activeOwner.json(`${pa}/${ids[0]}`, { method: "PUT" })).status).toBe(200); // idempotent same target
+      expect((await activeOwner.json(`${pb}/${ids[0]}`, { method: "PUT" })).status).toBe(409);
+      expect((await member.json(`${pa}/${ids[3]}`, { method: "PUT" })).status).toBe(403);
+      expect((await activeOwner.json(`${pa}/${ids[4]}`, { method: "PUT" })).status).toBe(404);
+      expect((await activeOwner.json(pa)).status).toBe(404); // no owner read fallback
+      expect((await member.json(pb)).status).toBe(404);
+
+      const page = await member.json<{ projects: { id: string }[]; nextOffset: number | null }>(pa + "?limit=1");
+      expect(page.status).toBe(200);
+      expect(page.body.projects.map((p) => p.id)).toEqual([ids[0]]);
+      expect(page.body.nextOffset).toBe(1);
+      const next = await member.json<{ projects: { id: string }[]; nextOffset: number | null }>(pa + "?limit=1&offset=1");
+      expect(next.body.projects.map((p) => p.id)).toEqual([ids[1]]);
+      expect(next.body.nextOffset).toBeNull();
+      const detail = await member.fetch(`${pa}/${ids[0]}`);
+      expect(detail.status).toBe(200);
+      expect(detail.headers.get("cache-control")).toBe("private, no-store");
+      const result = await detail.json() as { project: Record<string, unknown> };
+      expect(Object.keys(result.project).sort()).toEqual(["id","name","progress","state","updatedAt"].sort());
+      expect(result.project.id).toBe(ids[0]);
+      for (const guessed of ids.slice(2)) expect((await member.json(`${pa}/${guessed}`)).status).toBe(404);
+      // The rehearsal mapping is not a live private-content boundary: old
+      // account-wide data routes are deliberately unchanged until cutover.
+      const legacy = await friend.json<{ projects: { id: string }[] }>("/api/projects");
+      expect(legacy.body.projects.map((p) => p.id)).toContain(ids[2]);
+
+      expect((await activeOwner.json(`${base}/${a}/members/${memberId}`, { method: "DELETE" })).status).toBe(200);
+      expect((await member.json(pa)).status).toBe(404);
+      expect((await member.json(`${pa}/${ids[0]}`)).status).toBe(404);
+      expect((await activeOwner.json(`${base}/${a}/members/${memberId}`, { method: "PUT", body: { role: "reader" } })).status).toBe(200);
+      expect((await activeOwner.json(`${pa}/${ids[0]}`, { method: "DELETE" })).status).toBe(200);
+      expect((await member.json(`${pa}/${ids[0]}`)).status).toBe(404);
+      expect((await admin.query("SELECT id FROM projects WHERE id=$1", [ids[0]])).rowCount).toBe(1); // never delete source data
+      const audit = await admin.query("SELECT action FROM account_audit WHERE account_id=$1 AND target=$2 AND action LIKE 'space.project.%'", [friendAccount, a]);
+      expect(audit.rows.map((row) => row.action).sort()).toEqual(["space.project.assign","space.project.assign","space.project.assign","space.project.unassign"].sort());
+    } finally {
+      await admin.query("DELETE FROM account_spaces WHERE account_id=$1 AND id IN ($2,$3)", [friendAccount, a, b]);
+      await admin.query("DELETE FROM projects WHERE id=ANY($1)", [ids]);
+    }
+  });
+
+  it("scopes native tickets to explicit human space members, edits only eligible titles and audits atomically", async () => {
+    const flags = { PRIVATE_SPACE_METADATA_ENABLED: "true", PRIVATE_SPACE_PROJECTS_ENABLED: "true", PRIVATE_SPACE_NATIVE_TICKETS_ENABLED: "true" };
+    const activeOwner = new Browser(flags); activeOwner.cookies = new Map(friend.cookies);
+    const member = new Browser(flags); member.cookies = new Map(collaborator.cookies);
+    const memberId = (await collaborator.json<{ user: { id: string } }>("/api/auth/me")).body.user.id;
+    const base = `/api/v2/accounts/${friendAccount}/spaces`;
+    const a = (await activeOwner.json<{ space: { id: string } }>(base, { method:"POST",body:{name:"Ticket Company A"} })).body.space.id;
+    const b = (await activeOwner.json<{ space: { id: string } }>(base, { method:"POST",body:{name:"Ticket Company B"} })).body.space.id;
+    const projectA = "scope-ticket-project-a", projectB = "scope-ticket-project-b";
+    const nums = [2147483601,2147483602,2147483603,2147483604,2147483605];
+    const ids = nums.map(n => "fixture-ticket-"+n);
+    const keys = nums.map(n => "PRJ-"+n);
+    const route = `${base}/${a}/projects/${projectA}/tickets`;
+    try {
+      await admin.query("INSERT INTO projects(id,name,slug,account_id) VALUES ($1,$1,$1,$3),($2,$2,$2,$3)",[projectA,projectB,friendAccount]);
+      expect((await activeOwner.json(`${base}/${a}/projects/${projectA}`,{method:"PUT"})).status).toBe(200);
+      expect((await activeOwner.json(`${base}/${b}/projects/${projectB}`,{method:"PUT"})).status).toBe(200);
+      for (let i=0;i<nums.length;i++) {
+        const accountId = i===4 ? OWNER_ACCOUNT : friendAccount;
+        const project = i===1 ? projectB : projectA;
+        await admin.query("INSERT INTO issues(id,identifier,title,project_id,source_id,source_kind,account_id) VALUES ($1,$2,$3,$4,'projects','projects',$5)",[ids[i],keys[i],"Fixture "+i,project,accountId]);
+        await admin.query("INSERT INTO native_tickets(issue_id,number,creator_agent,status,origin,account_id) VALUES ($1,$2,'dot','todo',$3,$4)",[ids[i],nums[i],i===2?"linear":"api",accountId]);
+      }
+      await admin.query("INSERT INTO issue_relations(id,issue_id,related_issue_id,type,direction,account_id) VALUES ('fixture-space-related',$1,$2,'related','outgoing',$3)",[ids[3],ids[1],friendAccount]);
+      expect((await activeOwner.json(route)).status).toBe(404);
+      expect((await activeOwner.json(`${base}/${a}/members/${memberId}`,{method:"PUT",body:{role:"reader"}})).status).toBe(200);
+      const listed = await member.json<{tickets:{key:string,title:string}[]}>(route);
+      expect(listed.status).toBe(200);
+      expect(listed.body.tickets.map(t=>t.key)).toEqual([keys[0],keys[3]]);
+      for (const i of [1,2,4]) expect((await member.json(route+"/"+keys[i])).status).toBe(404);
+      expect((await member.json(route+"/"+keys[0],{method:"PATCH",body:{title:"Not permitted"}})).status).toBe(404);
+      expect((await activeOwner.json(`${base}/${a}/members/${memberId}`,{method:"PUT",body:{role:"editor"}})).status).toBe(200);
+      expect((await member.json(route+"/"+keys[3],{method:"PATCH",body:{title:"Related; not permitted"}})).status).toBe(404);
+      await admin.query("INSERT INTO project_agent_restrictions(account_id,project_slug,allowed_agents,updated_by) VALUES ($1,$2,ARRAY['dot'],'fixture')",[friendAccount,projectA]);
+      expect((await member.json(route+"/"+keys[0],{method:"PATCH",body:{title:"Restricted; not permitted"}})).status).toBe(404);
+      await admin.query("DELETE FROM project_agent_restrictions WHERE account_id=$1 AND project_slug=$2",[friendAccount,projectA]);
+      const changed = await member.json<{ticket:{title:string}}>(route+"/"+keys[0],{method:"PATCH",body:{title:"New title"}});
+      expect(changed.status).toBe(200);
+      expect(changed.body.ticket.title).toBe("New title");
+      const row = (await admin.query("SELECT i.title,i.updated_at=n.updated_at AS synced FROM issues i JOIN native_tickets n ON n.issue_id=i.id AND n.account_id=i.account_id WHERE i.id=$1",[ids[0]])).rows[0];
+      expect(row).toEqual({title:"New title",synced:true});
+      expect((await admin.query("SELECT action FROM account_audit WHERE account_id=$1 AND target=$2 AND action='space.ticket.rename'",[friendAccount,keys[0]])).rowCount).toBe(1);
+      expect((await admin.query("SELECT id FROM issue_events WHERE account_id=$1 AND issue_id=$2 AND event_type='updated'",[friendAccount,ids[0]])).rowCount).toBe(1);
+      expect((await activeOwner.json(`${base}/${a}/members/${memberId}`,{method:"DELETE"})).status).toBe(200);
+      expect((await member.json(route+"/"+keys[0])).status).toBe(404);
+      expect((await member.json(route+"/"+keys[0],{method:"PATCH",body:{title:"Revoked"}})).status).toBe(404);
+      expect((await admin.query("SELECT title FROM issues WHERE id=$1",[ids[0]])).rows[0].title).toBe("New title");
+    } finally {
+      await admin.query("DELETE FROM issue_events WHERE issue_id=ANY($1::text[])",[ids]);
+      await admin.query("DELETE FROM account_audit WHERE account_id=$1 AND target=ANY($2::text[]) AND action='space.ticket.rename'",[friendAccount,keys]);
+      await admin.query("DELETE FROM project_agent_restrictions WHERE account_id=$1 AND project_slug=$2",[friendAccount,projectA]);
+      await admin.query("DELETE FROM issue_relations WHERE id='fixture-space-related'");
+      await admin.query("DELETE FROM native_tickets WHERE issue_id=ANY($1::text[])",[ids]);
+      await admin.query("DELETE FROM issues WHERE id=ANY($1::text[])",[ids]);
+      await admin.query("DELETE FROM account_spaces WHERE account_id=$1 AND id IN ($2,$3)",[friendAccount,a,b]);
+      await admin.query("DELETE FROM projects WHERE id IN ($1,$2)",[projectA,projectB]);
+    }
+  });
+
+  it("owner-only synthetic service key/grant lifecycle, one-time key delivery, exact scopes and atomic audit", async () => {
+    const flags={PRIVATE_SPACE_METADATA_ENABLED:"true",PRIVATE_SPACE_PROJECTS_ENABLED:"true",PRIVATE_SPACE_NATIVE_TICKETS_ENABLED:"true",
+      PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED:"true",PRIVATE_SPACE_SERVICE_READS_ENABLED:"true",PRIVATE_SPACE_SERVICE_MANAGEMENT_ENABLED:"true",PRIVATE_SPACE_SERVICE_MCP_ENABLED:"true"};
+    const actualOwner=new Browser(flags);actualOwner.cookies=new Map(friend.cookies);
+    const member=new Browser(flags);member.cookies=new Map(collaborator.cookies);
+    const bearerClient=new Browser(flags);
+    const memberId=(await collaborator.json<{user:{id:string}}>("/api/auth/me")).body.user.id;
+    const actualOwnerId=(await friend.json<{user:{id:string}}>("/api/auth/me")).body.user.id;
+    const base=`/api/v2/accounts/${friendAccount}/spaces`;
+    const a=(await actualOwner.json<{space:{id:string}}>(base,{method:"POST",body:{name:"Synthetic management A"}})).body.space.id;
+    const b=(await actualOwner.json<{space:{id:string}}>(base,{method:"POST",body:{name:"Synthetic management B"}})).body.space.id;
+    const pathA=`${base}/${a}/service`, pathB=`${base}/${b}/service`;
+    const statusPath=`/api/v2/accounts/${friendAccount}/service-management/status`;
+    const projects=["synthetic-management-project-a","synthetic-management-project-b"];
+    let principal="";
+    const tokens:string[]=[];
+    try {
+      expect((await actualOwner.json(statusPath)).body).toEqual({enabled:true,accountId:friendAccount});
+      expect((await friend.json(statusPath)).status).toBe(503);
+      expect((await bearerClient.json(statusPath)).status).toBe(401);
+      expect((await member.json(statusPath)).status).toBe(403);
+      expect((await actualOwner.json(statusPath.replace(friendAccount,OWNER_ACCOUNT))).status).toBe(404);
+      expect((await member.json(pathA+"/manage")).status).toBe(403);
+      await admin.query("UPDATE account_members SET role='admin' WHERE account_id=$1 AND user_id=$2",[friendAccount,memberId]);
+      expect((await member.json(pathA+"/principals",{method:"POST",body:{agentKey:"dot",label:"Forbidden"}})).status).toBe(403);
+      await admin.query("UPDATE account_members SET role='member' WHERE account_id=$1 AND user_id=$2",[friendAccount,memberId]);
+      expect((await actualOwner.json(pathA.replace(friendAccount,OWNER_ACCOUNT)+"/manage")).status).toBe(404);
+      expect((await actualOwner.json(pathA+"/principals",{method:"POST",body:{agentKey:"dot",label:"Forbidden"},origin:"https://other.example.test"})).status).toBe(403);
+      const created=await actualOwner.json<{principal:{id:string}}>(pathA+"/principals",{method:"POST",body:{agentKey:"dot",label:"Synthetic management fixture"}});
+      expect(created.status).toBe(201);principal=created.body.principal.id;
+      expect((await actualOwner.json(pathB+"/grants/"+principal,{method:"PUT"})).status).toBe(200);
+      await admin.query("UPDATE space_service_grants SET capabilities=ARRAY['write'] WHERE account_id=$1 AND space_id=$2 AND principal_id=$3",[friendAccount,b,principal]);
+      expect((await actualOwner.json(pathB+"/grants/"+principal,{method:"PUT"})).status).toBe(409);
+      expect((await admin.query("SELECT capabilities FROM space_service_grants WHERE account_id=$1 AND space_id=$2 AND principal_id=$3",[friendAccount,b,principal])).rows[0].capabilities).toEqual(["write"]);
+      await admin.query("UPDATE space_service_grants SET capabilities=ARRAY['read'] WHERE account_id=$1 AND space_id=$2 AND principal_id=$3",[friendAccount,b,principal]);
+      for(const id of projects) await admin.query("INSERT INTO projects(id,name,slug,account_id) VALUES ($1,$1,$1,$2)",[id,friendAccount]);
+      expect((await actualOwner.json(`${base}/${a}/projects/${projects[0]}`,{method:"PUT"})).status).toBe(200);
+      expect((await actualOwner.json(`${base}/${b}/projects/${projects[1]}`,{method:"PUT"})).status).toBe(200);
+      async function issue(path:string) {
+        const result=await actualOwner.json<{credential:{id:string};token:string}>(path+"/credentials",{method:"POST",body:{principalId:principal,expiresInDays:7}});
+        expect(result.status).toBe(201);expect(/^pm_space_service_[a-f0-9]{64}$/.test(result.body.token)).toBe(true);tokens.push(result.body.token);return result.body;
+      }
+      const first=await issue(pathA);
+      const read=await bearerClient.json<{projects:{id:string}[]}>(pathA+"/projects",{bearer:first.token});
+      expect(read.status).toBe(200);expect(read.body.projects.map(p=>p.id)).toEqual([projects[0]]);
+      const rpc=async(path:string,token:string,name:string,args:object={})=>bearerClient.json<{result:{isError?:boolean;content:{text:string}[]}}>(path+"/mcp",{method:"POST",bearer:token,
+        body:{jsonrpc:"2.0",id:1,method:"tools/call",params:{name,arguments:args}}});
+      const scoped=await rpc(pathA,first.token,"space_list_projects");
+      expect(scoped.status).toBe(200);
+      expect(JSON.parse(scoped.body.result.content[0]!.text).projects.map((p:{id:string})=>p.id)).toEqual([projects[0]]);
+      const ownTickets=await rpc(pathA,first.token,"space_list_native_tickets",{projectId:projects[0]});
+      expect(JSON.parse(ownTickets.body.result.content[0]!.text)).toEqual({tickets:[],nextOffset:null});
+      const foreign=await rpc(pathA,first.token,"space_list_native_tickets",{projectId:projects[1]});
+      expect(foreign.body.result).toMatchObject({isError:true,content:[{text:"Not found"}]});
+      expect((await rpc(pathB,first.token,"space_list_projects")).status).toBe(404);
+
+      expect((await bearerClient.json(pathB+"/projects",{bearer:first.token})).status).toBe(404);
+      expect((await bearerClient.json(pathA+"/manage",{bearer:first.token})).status).toBe(401);
+      // A duplicate verifier is impossible to intentionally submit through
+      // the HTTP endpoint, but the database rotation must still be atomic on
+      // insertion failure: the old key must survive a rolled-back change.
+      const duplicate=await hashBoardToken(first.token);
+      await withAccount(friendAccount,async()=>await expect(getSql(appUrl)`SELECT pm_space_manage_service(
+        ${friendAccount}::uuid,${a}::uuid,${actualOwnerId},'rotate-key',${first.credential.id}::uuid,NULL,NULL,${duplicate},7,NULL)
+      `).rejects.toThrow(/duplicate key/));
+      expect((await bearerClient.json(pathA+"/projects",{bearer:first.token})).status).toBe(200);
+      const rotated=await actualOwner.json<{credential:{id:string};token:string}>(pathA+"/credentials/"+first.credential.id+"/rotate",{method:"POST",body:{expiresInDays:7}});
+      expect(rotated.status).toBe(201);tokens.push(rotated.body.token);
+      expect((await bearerClient.json(pathA+"/projects",{bearer:first.token})).status).toBe(401);
+      expect((await rpc(pathA,first.token,"space_list_projects")).status).toBe(401);
+      expect((await bearerClient.json(pathA+"/projects",{bearer:rotated.body.token})).status).toBe(200);
+      expect((await actualOwner.json(pathA+"/credentials/"+first.credential.id+"/rotate",{method:"POST",body:{expiresInDays:7}})).status).toBe(404);
+      expect((await actualOwner.json(pathB+"/credentials/"+rotated.body.credential.id+"/revoke",{method:"POST"})).status).toBe(404);
+      expect((await actualOwner.json(pathA+"/credentials/"+rotated.body.credential.id+"/revoke",{method:"POST"})).status).toBe(200);
+      expect((await bearerClient.json(pathA+"/projects",{bearer:rotated.body.token})).status).toBe(401);
+      const third=await issue(pathA);
+      expect((await actualOwner.json(pathA+"/grants/"+principal,{method:"DELETE"})).status).toBe(200);
+      expect((await actualOwner.json(pathA+"/grants/"+principal,{method:"PUT"})).status).toBe(200);
+      expect((await bearerClient.json(pathA+"/projects",{bearer:third.token})).status).toBe(401);
+      const liveA=await issue(pathA), liveB=await issue(pathB);
+      // Both real restricted data roles are barred from management definer.
+      for(const scope of [{spaceId:a,userId:memberId},{kind:"service" as const,spaceId:a,credentialId:liveA.credential.id}]){
+        await withAccount(friendAccount,async()=>await expect(getSql(appUrl,scope)`SELECT pm_space_manage_service(${friendAccount}::uuid,${a}::uuid,${memberId},'list',NULL,NULL,NULL,NULL,NULL,0)`).rejects.toThrow(/permission denied/));
+      }
+      const disabled=await actualOwner.json<{revokedCredentials:number}>(`/api/v2/accounts/${friendAccount}/service-principals/${principal}/disable`,{method:"POST"});
+      expect(disabled.status).toBe(200);expect(disabled.body.revokedCredentials).toBe(2);
+      expect((await bearerClient.json(pathA+"/projects",{bearer:liveA.token})).status).toBe(401);
+      expect((await bearerClient.json(pathB+"/projects",{bearer:liveB.token})).status).toBe(401);
+      expect((await rpc(pathA,liveA.token,"space_list_projects")).status).toBe(401);
+      expect((await actualOwner.json(pathA+"/credentials",{method:"POST",body:{principalId:principal,expiresInDays:7}})).status).toBe(404);
+      const listed=await actualOwner.json<{audit:{action:string}[]}>(pathA+"/manage");
+      expect(listed.status).toBe(200);expect(listed.body.audit.map(r=>r.action)).toEqual(expect.arrayContaining(["space.service.key.issue","space.service.key.rotate","space.service.key.revoke","space.service.grant.revoke","space.service.principal.disable"]));
+      const audited=(await admin.query("SELECT action,detail FROM account_audit WHERE account_id=$1 AND detail->>'principalId'=$2",[friendAccount,principal])).rows;
+      for(const token of tokens){
+        const digest=await hashBoardToken(token);
+        expect(JSON.stringify(listed.body).includes(token)).toBe(false);
+        expect(JSON.stringify(listed.body).includes(digest)).toBe(false);
+        expect(JSON.stringify(audited).includes(token)).toBe(false);
+        expect(JSON.stringify(audited).includes(digest)).toBe(false);
+      }
+    }finally{
+      await admin.query("UPDATE account_members SET role='member' WHERE account_id=$1 AND user_id=$2",[friendAccount,memberId]);
+      await admin.query("DELETE FROM account_spaces WHERE account_id=$1 AND id IN ($2,$3)",[friendAccount,a,b]);
+      if(principal){await admin.query("DELETE FROM space_service_principals WHERE account_id=$1 AND id=$2",[friendAccount,principal]);await admin.query("DELETE FROM account_audit WHERE account_id=$1 AND detail->>'principalId'=$2",[friendAccount,principal]);}
+      await admin.query("DELETE FROM projects WHERE id=ANY($1::text[])",[projects]);
+    }
   });
 
   it("token lifecycle, audit log, export and removal revocation (PRJ-722/723/724/772)", async () => {

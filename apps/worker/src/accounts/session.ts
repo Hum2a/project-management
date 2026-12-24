@@ -10,6 +10,7 @@ import {
 import { OWNER_ACCOUNT } from "../account-scope.ts";
 import { getSystemSql, type Sql } from "../db.ts";
 import type { Env } from "../env.ts";
+import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT, SPACE_MANAGEMENT_CONTRACT } from "./space-isolation-contract.ts";
 
 /**
  * Who is calling, and for which account.
@@ -191,26 +192,193 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
             FROM pg_class c
            WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
              AND NOT (c.relname::text = ANY(${SYSTEM_TABLES}::text[]))
+        ), public_relations AS (
+          SELECT c.oid,c.relname FROM pg_class c
+            WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p','v','m','f')
+        ), space_policies AS (
+          SELECT * FROM jsonb_to_recordset(${JSON.stringify(SPACE_POLICY_CONTRACT)}::jsonb)
+            AS e(table_name text, qual text, check_expr text)
+        ), space_functions AS (
+          SELECT * FROM jsonb_to_recordset(${JSON.stringify(SPACE_FUNCTION_CONTRACT)}::jsonb)
+            AS e(signature text, body_md5 text, volatility text, language text, defaults integer, account_exec boolean)
+        ), service_functions AS (
+          SELECT * FROM jsonb_to_recordset(${JSON.stringify(SPACE_SERVICE_FUNCTION_CONTRACT)}::jsonb)
+            AS e(signature text, body_md5 text, return_type text, returns_set boolean, all_types text,
+              modes text, names text, account_exec boolean, service_exec boolean)
+        ), management_runtime AS (
+          SELECT EXISTS (SELECT 1 FROM public.schema_migrations WHERE id='1026_private_space_service_management.sql')
+            OR to_regprocedure(${SPACE_MANAGEMENT_CONTRACT.signature}) IS NOT NULL
+            OR EXISTS (SELECT 1 FROM pg_attribute a JOIN tenant_tables t ON t.oid=a.attrelid
+              WHERE t.relname='space_service_credentials' AND a.attname='created_by' AND NOT a.attisdropped) AS installed
+        ), service_runtime AS (
+          SELECT EXISTS (SELECT 1 FROM public.schema_migrations WHERE id='1025_private_space_service_reads.sql')
+            OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname='pm_space_service')
+            OR EXISTS (SELECT 1 FROM tenant_tables WHERE relname='space_service_credentials')
+            OR EXISTS (SELECT 1 FROM service_functions e WHERE to_regprocedure(e.signature) IS NOT NULL) AS installed
+        ), space_runtime AS (
+          -- The migration marker survives accidental policy/role removal.
+          -- A partially applied or unmarked role/policy also fails shut.
+          SELECT EXISTS (SELECT 1 FROM public.schema_migrations WHERE id='1024_private_space_runtime.sql')
+            OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname='pm_space_app')
+            OR EXISTS (SELECT 1 FROM pg_policy WHERE polname='pm_space_boundary') AS installed
         )
         SELECT (r.rolsuper OR r.rolbypassrls) AS bypass,
           EXISTS (SELECT 1 FROM tenant_tables WHERE relname = 'projects') AS migrated,
           NOT EXISTS (
-            SELECT 1 FROM tenant_tables t
+            SELECT 1 FROM tenant_tables t CROSS JOIN space_runtime stage
+              LEFT JOIN space_policies expected ON expected.table_name=t.relname
              WHERE NOT t.relrowsecurity OR NOT row_security_active(t.oid)
                 OR pg_has_role(t.relowner, 'MEMBER')
                 OR NOT EXISTS (
                   SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attname = 'account_id'
                     AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull AND a.atttypid = 'uuid'::regtype
                 )
-                OR (SELECT count(*) FROM pg_policy p WHERE p.polrelid = t.oid) <> 1
+                OR (SELECT count(*) FROM pg_policy p WHERE p.polrelid = t.oid)
+                    <> CASE WHEN stage.installed AND expected.table_name IS NOT NULL THEN 2 ELSE 1 END
                 OR NOT EXISTS (
                   SELECT 1 FROM pg_policy p WHERE p.polrelid = t.oid AND p.polname = 'account_isolation'
                     AND p.polcmd = '*' AND p.polpermissive AND p.polroles = ARRAY[0::oid]
                     AND pg_get_expr(p.polqual, p.polrelid) = ${ACCOUNT_POLICY_EXPRESSION}
                     AND pg_get_expr(p.polwithcheck, p.polrelid) = ${ACCOUNT_POLICY_EXPRESSION}
                 )
-          ) AS protected
-        FROM pg_roles r WHERE r.rolname = current_user`;
+                OR (stage.installed AND expected.table_name IS NOT NULL AND NOT EXISTS (
+                  SELECT 1 FROM pg_policy p WHERE p.polrelid=t.oid AND p.polname='pm_space_boundary'
+                    AND p.polcmd='*' AND NOT p.polpermissive AND p.polroles=ARRAY[0::oid]
+                    AND regexp_replace(pg_get_expr(p.polqual,p.polrelid),'[[:space:]]+',' ','g') IS NOT DISTINCT FROM expected.qual
+                    AND regexp_replace(pg_get_expr(p.polwithcheck,p.polrelid),'[[:space:]]+',' ','g') IS NOT DISTINCT FROM expected.check_expr
+                ))
+          )
+          AND (NOT stage.installed OR (
+            -- Never accept partial removal of the reviewed seven-table runtime.
+            NOT EXISTS (SELECT 1 FROM space_policies e
+              WHERE NOT EXISTS (SELECT 1 FROM tenant_tables t WHERE t.relname=e.table_name))
+            AND EXISTS (
+              SELECT 1 FROM pg_roles space_role WHERE space_role.rolname='pm_space_app'
+                AND NOT space_role.rolcanlogin AND NOT space_role.rolsuper AND NOT space_role.rolbypassrls
+                AND NOT space_role.rolcreaterole AND NOT space_role.rolcreatedb AND NOT space_role.rolreplication
+                AND r.oid <> space_role.oid AND pg_has_role(r.oid,space_role.oid,'SET')
+                AND NOT pg_has_role(r.oid,space_role.oid,'USAGE')
+                AND NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=space_role.oid)
+                AND NOT EXISTS (SELECT 1 FROM tenant_tables t WHERE pg_has_role(space_role.oid,t.relowner,'MEMBER'))
+                -- An account-level SELECT/INSERT accidentally granted to this
+                -- role could bypass the staged per-space boundary on another
+                -- tenant table. Preserve the exact reviewed relation ACL.
+                AND NOT has_schema_privilege(space_role.oid,'public','CREATE')
+                AND NOT EXISTS (
+                  SELECT 1 FROM public_relations t WHERE
+                    has_table_privilege(space_role.oid,t.oid,'SELECT')
+                      <> (t.relname IN ('projects','issues','native_tickets','account_spaces','space_memberships','space_project_assignments'))
+                    OR has_any_column_privilege(space_role.oid,t.oid,'SELECT')
+                      <> (t.relname IN ('projects','issues','native_tickets','account_spaces','space_memberships','space_project_assignments'))
+                    OR has_table_privilege(space_role.oid,t.oid,'INSERT') <> (t.relname='issue_events')
+                    OR has_any_column_privilege(space_role.oid,t.oid,'INSERT') <> (t.relname='issue_events')
+                    OR has_table_privilege(space_role.oid,t.oid,'update,delete,truncate,references,trigger')
+                    OR has_any_column_privilege(space_role.oid,t.oid,'REFERENCES')
+                    OR EXISTS (
+                      SELECT 1 FROM pg_attribute a WHERE a.attrelid=t.oid AND a.attnum>0 AND NOT a.attisdropped
+                        AND has_column_privilege(space_role.oid,t.oid,a.attnum,'UPDATE') <>
+                          ((t.relname='issues' AND a.attname IN ('title','updated_at','synced_at'))
+                            OR (t.relname='native_tickets' AND a.attname='updated_at'))
+                    )
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='S'
+                    AND has_sequence_privilege(space_role.oid,c.oid,'USAGE,SELECT,UPDATE')
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM pg_proc f WHERE f.pronamespace='public'::regnamespace AND f.prosecdef
+                    AND has_function_privilege(space_role.oid,f.oid,'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM space_functions e WHERE f.oid=to_regprocedure(e.signature))
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM space_functions e WHERE NOT EXISTS (
+                    SELECT 1 FROM pg_proc f JOIN pg_language l ON l.oid=f.prolang
+                     WHERE f.oid=to_regprocedure(e.signature) AND f.prosecdef
+                       AND f.provolatile::text=e.volatility AND l.lanname=e.language
+                       AND f.prorettype='boolean'::regtype AND f.pronargdefaults=e.defaults
+                       AND f.proconfig=ARRAY['search_path=pg_catalog, public']::text[]
+                       AND md5(replace(f.prosrc,chr(13)||chr(10),chr(10)))=e.body_md5
+                       AND NOT pg_has_role(r.oid,f.proowner,'MEMBER')
+                       AND NOT pg_has_role(space_role.oid,f.proowner,'MEMBER')
+                       AND has_function_privilege(space_role.oid,f.oid,'EXECUTE')
+                       AND has_function_privilege(r.oid,f.oid,'EXECUTE')=e.account_exec
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a
+                         WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+                  )
+                )
+            )
+          ))
+          AND (NOT service.installed OR (
+            stage.installed
+            AND EXISTS (
+              SELECT 1 FROM tenant_tables t WHERE t.relname='space_service_credentials'
+                AND NOT has_table_privilege(r.oid,t.oid,'select,insert,update,delete,truncate,references,trigger')
+                AND NOT has_any_column_privilege(r.oid,t.oid,'select,insert,update,references')
+            )
+            AND EXISTS (
+              SELECT 1 FROM pg_roles service_role WHERE service_role.rolname='pm_space_service'
+                AND NOT service_role.rolcanlogin AND NOT service_role.rolsuper AND NOT service_role.rolbypassrls
+                AND NOT service_role.rolcreaterole AND NOT service_role.rolcreatedb AND NOT service_role.rolreplication
+                AND r.oid<>service_role.oid AND pg_has_role(r.oid,service_role.oid,'SET')
+                AND NOT pg_has_role(r.oid,service_role.oid,'USAGE')
+                AND NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=service_role.oid)
+                AND NOT has_schema_privilege(service_role.oid,'public','CREATE')
+                AND NOT EXISTS (
+                  SELECT 1 FROM public_relations t WHERE
+                    has_table_privilege(service_role.oid,t.oid,'select,insert,update,delete,truncate,references,trigger')
+                    OR has_any_column_privilege(service_role.oid,t.oid,'select,insert,update,references')
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='S'
+                    AND has_sequence_privilege(service_role.oid,c.oid,'USAGE,SELECT,UPDATE')
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM pg_proc f WHERE f.pronamespace='public'::regnamespace AND f.prosecdef
+                    AND has_function_privilege(service_role.oid,f.oid,'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM service_functions e WHERE e.service_exec AND f.oid=to_regprocedure(e.signature))
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM service_functions e WHERE NOT EXISTS (
+                    SELECT 1 FROM pg_proc f JOIN pg_language l ON l.oid=f.prolang
+                     WHERE f.oid=to_regprocedure(e.signature) AND f.prosecdef
+                       AND f.provolatile='s' AND l.lanname='sql' AND f.pronargdefaults=0
+                       AND f.prorettype::regtype::text=e.return_type AND f.proretset=e.returns_set
+                       AND f.proallargtypes::text IS NOT DISTINCT FROM e.all_types
+                       AND f.proargmodes::text IS NOT DISTINCT FROM e.modes
+                       AND f.proargnames::text=e.names
+                       AND f.proconfig=ARRAY['search_path=pg_catalog, public']::text[]
+                       AND md5(replace(f.prosrc,chr(13)||chr(10),chr(10)))=e.body_md5
+                       AND NOT pg_has_role(r.oid,f.proowner,'MEMBER')
+                       AND NOT pg_has_role(service_role.oid,f.proowner,'MEMBER')
+                       AND has_function_privilege(service_role.oid,f.oid,'EXECUTE')=e.service_exec
+                       AND has_function_privilege(r.oid,f.oid,'EXECUTE')=e.account_exec
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a
+                         WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+                  )
+                )
+            )
+          ))
+          AND (NOT management.installed OR (
+            service.installed
+            AND EXISTS (SELECT 1 FROM pg_attribute a JOIN tenant_tables t ON t.oid=a.attrelid
+              WHERE t.relname='space_service_credentials' AND a.attname='created_by' AND NOT a.attisdropped
+                AND a.atttypid='text'::regtype)
+            AND EXISTS (
+              SELECT 1 FROM pg_proc f JOIN pg_language l ON l.oid=f.prolang
+               WHERE f.oid=to_regprocedure(${SPACE_MANAGEMENT_CONTRACT.signature}) AND f.prosecdef
+                 AND f.provolatile='v' AND l.lanname='plpgsql' AND f.prorettype='jsonb'::regtype
+                 AND NOT f.proretset AND f.pronargdefaults=0 AND f.proconfig=ARRAY['search_path=pg_catalog, public']::text[]
+                 AND md5(replace(f.prosrc,chr(13)||chr(10),chr(10)))=${SPACE_MANAGEMENT_CONTRACT.body_md5}
+                 AND NOT pg_has_role(r.oid,f.proowner,'MEMBER')
+                 AND has_function_privilege(r.oid,f.oid,'EXECUTE')
+                 AND NOT EXISTS (SELECT 1 FROM pg_roles restricted WHERE restricted.rolname IN ('pm_space_app','pm_space_service')
+                   AND (pg_has_role(restricted.oid,f.proowner,'MEMBER') OR has_function_privilege(restricted.oid,f.oid,'EXECUTE')))
+                 AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a
+                   WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+            )
+          )) AS protected
+        FROM pg_roles r CROSS JOIN space_runtime stage CROSS JOIN service_runtime service
+          CROSS JOIN management_runtime management WHERE r.rolname = current_user`;
       const row = rows[0];
       return Boolean(row && row.bypass === false && row.migrated === true && row.protected === true);
     } catch {

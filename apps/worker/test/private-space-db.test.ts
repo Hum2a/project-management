@@ -1,0 +1,103 @@
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { withAccount } from "../src/account-scope.ts";
+import { rememberPrincipal, type Principal } from "../src/accounts/session.ts";
+import { getSql } from "../src/db.ts";
+import worker from "../src/index.ts";
+import { loopback } from "./seeded-database.ts";
+
+const appUrl = process.env.PM_ACCOUNTS_APP_URL ?? "";
+const adminUrl = process.env.PM_ACCOUNTS_ADMIN_URL ?? "";
+const enabled = loopback(appUrl.replace(/:[^:@/]+@/, "@")) && loopback(adminUrl.replace(/:[^:@/]+@/, "@"));
+const account = crypto.randomUUID();
+const otherAccount = crypto.randomUUID();
+const space = crypto.randomUUID();
+const otherSpace = crypto.randomUUID();
+const user = `space-test-${crypto.randomUUID()}`;
+const project = `space-project-${crypto.randomUUID()}`;
+const sibling = `space-sibling-${crypto.randomUUID()}`;
+const foreignProject = `space-foreign-${crypto.randomUUID()}`;
+const issue = `space-issue-${crypto.randomUUID()}`;
+const otherIssue = `space-issue-${crypto.randomUUID()}`;
+const importedIssue = `space-import-${crypto.randomUUID()}`;
+let number = 0;
+let otherNumber = 0;
+let importedNumber = 0;
+let db: pg.Client;
+
+const principal: Principal = { kind: "session", account, sessionId: "verified-space-fixture",
+  userId: user, email: "space-fixture@example.test", name: "Space fixture", role: "owner",
+  accounts: [{ id: account, name: "Space fixture", role: "owner" }] };
+async function route(path: string, method = "GET", body?: object) {
+  const origin = "https://projects.example.test";
+  const request = new Request(origin + path, { method,
+    headers: { origin, "content-type": "application/json" }, body: body && JSON.stringify(body) });
+  rememberPrincipal(request, principal);
+  return worker.fetch(request, { DATABASE_URL: appUrl, SITE_ORIGIN: origin,
+    PRIVATE_SPACE_METADATA_ENABLED: "true", PRIVATE_SPACE_PROJECTS_ENABLED: "true",
+    PRIVATE_SPACE_NATIVE_TICKETS_ENABLED: "true" } as never);
+}
+const path = (spaceId: string, projectId = project) => `/api/v2/accounts/${account}/spaces/${spaceId}/projects/${projectId}`;
+
+describe.skipIf(!enabled)("private-space restricted PostgreSQL runtime", () => {
+  beforeAll(async () => {
+    db = new pg.Client(adminUrl);
+    await db.connect();
+    await db.query("INSERT INTO auth_user (id,name,email,\"emailVerified\") VALUES ($1,'Fixture',$2,true)", [user, `${user}@example.test`]);
+    await db.query("INSERT INTO accounts (id,name,owner_user) VALUES ($1,'Space fixture',$3),($2,'Other fixture',NULL)", [account, otherAccount, user]);
+    await db.query("INSERT INTO account_members(account_id,user_id,role) VALUES ($1,$2,'owner'),($3,$2,'member')", [account,user,otherAccount]);
+    await db.query("INSERT INTO account_spaces(account_id,id,name) VALUES ($1,$2,'A'),($1,$3,'B'),($4,$2,'Foreign')", [account,space,otherSpace,otherAccount]);
+    await db.query("INSERT INTO space_memberships(account_id,space_id,user_id,role) VALUES ($1,$2,$3,'editor')", [account,space,user]);
+    await db.query("INSERT INTO projects(id,name,slug,account_id) VALUES ($1,'Visible','visible',$4),($2,'Sibling','sibling',$4),($3,'Foreign','foreign',$5)", [project,sibling,foreignProject,account,otherAccount]);
+    await db.query("INSERT INTO space_project_assignments(account_id,space_id,project_id) VALUES ($1,$2,$3),($1,$4,$5),($6,$2,$7)", [account,space,project,otherSpace,sibling,otherAccount,foreignProject]);
+    const nums = await db.query("SELECT nextval('native_ticket_number_seq')::int AS n, nextval('native_ticket_number_seq')::int AS other_n, nextval('native_ticket_number_seq')::int AS imported_n");
+    number = nums.rows[0].n; otherNumber = nums.rows[0].other_n; importedNumber = nums.rows[0].imported_n;
+    await db.query("INSERT INTO issues(id,identifier,title,project_id,source_id,source_kind,account_id) VALUES ($1,$2,'Visible ticket',$3,'projects','projects',$7),($4,$5,'Hidden ticket',$6,'projects','projects',$7)",
+      [issue,`PRJ-${number}`,project,otherIssue,`PRJ-${otherNumber}`,sibling,account]);
+    await db.query("INSERT INTO native_tickets(issue_id,number,creator_agent,account_id) VALUES ($1,$2,'dot',$5),($3,$4,'dot',$5)", [issue,number,otherIssue,otherNumber,account]);
+    await db.query("INSERT INTO issues(id,identifier,title,project_id,source_id,source_kind,account_id) VALUES ($1,$2,'Imported ticket',$3,'projects','projects',$4)",
+      [importedIssue,`PRJ-${importedNumber}`,project,account]);
+    await db.query("INSERT INTO native_tickets(issue_id,number,creator_agent,origin,account_id) VALUES ($1,$2,'dot','linear',$3)",
+      [importedIssue,importedNumber,account]);
+  });
+  afterAll(async () => {
+    if (!db) return;
+    await db.query("DELETE FROM native_tickets WHERE issue_id IN ($1,$2,$3)", [issue,otherIssue,importedIssue]);
+    await db.query("DELETE FROM issue_events WHERE issue_id IN ($1,$2,$3)", [issue,otherIssue,importedIssue]);
+    await db.query("DELETE FROM issues WHERE id IN ($1,$2,$3)", [issue,otherIssue,importedIssue]);
+    await db.query("DELETE FROM projects WHERE id IN ($1,$2,$3)", [project,sibling,foreignProject]);
+    await db.query("DELETE FROM account_spaces WHERE account_id IN ($1,$2)", [account,otherAccount]);
+    await db.query("DELETE FROM account_members WHERE user_id=$1", [user]);
+    await db.query("DELETE FROM accounts WHERE id IN ($1,$2)", [account,otherAccount]);
+    await db.query("DELETE FROM auth_user WHERE id=$1", [user]);
+    await db.end();
+  });
+
+  it("runs the actual v2 project and ticket routes as the restricted role", async () => {
+    expect((await route(path(space))).status).toBe(200);
+    expect((await route(`${path(space)}/tickets/PRJ-${number}`)).status).toBe(200);
+    expect((await route(path(otherSpace,sibling))).status).toBe(404);
+    expect((await route(`${path(space)}/tickets/PRJ-${otherNumber}`)).status).toBe(404);
+    const sql = getSql(appUrl, { spaceId: space, userId: user });
+    await withAccount(account, async () => {
+      expect((await sql`SELECT current_user AS role`)[0]?.role).toBe("pm_space_app");
+      expect((await sql`SELECT id FROM projects ORDER BY id`).map((r) => r.id)).toEqual([project]);
+      expect((await sql`SELECT id FROM issues`).map((r) => r.id)).toEqual([issue]);
+      expect((await sql`SELECT issue_id FROM native_tickets`).map((r) => r.issue_id)).toEqual([issue]);
+      expect(await sql`UPDATE issues SET title='Forbidden' WHERE id=${otherIssue} RETURNING id`).toEqual([]);
+      expect(await sql`UPDATE issues SET title='Forbidden' WHERE id=${importedIssue} RETURNING id`).toEqual([]);
+      await expect(sql`SELECT * FROM attachments`).rejects.toThrow(/permission denied/);
+      await expect(sql`INSERT INTO account_audit(account_id,action) VALUES (${otherAccount}::uuid,'forged')`).rejects.toThrow(/permission denied/);
+    });
+  });
+
+  it("denies missing scope, foreign account, and revoked membership on the next query", async () => {
+    const sql = getSql(appUrl, { spaceId: space, userId: user });
+    await withAccount(otherAccount, async () => expect(await sql`SELECT id FROM projects`).toEqual([]));
+    const missing = getSql(appUrl, { spaceId: otherSpace, userId: user });
+    await withAccount(account, async () => expect(await missing`SELECT id FROM projects`).toEqual([]));
+    await db.query("DELETE FROM space_memberships WHERE account_id=$1 AND space_id=$2 AND user_id=$3", [account,space,user]);
+    await withAccount(account, async () => expect(await sql`SELECT id FROM projects`).toEqual([]));
+    expect((await route(path(space))).status).toBe(404);
+  });
+});

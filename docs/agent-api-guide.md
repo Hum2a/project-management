@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 377 endpoints · generated from the
+Version v1.0.0 · 403 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -69,6 +69,39 @@ Check your token before writing: `GET /api/whoami`.
   origin fields to link back instead of double-counting.
 - Ticket refs are interchangeable in most places: `PRJ-601`, `MUD-12`,
   `github:Hum2a/repo#12`, or a full URL.
+
+## Inactive private-space rehearsal
+
+Private-space APIs under /api/v2/accounts/:accountId/spaces are staged,
+disabled by default, and require an explicit member's verified human
+session, not an owner/admin fallback or agent key. A separate closed
+rehearsal fence (PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED) is intended only
+for isolated synthetic data: it denies every unreviewed legacy route before
+authentication, including MCP, providers/webhooks, public content,
+uploads, logs, exports and broad account data. It pauses scheduled jobs.
+A 503 rehearsal denial is not an invitation to retry as a different agent
+or use an admin token; the route is deliberately unavailable. Discovery
+still lists the full catalog, not the caller's grants. Do not enable
+this global fence on production or treat it as complete company isolation.
+
+A fifth off-by-default service-read switch enables two synthetic-only
+summary endpoints in that closed rehearsal. Each dedicated credential is
+bound to exactly one account, space and active service principal, expires
+and requires a current explicit read grant. It is not a human session,
+generic MCP or account token. The Worker rechecks the credential and grant
+in the same database statement as each read. The separate read-only DB
+role has no relation/sequence privileges and only two fixed projections.
+No service principal data mutation, provider forwarding or production key
+access exists; examples use REHEARSAL_ORIGIN, never the live site.
+
+A sixth inactive management switch is further limited to a **loopback
+database** in the closed rehearsal, with verified human account owner plus
+same-origin requests for changes. It lists redacted metadata and audit,
+creates explicit read grants, issues synthetic expiring keys once, rotates
+atomically, revokes keys/grants and disables a principal across its account.
+Never copy real session cookies into chat or logs. Production/shared DB
+management is deliberately unavailable; examples refer only to a local
+rehearsal cookie jar and origin. The production explorer cannot execute them.
 
 ## Authentication
 
@@ -505,7 +538,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (377 endpoints)
+## Full endpoint reference (403 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +559,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 377, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 403, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +576,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 377, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 403, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -1181,7 +1214,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (45)
+### Accounts (71)
 
 #### `GET /api/auth/methods`
 
@@ -1506,7 +1539,7 @@ Change a member role (owner).
 - **Body (JSON):** `role` (string — member|admin)
 
 ```bash
-curl -sS -X PATCH "https://projects.humza.website/api/account/members/:userId" -H "Content-Type: application/json" -d '{"role":"<role>"}'
+curl -sS -X PATCH "https://projects.humza.website/api/account/members/example-member" -H "Content-Type: application/json" -d '{"role":"<role>"}'
 ```
 
 Response (trimmed):
@@ -1523,7 +1556,7 @@ Remove a member (owner), or leave the account (yourself).
 - **Path params:** `userId`
 
 ```bash
-curl -sS -X DELETE "https://projects.humza.website/api/account/members/:userId"
+curl -sS -X DELETE "https://projects.humza.website/api/account/members/example-member"
 ```
 
 Response (trimmed):
@@ -1618,7 +1651,7 @@ Response (trimmed):
 
 #### `GET /api/account/mcp-credentials`
 
-MCP credentials in this account (signed-in owner session only): agent, projects, status, created/last used, copyable flag, plus legacy operator grants (hash-only, never copyable). Never returns plaintext.
+MCP credentials in this account (signed-in owner only): agent, projects, scopeKind, explicitScopesEnabled, status, created/last used, copyable flag, plus legacy operator grants. Never returns plaintext.
 
 - **Auth:** Signed-in browser session (the site, not bots)
 
@@ -1634,13 +1667,13 @@ Response (trimmed):
 
 #### `POST /api/account/mcp-credentials`
 
-Issue a dedicated MCP credential for an agent scoped to chosen projects with capabilities read/write/admin/super_admin (default all; owner only). Plaintext stored encrypted so the owner can copy it later.
+Issue an MCP credential (owner only); optional explicit scope selection when MCP_EXPLICIT_SCOPES is enabled. A project-list key uses fixed project read tools only; explicit account-wide keys exclude human session/provider webhook endpoints. Omitted kind preserves legacy compatibility.
 
 - **Auth:** Signed-in browser session (the site, not bots)
-- **Body (JSON):** `agent` (string — Agent key); `projectIds` (string[] — Project ids in this account (no count cap; select-all supported)); `label?` (string — Optional label, max 80); `expiresInDays` (integer — Optional 1-3650); `capabilities?` (string[] — Subset of read, write, admin, super_admin; default all)
+- **Body (JSON):** `agent` (string — Agent key); `projectIds?` (string[] — Required for project-list or legacy scope; omit for account-wide); `scopeKind?` (string — project-list or account-wide (enabled only with explicit scope provisioning)); `label?` (string — Optional label, max 80); `expiresInDays` (integer — Optional 1-3650); `capabilities?` (string[] — Subset of read, write, admin, super_admin; default all)
 
 ```bash
-curl -sS -X POST "https://projects.humza.website/api/account/mcp-credentials" -H "Content-Type: application/json" -d '{"agent":"<agent>","projectIds":"<projectIds>","label?":"<label?>"}'
+curl -sS -X POST "https://projects.humza.website/api/account/mcp-credentials" -H "Content-Type: application/json" -d '{"agent":"dot","scopeKind":"project-list","projectIds":["<project-id>"],"capabilities":["read"]}'
 ```
 
 Response (trimmed):
@@ -1685,14 +1718,14 @@ Response (trimmed):
 
 #### `PATCH /api/account/mcp-credentials/:id`
 
-Change an MCP credential's project scope, capabilities or label without rotating the key (owner only).
+Change an MCP credential without rotating the key; explicitly classify scope as account-wide or project-list when enabled (owner only; cannot reset to legacy).
 
 - **Auth:** Signed-in browser session (the site, not bots)
 - **Path params:** `id`
-- **Body (JSON):** `projectIds?` (string[] — Project ids (no count cap; select-all supported)); `label?` (string — Optional label, max 80 (empty clears)); `capabilities?` (string[] — Subset of read, write, admin, super_admin); `expiresInDays?` (integer|null — 1-3650, or null for no expiry)
+- **Body (JSON):** `projectIds?` (string[] — Required when selecting project-list; omit for account-wide); `scopeKind?` (string — project-list or account-wide (requires explicit scope provisioning)); `label?` (string — Optional label, max 80 (empty clears)); `capabilities?` (string[] — Subset of read, write, admin, super_admin); `expiresInDays?` (integer|null — 1-3650, or null for no expiry)
 
 ```bash
-curl -sS -X PATCH "https://projects.humza.website/api/account/mcp-credentials/1" -H "Content-Type: application/json" -d '{"projectIds?":"<projectIds?>","label?":"<label?>","capabilities?":"<capabilities?>"}'
+curl -sS -X PATCH "https://projects.humza.website/api/account/mcp-credentials/1" -H "Content-Type: application/json" -d '{"scopeKind":"project-list","projectIds":["<project-id>"]}'
 ```
 
 Response (trimmed):
@@ -1744,6 +1777,460 @@ Revoke an MCP credential (owner only).
 
 ```bash
 curl -sS -X DELETE "https://projects.humza.website/api/account/mcp-credentials/1"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces`
+
+Private-space metadata foundation (disabled unless PRIVATE_SPACE_METADATA_ENABLED); real signed-in active account, explicit human memberships only, no project data.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/manage`
+
+Account owner/admin control-plane list of space metadata; does not grant content access (staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/manage"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces`
+
+Create an empty space as account owner/admin, without implicit membership or project assignment (staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`
+- **Body (JSON):** `name` (string — 1-100 characters)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces" -H "Content-Type: application/json" -d '{"name":"<name>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId`
+
+Space metadata for an explicit member; unseen or foreign spaces return 404 (staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/members`
+
+Space membership metadata (current-account owner only; staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/members"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PUT /api/v2/accounts/:accountId/spaces/:spaceId/members/:userId`
+
+Explicitly grant/change space membership for an existing account member (owner only; staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `userId`
+- **Body (JSON):** `role` (string — reader, editor or admin)
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/members/example-member" -H "Content-Type: application/json" -d '{"role":"<role>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/v2/accounts/:accountId/spaces/:spaceId/members/:userId`
+
+Revoke a human space membership (owner only; staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `userId`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/members/example-member"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/projects`
+
+Staged member-only mapped project metadata; requires PRIVATE_SPACE_PROJECTS_ENABLED and metadata flag, no raw provider or tickets; hidden space 404.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`
+- **Query:** `limit` (1-200 (default 50)); `offset` (0-10000 (default 0))
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId`
+
+Read minimal metadata of a project mapped to an explicit human member's space; ungranted/wrong/foreign ID 404 (staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `projectId`
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PUT /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId`
+
+Account-owner explicit project-to-space assignment for an unassigned/same-space project; conflict 409, no source move or data migration (staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `projectId`
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId`
+
+Account-owner unassign project metadata mapping only; project remains intact (staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `projectId`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets`
+
+Staged minimal native-only ticket list (no provider/mirror/repo rows); requires PRIVATE_SPACE_NATIVE_TICKETS_ENABLED and both space flags; explicit project/space membership.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `projectId`
+- **Query:** `limit` (1-200 (default 50)); `offset` (0-10000 (default 0))
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project/tickets"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey`
+
+Staged minimal native ticket metadata for an explicit member of the mapped project space; unrelated or hidden ID 404.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `projectId`, `ticketKey`
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project/tickets/:ticketKey"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PATCH /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey`
+
+Staged title-only native ticket edit for explicit space editor/admin; declines linked/related/restricted tickets; atomic audit and timeline event.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `projectId`, `ticketKey`
+- **Body (JSON):** `title` (string — 1-200 characters)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project/tickets/:ticketKey" -H "Content-Type: application/json" -d '{"title":"<title>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/service/projects`
+
+Synthetic closed-rehearsal project summaries; explicit single-space expiring read key; no account-wide tokens.
+
+- **Auth:** Dedicated synthetic single-space read key (closed rehearsal only; no generic agent/admin/session)
+- **Path params:** `accountId`, `spaceId`
+- **Query:** `limit` (1-100 (default 50)); `offset` (0-10000 (default 0))
+
+```bash
+curl -sS "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/projects" -H "Authorization: Bearer $SPACE_SERVICE_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/service/projects/:projectId/tickets`
+
+Synthetic native-ticket summaries for a mapped project; no provider imports, raw fields, writes or generic MCP.
+
+- **Auth:** Dedicated synthetic single-space read key (closed rehearsal only; no generic agent/admin/session)
+- **Path params:** `accountId`, `spaceId`, `projectId`
+- **Query:** `limit` (1-100 (default 50)); `offset` (0-10000 (default 0))
+
+```bash
+curl -sS "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/projects/example-project/tickets" -H "Authorization: Bearer $SPACE_SERVICE_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces/:spaceId/service/mcp`
+
+Loopback MCP: space_list_projects, space_list_native_tickets only.
+
+- **Auth:** Dedicated synthetic single-space read key (closed rehearsal only; no generic agent/admin/session)
+- **Path params:** `accountId`, `spaceId`
+- **Body (JSON):** `jsonrpc` (string — 2.0); `id` (integer — request ID); `method` (string — initialize, tools/list or tools/call); `params` (object — tool arguments)
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/mcp" -H "Authorization: Bearer $SPACE_SERVICE_TOKEN" -H "Accept: application/json, text/event-stream" -H "MCP-Protocol-Version: 2025-11-25" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/v2/accounts/:accountId/service-management/status`
+
+Loopback rehearsal only: owner session and installed service schema readiness.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`
+
+```bash
+curl -sS "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/service-management/status" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/service/manage`
+
+Loopback rehearsal owner-only redacted principal/grant/credential/audit metadata; paginated, no verifier or raw token.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`
+- **Query:** `offset` (0-10000 (default 0; pages of 100))
+
+```bash
+curl -sS "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/manage" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces/:spaceId/service/principals`
+
+Loopback rehearsal owner creates an explicit service principal and read grant for this space; no key issued.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`
+- **Body (JSON):** `agentKey` (string — lowercase agent key, not humza); `label` (string — 1-100 characters)
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/principals" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN" -H "Content-Type: application/json" -d '{"agentKey":"<agentKey>","label":"<label>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PUT /api/v2/accounts/:accountId/spaces/:spaceId/service/grants/:principalId`
+
+Loopback rehearsal owner explicitly grants an existing active principal read access to this space only; differing grant conflicts.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`, `principalId`
+
+```bash
+curl -sS -X PUT "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/grants/00000000-0000-4000-8000-000000000102" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/v2/accounts/:accountId/spaces/:spaceId/service/grants/:principalId`
+
+Loopback rehearsal owner revokes this space grant and cascades its verifier rows only; audit retained, old keys never resurrect.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`, `principalId`
+
+```bash
+curl -sS -X DELETE "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/grants/00000000-0000-4000-8000-000000000102" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces/:spaceId/service/credentials`
+
+Loopback rehearsal owner issues one synthetic expiring single-space read key, returned once after commit; no production issuance.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`
+- **Body (JSON):** `principalId` (string — existing read-granted principal UUID); `expiresInDays` (integer — 1-90 days)
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/credentials" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN" -H "Content-Type: application/json" -d '{"principalId":"<principalId>","expiresInDays":1}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces/:spaceId/service/credentials/:credentialId/rotate`
+
+Loopback rehearsal owner atomically revokes old key and issues replacement for same principal/space, returned once.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`, `credentialId`
+- **Body (JSON):** `expiresInDays` (integer — 1-90 days)
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/credentials/00000000-0000-4000-8000-000000000103/rotate" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN" -H "Content-Type: application/json" -d '{"expiresInDays":1}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces/:spaceId/service/credentials/:credentialId/revoke`
+
+Loopback rehearsal owner revokes exact credential in this space; does not reveal token or verifier.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `spaceId`, `credentialId`
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/credentials/00000000-0000-4000-8000-000000000103/revoke" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/v2/accounts/:accountId/service-principals/:principalId/disable`
+
+Loopback rehearsal account owner disables this principal across the account and revokes all its credentials; never issues replacements.
+
+- **Auth:** Actual signed-in account owner, isolated loopback rehearsal only; no agent/admin/API token
+- **Path params:** `accountId`, `principalId`
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/service-principals/00000000-0000-4000-8000-000000000102/disable" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"
 ```
 
 Response (trimmed):
