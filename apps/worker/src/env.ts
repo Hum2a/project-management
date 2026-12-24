@@ -7,6 +7,7 @@ export interface Env {
   PRIVATE_SPACE_METADATA_ENABLED?: string;
   /** Off by default; staged project assignment + minimal member-scoped metadata only. */
   PRIVATE_SPACE_PROJECTS_ENABLED?: string;
+  PRIVATE_SPACE_NATIVE_TICKETS_ENABLED?: string;
   /** Explicit account/project grants for dedicated MCP credentials. Never log. */
   MCP_READ_GRANTS?: string;
   /** Optional named, explicit project lists shared by grants in one account. Never log. */

@@ -643,6 +643,65 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     }
   });
 
+  it("scopes native tickets to explicit human space members, edits only eligible titles and audits atomically", async () => {
+    const flags = { PRIVATE_SPACE_METADATA_ENABLED: "true", PRIVATE_SPACE_PROJECTS_ENABLED: "true", PRIVATE_SPACE_NATIVE_TICKETS_ENABLED: "true" };
+    const activeOwner = new Browser(flags); activeOwner.cookies = new Map(friend.cookies);
+    const member = new Browser(flags); member.cookies = new Map(collaborator.cookies);
+    const memberId = (await collaborator.json<{ user: { id: string } }>("/api/auth/me")).body.user.id;
+    const base = `/api/v2/accounts/${friendAccount}/spaces`;
+    const a = (await activeOwner.json<{ space: { id: string } }>(base, { method:"POST",body:{name:"Ticket Company A"} })).body.space.id;
+    const b = (await activeOwner.json<{ space: { id: string } }>(base, { method:"POST",body:{name:"Ticket Company B"} })).body.space.id;
+    const projectA = "scope-ticket-project-a", projectB = "scope-ticket-project-b";
+    const nums = [2147483601,2147483602,2147483603,2147483604,2147483605];
+    const ids = nums.map(n => "fixture-ticket-"+n);
+    const keys = nums.map(n => "PRJ-"+n);
+    const route = `${base}/${a}/projects/${projectA}/tickets`;
+    try {
+      await admin.query("INSERT INTO projects(id,name,slug,account_id) VALUES ($1,$1,$1,$3),($2,$2,$2,$3)",[projectA,projectB,friendAccount]);
+      expect((await activeOwner.json(`${base}/${a}/projects/${projectA}`,{method:"PUT"})).status).toBe(200);
+      expect((await activeOwner.json(`${base}/${b}/projects/${projectB}`,{method:"PUT"})).status).toBe(200);
+      for (let i=0;i<nums.length;i++) {
+        const accountId = i===4 ? OWNER_ACCOUNT : friendAccount;
+        const project = i===1 ? projectB : projectA;
+        await admin.query("INSERT INTO issues(id,identifier,title,project_id,source_id,source_kind,account_id) VALUES ($1,$2,$3,$4,'projects','projects',$5)",[ids[i],keys[i],"Fixture "+i,project,accountId]);
+        await admin.query("INSERT INTO native_tickets(issue_id,number,creator_agent,status,origin,account_id) VALUES ($1,$2,'dot','todo',$3,$4)",[ids[i],nums[i],i===2?"linear":"api",accountId]);
+      }
+      await admin.query("INSERT INTO issue_relations(id,issue_id,related_issue_id,type,direction,account_id) VALUES ('fixture-space-related',$1,$2,'related','outgoing',$3)",[ids[3],ids[1],friendAccount]);
+      expect((await activeOwner.json(route)).status).toBe(404);
+      expect((await activeOwner.json(`${base}/${a}/members/${memberId}`,{method:"PUT",body:{role:"reader"}})).status).toBe(200);
+      const listed = await member.json<{tickets:{key:string,title:string}[]}>(route);
+      expect(listed.status).toBe(200);
+      expect(listed.body.tickets.map(t=>t.key)).toEqual([keys[0],keys[3]]);
+      for (const i of [1,2,4]) expect((await member.json(route+"/"+keys[i])).status).toBe(404);
+      expect((await member.json(route+"/"+keys[0],{method:"PATCH",body:{title:"Not permitted"}})).status).toBe(404);
+      expect((await activeOwner.json(`${base}/${a}/members/${memberId}`,{method:"PUT",body:{role:"editor"}})).status).toBe(200);
+      expect((await member.json(route+"/"+keys[3],{method:"PATCH",body:{title:"Related; not permitted"}})).status).toBe(404);
+      await admin.query("INSERT INTO project_agent_restrictions(account_id,project_slug,allowed_agents,updated_by) VALUES ($1,$2,ARRAY['dot'],'fixture')",[friendAccount,projectA]);
+      expect((await member.json(route+"/"+keys[0],{method:"PATCH",body:{title:"Restricted; not permitted"}})).status).toBe(404);
+      await admin.query("DELETE FROM project_agent_restrictions WHERE account_id=$1 AND project_slug=$2",[friendAccount,projectA]);
+      const changed = await member.json<{ticket:{title:string}}>(route+"/"+keys[0],{method:"PATCH",body:{title:"New title"}});
+      expect(changed.status).toBe(200);
+      expect(changed.body.ticket.title).toBe("New title");
+      const row = (await admin.query("SELECT i.title,i.updated_at=n.updated_at AS synced FROM issues i JOIN native_tickets n ON n.issue_id=i.id AND n.account_id=i.account_id WHERE i.id=$1",[ids[0]])).rows[0];
+      expect(row).toEqual({title:"New title",synced:true});
+      expect((await admin.query("SELECT action FROM account_audit WHERE account_id=$1 AND target=$2 AND action='space.ticket.rename'",[friendAccount,keys[0]])).rowCount).toBe(1);
+      expect((await admin.query("SELECT id FROM issue_events WHERE account_id=$1 AND issue_id=$2 AND event_type='updated'",[friendAccount,ids[0]])).rowCount).toBe(1);
+      expect((await activeOwner.json(`${base}/${a}/members/${memberId}`,{method:"DELETE"})).status).toBe(200);
+      expect((await member.json(route+"/"+keys[0])).status).toBe(404);
+      expect((await member.json(route+"/"+keys[0],{method:"PATCH",body:{title:"Revoked"}})).status).toBe(404);
+      expect((await admin.query("SELECT title FROM issues WHERE id=$1",[ids[0]])).rows[0].title).toBe("New title");
+    } finally {
+      await admin.query("DELETE FROM issue_events WHERE issue_id=ANY($1::text[])",[ids]);
+      await admin.query("DELETE FROM account_audit WHERE account_id=$1 AND target=ANY($2::text[]) AND action='space.ticket.rename'",[friendAccount,keys]);
+      await admin.query("DELETE FROM project_agent_restrictions WHERE account_id=$1 AND project_slug=$2",[friendAccount,projectA]);
+      await admin.query("DELETE FROM issue_relations WHERE id='fixture-space-related'");
+      await admin.query("DELETE FROM native_tickets WHERE issue_id=ANY($1::text[])",[ids]);
+      await admin.query("DELETE FROM issues WHERE id=ANY($1::text[])",[ids]);
+      await admin.query("DELETE FROM account_spaces WHERE account_id=$1 AND id IN ($2,$3)",[friendAccount,a,b]);
+      await admin.query("DELETE FROM projects WHERE id IN ($1,$2)",[projectA,projectB]);
+    }
+  });
+
   it("token lifecycle, audit log, export and removal revocation (PRJ-722/723/724/772)", async () => {
     const issued = await friend.json<{ token: string; expiresAt: string }>("/api/account/tokens", {
       method: "POST", body: { agent: "dot", expiresInDays: 30 },

@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 388 endpoints · generated from the
+Version v1.0.0 · 391 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (388 endpoints)
+## Full endpoint reference (391 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 388, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 391, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 388, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 391, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -1181,7 +1181,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (56)
+### Accounts (59)
 
 #### `GET /api/auth/methods`
 
@@ -1934,6 +1934,59 @@ Account-owner unassign project metadata mapping only; project remains intact (st
 
 ```bash
 curl -sS -X DELETE "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets`
+
+Staged minimal native-only ticket list (no provider/mirror/repo rows); requires PRIVATE_SPACE_NATIVE_TICKETS_ENABLED and both space flags; explicit project/space membership.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `projectId`
+- **Query:** `limit` (1-200 (default 50)); `offset` (0-10000 (default 0))
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project/tickets"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey`
+
+Staged minimal native ticket metadata for an explicit member of the mapped project space; unrelated or hidden ID 404.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `projectId`, `ticketKey`
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project/tickets/:ticketKey"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PATCH /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey`
+
+Staged title-only native ticket edit for explicit space editor/admin; declines linked/related/restricted tickets; atomic audit and timeline event.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `projectId`, `ticketKey`
+- **Body (JSON):** `title` (string — 1-200 characters)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project/tickets/:ticketKey" -H "Content-Type: application/json" -d '{"title":"<title>"}'
 ```
 
 Response (trimmed):

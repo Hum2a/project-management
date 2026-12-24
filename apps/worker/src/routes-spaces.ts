@@ -1,8 +1,10 @@
 import type { Context, Hono } from "hono";
+import { routePath } from "hono/route";
 import { withAccount } from "./account-scope.ts";
 import { principalOf, type Principal } from "./accounts/session.ts";
 import { getSql, text, type Sql } from "./db.ts";
 import type { Env } from "./env.ts";
+import { getPrivateNativeTicket, listPrivateNativeTickets, renamePrivateNativeTicket, type PrivateTicketScope } from "./private-space-tickets.ts";
 
 type AppContext = Context<{ Bindings: Env }>;
 type Session = Extract<Principal, { kind: "session" }>;
@@ -10,6 +12,21 @@ type SpaceRole = "reader" | "editor" | "admin";
 type Status = 200 | 201 | 400 | 401 | 403 | 404 | 409 | 413 | 500 | 503;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ROLE = new Set<SpaceRole>(["reader", "editor", "admin"]);
+
+/** Explicit policy inventory: a new scoped route must be registered here
+ * before it can execute. This is not a policy for legacy account-wide paths. */
+const S = "/api/v2/accounts/:accountId/spaces";
+const policy = new Map<string, "metadata" | "projects" | "tickets">([
+  [`GET ${S}`, "metadata"], [`GET ${S}/manage`, "metadata"], [`POST ${S}`, "metadata"],
+  [`GET ${S}/:spaceId`, "metadata"], [`GET ${S}/:spaceId/members`, "metadata"],
+  [`PUT ${S}/:spaceId/members/:userId`, "metadata"], [`DELETE ${S}/:spaceId/members/:userId`, "metadata"],
+  [`GET ${S}/:spaceId/projects`, "projects"], [`GET ${S}/:spaceId/projects/:projectId`, "projects"],
+  [`PUT ${S}/:spaceId/projects/:projectId`, "projects"], [`DELETE ${S}/:spaceId/projects/:projectId`, "projects"],
+  [`GET ${S}/:spaceId/projects/:projectId/tickets`, "tickets"],
+  [`GET ${S}/:spaceId/projects/:projectId/tickets/:ticketKey`, "tickets"],
+  [`PATCH ${S}/:spaceId/projects/:projectId/tickets/:ticketKey`, "tickets"],
+]);
+export function privateSpaceRoutePolicy(method: string, path: string) { return policy.get(`${method} ${path}`) ?? null; }
 
 class SpaceError extends Error {
   readonly status: Status;
@@ -126,6 +143,12 @@ export function registerSpaceRoutes(app: Hono<{ Bindings: Env }>): void {
   const run = async (c: AppContext, action: (actor: Session, sql: Sql) => Promise<Response>) => {
     try {
       const actor = session(c);
+      const access = privateSpaceRoutePolicy(c.req.method, routePath(c));
+      if (!access) throw new SpaceError(404, "not found");
+      if (access !== "metadata") requireProjectsEnabled(c);
+      if (access === "tickets" && c.env.PRIVATE_SPACE_NATIVE_TICKETS_ENABLED !== "true") {
+        throw new SpaceError(503, "space native tickets are not enabled");
+      }
       if (!c.env.DATABASE_URL) throw new SpaceError(503, "database is not configured");
       return await withAccount(actor.account, () => action(actor, getSql(c.env.DATABASE_URL!)));
     } catch (error) {
@@ -331,5 +354,33 @@ export function registerSpaceRoutes(app: Hono<{ Bindings: Env }>): void {
     ) SELECT project_id FROM unassigned`;
     if (!rows[0]) throw new SpaceError(404, "not found");
     return json({ ok: true });
+  }));
+
+  const scoped = (c: AppContext, actor: Session): PrivateTicketScope => ({
+    account: actor.account, userId: actor.userId, spaceId: spaceId(c), projectId: projectId(c),
+  });
+  const number = (c: AppContext): number => {
+    const key = c.req.param("ticketKey") ?? "";
+    if (!/^PRJ-[1-9]\d{0,9}$/.test(key) || Number(key.slice(4)) > 2147483647) throw new SpaceError(404, "not found");
+    return Number(key.slice(4));
+  };
+  app.get("/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets", (c) => run(c, async (actor, sql) => {
+    const { limit, offset } = projectPage(c);
+    const result = await listPrivateNativeTickets(sql, scoped(c, actor), limit, offset);
+    if (!result) throw new SpaceError(404, "not found");
+    return json(result);
+  }));
+  app.get("/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey", (c) => run(c, async (actor, sql) => {
+    const result = await getPrivateNativeTicket(sql, scoped(c, actor), number(c));
+    if (!result) throw new SpaceError(404, "not found");
+    return json({ ticket: result });
+  }));
+  app.patch("/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey", (c) => run(c, async (actor, sql) => {
+    const value = await body(c, "title");
+    const title = typeof value === "string" ? value.trim() : "";
+    if (!title || title.length > 200) throw new SpaceError(400, "title must be 1-200 characters");
+    const result = await renamePrivateNativeTicket(sql, scoped(c, actor), number(c), title, actor.email, actor.name ?? actor.email);
+    if (!result) throw new SpaceError(404, "not found");
+    return json({ ticket: result });
   }));
 }

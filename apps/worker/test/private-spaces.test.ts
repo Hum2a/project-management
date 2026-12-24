@@ -4,6 +4,8 @@ import { rememberPrincipal, type Principal } from "../src/accounts/session.ts";
 import * as database from "../src/db.ts";
 import type { Env } from "../src/env.ts";
 import worker from "../src/index.ts";
+import { privateSpaceRoutePolicy } from "../src/routes-spaces.ts";
+import { API_ENDPOINTS } from "@pm/core";
 
 const account = "00000000-0000-4000-8000-000000000100";
 const foreignAccount = "00000000-0000-4000-8000-000000000102";
@@ -16,7 +18,7 @@ const owner: Principal = {
   accounts: [{ id: account, name: "Example", role: "owner" }],
 };
 
-async function call(path: string, actor: Principal = owner, method = "GET", body?: unknown, enabled = true, projectsEnabled = false) {
+async function call(path: string, actor: Principal = owner, method = "GET", body?: unknown, enabled = true, projectsEnabled = false, ticketsEnabled = false) {
   const request = new Request(origin + path, {
     method, headers: { "content-type": "application/json", origin },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -26,6 +28,7 @@ async function call(path: string, actor: Principal = owner, method = "GET", body
     DATABASE_URL: "postgres://localhost/fixture", SITE_ORIGIN: origin,
     PRIVATE_SPACE_METADATA_ENABLED: enabled ? "true" : undefined,
     PRIVATE_SPACE_PROJECTS_ENABLED: projectsEnabled ? "true" : undefined,
+    PRIVATE_SPACE_NATIVE_TICKETS_ENABLED: ticketsEnabled ? "true" : undefined,
   } as Env);
 }
 
@@ -117,6 +120,34 @@ describe("private space metadata API", () => {
       return Promise.resolve([{ project_id: "p-one" }]);
     });
     expect(await (await call(path, owner, "DELETE", undefined, true, true)).json()).toEqual({ ok: true });
+  });
+
+  it("uses an explicit deny-by-default policy for every staged route", () => {
+    const paths = API_ENDPOINTS.filter(e => e.path.startsWith("/api/v2/accounts/:accountId/spaces"));
+    expect(paths).toHaveLength(14);
+    for (const endpoint of paths) expect(privateSpaceRoutePolicy(endpoint.method, endpoint.path)).not.toBeNull();
+    expect(privateSpaceRoutePolicy("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets")).toBeNull();
+    expect(privateSpaceRoutePolicy("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/files")).toBeNull();
+  });
+
+  it("requires every gate, uses one exact scoped SQL statement and admits only title-only changes", async () => {
+    const path = `${base}/${space}/projects/p-one/tickets/PRJ-12`;
+    const query = vi.fn().mockResolvedValueOnce([]);
+    (sql as unknown as { query: typeof query }).query = query;
+    expect((await call(path, owner, "GET", undefined, true, true)).status).toBe(503);
+    expect((await call(path, owner, "PATCH", { title: "New", status: "done" }, true, true, true)).status).toBe(400);
+    expect((await call(path.replace("PRJ-12","PRJ-99999999999"), owner, "GET", undefined, true, true, true)).status).toBe(404);
+    expect(query).not.toHaveBeenCalled();
+    expect((await call(path, owner, "PATCH", { title: "New" }, true, true, true)).status).toBe(404);
+    const [statement, args] = query.mock.calls[0]!;
+    expect(statement).toContain("m.role IN ('editor','admin')");
+    expect(statement).toContain("JOIN space_project_assignments");
+    expect(statement).toContain("n.account_id=i.account_id");
+    expect(statement).toContain("INSERT INTO account_audit");
+    expect(statement).toContain("INSERT INTO issue_events");
+    expect(statement).toContain("NOT EXISTS (SELECT 1 FROM issue_relations");
+    expect(args.slice(0,6)).toEqual([account,owner.userId,space,"p-one",12,"New"]);
+    expect(query).toHaveBeenCalledTimes(1);
   });
 
   it("validates grant role and binds explicit actor, account, space and member with audit in one statement", async () => {

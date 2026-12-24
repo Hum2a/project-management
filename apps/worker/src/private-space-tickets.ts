@@ -1,0 +1,100 @@
+import type { Sql } from "./db.ts";
+import { text } from "./db.ts";
+
+/** Trusted server-resolved identifiers only. Never let a client choose a role,
+ * SQL fragment, or principal. Each statement rechecks the actual membership,
+ * project assignment, active space and same-account native ticket relation. */
+export interface PrivateTicketScope {
+  account: string;
+  userId: string;
+  spaceId: string;
+  projectId: string;
+}
+
+const scopeSql = `SELECT p.account_id, p.id AS project_id, p.slug, m.role
+  FROM account_spaces s
+  JOIN space_memberships m ON m.account_id=s.account_id AND m.space_id=s.id AND m.user_id=$2
+  JOIN space_project_assignments a ON a.account_id=s.account_id AND a.space_id=s.id
+  JOIN projects p ON p.account_id=a.account_id AND p.id=a.project_id AND p.archived_at IS NULL
+  WHERE s.account_id=$1::uuid AND s.id=$3::uuid AND p.id=$4 AND s.archived_at IS NULL`;
+
+// Deliberately exclude provider mirrors/imports, repo-linked records and
+// archived/deleted rows. Never traverse or return cross-resource links.
+const nativeSql = `JOIN issues i ON i.account_id=v.account_id AND i.project_id=v.project_id
+    AND i.source_kind='projects' AND i.source_id='projects'
+    AND i.deleted_at IS NULL AND i.archived_at IS NULL AND i.scope_key IS NULL
+    AND i.raw->>'repo' IS NULL
+  JOIN native_tickets n ON n.account_id=i.account_id AND n.issue_id=i.id
+    AND n.origin='api' AND n.origin_repo IS NULL AND n.origin_number IS NULL
+    AND n.origin_id IS NULL AND n.origin_identifier IS NULL AND n.origin_url IS NULL
+    AND n.deleted_at IS NULL AND n.archived_at IS NULL
+    AND i.identifier='PRJ-' || n.number::text`;
+
+const baseParams = (s: PrivateTicketScope) => [s.account, s.userId, s.spaceId, s.projectId];
+function ticket(row: Record<string, unknown>) {
+  return { key: String(row.identifier), title: text(row.title), status: String(row.status), updatedAt: text(row.updated_at) };
+}
+
+export async function listPrivateNativeTickets(sql: Sql, scope: PrivateTicketScope, limit: number, offset: number) {
+  const rows = await sql.query(`WITH visible AS MATERIALIZED (${scopeSql})
+    SELECT v.project_id AS visible_project, t.identifier, t.title, t.status, t.updated_at
+    FROM visible v LEFT JOIN LATERAL (
+      SELECT i.identifier,i.title,n.status,i.updated_at,n.number FROM visible v
+      ${nativeSql}
+      ORDER BY n.number LIMIT $5 OFFSET $6
+    ) t ON true ORDER BY t.number`, [...baseParams(scope), limit + 1, offset]);
+  if (!rows.length) return null;
+  const visible = rows.filter(row => row.identifier !== null);
+  return { tickets: visible.slice(0, limit).map(ticket), nextOffset: visible.length > limit && offset + limit <= 10_000 ? offset + limit : null };
+}
+
+export async function getPrivateNativeTicket(sql: Sql, scope: PrivateTicketScope, number: number) {
+  const rows = await sql.query(`WITH visible AS MATERIALIZED (${scopeSql})
+    SELECT i.identifier,i.title,n.status,i.updated_at FROM visible v ${nativeSql} WHERE n.number=$5`, [...baseParams(scope), number]);
+  return rows[0] ? ticket(rows[0]) : null;
+}
+
+/** Rehearsal title-only write: no agent impersonation, provider forwarding,
+ * status transitions, relation edits/recomputation or watcher notifications.
+ * Decline records with relations/parent/children and any explicitly restricted
+ * project. Scope rows and both canonical native rows are locked in the same
+ * statement; audit and native timeline event are atomic with both timestamps. */
+export async function renamePrivateNativeTicket(sql: Sql, scope: PrivateTicketScope, number: number, title: string, actorEmail: string, actorName: string) {
+  const rows = await sql.query(`WITH visible AS MATERIALIZED (
+      ${scopeSql} AND m.role IN ('editor','admin')
+      FOR UPDATE OF s,m,a,p
+    ), eligible AS MATERIALIZED (
+      SELECT i.account_id,i.id,i.identifier,i.title,n.status
+      FROM visible v ${nativeSql}
+      WHERE n.number=$5 AND i.parent_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM issues child WHERE child.account_id=i.account_id AND child.parent_id=i.id)
+        AND NOT EXISTS (SELECT 1 FROM issue_relations r WHERE r.account_id=i.account_id AND (r.issue_id=i.id OR r.related_issue_id=i.id))
+        AND NOT EXISTS (SELECT 1 FROM ticket_links l WHERE l.account_id=i.account_id
+          AND (l.from_ticket IN (i.id,i.identifier) OR l.to_ticket IN (i.id,i.identifier)))
+        AND NOT EXISTS (SELECT 1 FROM content_ticket_links l WHERE l.account_id=i.account_id
+          AND l.ticket_ref IN (i.id,i.identifier))
+        AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.account_id=i.account_id AND a.issue_id=i.id)
+        AND v.slug IS NOT NULL AND lower(trim(v.slug)) ~ '^[a-z0-9][a-z0-9._:-]{0,119}$'
+        AND NOT EXISTS (SELECT 1 FROM project_agent_restrictions r
+          WHERE r.account_id=v.account_id AND r.project_slug=lower(trim(v.slug)) AND cardinality(r.allowed_agents)>0)
+      FOR UPDATE OF i,n
+    ), changed AS (
+      UPDATE issues i SET title=$6,updated_at=now(),synced_at=now()
+      FROM eligible e WHERE i.account_id=e.account_id AND i.id=e.id
+      RETURNING i.account_id,i.id,i.identifier,i.title AS new_title,e.title AS old_title,e.status,i.updated_at
+    ), native_updated AS (
+      UPDATE native_tickets n SET updated_at=c.updated_at
+      FROM changed c WHERE n.account_id=c.account_id AND n.issue_id=c.id
+      RETURNING n.issue_id
+    ), audit AS (
+      INSERT INTO account_audit(account_id,actor_user,actor_email,action,target,detail)
+      SELECT account_id,$2,$7,'space.ticket.rename',identifier,jsonb_build_object('spaceId',$3::text,'projectId',$4::text) FROM changed
+    ), event AS (
+      INSERT INTO issue_events(account_id,issue_id,event_type,occurred_at,actor_id,actor_name,source,external_id,payload,source_id,source_kind,raw)
+      SELECT account_id,id,'updated',updated_at,'projects:user:' || $2,$8,'projects',$9,
+        jsonb_build_object('fields',jsonb_build_array('title'),'changes',jsonb_build_object('title',jsonb_build_object('from',old_title,'to',new_title))),
+        'projects','projects','{}'::jsonb FROM changed
+    ) SELECT c.identifier,c.new_title AS title,c.status,c.updated_at FROM changed c
+      JOIN native_updated n ON n.issue_id=c.id`, [...baseParams(scope), number, title, actorEmail, actorName, `projects:event:${crypto.randomUUID()}`]);
+  return rows[0] ? ticket(rows[0]) : null;
+}

@@ -98,7 +98,46 @@ data: do not infer privacy from this staged metadata mapping.
 
 These paths are in the canonical endpoint catalog, onsite API/OpenAPI
 and generated agent guide. There is no new space-switcher UI, private
-ticket/file/provider route or active content cutover in this phase.
+file/provider route or active content cutover in this phase.
+
+### Separately staged native tickets
+
+`PRIVATE_SPACE_NATIVE_TICKETS_ENABLED=true` adds three rehearsal endpoints,
+requiring both previous flags. It is absent from production configuration; the
+route registry rejects unknown staged paths by default. The real session and
+per-query account scope never use MCP, owner-token, role or category fallback.
+
+Under `/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets`:
+
+- GET lists paginated native ticket summaries (key, title, status, updatedAt).
+- GET `/:ticketKey` returns the same minimal summary for an exact PRJ number.
+  Both derive the ticket project from `issues.project_id` and join
+  `native_tickets.issue_id` and account; readers, editors and admins need a
+  current explicit membership. Foreign, guessed, unmapped, deleted,
+  archived, repo-associated and imported provider mirror records are absent.
+- PATCH `/:ticketKey` accepts only `{"title":"New title"}` (1–200 characters).
+  Membership must be editor/admin. The operation declines related/linked,
+  parent/child and project-restricted tickets. It requires a canonical
+  existing project slug, never impersonates a legacy agent, updates both
+  canonical timestamps and appends a human actor timeline event plus account
+  audit in the same statement. It never calls provider, notification or
+  relation recomputation code. Unknown/unauthorized/ineligible IDs are 404.
+
+No comment, description, relation, link, status, assignee, project movement,
+create/delete, or provider forwarding is permitted through these routes.
+Legacy `PATCH /api/tickets/:key` is deliberately not reused because it
+resolves/recomputes account-wide references, sends notifications and uses
+agent-specific restrictions. The route policy inventory admits only these
+documented v2 paths; adding another scoped route requires explicit inventory
+and SQL authorization. Native title-only writes are a deliberately small
+rehearsal seam, not a replacement for full ticket lifecycle.
+
+This is **not** a private company environment: all legacy account-wide paths
+and the database policies still expose existing account-scoped records to
+authorized account callers. Keep this disabled outside synthetic rehearsals
+until per-space RLS, every legacy route, events, cross-reference stores,
+notifications, exports and provider boundaries are accounted for; a new
+feature flag is not a privacy boundary.
 
 ## Remaining independent implementation gates
 
