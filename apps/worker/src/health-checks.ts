@@ -95,10 +95,10 @@ function buildChecks(env: Env): Check[] {
       } },
     { id: "database", name: "Database (Neon Postgres)", group: "Core", description: "SELECT 1 round trip on the account-scoped client.",
       run: async (ctx) => { const row = await one(ctx, needSql(ctx)`SELECT 1 AS ok, current_database() AS db, now() AS at`); return green("Database round trip succeeded.", { database: text(row.db), serverTime: text(row.at) }, ctx.now.toISOString()); } },
-    { id: "database-isolation", name: "Account isolation (RLS)", group: "Core", description: "Database role cannot bypass row-level security and does not own the tables.",
+    { id: "database-isolation", name: "Account isolation (RLS)", group: "Core", description: "Every tenant data table uses the canonical account RLS policy and the runtime role cannot bypass it.",
       run: async (ctx) => !ctx.env.DATABASE_URL ? red("DATABASE_URL is not configured.") : await databaseEnforcesIsolation(ctx.env)
-        ? green("RLS isolation enforced by the database role.", {}, ctx.now.toISOString())
-        : red("Database role can bypass account isolation or owns protected tables.") },
+        ? green("Account isolation checks passed on every tenant data table.", {}, ctx.now.toISOString())
+        : red("Database role or tenant table policy does not enforce account isolation.") },
     { id: "migrations", name: "Schema & migrations", group: "Core", description: "Core tables exist, including the newest health-check history table.",
       run: async (ctx) => {
         const rows = await needSql(ctx)`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`;

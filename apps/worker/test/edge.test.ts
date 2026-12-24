@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { resetIsolationCheckForTests } from "../src/accounts/session.ts";
+import * as database from "../src/db.ts";
 import worker from "../src/index.ts";
 
 const env = (extra: Record<string, unknown> = {}) =>
@@ -87,15 +89,46 @@ describe("rate limits and payload caps (PRJ-725/726/727/729)", () => {
 });
 
 describe("generic 500s (PRJ-728)", () => {
-  it("does not leak internal error detail", async () => {
-    const bindings = env({ DATABASE_URL: "postgres://invalid.invalid/db" });
-    const response = await call(
-      new Request("https://projects.humza.website/api/tickets/PRJ-1"),
-      bindings,
+  it("does not leak internal error detail after an authorized request reaches a failed read", async () => {
+    // The auth gate is independently fail-closed. Give the route a valid
+    // synthetic catalog result so this still exercises the generic 500
+    // handler rather than relying on an accidentally cached no-DB decision.
+    resetIsolationCheckForTests();
+    vi.spyOn(database, "getSystemSql").mockReturnValue(
+      (async () => [{ bypass: false, migrated: true, protected: true }]) as unknown as database.Sql,
     );
-    expect(response.status).toBe(500);
-    const body = (await response.json()) as { error: string };
-    expect(body.error).toBe("internal error");
-    expect(response.headers.get("x-request-id")).toBeTruthy();
+    vi.spyOn(database, "getSql").mockImplementation(() => { throw new Error("private fixture detail"); });
+    try {
+      const response = await call(
+        new Request("https://projects.humza.website/api/tickets/PRJ-1"),
+        env({ DATABASE_URL: "postgres://localhost/fixture" }),
+      );
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({ error: "internal error" });
+      expect(response.headers.get("x-request-id")).toBeTruthy();
+    } finally {
+      vi.restoreAllMocks();
+      resetIsolationCheckForTests();
+    }
+  });
+
+  it("fails closed when neither the isolation catalog nor the owner fallback can be checked", async () => {
+    resetIsolationCheckForTests();
+    vi.spyOn(database, "getSystemSql").mockReturnValue(
+      (async () => { throw new Error("private fixture detail"); }) as unknown as database.Sql,
+    );
+    const getData = vi.spyOn(database, "getSql");
+    try {
+      const response = await call(
+        new Request("https://projects.humza.website/api/tickets/PRJ-1"),
+        env({ DATABASE_URL: "postgres://localhost/fixture" }),
+      );
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: "the database role would expose other accounts" });
+      expect(getData).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+      resetIsolationCheckForTests();
+    }
   });
 });

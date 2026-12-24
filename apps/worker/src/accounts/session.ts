@@ -151,61 +151,104 @@ export function adminRequest(request: Request, env: Env): boolean {
 }
 
 /**
- * Accounts are only safe when the Worker's database role is subject to
- * row-level security: not a superuser, no BYPASSRLS, and not the owner of the
- * data tables. Checked once per isolate; sign-in stays closed until it holds.
+ * Control-plane tables are deliberately not tenant data: Better Auth and
+ * account membership must be resolved before there is a tenant scope.
+ * Every other application table (including future ones) must enforce RLS.
+ * Keep this allow-list small; add new exceptions only with a security review.
  */
-let isolationChecked: Promise<boolean> | null = null;
+export const SYSTEM_TABLES = [
+  "schema_migrations", "accounts", "account_members", "account_invitations", "account_suspensions", "account_audit",
+  "auth_user", "auth_session", "auth_identity", "auth_verification", "auth_rate", "ai_site_usage",
+] as const;
 
+// pg_get_expr deparses the canonical policy used by every account migration.
+const ACCOUNT_POLICY_EXPRESSION = "(account_id = (NULLIF(current_setting('app.account'::text, true), ''::text))::uuid)";
+const ISOLATION_CHECK_MS = 60_000;
+const ISOLATION_DENIAL_MS = 5_000;
+let isolationChecked: { databaseUrl: string; expires: number; result: Promise<boolean> } | null = null;
+
+/**
+ * Accounts are only safe when the Worker's effective database role cannot
+ * bypass RLS on any data table. A check of projects alone is not enough:
+ * a missing policy on comments, uploads, tokens or any newly added table
+ * must also fail closed. Check the entire public application catalog,
+ * not data rows. Coalesce concurrent requests, and recheck periodically
+ * so a warm isolate doesn't retain a successful pre-migration check forever.
+ */
 export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
-  isolationChecked ??= (async () => {
+  const databaseUrl = env.DATABASE_URL;
+  if (!databaseUrl) return Promise.resolve(false);
+  const now = Date.now();
+  if (isolationChecked?.databaseUrl === databaseUrl && isolationChecked.expires > now) {
+    return isolationChecked.result;
+  }
+
+  const result = (async () => {
     try {
-      const sql = getSystemSql(env.DATABASE_URL!);
-      const rows = await sql`SELECT (r.rolsuper OR r.rolbypassrls) AS bypass,
-          EXISTS (SELECT 1 FROM pg_class c WHERE c.relname = 'projects' AND c.relnamespace = 'public'::regnamespace
-                  AND c.relowner = r.oid) AS owns,
-          EXISTS (SELECT 1 FROM pg_class c WHERE c.relname = 'projects' AND c.relnamespace = 'public'::regnamespace
-                  AND c.relrowsecurity) AS rls
+      const sql = getSystemSql(databaseUrl);
+      const rows = await sql`WITH tenant_tables AS (
+          SELECT c.oid, c.relname, c.relowner, c.relrowsecurity
+            FROM pg_class c
+           WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+             AND NOT (c.relname::text = ANY(${SYSTEM_TABLES}::text[]))
+        )
+        SELECT (r.rolsuper OR r.rolbypassrls) AS bypass,
+          EXISTS (SELECT 1 FROM tenant_tables WHERE relname = 'projects') AS migrated,
+          NOT EXISTS (
+            SELECT 1 FROM tenant_tables t
+             WHERE NOT t.relrowsecurity OR NOT row_security_active(t.oid)
+                OR pg_has_role(t.relowner, 'MEMBER')
+                OR NOT EXISTS (
+                  SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attname = 'account_id'
+                    AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull AND a.atttypid = 'uuid'::regtype
+                )
+                OR (SELECT count(*) FROM pg_policy p WHERE p.polrelid = t.oid) <> 1
+                OR NOT EXISTS (
+                  SELECT 1 FROM pg_policy p WHERE p.polrelid = t.oid AND p.polname = 'account_isolation'
+                    AND p.polcmd = '*' AND p.polpermissive AND p.polroles = ARRAY[0::oid]
+                    AND pg_get_expr(p.polqual, p.polrelid) = ${ACCOUNT_POLICY_EXPRESSION}
+                    AND pg_get_expr(p.polwithcheck, p.polrelid) = ${ACCOUNT_POLICY_EXPRESSION}
+                )
+          ) AS protected
         FROM pg_roles r WHERE r.rolname = current_user`;
       const row = rows[0];
-      return Boolean(row && row.bypass === false && row.owns === false && row.rls === true);
+      return Boolean(row && row.bypass === false && row.migrated === true && row.protected === true);
     } catch {
-      isolationChecked = null;
       return false;
     }
   })();
-  return isolationChecked;
+  isolationChecked = { databaseUrl, expires: now + ISOLATION_CHECK_MS, result };
+  // Cache a denial for only a short period. This avoids an anonymous
+  // request storm hammering a broken database while allowing prompt recovery.
+  void result.then((safe) => {
+    if (!safe && isolationChecked?.result === result) isolationChecked.expires = Date.now() + ISOLATION_DENIAL_MS;
+  });
+  return result;
 }
 
 /**
  * With sign-in off, every request acts for the original account. That is only
  * safe if the database role enforces isolation, or if no other account has
  * data yet. A role that bypasses row-level security (the table owner or a
- * superuser) would otherwise mix other accounts' rows into the owner's views,
- * for example after a rollback that points the Worker back at the owner role.
- * Fails closed; a missing accounts table (before migrating) is not an error.
+ * superuser) would otherwise mix other accounts' rows into the owner's views.
+ * Do not cache the permissive fallback: another installation may create an
+ * account after this request, even while this isolate is still running.
+ * A missing accounts table (before migrating) is not an error.
  */
-let ownerModeChecked: Promise<boolean> | null = null;
-
-export function ownerModeIsSafe(env: Env): Promise<boolean> {
-  ownerModeChecked ??= (async () => {
-    if (!env.DATABASE_URL) return true;
-    if (await databaseEnforcesIsolation(env)) return true;
-    try {
-      const sql = getSystemSql(env.DATABASE_URL);
-      const rows = await sql`SELECT EXISTS (SELECT 1 FROM accounts WHERE id <> ${OWNER_ACCOUNT}::uuid) AS others`;
-      return rows[0]?.others !== true;
-    } catch (error) {
-      ownerModeChecked = null;
-      // Before the accounts migration there are no other accounts to expose.
-      return /relation "accounts" does not exist/.test(String(error));
-    }
-  })();
-  return ownerModeChecked;
+export async function ownerModeIsSafe(env: Env): Promise<boolean> {
+  if (!env.DATABASE_URL) return true;
+  if (await databaseEnforcesIsolation(env)) return true;
+  try {
+    const sql = getSystemSql(env.DATABASE_URL);
+    const rows = await sql`SELECT EXISTS (SELECT 1 FROM accounts WHERE id <> ${OWNER_ACCOUNT}::uuid) AS others`;
+    return rows[0]?.others === false;
+  } catch (error) {
+    // Before the accounts migration there are no other accounts to expose.
+    return /relation "accounts" does not exist/.test(String(error));
+  }
 }
 
 /** Test harness only. */
 export function resetIsolationCheckForTests(): void {
   isolationChecked = null;
-  ownerModeChecked = null;
 }

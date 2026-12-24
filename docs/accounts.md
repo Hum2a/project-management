@@ -21,13 +21,22 @@ was switched on, kept for rollback and re-provisioning.
 | Layer | What it does |
 | --- | --- |
 | Database | Every data table has `account_id` and a row-level security policy `account_id = current_setting('app.account')`. Reads and writes outside the current account are invisible or refused by Postgres itself. |
-| Database role | The Worker connects as `pm_app`: not a superuser, no `BYPASSRLS`, owns no tables. Sign-in refuses to open (503) if the role could bypass the policy. |
+| Database role | The Worker connects as `pm_app`: not a superuser, no `BYPASSRLS`, owns no tables. Sign-in refuses to open (503) if the effective role could bypass RLS on any application data table, owns one directly or through role membership, or the account column or canonical policy is missing or has changed. Catalog checks are cached for up to one minute per database binding; failures retry after five seconds. |
 | Worker | Each request decides its account first (session cookie, account agent token, or the original account for the admin token, GitHub collaborator tokens, webhooks and cron jobs). Every query then runs in a transaction that sets `app.account`. A query outside an account throws. |
 | Agent tokens | A board token belongs to the account that issued it. The database function `account_for_board_token` is the only lookup across accounts. |
 | Sign-in | Better Auth sessions (rolling 7 days, refreshed after a day of activity, HttpOnly, SameSite=Strict cookies; sign out everywhere revokes all). Email links/codes and Google need an open invitation, existing membership, or the owner's address. Signing in never grants access to an account by itself. |
 
 Background work (Linear and GitHub sync, digests, crons, webhooks) runs for
 the original account only.
+
+**Security boundary:** the account, not a project category. Project categories
+organise projects; they do not create independent company memberships or
+grant boundaries. MCP project grants restrict that credential, but they do not
+turn categories into private spaces for humans or other credentials. Keep
+independent private company data in separate accounts until explicit space
+membership, per-space resource/provider policy and tenant-safe migration are
+implemented and verified. [Issue #202](https://github.com/Hum2a/project-management/issues/202)
+tracks that broader rollout; see the [remaining company-space phases](company-spaces-rollout.md).
 
 ### Roles
 
@@ -114,6 +123,8 @@ data stays as it is. **Keep `DATABASE_URL` on `pm_app`.** Once friend accounts
 exist, a Worker connected as the owner role (which skips row-level security)
 would mix their rows into your views, so the API and scheduled jobs refuse to
 run in that state (503 `the database role would expose other accounts`).
+The single-account permissive fallback is rechecked on each request; it is
+never retained across new account creation.
 
 ### Profile, settings and sessions
 

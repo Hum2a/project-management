@@ -2,7 +2,7 @@ import { parseMagicFragment } from "@pm/core";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { OWNER_ACCOUNT } from "../src/account-scope.ts";
-import { resetIsolationCheckForTests } from "../src/accounts/session.ts";
+import { databaseEnforcesIsolation, resetIsolationCheckForTests, SYSTEM_TABLES } from "../src/accounts/session.ts";
 import worker from "../src/index.ts";
 import { loopback } from "./seeded-database.ts";
 
@@ -144,6 +144,45 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     const blocked = await superuser.json("/api/projects");
     expect(blocked.status).toBe(503);
     resetIsolationCheckForTests();
+  });
+
+  it("fails closed when a non-project data table is unprotected or its policy is broadened", async () => {
+    const caller = new Browser();
+    async function assertBlocked(change: string, restore: string) {
+      await admin.query(change);
+      try {
+        resetIsolationCheckForTests();
+        expect((await caller.json("/api/projects")).status).toBe(503);
+      } finally {
+        await admin.query(restore);
+        resetIsolationCheckForTests();
+      }
+      expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    }
+    expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    await assertBlocked("ALTER TABLE comments DISABLE ROW LEVEL SECURITY", "ALTER TABLE comments ENABLE ROW LEVEL SECURITY");
+    await assertBlocked(
+      "ALTER POLICY account_isolation ON comments USING (true) WITH CHECK (true)",
+      "ALTER POLICY account_isolation ON comments USING (account_id = nullif(current_setting('app.account', true), '')::uuid) WITH CHECK (account_id = nullif(current_setting('app.account', true), '')::uuid)",
+    );
+    await assertBlocked("CREATE POLICY isolation_guard_fixture ON comments USING (true)", "DROP POLICY isolation_guard_fixture ON comments");
+    await assertBlocked("CREATE TABLE isolation_guard_fixture (id text PRIMARY KEY)", "DROP TABLE isolation_guard_fixture");
+  });
+
+  it("rechecks the sign-in-off fallback after a second account is created", async () => {
+    resetIsolationCheckForTests();
+    const legacy = new Browser({ ACCOUNTS_ENABLED: undefined, DATABASE_URL: adminUrl });
+    expect((await legacy.json("/api/projects")).status).toBe(200);
+    const other = crypto.randomUUID();
+    await admin.query("INSERT INTO accounts (id, name) VALUES ($1, 'Fallback isolation fixture')", [other]);
+    try {
+      // Do not reset the isolate between these two requests: the previous
+      // permissive fallback must never be reused after a second account exists.
+      expect((await legacy.json("/api/projects")).status).toBe(503);
+    } finally {
+      await admin.query("DELETE FROM accounts WHERE id = $1", [other]);
+      resetIsolationCheckForTests();
+    }
   });
 
   it("Projects MCP enforces the dedicated grant against real account RLS", async () => {
@@ -578,11 +617,7 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
   it("leaves no table without account isolation except sign-in and system tables", async () => {
     // A new data table must be added to migrations/1000_accounts.sql (or a later
     // migration) with account_id and the account_isolation policy.
-    const system = new Set([
-      "schema_migrations", "accounts", "account_members", "account_invitations", "account_suspensions", "account_audit",
-      "auth_user", "auth_session", "auth_identity", "auth_verification", "auth_rate",
-      "ai_site_usage", // PRJ-774 global counter: no account data, deliberately unscoped
-    ]);
+    const system = new Set<string>(SYSTEM_TABLES);
     const { rows } = await admin.query(`SELECT c.relname AS name, c.relrowsecurity AS rls,
         EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname
                 AND p.policyname = 'account_isolation') AS policy,
