@@ -10,7 +10,7 @@ export type Sql = NeonQueryFunction<false, false>;
  * transaction) is sent as one HTTP transaction whose first statement sets
  * `app.account` for that transaction only. Row-level security does the rest.
  */
-export type SpaceDbScope = { spaceId: string; userId: string } | { kind: "service"; spaceId: string; credentialId: string };
+export type SpaceDbScope = { spaceId: string; userId: string } | { kind: "service"; spaceId: string; credentialId: string } | { kind: "plugin"; spaceId: string; pluginKeyId: string };
 
 export function getSql(databaseUrl: string, space?: SpaceDbScope): Sql {
   if (useLocalPostgres(databaseUrl)) return localSql(databaseUrl, { space }) as unknown as Sql;
@@ -31,9 +31,10 @@ function scopeNeon(base: Sql, space?: SpaceDbScope): Sql {
   const setting = (account: string) => base.query("SELECT set_config('app.account', $1, true)", [account]);
   const prelude = (account: string) => space ? [setting(account),
     base.query("SELECT set_config('app.space_id', $1, true)", [space.spaceId]),
-    "credentialId" in space ? base.query("SELECT set_config('app.space_credential', $1, true)", [space.credentialId])
+    "pluginKeyId" in space ? base.query("SELECT set_config('app.space_plugin_key', $1, true)", [space.pluginKeyId])
+      : "credentialId" in space ? base.query("SELECT set_config('app.space_credential', $1, true)", [space.credentialId])
       : base.query("SELECT set_config('app.space_user', $1, true)", [space.userId]),
-    base.query("credentialId" in space ? "SET LOCAL ROLE pm_space_service" : "SET LOCAL ROLE pm_space_app"),
+    base.query("pluginKeyId" in space ? "SET LOCAL ROLE pm_space_plugin_reader" : "credentialId" in space ? "SET LOCAL ROLE pm_space_service" : "SET LOCAL ROLE pm_space_app"),
   ] : [setting(account)];
   const lazy = (raw: unknown): Lazy => {
     // Read the scope now, while still inside the caller's async context.

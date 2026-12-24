@@ -512,3 +512,58 @@ credential must include live worker adapter behavior in the approved
 isolated environment, and tests for plugin revocation racing a resource read.
 The human Better Auth instance must never mount unreviewed API-key endpoints
 or enable API-key-to-session conversion.
+
+### Official plugin runtime verifier and scoped read transport (1027)
+
+Migration 1027 stages the real official plugin verifier store and explicit
+immutable space binding, independently of the previous hash-only rehearsal
+key store. It creates no data or keys. The Worker uses a separate, never
+mounted Better Auth instance and a one-connection PostgreSQL pool in the
+`pm_space_plugin_verifier` no-login role. It can read the dedicated plugin
+table and update only the official quota counter/timestamp columns;
+it cannot issue keys, alter authorization, delete keys, read other tenant
+data or become a browser session. The real browser Better Auth instance and
+legacy key management remain unchanged.
+
+A verified official key is identified by the reserved
+`pm_space_service_plugin_` prefix, named plugin configuration and fixed read
+permissions. The actual server resolves official key ID and verified
+reference against the independent `space_plugin_bindings` table, whose
+composite FK ties it to the explicit account, space and service-principal
+grant. The plugin's reference is checked, not used as authority.
+The runtime verifies expiry and enabled state, then performs only the two
+existing narrow summary projections under a separate `pm_space_plugin_reader`
+transaction-local role. These SQL functions recheck the key's current
+enabled/expiry state, immutable binding, active grant, principal, space and
+project mapping in the same statement as data retrieval.
+
+Every new path requires the existing closed rehearsal/service-read flags,
+plus **`PRIVATE_SPACE_BETTER_AUTH_KEYS_ENABLED=true`** and a loopback database
+URL without query overrides. Default off; neither this flag nor any other
+private-space feature flag is configured for production. When disabled, an
+official key cannot fall back to the legacy hash-only store or generic MCP.
+The two read-only REST summaries and separate scoped MCP transport reuse the
+existing URL and tool contracts; no generic endpoint forwarding or broad
+data access is added.
+
+There is deliberately **no owner production key issuance, rotation or
+migration path**. The official plugin verifier role cannot mint keys or edit
+identity, permission, expiry, enabled state or scope. The new binding is
+immutable except one-way revoke, and its trigger disables the corresponding
+plugin key in the same database transaction when the binding is revoked or
+removed. Grant deletion cascades to the binding and retires the old key;
+regranting cannot resurrect it. The old synthetic management interface does
+not list or rotate these plugin verifier keys. The next reviewed owner-only
+lifecycle must issue keys and immutable bindings atomically and support
+audited rotation/revocation without exposing raw key bytes. Multi-space
+principal budgets, real tenant mapping, all other data routes and production
+rollout are not included.
+
+Restricted PostgreSQL tests use the actual Worker with test-only synthetic
+keys created by a disposable migration-owner fixture and exercise the real
+official plugin runtime, dedicated roles, scope isolation, native ticket
+summaries, MCP, revocation and grant cascade. The drift guard checks the
+official store, exact policies, verifier quota column rights, reader role,
+unique/FK binding contract and trigger, and exact fixed-definer function
+checksums, signatures and EXECUTE grants; any mismatch fails closed. No live
+credentials or production flags are touched as part of this phase.

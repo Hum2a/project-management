@@ -49,3 +49,13 @@ export const SPACE_MANAGEMENT_CONTRACT = {
   signature: "public.pm_space_manage_service(uuid,uuid,text,text,uuid,text,text,text,integer,integer)",
   body_md5: "856ee1befdde05a75fbbd3dee26c2fa6",
 } as const;
+
+/** 1027 official plugin store and independent scope functions. No change to
+ * the legacy service-role surface or its existing checksums. */
+export const SPACE_PLUGIN_FUNCTION_CONTRACT=[
+  {signature:"public.pm_space_plugin_retire_binding()",body_md5:"ea9a9843c3325175b9edcb66198e94e5",language:"plpgsql",volatility:"v",return_type:"trigger",returns_set:false,all_types:null,modes:null,names:null,account_exec:false,reader_exec:false},
+  {signature:"public.account_for_space_plugin_key(text,text)",body_md5:"755e23991d25ac095a7e2dc6f5cda373",language:"sql",volatility:"s",return_type:"record",returns_set:true,all_types:"{25,25,2950,2950,2950,25}",modes:"{i,i,t,t,t,t}",names:"{p_key_id,p_reference,account_id,space_id,principal_id,plugin_key_id}",account_exec:true,reader_exec:false},
+  {signature:"public.pm_space_plugin_context_allowed(uuid,uuid,text)",body_md5:"ae598ccd6729b8be871900018c884b70",language:"sql",volatility:"s",return_type:"boolean",returns_set:false,all_types:null,modes:null,names:"{row_account,row_space,row_key}",account_exec:false,reader_exec:false},
+  {signature:"public.pm_space_plugin_project_rows(uuid,uuid,text,integer,integer)",body_md5:"fdc2e75ac74485ad982c9eaa16fe3385",language:"sql",volatility:"s",return_type:"record",returns_set:true,all_types:"{2950,2950,25,23,23,2950,25,25,25,701,1184}",modes:"{i,i,i,i,i,t,t,t,t,t,t}",names:"{row_account,row_space,row_key,row_limit,row_offset,visible_space,id,name,state,progress,updated_at}",account_exec:false,reader_exec:true},
+  {signature:"public.pm_space_plugin_ticket_rows(uuid,uuid,text,text,integer,integer)",body_md5:"ee5032619fb2987d7eb4a216795ecf1a",language:"sql",volatility:"s",return_type:"record",returns_set:true,all_types:"{2950,2950,25,25,23,23,25,25,25,25,1184}",modes:"{i,i,i,i,i,i,t,t,t,t,t}",names:"{row_account,row_space,row_key,row_project,row_limit,row_offset,visible_project,identifier,title,status,updated_at}",account_exec:false,reader_exec:true},
+] as const;

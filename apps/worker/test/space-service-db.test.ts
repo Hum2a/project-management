@@ -5,7 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hashBoardToken } from "@pm/core";
 import { withAccount } from "../src/account-scope.ts";
 import { getSql, getSystemSql } from "../src/db.ts";
-import { resetIsolationCheckForTests } from "../src/accounts/session.ts";
+import { databaseEnforcesIsolation, resetIsolationCheckForTests } from "../src/accounts/session.ts";
+import { betterAuth } from "better-auth";
+import { OFFICIAL_SPACE_KEY_CONFIG, officialSpaceKeyOptions, resolveOfficialSpaceKey } from "../src/accounts/official-space-key.ts";
+import type { Env } from "../src/env.ts";
 import worker from "../src/index.ts";
 import { loopback } from "./seeded-database.ts";
 
@@ -21,12 +24,12 @@ let nums: number[] = [];
 let db: pg.Client;
 const origin = "https://projects.example.test";
 const base = `/api/v2/accounts/${account}/spaces/${spaceId}/service/projects`;
-async function call(path = base, key = fixtureKey, method = "GET") {
+async function call(path = base, key = fixtureKey, method = "GET", extra:Partial<Env>={}) {
   const request = new Request(origin + path, { method, headers: { authorization: "Bearer " + key, origin } });
   return worker.fetch(request, {
     DATABASE_URL: appUrl, SITE_ORIGIN: origin, ACCOUNTS_ENABLED: "true", AUTH_SECRET: "synthetic-fixture-not-a-real-secret",
     PRIVATE_SPACE_METADATA_ENABLED: "true", PRIVATE_SPACE_PROJECTS_ENABLED: "true", PRIVATE_SPACE_NATIVE_TICKETS_ENABLED: "true",
-    PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED: "true", PRIVATE_SPACE_SERVICE_READS_ENABLED: "true",
+    PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED: "true", PRIVATE_SPACE_SERVICE_READS_ENABLED: "true",...extra,
   } as never);
 }
 function serviceSql() { return getSql(appUrl, { kind:"service", spaceId, credentialId }); }
@@ -180,6 +183,88 @@ describe.skipIf(!enabled)("private-space synthetic service credential on restric
       await runtimePool.end();
       await migrationPool.end();
       await db.query(`DROP SCHEMA "${schema}" CASCADE`);
+    }
+  });
+
+  it("actual official plugin runtime is independently scoped, restricted and off by default; grant revoke cannot resurrect keys",async()=>{
+    const env:Env={DATABASE_URL:appUrl,SITE_ORIGIN:origin,AUTH_SECRET:"synthetic-fixture-not-a-real-secret",
+      ACCOUNTS_ENABLED:"true",PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED:"true",PRIVATE_SPACE_METADATA_ENABLED:"true",
+      PRIVATE_SPACE_PROJECTS_ENABLED:"true",PRIVATE_SPACE_NATIVE_TICKETS_ENABLED:"true",PRIVATE_SPACE_SERVICE_READS_ENABLED:"true",
+      PRIVATE_SPACE_BETTER_AUTH_KEYS_ENABLED:"true",PRIVATE_SPACE_SERVICE_MCP_ENABLED:"true"};
+    // Only the migration-owner test fixture creates synthetic keys. The
+    // actual resolver runs through the official dedicated restricted pool;
+    // no runtime issuance or backfill path exists.
+    const fixturePool=new pg.Pool({connectionString:adminUrl,options:"-c search_path=pm_space_plugin,pg_catalog",max:1});
+    const ownerRef="synthetic-official-owner";
+    const idsToClean:string[]=[];
+    async function issue(target:string){
+      const auth=betterAuth(await officialSpaceKeyOptions(fixturePool,env.AUTH_SECRET!,origin));
+      const result=await auth.api.createApiKey({body:{configId:OFFICIAL_SPACE_KEY_CONFIG,userId:ownerRef,name:"Synthetic runtime",expiresIn:86400,permissions:{space:["read"]}}});
+      idsToClean.push(result.id);
+      await db.query("INSERT INTO public.space_plugin_bindings(account_id,space_id,principal_id,plugin_key_id,owner_reference) VALUES($1,$2,$3,$4,$5)",[account,target,principalId,result.id,ownerRef]);
+      return result;
+    }
+    try{
+      resetIsolationCheckForTests();
+      expect(await databaseEnforcesIsolation(env)).toBe(true);
+      const keyA=await issue(spaceId), keyB=await issue(siblingSpace);
+      expect((await call(base,keyA.key)).status).toBe(401); // new flag omitted
+      const result=await call(base,keyA.key,"GET",env);
+      expect(result.status).toBe(200);
+      expect((await result.json() as {projects:{id:string}[]}).projects.map(r=>r.id)).toEqual([project]);
+      const scope=await resolveOfficialSpaceKey(env,keyA.key);
+      expect(scope).toEqual({account,spaceId,principalId,pluginKeyId:keyA.id});
+      expect((await call(base.replace(account,foreignAccount),keyA.key,"GET",env)).status).toBe(404);
+      expect((await call(base.replace(spaceId,siblingSpace),keyA.key,"GET",env)).status).toBe(404);
+      expect((await call(base+"/"+sibling+"/tickets",keyA.key,"GET",env)).status).toBe(404);
+      const tickets=await call(base+"/"+project+"/tickets",keyA.key,"GET",env);
+      expect((await tickets.json() as {tickets:{key:string}[]}).tickets.map(t=>t.key)).toEqual([`PRJ-${nums[0]}`]);
+      const rpc=await worker.fetch(new Request(origin+base.replace("/projects","/mcp"),{method:"POST",headers:{authorization:"Bearer "+keyA.key,
+        accept:"application/json, text/event-stream","content-type":"application/json","mcp-protocol-version":"2025-11-25",origin},
+        body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"space_list_projects"}})}),env);
+      expect(rpc.status).toBe(200);
+      const rpcBody=await rpc.json() as {result:{content:{text:string}[]}};
+      expect(JSON.parse(rpcBody.result.content[0]!.text).projects.map((p:{id:string})=>p.id)).toEqual([project]);
+      await expect(getSystemSql(appUrl)`SELECT * FROM public.space_plugin_bindings`).rejects.toThrow(/permission denied/);
+      await expect(getSystemSql(appUrl)`SELECT key FROM pm_space_plugin.apikey`).rejects.toThrow(/permission denied/);
+      const read=getSql(appUrl,{kind:"plugin",spaceId,pluginKeyId:keyA.id});
+      await withAccount(account,async()=>{
+        expect((await read`SELECT current_user AS role`)[0]?.role).toBe("pm_space_plugin_reader");
+        await expect(read`SELECT * FROM projects`).rejects.toThrow(/permission denied/);
+        await expect(read`SELECT key FROM pm_space_plugin.apikey`).rejects.toThrow(/permission denied/);
+        expect((await read`SELECT id FROM public.pm_space_plugin_project_rows(${account}::uuid,${spaceId}::uuid,${keyA.id},11,0)`).map(r=>r.id)).toEqual([project]);
+      });
+      // Revoke after the verifier resolved: the same resource statement must
+      // now reject the cached scope. No legacy key row is touched.
+      await db.query("UPDATE public.space_plugin_bindings SET revoked_at=now() WHERE plugin_key_id=$1",[keyA.id]);
+      await withAccount(account,async()=>expect(await read`SELECT id FROM public.pm_space_plugin_project_rows(${account}::uuid,${spaceId}::uuid,${keyA.id},11,0)`).toEqual([]));
+      expect((await call(base,keyA.key,"GET",env)).status).toBe(401);
+      expect((await db.query("SELECT enabled FROM pm_space_plugin.apikey WHERE id=$1",[keyA.id])).rows[0].enabled).toBe(false);
+      await expect(db.query("UPDATE public.space_plugin_bindings SET space_id=$1 WHERE plugin_key_id=$2",[siblingSpace,keyA.id])).rejects.toThrow(/immutable/);
+      const siblingBase=base.replace(spaceId,siblingSpace);
+      expect((await call(siblingBase,keyB.key,"GET",env)).status).toBe(200);
+      await db.query("DELETE FROM public.space_service_grants WHERE account_id=$1 AND space_id=$2 AND principal_id=$3",[account,siblingSpace,principalId]);
+      expect((await db.query("SELECT enabled FROM pm_space_plugin.apikey WHERE id=$1",[keyB.id])).rows[0].enabled).toBe(false);
+      await db.query("INSERT INTO public.space_service_grants(account_id,space_id,principal_id,capabilities) VALUES($1,$2,$3,ARRAY['read'])",[account,siblingSpace,principalId]);
+      expect((await call(siblingBase,keyB.key,"GET",env)).status).toBe(401);
+      expect((await call(base,fixtureKey,"GET",env)).status).toBe(200); // unchanged legacy synthetic key
+    }finally{
+      await fixturePool.end();
+      await db.query("DELETE FROM public.space_plugin_bindings WHERE plugin_key_id=ANY($1::text[])",[idsToClean]);
+      await db.query("DELETE FROM pm_space_plugin.apikey WHERE id=ANY($1::text[])",[idsToClean]);
+    }
+  });
+  it("official plugin store drift fails the account gate, including unauthorized key or binding writes and trigger loss",async()=>{
+    const env={DATABASE_URL:appUrl} as Env;
+    for(const [breakSql,restoreSql] of [
+      ['GRANT UPDATE (enabled) ON pm_space_plugin.apikey TO pm_space_plugin_verifier','REVOKE UPDATE (enabled) ON pm_space_plugin.apikey FROM pm_space_plugin_verifier'],
+      ['GRANT SELECT ON public.space_plugin_bindings TO pm_app','REVOKE SELECT ON public.space_plugin_bindings FROM pm_app'],
+      ['ALTER TABLE public.space_plugin_bindings DISABLE TRIGGER space_plugin_binding_retire','ALTER TABLE public.space_plugin_bindings ENABLE TRIGGER space_plugin_binding_retire'],
+    ]){
+      await db.query(breakSql!);resetIsolationCheckForTests();
+      try{expect(await databaseEnforcesIsolation(env)).toBe(false);}
+      finally{await db.query(restoreSql!);resetIsolationCheckForTests();}
+      expect(await databaseEnforcesIsolation(env)).toBe(true);
     }
   });
 
