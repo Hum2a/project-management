@@ -11,8 +11,20 @@ Sign-in is on (`ACCOUNTS_ENABLED`, see `docs/accounts.md`). People sign in with 
 The sign-in gate checks the effective database role and every public application
 data table (except the explicit sign-in/control-plane allow-list), including
 its required non-null UUID account column, RLS and canonical account isolation
-policy. A missing, altered or additional policy on a tenant table fails
-closed. Successful checks are shared for up to 60 seconds per database binding,
+policy. A missing, altered or unexpected additional policy on a tenant table
+fails closed. Migration 1024 alone permits seven exact additional restrictive
+space policies, with the canonical account policy still mandatory. It also
+checks their narrow security-definer body/ACL and restricted-role contract;
+partial creation/removal, changed policy expression or broadened grants fail
+closed. The optional 1025 service-read stage separately verifies an empty-by-
+default hashed credential table, a no-login role with zero direct data grants,
+and the exact resolver/fixed-projection helper signatures, bodies and ACLs.
+No generic account/MCP service authentication is enabled. Optional 1026
+owner management also requires the closed rehearsal and a loopback database,
+so no production/remote issuance can be authorized by this phase. Its fixed
+definer and EXECUTE grants are part of the exact drift contract; the service
+and human data roles cannot manage keys. Owner lifecycle writes append an
+atomic redacted audit and never store or return raw verifier material in lists. Successful checks are shared for up to 60 seconds per database binding,
 so this is a bounded drift guard rather than an immediate DDL detector.
 Failures recheck after five seconds. This complements, rather than replaces,
 the restricted-role PostgreSQL tests. Sign-in-off mode may fall back to the
@@ -150,3 +162,12 @@ verified board token even on published scopes.
 ## Accounts
 
 With `ACCOUNTS_ENABLED=true` the whole site requires sign-in and every row belongs to one account. Isolation is enforced by Postgres row-level security on every data table, keyed to `app.account`, which the Worker sets per query from the signed-in session or the agent token. The Worker connects as a role that cannot bypass row-level security; sign-in refuses to open if it can. The rules above apply when sign-in is off. See [accounts.md](accounts.md) for the model, threat notes and the owner checklist.
+
+The default-off v2 private-space project and native-ticket rehearsal uses a
+separate no-login `pm_space_app` role within each transaction. Restrictive
+policies require the signed-in user's explicit current space membership and
+project assignment for reads and title edits. The role has no direct access
+to attachments, cross-resource links, providers or service credentials. This
+does not change legacy account-wide route visibility; see
+[private-space-foundation.md](private-space-foundation.md) for the remaining
+cutover gates.

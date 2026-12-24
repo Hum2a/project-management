@@ -18,6 +18,10 @@ describe("archive allow-list (PRJ-721)", () => {
     }
     expect(ARCHIVE_EXCLUDED_TABLES).toContain("auth_session");
     expect(ARCHIVE_EXCLUDED_TABLES).toContain("account_members");
+    for (const table of ["account_spaces", "space_memberships", "space_project_assignments", "space_service_principals", "space_service_grants", "space_service_credentials"]) {
+      expect(ARCHIVE_EXCLUDED_TABLES).toContain(table);
+      expect(ARCHIVE_TABLES).not.toContain(table);
+    }
   });
 
   it("every table created by a migration is allowed or excluded", () => {
@@ -26,7 +30,7 @@ describe("archive allow-list (PRJ-721)", () => {
     for (const file of readdirSync(dir)) {
       if (!file.endsWith(".sql")) continue;
       const sql = readFileSync(new URL(file, dir), "utf8");
-      for (const match of sql.matchAll(/CREATE TABLE(?: IF NOT EXISTS)?\s+([a-z_][a-z0-9_]*)/gi)) {
+      for (const match of sql.matchAll(/CREATE TABLE(?: IF NOT EXISTS)?\s+(?:public\.)?([a-z_][a-z0-9_]*)/gi)) {
         created.add(match[1].toLowerCase());
       }
     }

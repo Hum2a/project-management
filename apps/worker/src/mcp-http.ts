@@ -1,9 +1,13 @@
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { PROJECTS_MCP_TOOLS } from "./mcp-tool-definitions.ts";
 
 type McpTools = { call(name: string, args: Record<string, unknown>): Promise<unknown> };
 type McpHttpOptions = {
   enabled: boolean;
   siteOrigin?: string;
+  /** Explicit independent registry; omitted only by existing legacy transport. */
+  tools?: Tool[];
+  serverName?: string;
   authorize(request: Request): Promise<McpTools | null>;
 };
 
@@ -85,10 +89,11 @@ export async function handleProjectsMcp(request: Request, options: McpHttpOption
     const { Server } = await import("@modelcontextprotocol/sdk/server/index.js");
     const { WebStandardStreamableHTTPServerTransport } = await import("@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js");
     const { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } = await import("@modelcontextprotocol/sdk/types.js");
-    server = new Server({ name: "projects-mcp", version: "0.1.0" }, { capabilities: { tools: {} } });
-    server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: PROJECTS_MCP_TOOLS }));
+    const tools = options.tools ?? PROJECTS_MCP_TOOLS;
+    server = new Server({ name: options.serverName ?? "projects-mcp", version: "0.1.0" }, { capabilities: { tools: {} } });
+    server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-      if (!PROJECTS_MCP_TOOLS.some((tool) => tool.name === params.name)) {
+      if (!tools.some((tool) => tool.name === params.name)) {
         throw new McpError(ErrorCode.InvalidParams, "Unknown tool");
       }
       try {

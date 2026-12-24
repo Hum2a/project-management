@@ -12,9 +12,15 @@ const TICKET = /^(?:[A-Z][A-Z0-9_-]*-[1-9][0-9]*|github:[A-Za-z0-9_.-]+\/[A-Za-z
 const MAX_OFFSET = 10_000;
 type Row = Record<string, unknown>;
 export const MCP_CAPABILITIES = ["read", "write", "admin", "super_admin"] as const;
+export const MCP_SCOPE_KINDS = ["legacy-unclassified", "account-wide", "project-list"] as const;
+export type McpScopeKind = typeof MCP_SCOPE_KINDS[number];
+export function mcpScopeKind(value: unknown): McpScopeKind | null {
+  return typeof value === "string" && (MCP_SCOPE_KINDS as readonly string[]).includes(value)
+    ? value as McpScopeKind : null;
+}
 type Grant = {
   tokenHash: string; accountId: string; agent: string; projectIds: string[];
-  capabilities: string[]; createdBy?: string | null;
+  capabilities: string[]; scopeKind: McpScopeKind; createdBy?: string | null;
 };
 type ProjectSet = Pick<Grant, "accountId" | "projectIds">;
 const PROJECT_SET_NAME = /^[a-z][a-z0-9-]{0,39}$/;
@@ -83,7 +89,7 @@ function grants(raw: string | undefined, rawSets: string | undefined): Grant[] |
       ids = g.projectIds;
     }
     hashes.add(g.tokenHash);
-    parsed.push({ tokenHash: g.tokenHash, accountId: g.accountId, agent: g.agent, projectIds: ids, capabilities: ["read"] });
+    parsed.push({ tokenHash: g.tokenHash, accountId: g.accountId, agent: g.agent, projectIds: ids, capabilities: ["read"], scopeKind: "legacy-unclassified" });
   }
   return parsed;
 }
@@ -145,10 +151,11 @@ export async function createMcpTools(
     // evidence a client's credential is invalid. Keep the error stage while
     // the transport masks details and never logs the credential.
     const rows = await stage("db-lookup", async () =>
-      await getSystemSql(env.DATABASE_URL!)`SELECT account_id, agent, project_ids, capabilities, created_by FROM account_for_mcp_token(${digest})`);
+      await getSystemSql(env.DATABASE_URL!)`SELECT account_id, agent, project_ids, capabilities, created_by, scope_kind FROM account_for_mcp_token_v2(${digest})`);
     const row = rows[0];
     const ids = row?.project_ids;
-    if (row && typeof row.account_id === "string" && typeof row.agent === "string" &&
+    const scopeKind = mcpScopeKind(row?.scope_kind);
+    if (row && scopeKind && typeof row.account_id === "string" && typeof row.agent === "string" &&
         canonicalAgentKey(row.agent) === row.agent && row.agent !== "humza" && projectIds(ids, 10000)) {
       const caps = Array.isArray(row.capabilities)
         ? row.capabilities.filter((cap): cap is string =>
@@ -157,7 +164,7 @@ export async function createMcpTools(
       grant = {
         tokenHash: digest, accountId: row.account_id, agent: row.agent, projectIds: ids,
         capabilities: caps.length ? caps : ["read"],
-        createdBy: typeof row.created_by === "string" ? row.created_by : null,
+        scopeKind, createdBy: typeof row.created_by === "string" ? row.created_by : null,
       };
       await getSystemSql(env.DATABASE_URL)`SELECT touch_mcp_token(${digest})`.catch(() => undefined);
     }
@@ -203,7 +210,9 @@ function scopedTools(
 ) {
   const account = grant.accountId;
   const signature = async (scope: string, offset: number) => {
-    const data = new TextEncoder().encode(JSON.stringify([account, grant.agent, grant.projectIds, scope, offset]));
+    const data = new TextEncoder().encode(JSON.stringify(grant.scopeKind === "legacy-unclassified"
+      ? [account, grant.agent, grant.projectIds, scope, offset]
+      : [account, grant.agent, grant.projectIds, grant.scopeKind, scope, offset]));
     const mac = await crypto.subtle.sign("HMAC", key, data);
     return Array.from(new Uint8Array(mac), n => n.toString(16).padStart(2, "0")).join("");
   };
@@ -221,18 +230,22 @@ function scopedTools(
   };
   const projectAllowed = async (value: unknown) => {
     if (typeof value !== "string" || !PROJECT.test(value)) throw new McpToolError("invalid_arguments");
-    if (!grant.projectIds.includes(value)) throw new McpToolError("not_found");
+    if (grant.scopeKind !== "account-wide" && !grant.projectIds.includes(value)) throw new McpToolError("not_found");
     const projects = await sql`SELECT id FROM projects WHERE account_id = ${account}::uuid AND id = ${value} AND archived_at IS NULL`;
     if (!projects.length) throw new McpToolError("not_found");
     return value;
   };
   return { call: (name: string, args: Row) => withAccount(account, async () => {
+    if (grant.scopeKind !== "legacy-unclassified" && !grant.capabilities.includes("read")
+        && ["projects_list_spaces", "projects_get_work", "projects_get_ticket"].includes(name)) {
+      throw new McpToolError("not_found");
+    }
     if (name === "projects_list_spaces") {
       const input = parameters(args, ["cursor", "limit"]);
       const limit = pageLimit(input.limit), start = await page(input.cursor, name);
       const rows = await sql`SELECT id, left(name, 160) AS name FROM projects
         WHERE account_id = ${account}::uuid AND archived_at IS NULL
-          AND id IN (SELECT jsonb_array_elements_text(${JSON.stringify(grant.projectIds)}::jsonb))
+          AND (${grant.scopeKind === "account-wide"} OR id IN (SELECT jsonb_array_elements_text(${JSON.stringify(grant.projectIds)}::jsonb)))
         ORDER BY id LIMIT ${limit + 1} OFFSET ${start}`;
       return paginate(rows.map(row => ({ spaceId: String(row.id), name: text(row.name) })), limit, start, name);
     }
@@ -295,7 +308,7 @@ function scopedTools(
       parameters(args, []);
       return {
         agent: grant.agent, accountId: grant.accountId, capabilities: grant.capabilities,
-        projectIds: grant.projectIds, endpointCount: API_ENDPOINTS.length,
+        projectIds: grant.projectIds, scopeKind: grant.scopeKind, endpointCount: API_ENDPOINTS.length,
       };
     }
     if (name === "projects_list_endpoints") {
@@ -328,6 +341,18 @@ function scopedTools(
       const endpoint = API_ENDPOINTS.find((candidate) => candidate.method === method &&
         new RegExp(`^${candidate.path.replace(/:[A-Za-z]+/g, "[^/]+")}$`).test(path));
       if (!endpoint) throw new McpToolError("not_found");
+      // Arbitrary REST handlers use account scope, not project scope. Never
+      // dispatch a newly classified project-list credential even if it has
+      // every capability; until a route-specific target guard exists, the
+      // fixed read tools are its supported data surface.
+      if (grant.scopeKind === "project-list") {
+        return { status: 403, body: { error: "project-list credential cannot call account-wide endpoints; use project-scoped tools" } };
+      }
+      // An explicit service principal never impersonates a signed-in owner or
+      // provider webhook. Legacy unclassified compatibility is unchanged.
+      if (grant.scopeKind === "account-wide" && (endpoint.auth === "session" || endpoint.auth === "webhook")) {
+        return { status: 403, body: { error: "a human session or provider webhook is required" } };
+      }
       const caps = grant.capabilities;
       const needed = endpoint.auth === "public" || endpoint.auth === "read" || endpoint.auth === "source-grant"
         ? "read"

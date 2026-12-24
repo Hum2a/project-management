@@ -33,7 +33,7 @@ import { ANALYTICS_QUERY } from "./analytics-api.ts";
 import { isOpenPath } from "./signin.ts";
 
 /** `read`: any token or a signed-in session. `public`: no credentials at all. */
-export type ApiAuth = "logs" | "source-grant" | "public" | "read" | "agent" | "admin" | "agent-or-admin" | "webhook" | "session";
+export type ApiAuth = "space-management" | "space-service" | "logs" | "source-grant" | "public" | "read" | "agent" | "admin" | "agent-or-admin" | "webhook" | "session";
 
 export interface ApiParam {
   name: string;
@@ -83,6 +83,12 @@ function samplePath(path: string): string {
   if (path === "/api/source-record") return path + "?id=PRJ-601";
   if (path.startsWith("/api/agents/:key")) return path.replace(":key", "muse");
   return path
+    .replace(":accountId", "00000000-0000-4000-8000-000000000100")
+    .replace(":spaceId", "00000000-0000-4000-8000-000000000101")
+    .replace(":projectId", "example-project")
+    .replace(":principalId", "00000000-0000-4000-8000-000000000102")
+    .replace(":credentialId", "00000000-0000-4000-8000-000000000103")
+    .replace(":userId", "example-member")
     .replace(":key", "PRJ-601")
     .replace(":week", "2026-12-14")
     .replace(":year", "2026")
@@ -105,7 +111,7 @@ function e(
   // With sign-in on, only the open paths stay public; every other read needs a token or a session.
   const auth: ApiAuth = declared === "public" && !isOpenPath(path) ? "read" : declared;
   const authHeaders =
-    auth === "read" ? ` -H "Authorization: Bearer $AGENT_BOARD_TOKEN"` : auth === "logs" ? ' -H "Authorization: Bearer $LOG_READ_TOKEN"' : auth === "agent" || auth === "agent-or-admin"
+    auth === "space-management" ? ' -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"' : auth === "space-service" ? ' -H "Authorization: Bearer $SPACE_SERVICE_TOKEN"' : auth === "read" ? ` -H "Authorization: Bearer $AGENT_BOARD_TOKEN"` : auth === "logs" ? ' -H "Authorization: Bearer $LOG_READ_TOKEN"' : auth === "agent" || auth === "agent-or-admin"
       ? ` -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"`
       : auth === "admin"
         ? ` -H "Authorization: Bearer $ADMIN_TOKEN"`
@@ -114,8 +120,14 @@ function e(
   const ticketExample = method === "POST" && path === "/api/tickets/import" ? API_EXAMPLES.TicketImport
     : method === "POST" && path === "/api/tickets" ? API_EXAMPLES.TicketCreate
     : method === "PATCH" && path === "/api/tickets/:key" ? API_EXAMPLES.TicketPatch : null;
-  const bodyPart = ticketExample
-    ? ` -H "Content-Type: application/json" -d '${JSON.stringify(ticketExample)}'`
+  const explicitMcpExample = method === "POST" && path === "/api/account/mcp-credentials"
+    ? { agent: "dot", scopeKind: "project-list", projectIds: ["<project-id>"], capabilities: ["read"] }
+    : method === "PATCH" && path === "/api/account/mcp-credentials/:id"
+      ? { scopeKind: "project-list", projectIds: ["<project-id>"] } : null;
+  const serviceMcp = path === "/api/v2/accounts/:accountId/spaces/:spaceId/service/mcp";
+  const exampleBody = ticketExample ?? explicitMcpExample ?? (serviceMcp ? {jsonrpc:"2.0",id:1,method:"tools/list"} : null);
+  const bodyPart = exampleBody
+    ? ` -H "Content-Type: application/json" -d '${JSON.stringify(exampleBody)}'`
     : body.length
     ? ` -H "Content-Type: application/json" -d '{${body
         .slice(0, 3)
@@ -130,7 +142,7 @@ function e(
     auth,
     params: params(path, query),
     body,
-    example: `curl -sS${method !== "GET" ? ` -X ${method}` : ""} "${BASE}${samplePath(path)}"${authHeaders}${bodyPart}`,
+    example: `curl -sS${method !== "GET" ? ` -X ${method}` : ""} "${auth === "space-service" || auth === "space-management" ? "$REHEARSAL_ORIGIN" : BASE}${samplePath(path)}"${authHeaders}${serviceMcp ? ' -H "Accept: application/json, text/event-stream" -H "MCP-Protocol-Version: 2025-11-25"' : ""}${bodyPart}`,
   };
 }
 
@@ -201,14 +213,40 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("POST", "/api/account/tokens/:id/reveal", "Accounts", "Reveal a copyable agent board token (signed-in account owner session only)", "session"),
   e("POST", "/api/account/tokens/:id/rotate", "Accounts", "Rotate a hash-only or existing agent board token and return the new plaintext (signed-in account owner session only)", "session"),
   e("DELETE", "/api/account/tokens/:id", "Accounts", "Revoke an agent board token (owner/admin)", "session"),
-  e("GET", "/api/account/mcp-credentials", "Accounts", "MCP credentials in this account (signed-in owner session only): agent, projects, status, created/last used, copyable flag, plus legacy operator grants (hash-only, never copyable). Never returns plaintext", "session"),
-  e("POST", "/api/account/mcp-credentials", "Accounts", "Issue a dedicated MCP credential for an agent scoped to chosen projects with capabilities read/write/admin/super_admin (default all; owner only). Plaintext stored encrypted so the owner can copy it later", "session", [], ["agent:string:Agent key", "projectIds:string[]:Project ids in this account (no count cap; select-all supported)", "label?:string:Optional label, max 80", "expiresInDays:integer:Optional 1-3650", "capabilities?:string[]:Subset of read, write, admin, super_admin; default all"]),
+  e("GET", "/api/account/mcp-credentials", "Accounts", "MCP credentials in this account (signed-in owner only): agent, projects, scopeKind, explicitScopesEnabled, status, created/last used, copyable flag, plus legacy operator grants. Never returns plaintext", "session"),
+  e("POST", "/api/account/mcp-credentials", "Accounts", "Issue an MCP credential (owner only); optional explicit scope selection when MCP_EXPLICIT_SCOPES is enabled. A project-list key uses fixed project read tools only; explicit account-wide keys exclude human session/provider webhook endpoints. Omitted kind preserves legacy compatibility", "session", [], ["agent:string:Agent key", "projectIds?:string[]:Required for project-list or legacy scope; omit for account-wide", "scopeKind?:string:project-list or account-wide (enabled only with explicit scope provisioning)", "label?:string:Optional label, max 80", "expiresInDays:integer:Optional 1-3650", "capabilities?:string[]:Subset of read, write, admin, super_admin; default all"]),
   e("POST", "/api/account/mcp-credentials/:id/reveal", "Accounts", "Reveal a copyable MCP credential to copy it again (signed-in account owner session only)", "session"),
   e("POST", "/api/account/mcp-credentials/:id/rotate", "Accounts", "Rotate an MCP credential and return the new plaintext; the old key stops working (owner only)", "session"),
-  e("PATCH", "/api/account/mcp-credentials/:id", "Accounts", "Change an MCP credential's project scope, capabilities or label without rotating the key (owner only)", "session", [], ["projectIds?:string[]:Project ids (no count cap; select-all supported)", "label?:string:Optional label, max 80 (empty clears)", "capabilities?:string[]:Subset of read, write, admin, super_admin", "expiresInDays?:integer|null:1-3650, or null for no expiry"]),
+  e("PATCH", "/api/account/mcp-credentials/:id", "Accounts", "Change an MCP credential without rotating the key; explicitly classify scope as account-wide or project-list when enabled (owner only; cannot reset to legacy)", "session", [], ["projectIds?:string[]:Required when selecting project-list; omit for account-wide", "scopeKind?:string:project-list or account-wide (requires explicit scope provisioning)", "label?:string:Optional label, max 80 (empty clears)", "capabilities?:string[]:Subset of read, write, admin, super_admin", "expiresInDays?:integer|null:1-3650, or null for no expiry"]),
   e("POST", "/api/account/mcp-credentials/legacy/convert", "Accounts", "Convert a legacy operator MCP grant into a copyable DB key for the same agent with all capabilities and every project (owner only); old grant works until operator removes it", "session", [], ["legacyId:string:Legacy grant id from the credentials list"]),
   e("POST", "/api/account/mcp-credentials/grant-all-access", "Accounts", "Bulk grant all access: every existing MCP key for a product agents gets all capabilities, every project and no expiry; legacy grants for those agents are converted and returned copyable (owner only, explicit action)", "session", [], ["product:string:Agent product, e.g. Grokbot"]),
   e("DELETE", "/api/account/mcp-credentials/:id", "Accounts", "Revoke an MCP credential (owner only)", "session"),
+  e("GET", "/api/v2/accounts/:accountId/spaces", "Accounts", "Private-space metadata foundation (disabled unless PRIVATE_SPACE_METADATA_ENABLED); real signed-in active account, explicit human memberships only, no project data", "session"),
+  e("GET", "/api/v2/accounts/:accountId/spaces/manage", "Accounts", "Account owner/admin control-plane list of space metadata; does not grant content access (staged)", "session"),
+  e("POST", "/api/v2/accounts/:accountId/spaces", "Accounts", "Create an empty space as account owner/admin, without implicit membership or project assignment (staged)", "session", [], ["name:string:1-100 characters"]),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId", "Accounts", "Space metadata for an explicit member; unseen or foreign spaces return 404 (staged)", "session"),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/members", "Accounts", "Space membership metadata (current-account owner only; staged)", "session"),
+  e("PUT", "/api/v2/accounts/:accountId/spaces/:spaceId/members/:userId", "Accounts", "Explicitly grant/change space membership for an existing account member (owner only; staged)", "session", [], ["role:string:reader, editor or admin"]),
+  e("DELETE", "/api/v2/accounts/:accountId/spaces/:spaceId/members/:userId", "Accounts", "Revoke a human space membership (owner only; staged)", "session"),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects", "Accounts", "Staged member-only mapped project metadata; requires PRIVATE_SPACE_PROJECTS_ENABLED and metadata flag, no raw provider or tickets; hidden space 404", "session", ["limit=1-200 (default 50)", "offset=0-10000 (default 0)"]),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId", "Accounts", "Read minimal metadata of a project mapped to an explicit human member's space; ungranted/wrong/foreign ID 404 (staged)", "session"),
+  e("PUT", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId", "Accounts", "Account-owner explicit project-to-space assignment for an unassigned/same-space project; conflict 409, no source move or data migration (staged)", "session"),
+  e("DELETE", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId", "Accounts", "Account-owner unassign project metadata mapping only; project remains intact (staged)", "session"),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets", "Accounts", "Staged minimal native-only ticket list (no provider/mirror/repo rows); requires PRIVATE_SPACE_NATIVE_TICKETS_ENABLED and both space flags; explicit project/space membership", "session", ["limit=1-200 (default 50)", "offset=0-10000 (default 0)"]),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey", "Accounts", "Staged minimal native ticket metadata for an explicit member of the mapped project space; unrelated or hidden ID 404", "session"),
+  e("PATCH", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey", "Accounts", "Staged title-only native ticket edit for explicit space editor/admin; declines linked/related/restricted tickets; atomic audit and timeline event", "session", [], ["title:string:1-200 characters"]),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/service/projects", "Accounts", "Synthetic closed-rehearsal project summaries; explicit single-space expiring read key; no account-wide tokens", "space-service", ["limit=1-100 (default 50)", "offset=0-10000 (default 0)"]),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/service/projects/:projectId/tickets", "Accounts", "Synthetic native-ticket summaries for a mapped project; no provider imports, raw fields, writes or generic MCP", "space-service", ["limit=1-100 (default 50)", "offset=0-10000 (default 0)"]),
+  e("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/service/mcp", "Accounts", "Loopback MCP: space_list_projects, space_list_native_tickets only", "space-service", [], ["jsonrpc:string:2.0","id:integer:request ID","method:string:initialize, tools/list or tools/call","params:object:tool arguments"]),
+  e("GET", "/api/v2/accounts/:accountId/service-management/status", "Accounts", "Loopback rehearsal only: owner session and installed service schema readiness", "space-management"),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/service/manage", "Accounts", "Loopback rehearsal owner-only redacted principal/grant/credential/audit metadata; paginated, no verifier or raw token", "space-management", ["offset=0-10000 (default 0; pages of 100)"]),
+  e("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/service/principals", "Accounts", "Loopback rehearsal owner creates an explicit service principal and read grant for this space; no key issued", "space-management", [], ["agentKey:string:lowercase agent key, not humza", "label:string:1-100 characters"]),
+  e("PUT", "/api/v2/accounts/:accountId/spaces/:spaceId/service/grants/:principalId", "Accounts", "Loopback rehearsal owner explicitly grants an existing active principal read access to this space only; differing grant conflicts", "space-management"),
+  e("DELETE", "/api/v2/accounts/:accountId/spaces/:spaceId/service/grants/:principalId", "Accounts", "Loopback rehearsal owner revokes this space grant and cascades its verifier rows only; audit retained, old keys never resurrect", "space-management"),
+  e("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/service/credentials", "Accounts", "Loopback rehearsal owner issues one synthetic expiring single-space read key, returned once after commit; no production issuance", "space-management", [], ["principalId:string:existing read-granted principal UUID", "expiresInDays:integer:1-90 days"]),
+  e("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/service/credentials/:credentialId/rotate", "Accounts", "Loopback rehearsal owner atomically revokes old key and issues replacement for same principal/space, returned once", "space-management", [], ["expiresInDays:integer:1-90 days"]),
+  e("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/service/credentials/:credentialId/revoke", "Accounts", "Loopback rehearsal owner revokes exact credential in this space; does not reveal token or verifier", "space-management"),
+  e("POST", "/api/v2/accounts/:accountId/service-principals/:principalId/disable", "Accounts", "Loopback rehearsal account owner disables this principal across the account and revokes all its credentials; never issues replacements", "space-management"),
   e("GET", "/api/account/audit", "Accounts", "Account administration audit log: invites, roles, suspensions, tokens (owner/admin)", "session"),
   e("GET", "/api/account/connections", "Accounts", "List this account's Linear/GitHub connections (credentials are write-only, never returned)", "session"),
   e("POST", "/api/account/connections", "Accounts", "Save a Linear/GitHub connection; secret is encrypted at rest and used only by scheduled sync", "session", [], ["provider:string:linear|github", "secret:string", "label?:string", "sources?:string (github owners/repos)"]),
@@ -904,6 +942,8 @@ const MEDIA: Record<ResponseKind, string> = {
 };
 
 const SECURITY: Record<ApiAuth, Record<string, string[]>[]> = {
+  "space-service": [{ SpaceServiceAuth: [] }],
+  "space-management": [{ SessionCookie: [] }],
   logs: [{ LogReader: [] }],
   "source-grant": [{ BearerAuth: [] }, { BearerAuth: [], AgentHeader: [] }, { SessionCookie: [] }],
   public: [],
@@ -1027,7 +1067,9 @@ export function openApiSpec(version: string) {
       operationId: operationId(endpoint),
       tags: [endpoint.tag],
       summary: endpoint.summary,
-      description: `Auth: ${endpoint.auth}. Example: \`${endpoint.example}\``,
+      // The security and x-pm-auth fields already carry the exact auth level.
+      // Keep the full runnable example without duplicating that label in every operation.
+      description: `\`${endpoint.example}\``,
       security: SECURITY[endpoint.auth],
       "x-pm-auth": endpoint.auth,
       responses,
@@ -1088,6 +1130,7 @@ export function openApiSpec(version: string) {
     servers: [{ url: BASE, description: "Production" }],
     components: {
       securitySchemes: {
+        SpaceServiceAuth: { type: "http", scheme: "bearer", description: "Synthetic-only expiring single-space read credential for closed rehearsal. No generic board, admin, human or MCP token; no live key issuance." },
         LogReader: { type: "http", scheme: "bearer", description: "Dedicated LOG_READ_TOKEN" },
         BearerAuth: {
           type: "http",

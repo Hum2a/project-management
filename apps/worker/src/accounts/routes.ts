@@ -20,7 +20,7 @@ import { publicError, type Env } from "../env.ts";
 import { ARCHIVE_TABLES } from "../archive.ts";
 import { deleteConnection, encryptCredential, listConnections, upsertConnection, type ConnectionProvider } from "../connections.ts";
 import { decryptBoardToken, encryptBoardToken, tokenEncryptionConfigured } from "../token-crypto.ts";
-import { legacyMcpGrants } from "../mcp-tools.ts";
+import { legacyMcpGrants, mcpScopeKind, type McpScopeKind } from "../mcp-tools.ts";
 import { alertHumza } from "../alerts.ts";
 import { eligible, makeAuth, type Auth, type AuthMailHooks } from "./auth.ts";
 import { linkMail } from "./mail.ts";
@@ -784,7 +784,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       requireRole(principal, ["owner"]);
       const { rows, projects } = await withAccount(principal.account, async () => {
         const sql = getSql(c.env.DATABASE_URL!);
-        const rows = await sql`SELECT t.id, t.agent, t.label, t.project_ids, t.capabilities, t.created_at, t.expires_at, t.last_used_at, t.token_ciphertext, t.token_iv, u.email AS created_by_email FROM mcp_credentials t LEFT JOIN auth_user u ON u.id = t.created_by WHERE t.revoked_at IS NULL ORDER BY t.agent, t.created_at`;
+        const rows = await sql`SELECT t.id, t.agent, t.label, t.project_ids, t.capabilities, t.scope_kind, t.created_at, t.expires_at, t.last_used_at, t.token_ciphertext, t.token_iv, u.email AS created_by_email FROM mcp_credentials t LEFT JOIN auth_user u ON u.id = t.created_by WHERE t.revoked_at IS NULL ORDER BY t.agent, t.created_at`;
         const projects = await sql`SELECT id, name FROM projects WHERE archived_at IS NULL ORDER BY name LIMIT 10000`;
         return { rows, projects };
       });
@@ -800,11 +800,12 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
         endpoint: "/api/mcp",
         agents: BOARD_AGENTS.filter((agent) => agent !== "humza"),
         encryptionConfigured: tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY),
+        explicitScopesEnabled: c.env.MCP_EXPLICIT_SCOPES === "true",
         projects: projects.map((project) => ({ id: project.id, name: project.name })),
         credentials: [
           ...rows.map((row) => ({
             id: row.id, source: "account", agent: row.agent, label: row.label,
-            projects: describe(row.project_ids), status: "active",
+            projects: describe(row.project_ids), status: "active", scopeKind: row.scope_kind,
             capabilities: Array.isArray(row.capabilities) ? row.capabilities : ["read"],
             createdAt: row.created_at, expiresAt: row.expires_at,
             lastUsedAt: row.last_used_at, createdBy: row.created_by_email,
@@ -812,7 +813,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
           })),
           ...legacyMcpGrants(c.env, principal.account).map((grant, index) => ({
             id: `legacy:${grant.agent}:${index}`, source: "operator", agent: grant.agent, label: null,
-            projects: describe(grant.projectIds), status: "active", capabilities: grant.capabilities,
+            projects: describe(grant.projectIds), status: "active", scopeKind: "legacy-unclassified", capabilities: grant.capabilities,
             createdAt: null, expiresAt: null, lastUsedAt: null, createdBy: null, copyable: false,
             superseded: convertedAgents.has(grant.agent),
           })),
@@ -833,6 +834,27 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       getSql(c.env.DATABASE_URL!)`SELECT id FROM projects WHERE archived_at IS NULL
         AND id IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`);
     if (found.length !== ids.length) throw new HttpError(400, "one of those projects is not in this account");
+    return ids;
+  };
+
+  const explicitScopeKind = (c: AppContext, principal: SessionPrincipal, value: unknown): McpScopeKind | null => {
+    if (value === undefined) return null;
+    if (principal.sessionId === "mcp") throw new HttpError(403, "a signed-in owner session is required");
+    if (c.env.MCP_EXPLICIT_SCOPES !== "true") throw new HttpError(503, "explicit MCP scope selection is not enabled");
+    const kind = mcpScopeKind(value);
+    if (kind !== "account-wide" && kind !== "project-list") {
+      throw new HttpError(400, "scopeKind must be account-wide or project-list");
+    }
+    return kind;
+  };
+
+  const selectedMcpProjects = async (c: AppContext, principal: SessionPrincipal, kind: McpScopeKind | null, value: unknown) => {
+    if (kind !== "account-wide") return mcpProjectIds(c, principal.account, value);
+    if (value !== undefined) throw new HttpError(400, "omit projectIds for an explicit account-wide credential");
+    const projects = await withAccount(principal.account, () =>
+      getSql(c.env.DATABASE_URL!)`SELECT id FROM projects WHERE archived_at IS NULL ORDER BY name LIMIT 10000`);
+    const ids = projects.map((project) => String(project.id));
+    if (!ids.length) throw new HttpError(400, "this account has no projects to grant");
     return ids;
   };
 
@@ -861,18 +883,19 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
         throw new HttpError(400, "expiresInDays must be 1-3650 or omitted");
       }
       const label = typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 80) : null;
-      const projectIds = await mcpProjectIds(c, principal.account, body.projectIds);
+      const scopeKind = explicitScopeKind(c, principal, body.scopeKind) ?? "legacy-unclassified";
+      const projectIds = await selectedMcpProjects(c, principal, scopeKind, body.projectIds);
       const capabilities = parseCapabilities(body.capabilities);
       const token = newMcpToken();
       const id = crypto.randomUUID();
       const expiresAt = days === null ? null : new Date(Date.now() + days * 86_400_000).toISOString();
       const sealed = await encryptBoardToken(c.env.TOKEN_ENCRYPTION_KEY, token);
       await withAccount(principal.account, async () =>
-        getSql(c.env.DATABASE_URL!)`INSERT INTO mcp_credentials (id, agent, label, token_hash, token_ciphertext, token_iv, token_enc_version, project_ids, capabilities, created_by, expires_at)
-          VALUES (${id}, ${agent}, ${label}, ${await hashBoardToken(token)}, ${sealed.ciphertext}, ${sealed.iv}, ${sealed.version}, ${JSON.stringify(projectIds)}::jsonb, ${JSON.stringify(capabilities)}::jsonb, ${principal.userId}, ${expiresAt}::timestamptz)`,
+        getSql(c.env.DATABASE_URL!)`INSERT INTO mcp_credentials (id, agent, label, token_hash, token_ciphertext, token_iv, token_enc_version, project_ids, capabilities, scope_kind, created_by, expires_at)
+          VALUES (${id}, ${agent}, ${label}, ${await hashBoardToken(token)}, ${sealed.ciphertext}, ${sealed.iv}, ${sealed.version}, ${JSON.stringify(projectIds)}::jsonb, ${JSON.stringify(capabilities)}::jsonb, ${scopeKind}, ${principal.userId}, ${expiresAt}::timestamptz)`,
       );
-      await audit(c, principal, principal.account, "mcp.create", agent, { credentialId: id, projectCount: projectIds.length, capabilities, expiresAt });
-      return respond(c, { id, agent, token, label, projectIds, capabilities, expiresAt, copyable: true }, 201);
+      await audit(c, principal, principal.account, "mcp.create", agent, { credentialId: id, projectCount: projectIds.length, capabilities, scopeKind, expiresAt });
+      return respond(c, { id, agent, token, label, projectIds, capabilities, scopeKind, expiresAt, copyable: true }, 201);
     } catch (error) {
       return fail(c, error);
     }
@@ -895,15 +918,17 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
     const projects = await withAccount(principal.account, () =>
       getSql(c.env.DATABASE_URL!)`SELECT id FROM projects WHERE archived_at IS NULL ORDER BY name LIMIT 10000`);
     const projectIds = projects.map((project) => String(project.id));
+    const scopeKind = c.env.MCP_EXPLICIT_SCOPES === "true"
+      ? explicitScopeKind(c, principal, "account-wide")! : "legacy-unclassified";
     if (!projectIds.length) throw new HttpError(400, "this account has no projects to grant");
     const token = newMcpToken();
     const id = crypto.randomUUID();
     const sealed = await encryptBoardToken(c.env.TOKEN_ENCRYPTION_KEY, token);
     await withAccount(principal.account, async () =>
-      getSql(c.env.DATABASE_URL!)`INSERT INTO mcp_credentials (id, agent, label, token_hash, token_ciphertext, token_iv, token_enc_version, project_ids, capabilities, created_by, expires_at)
-        VALUES (${id}, ${agent}, ${label}, ${await hashBoardToken(token)}, ${sealed.ciphertext}, ${sealed.iv}, ${sealed.version}, ${JSON.stringify(projectIds)}::jsonb, ${JSON.stringify(ALL_CAPABILITIES)}::jsonb, ${principal.userId}, NULL)`,
+      getSql(c.env.DATABASE_URL!)`INSERT INTO mcp_credentials (id, agent, label, token_hash, token_ciphertext, token_iv, token_enc_version, project_ids, capabilities, scope_kind, created_by, expires_at)
+        VALUES (${id}, ${agent}, ${label}, ${await hashBoardToken(token)}, ${sealed.ciphertext}, ${sealed.iv}, ${sealed.version}, ${JSON.stringify(projectIds)}::jsonb, ${JSON.stringify(ALL_CAPABILITIES)}::jsonb, ${scopeKind}, ${principal.userId}, NULL)`,
     );
-    return { id, agent, token, label, projectIds, capabilities: [...ALL_CAPABILITIES], expiresAt: null, copyable: true };
+    return { id, agent, token, label, projectIds, capabilities: [...ALL_CAPABILITIES], scopeKind, expiresAt: null, copyable: true };
   };
 
   // One-tap convert a legacy operator grant (hash-only, read-only, not
@@ -955,6 +980,8 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       if (legacy.length && !tokenEncryptionConfigured(c.env.TOKEN_ENCRYPTION_KEY)) {
         throw new HttpError(503, "token encryption is not configured, so legacy grants could not be converted copyably");
       }
+      const allScope = c.env.MCP_EXPLICIT_SCOPES === "true"
+        ? explicitScopeKind(c, principal, "account-wide") : null;
       const { updated, projectCount } = await withAccount(principal.account, async () => {
         const sql = getSql(c.env.DATABASE_URL!);
         const projects = await sql`SELECT id FROM projects WHERE archived_at IS NULL ORDER BY name LIMIT 10000`;
@@ -963,6 +990,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
         const updated = await sql`UPDATE mcp_credentials
           SET capabilities = ${JSON.stringify(ALL_CAPABILITIES)}::jsonb,
               project_ids = ${JSON.stringify(projectIds)}::jsonb,
+              scope_kind = coalesce(${allScope}, scope_kind),
               expires_at = NULL
           WHERE revoked_at IS NULL
             AND agent IN (SELECT jsonb_array_elements_text(${JSON.stringify(agents)}::jsonb))
@@ -974,7 +1002,7 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
         converted.push(await issueAllAccessMcpKey(c, principal, grant.agent, CONVERTED_LABEL));
       }
       await audit(c, principal, principal.account, "mcp.grant_all_access", product,
-        { agents, updated: updated.length, converted: converted.length, projectCount });
+        { agents, updated: updated.length, converted: converted.length, projectCount, scopeKind: allScope });
       return respond(c, {
         product, agents, projectCount,
         updated: updated.map((row) => ({ id: row.id, agent: row.agent })),
@@ -1041,7 +1069,17 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const principal = session(c);
       requireRole(principal, ["owner"]);
       const body = await readBody(c, CREDENTIAL_BODY_LIMIT);
-      const projectIds = body.projectIds === undefined ? null : await mcpProjectIds(c, principal.account, body.projectIds);
+      const scopeKind = explicitScopeKind(c, principal, body.scopeKind);
+      const projectIds = scopeKind !== null || body.projectIds !== undefined
+        ? await selectedMcpProjects(c, principal, scopeKind, body.projectIds) : null;
+      if (projectIds !== null && scopeKind === null) {
+        const existing = await withAccount(principal.account, () =>
+          getSql(c.env.DATABASE_URL!)`SELECT scope_kind FROM mcp_credentials WHERE id = ${c.req.param("id")} AND revoked_at IS NULL`);
+        if (!existing.length) throw new HttpError(404, "not found");
+        if (existing[0]?.scope_kind === "account-wide") {
+          throw new HttpError(409, "choose project-list explicitly to narrow an account-wide key");
+        }
+      }
       const capabilities = body.capabilities === undefined ? null : parseCapabilities(body.capabilities);
       const label = body.label === undefined ? undefined
         : typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 80) : null;
@@ -1056,16 +1094,18 @@ export function registerAccountRoutes(app: Hono<{ Bindings: Env }>): void {
       const rows = await withAccount(principal.account, () =>
         getSql(c.env.DATABASE_URL!)`UPDATE mcp_credentials
           SET project_ids = coalesce(${projectIds ? JSON.stringify(projectIds) : null}::jsonb, project_ids),
+              scope_kind = coalesce(${scopeKind}, scope_kind),
               capabilities = coalesce(${capabilities ? JSON.stringify(capabilities) : null}::jsonb, capabilities),
               label = CASE WHEN ${label !== undefined} THEN ${label ?? null} ELSE label END,
               expires_at = CASE WHEN ${expiresAt !== undefined} THEN ${expiresAt ?? null}::timestamptz ELSE expires_at END
           WHERE id = ${c.req.param("id")} AND revoked_at IS NULL
-          RETURNING id, agent, label, project_ids, capabilities, expires_at`,
+            AND (${scopeKind !== null || projectIds === null} OR scope_kind <> 'account-wide')
+          RETURNING id, agent, label, project_ids, capabilities, scope_kind, expires_at`,
       );
       if (!rows.length) throw new HttpError(404, "not found");
       await audit(c, principal, principal.account, "mcp.update", String(rows[0]!.id),
-        { agent: rows[0]!.agent, projectCount: Array.isArray(rows[0]!.project_ids) ? rows[0]!.project_ids.length : null });
-      return respond(c, { id: rows[0]!.id, agent: rows[0]!.agent, label: rows[0]!.label, projectIds: rows[0]!.project_ids, capabilities: rows[0]!.capabilities, expiresAt: rows[0]!.expires_at });
+        { agent: rows[0]!.agent, projectCount: Array.isArray(rows[0]!.project_ids) ? rows[0]!.project_ids.length : null, scopeKind: rows[0]!.scope_kind });
+      return respond(c, { id: rows[0]!.id, agent: rows[0]!.agent, label: rows[0]!.label, projectIds: rows[0]!.project_ids, capabilities: rows[0]!.capabilities, scopeKind: rows[0]!.scope_kind, expiresAt: rows[0]!.expires_at });
     } catch (error) {
       return fail(c, error);
     }

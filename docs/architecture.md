@@ -32,3 +32,10 @@ After a sync reaches `done`, and on later crons while the cursor stays done, the
 ## Attribution
 
 `packages/core/src/agents.ts` prefers the label group that actually contains `agent:*` children. A loose `agent:*` label is the fallback. A "Picked up by" comment fills `picked_up_at` and is used only when no label matched.
+
+## Inactive private-space metadata foundation
+
+The account boundary remains the real data boundary. Migration 1023 and the
+default-off versioned metadata routes stage explicit human memberships and
+same-account project/service-principal relationships without moving data or
+conferring content access. See [private-space foundation and remaining gates](private-space-foundation.md).

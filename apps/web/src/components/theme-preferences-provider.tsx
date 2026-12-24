@@ -20,7 +20,9 @@ export function ThemePreferencesProvider({ children }: { children: ReactNode }) 
       window.dispatchEvent(new Event(COMMAND_RECENT_EVENT));
     };
     window.addEventListener(PREFERENCES_EVENT, onPreferences);
-    void pullPreferences();
+    // Private-space rehearsal is outside the account-wide preference API.
+    // Its standalone route uses only local appearance settings.
+    if (window.location.pathname !== "/settings/spaces") void pullPreferences();
     return () => window.removeEventListener(PREFERENCES_EVENT, onPreferences);
   }, []);
 

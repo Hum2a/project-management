@@ -10,9 +10,11 @@ export type Sql = NeonQueryFunction<false, false>;
  * transaction) is sent as one HTTP transaction whose first statement sets
  * `app.account` for that transaction only. Row-level security does the rest.
  */
-export function getSql(databaseUrl: string): Sql {
-  if (useLocalPostgres(databaseUrl)) return localSql(databaseUrl) as unknown as Sql;
-  return scopeNeon(neon(databaseUrl));
+export type SpaceDbScope = { spaceId: string; userId: string } | { kind: "service"; spaceId: string; credentialId: string };
+
+export function getSql(databaseUrl: string, space?: SpaceDbScope): Sql {
+  if (useLocalPostgres(databaseUrl)) return localSql(databaseUrl, { space }) as unknown as Sql;
+  return scopeNeon(neon(databaseUrl), space);
 }
 
 /** Unscoped client for account-free tables (auth, accounts). Never for data tables. */
@@ -25,14 +27,21 @@ const RAW = Symbol("raw-query");
 
 type Lazy = PromiseLike<unknown> & { [RAW]: unknown };
 
-function scopeNeon(base: Sql): Sql {
+function scopeNeon(base: Sql, space?: SpaceDbScope): Sql {
   const setting = (account: string) => base.query("SELECT set_config('app.account', $1, true)", [account]);
+  const prelude = (account: string) => space ? [setting(account),
+    base.query("SELECT set_config('app.space_id', $1, true)", [space.spaceId]),
+    "credentialId" in space ? base.query("SELECT set_config('app.space_credential', $1, true)", [space.credentialId])
+      : base.query("SELECT set_config('app.space_user', $1, true)", [space.userId]),
+    base.query("credentialId" in space ? "SET LOCAL ROLE pm_space_service" : "SET LOCAL ROLE pm_space_app"),
+  ] : [setting(account)];
   const lazy = (raw: unknown): Lazy => {
     // Read the scope now, while still inside the caller's async context.
     const account = currentAccount();
     let pending: Promise<unknown> | null = null;
     const run = () => {
-      pending ??= (base.transaction([setting(account), raw as never]) as Promise<unknown[]>).then((rows) => rows[1]);
+      const start = prelude(account);
+      pending ??= (base.transaction([...start, raw as never]) as Promise<unknown[]>).then((rows) => rows[start.length]);
       return pending;
     };
     return {
@@ -53,8 +62,9 @@ function scopeNeon(base: Sql): Sql {
         return query[RAW];
       });
       const account = currentAccount();
-      return (base.transaction([setting(account), ...raws] as never, options as never) as Promise<unknown[]>)
-        .then((rows) => rows.slice(1));
+      const start = prelude(account);
+      return (base.transaction([...start, ...raws] as never, options as never) as Promise<unknown[]>)
+        .then((rows) => rows.slice(start.length));
     },
   }) as unknown as Sql;
   return scoped;

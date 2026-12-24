@@ -1,8 +1,56 @@
 # Projects MCP: one gateway, distinct agent identities
 
-Status: implemented read-only pilot, off by default. See [client and operator setup](projects-mcp-setup.md). No sign-in change, credential creation, or scheduled pickup is part of this release.
+Status: the original fixed read tools and later account-wide generic dispatcher
+are implemented. See [client and operator setup](projects-mcp-setup.md).
+This phase introduces explicit persisted scope kinds, with new classification
+off by default. No existing credential is reclassified automatically.
 
-## Goal
+## Explicit scope selection (staged)
+
+`MCP_EXPLICIT_SCOPES=true` permits a genuinely signed-in owner to pass
+`scopeKind` to the existing POST/PATCH `/api/account/mcp-credentials` API:
+
+- `project-list`: provide explicit `projectIds`. This credential is restricted
+  to fixed project read tools (if it has Read). Its generic
+  `projects_call_endpoint` always returns 403; the legacy REST handlers do
+  not enforce project scope. The caller cannot widen access by supplying
+  another project's ID or a query filter.
+- `account-wide`: omit `projectIds`. Deliberately grants all current and future
+  projects in the owner's account, subject to capabilities. Generic account
+  data endpoints are allowed as before, but human session and signed-provider
+  webhook routes are denied; a new account-wide agent is not a human owner.
+- Existing database keys default to `legacy-unclassified`, as do new keys
+  from an old client that omits scopeKind. Legacy operator-manifest grants
+  retain current behavior. Their generic endpoint access is account-wide
+  subject to capabilities and **not a project boundary**. A historical project
+  list cannot prove account-wide intent, even if it covered every project at
+  issuance. Review/classify each key explicitly, or convert/revoke legacy
+  operator keys through the established owner process. There is no API to
+  set a classified key back to legacy compatibility.
+
+The credential list returns `scopeKind` and `explicitScopesEnabled`.
+`projects_whoami` includes the kind; its project ID list is an issuance
+snapshot for account-wide keys (use `projects_list_spaces` for current
+projects). Classification changes the existing key without rotating it.
+The provisioning flag cannot weaken an already-classified key. Never roll
+back to a Worker version that ignores scope_kind while classified restricted
+credentials exist; disable MCP or revoke those credentials first with owner
+approval. Migration 1022 is additive and retains the old lookup function
+for pre-classification compatibility; the current Worker always uses v2.
+
+The rollout flag is deliberately absent from production config. Enabling it
+and classifying existing keys are separately authorized owner decisions;
+this is not per-company space isolation or generic scoped writes.
+
+
+## Original isolated pilot design (historical)
+
+The following sections describe the fixed read-tool design that preceded the
+generic account-wide dispatcher. The explicit scope-kind rollout above
+makes that difference enforceable for newly classified keys; the legacy
+compatibility mode still has the broader behavior.
+
+### Goal
 
 Let client products talk to Projects through the same small tool surface instead of teaching each one the REST API. Projects stays the system for scoping data and identities. Keep the existing REST endpoints for integrations that already use them. An MCP client is not an agent identity.
 
