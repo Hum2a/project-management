@@ -4,6 +4,7 @@ import { OWNER_ACCOUNT, currentAccount, withAccount } from "./account-scope.ts";
 import { registerAccountRoutes } from "./accounts/routes.ts";
 import { registerSpaceRoutes } from "./routes-spaces.ts";
 import { privateSpaceFenceAllows, privateSpaceFenceEnabled } from "./private-space-fence.ts";
+import { registerSpaceServiceRoutes, SPACE_SERVICE_TOKEN_PREFIX } from "./routes-space-service.ts";
 import { registerMetaRoutes } from "./routes-meta.ts";
 import { registerHealthRoutes } from "./health-checks.ts";
 import { registerContentRoutes } from "./content.ts";
@@ -449,6 +450,11 @@ function denied(status: 401 | 429 | 503, error: string): Response {
  * null for a public or sign-in route (no data access), or the principal.
  */
 async function authenticate(request: Request, env: Env, path: string): Promise<Principal | Response | null> {
+  // Reserved scoped service key namespace must never fall back to owner,
+  // board-token or upstream GitHub auth, even with accounts disabled.
+  if (bearerToken(request.headers.get("authorization"))?.startsWith(SPACE_SERVICE_TOKEN_PREFIX)) {
+    return denied(401, "unauthorized");
+  }
   // Internal MCP dispatch (PRJ-1829) carries an already-verified principal.
   const remembered = principalOf(request);
   if (remembered) return remembered;
@@ -496,6 +502,11 @@ app.all("/api/mcp", async (c) => {
     authorize: (request) => createMcpTools(request, c.env, async (internal) => app.fetch(internal, c.env)),
   });
 });
+// New service-only routes have their own narrow credential resolution and
+// restricted database client. Never turn this into a generic account or MCP
+// principal by running it through the ordinary authentication middleware.
+registerSpaceServiceRoutes(app);
+
 const EXPENSIVE_READS = /^\/api\/(search(\/all)?|insights|analytics(\/[^/]+)?|archive\.jsonl|issues\.csv|tickets\/export)$/;
 
 

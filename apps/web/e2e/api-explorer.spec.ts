@@ -106,3 +106,25 @@ test("public GET can be tried and stays inside a phone viewport", async ({ page 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test("space service docs explain the synthetic-only boundary and never send a production request", async ({ page }) => {
+  let serviceRequests = 0;
+  await page.route("**/api/**", (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === "/api/openapi.json") return route.continue();
+    if (pathname.includes("/service/projects")) serviceRequests++;
+    return fulfillApi(route);
+  });
+  await page.goto("/api-docs");
+  await page.getByLabel("Search endpoints").fill("Synthetic-only space service project summaries");
+  await page.getByRole("button", { name: "Try GET /api/v2/accounts/{accountId}/spaces/{spaceId}/service/projects", exact: true }).click();
+  await expect(page.getByText(/Synthetic rehearsal only/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send GET", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Close GET /api/v2/accounts/{accountId}/spaces/{spaceId}/service/projects", exact: true }).click();
+  await page.getByRole("button", { name: "Copy curl", exact: true }).click();
+  const curl = await page.evaluate(() => navigator.clipboard.readText());
+  expect(curl).toContain("$REHEARSAL_ORIGIN");
+  expect(curl).toContain("Bearer $SPACE_SERVICE_TOKEN");
+  expect(curl).not.toContain("projects.humza.website");
+  expect(serviceRequests).toBe(0);
+});

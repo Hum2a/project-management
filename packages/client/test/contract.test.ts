@@ -26,7 +26,7 @@ const EXEMPT_TAGS: Record<string, string> = {
   Sync: "operator endpoints (admin/webhook driven), not agent workflows",
   Webhooks: "inbound/outbound webhook plumbing, not agent workflows",
   Operations: "PR/CI/repo dashboards (only /api/blockers* are covered)",
-  Accounts: "browser sign-in and account settings (session cookie), not agent workflows",
+  Accounts: "browser sign-in/account settings or synthetic scoped service-only credentials, not generic agent workflows",
 };
 /** Individual routes outside the exempt tags that the client does not wrap. */
 const EXEMPT_ROUTES: Record<string, string> = {
@@ -57,7 +57,7 @@ function isExempt(key: string): boolean {
 const opRoutes = new Set(Object.values(OPERATIONS).map((operation) => `${operation.method} ${operation.path}`));
 
 function workerRoutes(): string[] {
-  const source = ["index.ts", "routes-meta.ts", "routes-comms.ts", "routes-categories.ts", "routes-webhooks.ts", "accounts/routes.ts", "routes-spaces.ts", "health-checks.ts", "content.ts", "content-library.ts", "content-characters.ts", "content-takes.ts", "content-approvals.ts", "content-publishing.ts", "content-planning.ts", "content-costs.ts", "content-analytics.ts", "content-uploads.ts", "content-public.ts"]
+  const source = ["index.ts", "routes-meta.ts", "routes-comms.ts", "routes-categories.ts", "routes-webhooks.ts", "accounts/routes.ts", "routes-spaces.ts", "routes-space-service.ts", "health-checks.ts", "content.ts", "content-library.ts", "content-characters.ts", "content-takes.ts", "content-approvals.ts", "content-publishing.ts", "content-planning.ts", "content-costs.ts", "content-analytics.ts", "content-uploads.ts", "content-public.ts"]
     .map((file) => readFileSync(resolve(repo, "apps/worker/src", file), "utf8")).join("\n");
   return [...source.matchAll(/^app\.(get|post|put|patch|delete)\("([^"]+)"/gm)].map((match) => `${match[1]!.toUpperCase()} ${match[2]}`);
 }

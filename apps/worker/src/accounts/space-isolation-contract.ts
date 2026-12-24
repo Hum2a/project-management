@@ -28,3 +28,17 @@ export const SPACE_FUNCTION_CONTRACT = [
   { signature: "public.pm_space_lock_project(uuid,text)", body_md5: "7315cd0b476a0d6f7de4d39b35ca480f", volatility: "v", language: "sql", defaults: 0, account_exec: false },
   { signature: "public.pm_space_log_rename(uuid,text,text,text,text,uuid,text)", body_md5: "03ad0baab62336deb91bed616ff27bd4", volatility: "v", language: "plpgsql", defaults: 0, account_exec: false },
 ] as const;
+
+/** Reviewed 1025 service boundary: only the account connection may resolve
+ * a verifier hash; the service role may execute its two fixed projections.
+ * No direct table grants or human-role entry. */
+export const SPACE_SERVICE_FUNCTION_CONTRACT = [
+  { signature: "public.account_for_space_service_token(text)", body_md5: "5353ca7339e7741092ad0a1070e61248", return_type: "record", returns_set: true,
+    all_types: "{25,2950,2950,2950,2950}", modes: "{i,t,t,t,t}", names: "{p_hash,account_id,space_id,credential_id,principal_id}", account_exec: true, service_exec: false },
+  { signature: "public.pm_space_service_context_allowed(uuid,uuid,uuid)", body_md5: "cab2079e5a8f09a561706429a04ada91", return_type: "boolean", returns_set: false,
+    all_types: null, modes: null, names: "{row_account,row_space,row_credential}", account_exec: false, service_exec: false },
+  { signature: "public.pm_space_service_project_rows(uuid,uuid,uuid,integer,integer)", body_md5: "7c0762f8a5c1dba7ec6e365fed392771", return_type: "record", returns_set: true,
+    all_types: "{2950,2950,2950,23,23,2950,25,25,25,701,1184}", modes: "{i,i,i,i,i,t,t,t,t,t,t}", names: "{row_account,row_space,row_credential,row_limit,row_offset,visible_space,id,name,state,progress,updated_at}", account_exec: false, service_exec: true },
+  { signature: "public.pm_space_service_ticket_rows(uuid,uuid,uuid,text,integer,integer)", body_md5: "a25bc0c715980a06850d2d92c021ee65", return_type: "record", returns_set: true,
+    all_types: "{2950,2950,2950,25,23,23,25,25,25,25,1184}", modes: "{i,i,i,i,i,i,t,t,t,t,t}", names: "{row_account,row_space,row_credential,row_project,row_limit,row_offset,visible_project,identifier,title,status,updated_at}", account_exec: false, service_exec: true },
+] as const;

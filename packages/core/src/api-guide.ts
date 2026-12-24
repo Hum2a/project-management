@@ -77,6 +77,7 @@ function responseExample(endpoint: ApiEndpoint): string {
 }
 
 const AUTH_LABEL: Record<ApiEndpoint["auth"], string> = {
+  "space-service": "Dedicated synthetic single-space read key (closed rehearsal only; no generic agent/admin/session)",
   logs: "Dedicated read-only bearer LOG_READ_TOKEN",
   "source-grant": "Any token or signed-in session; private scopes also need a granted board token",
   public: "Public (no token)",
@@ -211,6 +212,16 @@ A 503 rehearsal denial is not an invitation to retry as a different agent
 or use an admin token; the route is deliberately unavailable. Discovery
 still lists the full catalog, not the caller's grants. Do not enable
 this global fence on production or treat it as complete company isolation.
+
+A fifth off-by-default service-read switch enables two synthetic-only
+summary endpoints in that closed rehearsal. Each dedicated credential is
+bound to exactly one account, space and active service principal, expires
+and requires a current explicit read grant. It is not a human session,
+generic MCP or account token. The Worker rechecks the credential and grant
+in the same database statement as each read. The separate read-only DB
+role has no relation/sequence privileges and only two fixed projections.
+No issuance, write, provider forwarding or production key access exists;
+examples use REHEARSAL_ORIGIN, never the live site.
 
 ## Authentication
 

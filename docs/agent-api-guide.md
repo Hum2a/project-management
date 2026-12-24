@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 391 endpoints · generated from the
+Version v1.0.0 · 393 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -83,6 +83,16 @@ A 503 rehearsal denial is not an invitation to retry as a different agent
 or use an admin token; the route is deliberately unavailable. Discovery
 still lists the full catalog, not the caller's grants. Do not enable
 this global fence on production or treat it as complete company isolation.
+
+A fifth off-by-default service-read switch enables two synthetic-only
+summary endpoints in that closed rehearsal. Each dedicated credential is
+bound to exactly one account, space and active service principal, expires
+and requires a current explicit read grant. It is not a human session,
+generic MCP or account token. The Worker rechecks the credential and grant
+in the same database statement as each read. The separate read-only DB
+role has no relation/sequence privileges and only two fixed projections.
+No issuance, write, provider forwarding or production key access exists;
+examples use REHEARSAL_ORIGIN, never the live site.
 
 ## Authentication
 
@@ -519,7 +529,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (391 endpoints)
+## Full endpoint reference (393 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -540,7 +550,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 391, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 393, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -557,7 +567,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 391, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 393, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -1195,7 +1205,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (59)
+### Accounts (61)
 
 #### `GET /api/auth/methods`
 
@@ -2007,6 +2017,42 @@ Response (trimmed):
 
 ```json
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/service/projects`
+
+Synthetic-only space service project summaries; isolated closed rehearsal, explicit single-space expiring read credential; no account-wide agent/owner token.
+
+- **Auth:** Dedicated synthetic single-space read key (closed rehearsal only; no generic agent/admin/session)
+- **Path params:** `accountId`, `spaceId`
+- **Query:** `limit` (1-100 (default 50)); `offset` (0-10000 (default 0))
+
+```bash
+curl -sS "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/projects" -H "Authorization: Bearer $SPACE_SERVICE_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/service/projects/:projectId/tickets`
+
+Synthetic-only explicit space service native-ticket summaries for one mapped project; no provider imports, raw fields, writes or generic MCP.
+
+- **Auth:** Dedicated synthetic single-space read key (closed rehearsal only; no generic agent/admin/session)
+- **Path params:** `accountId`, `spaceId`, `projectId`
+- **Query:** `limit` (1-100 (default 50)); `offset` (0-10000 (default 0))
+
+```bash
+curl -sS "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/projects/example-project/tickets" -H "Authorization: Bearer $SPACE_SERVICE_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
 ```
 
 #### `GET /api/account/audit`

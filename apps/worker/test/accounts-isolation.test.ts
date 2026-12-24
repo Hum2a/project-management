@@ -231,6 +231,30 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     );
   });
 
+  it("fails closed on staged service role, credential ACL, and exact helper drift", async () => {
+    const caller = new Browser();
+    async function assertBlocked(change: string, restore: string) {
+      await admin.query(change);
+      try {
+        resetIsolationCheckForTests();
+        expect((await caller.json("/api/projects")).status).toBe(503);
+      } finally {
+        await admin.query(restore);
+        resetIsolationCheckForTests();
+      }
+      expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    }
+    expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    await assertBlocked("GRANT SELECT ON projects TO pm_space_service", "REVOKE SELECT ON projects FROM pm_space_service");
+    await assertBlocked("GRANT SELECT (email) ON auth_user TO pm_space_service", "REVOKE SELECT (email) ON auth_user FROM pm_space_service");
+    await assertBlocked("GRANT SELECT ON space_service_credentials TO pm_app", "REVOKE SELECT ON space_service_credentials FROM pm_app");
+    await assertBlocked("GRANT EXECUTE ON FUNCTION account_for_space_service_token(text) TO pm_space_service", "REVOKE EXECUTE ON FUNCTION account_for_space_service_token(text) FROM pm_space_service");
+    await assertBlocked("GRANT EXECUTE ON FUNCTION pm_space_issue_allowed(uuid,text,boolean) TO pm_space_service", "REVOKE EXECUTE ON FUNCTION pm_space_issue_allowed(uuid,text,boolean) FROM pm_space_service");
+    await assertBlocked("ALTER FUNCTION pm_space_service_project_rows(uuid,uuid,uuid,integer,integer) SECURITY INVOKER", "ALTER FUNCTION pm_space_service_project_rows(uuid,uuid,uuid,integer,integer) SECURITY DEFINER");
+    await assertBlocked("GRANT EXECUTE ON FUNCTION pm_space_service_context_allowed(uuid,uuid,uuid) TO PUBLIC", "REVOKE EXECUTE ON FUNCTION pm_space_service_context_allowed(uuid,uuid,uuid) FROM PUBLIC");
+    await assertBlocked("ALTER ROLE pm_space_service LOGIN", "ALTER ROLE pm_space_service NOLOGIN");
+  });
+
   it("rechecks the sign-in-off fallback after a second account is created", async () => {
     resetIsolationCheckForTests();
     const legacy = new Browser({ ACCOUNTS_ENABLED: undefined, DATABASE_URL: adminUrl });

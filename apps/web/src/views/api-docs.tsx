@@ -67,7 +67,7 @@ interface EndpointItem {
   path: string;
   tag: string;
   summary: string;
-  auth: "public" | "read" | "agent" | "admin" | "logs";
+  auth: "public" | "read" | "agent" | "admin" | "logs" | "space-service";
   params: OpenApiParam[];
   bodyFields: { name: string; type: string; description?: string }[];
 }
@@ -162,11 +162,13 @@ function methodClass(method: string): string {
 function authOf(op: OpenApiOperation): EndpointItem["auth"] {
   const declared = op["x-pm-auth"];
   if (declared === "logs") return "logs";
+  if (declared === "space-service") return "space-service";
   if (declared === "admin") return "admin";
   if (declared === "agent" || declared === "agent-or-admin") return "agent";
   if (declared === "read" || declared === "source-grant") return "read";
   if (declared === "public" || declared === "webhook") return "public";
   const sec = op.security ?? [];
+  if (sec.some((entry) => "SpaceServiceAuth" in entry)) return "space-service";
   if (sec.some((entry) => "AdminAuth" in entry)) return "admin";
   if (sec.some((entry) => "BearerAuth" in entry)) return "agent";
   return "public";
@@ -179,6 +181,7 @@ function explorerDomId(id: string): string {
 
 /** Curl for an endpoint with its sample inputs; auth headers are placeholders only. */
 function buildCurl(baseUrl: string, item: EndpointItem): string {
+  if (item.auth === "space-service") return 'curl -sS "$REHEARSAL_ORIGIN' + item.path.replace("{accountId}", "$ACCOUNT_ID").replace("{spaceId}", "$SPACE_ID").replace("{projectId}", "$PROJECT_ID") + '" -H "Authorization: Bearer $SPACE_SERVICE_TOKEN"';
   if (item.auth === "logs") return 'curl -sS "' + baseUrl + '/api/logs" -H "Authorization: Bearer $LOG_READ_TOKEN"';
   const body = supportsBody(item.method) ? checkBody(sampleBody(item.bodyFields)) : null;
   return buildCurlCommand(baseUrl, {
@@ -410,7 +413,7 @@ export function ApiDocsPage() {
                 />
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                {(["all", "public", "read", "agent", "admin", "logs"] as const).map((level) => (
+                {(["all", "public", "read", "agent", "admin", "logs", "space-service"] as const).map((level) => (
                   <Button
                     key={level}
                     size="xs"
@@ -418,7 +421,7 @@ export function ApiDocsPage() {
                     onClick={() => setAuthFilter(level)}
                     className="capitalize"
                   >
-                    {level === "all" ? "All auth" : level}
+                    {level === "all" ? "All auth" : level === "space-service" ? "Space service" : level}
                   </Button>
                 ))}
               </div>
@@ -511,7 +514,11 @@ export function ApiDocsPage() {
                         ) : null}
                         {open ? (
                           <div id={explorerDomId(item.id)}>
-                            {item.auth === "logs" ? <a className="underline" href="/traffic">Open API traffic with your log reader token</a> : <EndpointExplorer
+                            {item.auth === "space-service" ? (
+                              <div className="rounded-md border bg-muted/35 p-3 text-xs text-muted-foreground transition-colors">
+                                Synthetic rehearsal only. The production request explorer cannot send these requests or accept a space service key. Copy the example and use an isolated rehearsal environment.
+                              </div>
+                            ) : item.auth === "logs" ? <a className="underline" href="/traffic">Open API traffic with your log reader token</a> : <EndpointExplorer
                               item={{ ...item, auth: item.auth }}
                               credentials={credentials}
                               baseUrl={baseUrl}

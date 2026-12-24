@@ -33,7 +33,7 @@ import { ANALYTICS_QUERY } from "./analytics-api.ts";
 import { isOpenPath } from "./signin.ts";
 
 /** `read`: any token or a signed-in session. `public`: no credentials at all. */
-export type ApiAuth = "logs" | "source-grant" | "public" | "read" | "agent" | "admin" | "agent-or-admin" | "webhook" | "session";
+export type ApiAuth = "space-service" | "logs" | "source-grant" | "public" | "read" | "agent" | "admin" | "agent-or-admin" | "webhook" | "session";
 
 export interface ApiParam {
   name: string;
@@ -109,7 +109,7 @@ function e(
   // With sign-in on, only the open paths stay public; every other read needs a token or a session.
   const auth: ApiAuth = declared === "public" && !isOpenPath(path) ? "read" : declared;
   const authHeaders =
-    auth === "read" ? ` -H "Authorization: Bearer $AGENT_BOARD_TOKEN"` : auth === "logs" ? ' -H "Authorization: Bearer $LOG_READ_TOKEN"' : auth === "agent" || auth === "agent-or-admin"
+    auth === "space-service" ? ' -H "Authorization: Bearer $SPACE_SERVICE_TOKEN"' : auth === "read" ? ` -H "Authorization: Bearer $AGENT_BOARD_TOKEN"` : auth === "logs" ? ' -H "Authorization: Bearer $LOG_READ_TOKEN"' : auth === "agent" || auth === "agent-or-admin"
       ? ` -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-Agent: muse"`
       : auth === "admin"
         ? ` -H "Authorization: Bearer $ADMIN_TOKEN"`
@@ -139,7 +139,7 @@ function e(
     auth,
     params: params(path, query),
     body,
-    example: `curl -sS${method !== "GET" ? ` -X ${method}` : ""} "${BASE}${samplePath(path)}"${authHeaders}${bodyPart}`,
+    example: `curl -sS${method !== "GET" ? ` -X ${method}` : ""} "${auth === "space-service" ? "$REHEARSAL_ORIGIN" : BASE}${samplePath(path)}"${authHeaders}${bodyPart}`,
   };
 }
 
@@ -232,6 +232,8 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets", "Accounts", "Staged minimal native-only ticket list (no provider/mirror/repo rows); requires PRIVATE_SPACE_NATIVE_TICKETS_ENABLED and both space flags; explicit project/space membership", "session", ["limit=1-200 (default 50)", "offset=0-10000 (default 0)"]),
   e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey", "Accounts", "Staged minimal native ticket metadata for an explicit member of the mapped project space; unrelated or hidden ID 404", "session"),
   e("PATCH", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey", "Accounts", "Staged title-only native ticket edit for explicit space editor/admin; declines linked/related/restricted tickets; atomic audit and timeline event", "session", [], ["title:string:1-200 characters"]),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/service/projects", "Accounts", "Synthetic-only space service project summaries; isolated closed rehearsal, explicit single-space expiring read credential; no account-wide agent/owner token", "space-service", ["limit=1-100 (default 50)", "offset=0-10000 (default 0)"]),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/service/projects/:projectId/tickets", "Accounts", "Synthetic-only explicit space service native-ticket summaries for one mapped project; no provider imports, raw fields, writes or generic MCP", "space-service", ["limit=1-100 (default 50)", "offset=0-10000 (default 0)"]),
   e("GET", "/api/account/audit", "Accounts", "Account administration audit log: invites, roles, suspensions, tokens (owner/admin)", "session"),
   e("GET", "/api/account/connections", "Accounts", "List this account's Linear/GitHub connections (credentials are write-only, never returned)", "session"),
   e("POST", "/api/account/connections", "Accounts", "Save a Linear/GitHub connection; secret is encrypted at rest and used only by scheduled sync", "session", [], ["provider:string:linear|github", "secret:string", "label?:string", "sources?:string (github owners/repos)"]),
@@ -927,6 +929,7 @@ const MEDIA: Record<ResponseKind, string> = {
 };
 
 const SECURITY: Record<ApiAuth, Record<string, string[]>[]> = {
+  "space-service": [{ SpaceServiceAuth: [] }],
   logs: [{ LogReader: [] }],
   "source-grant": [{ BearerAuth: [] }, { BearerAuth: [], AgentHeader: [] }, { SessionCookie: [] }],
   public: [],
@@ -1111,6 +1114,7 @@ export function openApiSpec(version: string) {
     servers: [{ url: BASE, description: "Production" }],
     components: {
       securitySchemes: {
+        SpaceServiceAuth: { type: "http", scheme: "bearer", description: "Synthetic-only expiring single-space read credential for closed rehearsal. No generic board, admin, human or MCP token; no live key issuance." },
         LogReader: { type: "http", scheme: "bearer", description: "Dedicated LOG_READ_TOKEN" },
         BearerAuth: {
           type: "http",

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT } from "../src/accounts/space-isolation-contract.ts";
+import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT } from "../src/accounts/space-isolation-contract.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { databaseEnforcesIsolation, ownerModeIsSafe, resetIsolationCheckForTests } from "../src/accounts/session.ts";
 import * as database from "../src/db.ts";
@@ -35,6 +35,16 @@ describe("database isolation guard", () => {
     expect(SPACE_POLICY_CONTRACT.map(e => e.table_name).sort()).toEqual(
       Array.from(migration.matchAll(/CREATE POLICY pm_space_boundary ON public\.([a-z_]+)/g), m => m[1]).sort(),
     );
+  });
+
+  it("binds the exact four service definer bodies to migration 1025", () => {
+    const migration = readFileSync(new URL("../migrations/1025_private_space_service_reads.sql", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    const bodies = new Map(Array.from(migration.matchAll(/CREATE OR REPLACE FUNCTION public\.([a-z_]+)\([\s\S]*? AS \$\$([\s\S]*?)\$\$;/g), m => [m[1], m[2]]));
+    expect(bodies.size).toBe(SPACE_SERVICE_FUNCTION_CONTRACT.length);
+    for (const entry of SPACE_SERVICE_FUNCTION_CONTRACT) {
+      const name = entry.signature.split("(")[0]!.split(".")[1]!;
+      expect(createHash("md5").update(bodies.get(name)!).digest("hex"), name).toBe(entry.body_md5);
+    }
   });
 
   it("coalesces checks but never retains a positive result indefinitely", async () => {

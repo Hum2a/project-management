@@ -230,13 +230,73 @@ account guard from accepting damaged space authorization; successful checks
 are still cached for at most 60 seconds. The same local and hosted restricted
 role regression verifies the exact catalog and intentional drift.
 
-1. Extend the shared principal contract with verified service principal/key
-   binding, expiry/revocation and explicit per-key space/action scope; never
-   turn a service key into a human session. Implement a space-scoped database
-   context and restricted role policies for confidential resources. The
-   runtime RLS drift guard recognizes only the reviewed 1024 policies and
-   helper/grant contract. Evolve it alongside any additional reviewed
-   service-principal or resource policies, never by weakening account isolation.
+### Synthetic-only service read pilot (migration 1025)
+
+This phase adds an initially empty `space_service_credentials` table and a
+separate `pm_space_service` NOLOGIN/NOBYPASSRLS runtime role. No account
+role, agent label, existing MCP key, API token, provider connection or
+human session is a service grant. No live credential issuance, rotation,
+reveal or management endpoint is added.
+
+A credential is a SHA-256 verifier bound by composite foreign key to exactly
+one account, space and service principal's explicit grant. Its only permitted
+capability here is `read`; expiration is required. A revoked/expired key,
+disabled principal, archived space, missing read capability, or missing
+grant is denied. Grant deletion cascades the credential, so restoring a
+grant cannot resurrect the old key. The verifier table is excluded from
+legacy exports/restore and the ordinary `pm_app` connection has no direct
+table/column privileges on it. The migration creates no rows.
+
+`PRIVATE_SPACE_SERVICE_READS_ENABLED=true` is a fifth independent flag.
+The HTTP handlers also require the first three stage flags, the closed
+legacy rehearsal fence and configured account isolation. Keep all flags off
+in production. The dedicated opaque service bearer namespace is reserved
+from generic owner/board/GitHub/MCP authentication, including account-off
+mode. Two versioned GET routes are admitted by the closed fence:
+
+- `/api/v2/accounts/:accountId/spaces/:spaceId/service/projects`: minimal
+  project summaries (id, name, state, progress, updatedAt).
+- `/api/v2/accounts/:accountId/spaces/:spaceId/service/projects/:projectId/tickets`:
+  minimal native-only ticket summaries (key, title, status, updatedAt).
+  No raw data, external provider/imports, repo links, metadata for other
+  spaces, relation traversal or mutation.
+
+Both paginate (1–100 rows, default 50, bounded offset). Invalid key is 401,
+ungranted/wrong account or space, guessed project, or revoked during read
+is non-enumerating 404; unconfigured rehearsal is 503. Responses are
+private/no-store. Agent-supplied IDs never establish authority. The
+verified account connection resolves the hash through one narrow definer,
+then enters the distinct service database role with transaction-local
+account, space and credential ID settings. The role has **zero direct
+relation/column/sequence privileges**, and only two executable
+security-definer query functions, each limited to its fixed projection.
+Both independently recheck credential, expiry, principal, grant and
+mapping in the same data statement. No human or account-wide SQL helper
+can be called by the service role.
+
+The exact catalog guard detects partial migration, missing/altered
+function/return shape/fixed path/body, unsafe role membership, direct
+relation/sequence access, extra definer grants, and ordinary account
+connection access to the verifier table. It is fail-closed and retains the
+pre-1025/1024 account guard compatibility.
+
+If provisioning the **throwaway loopback** runtime role after applying
+migrations, the CI fixture separately grants non-inheriting role entry and
+the resolver, then removes all verifier-table grants from pm_app. Do not
+run any of these steps against a shared or production database; the
+database role setup needs a separate reviewed rollout. No real service key
+should be issued until service management/rotation/audit, finer capability
+catalogues and durable private data fencing are complete. The onsite API
+explorer documents the service auth and deliberately does not send these
+calls; use only an isolated rehearsal origin and synthetic keys. Scoped
+MCP transport routing is future work, not this phase.
+
+1. Build the explicit owner-controlled service key/grant lifecycle (issue, rotate,
+   revoke, expiry, recovery, audit UI and management API) and a dedicated
+   scoped MCP tool dispatcher. The synthetic 1025 read-only service path
+   already verifies account+space+credential+read grant without human
+   impersonation. Expand capability/resource policies only with exact
+   reviewed guard contracts, never by weakening account isolation.
 2. Inventory and migrate every confidential/derived store and route: projects,
    issues/tickets, comments, attachments, docs, cross-resource links, search/
    facets/counts, analytics, pings/board/digests, archives and export,
