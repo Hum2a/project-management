@@ -1618,7 +1618,7 @@ Response (trimmed):
 
 #### `GET /api/account/mcp-credentials`
 
-MCP credentials in this account (signed-in owner session only): agent, projects, status, created/last used, copyable flag, plus legacy operator grants (hash-only, never copyable). Never returns plaintext.
+MCP credentials in this account (signed-in owner only): agent, projects, scopeKind, explicitScopesEnabled, status, created/last used, copyable flag, plus legacy operator grants. Never returns plaintext.
 
 - **Auth:** Signed-in browser session (the site, not bots)
 
@@ -1634,13 +1634,13 @@ Response (trimmed):
 
 #### `POST /api/account/mcp-credentials`
 
-Issue a dedicated MCP credential for an agent scoped to chosen projects with capabilities read/write/admin/super_admin (default all; owner only). Plaintext stored encrypted so the owner can copy it later.
+Issue an MCP credential (owner only); optional explicit scope selection when MCP_EXPLICIT_SCOPES is enabled. A project-list key uses fixed project read tools only; explicit account-wide keys exclude human session/provider webhook endpoints. Omitted kind preserves legacy compatibility.
 
 - **Auth:** Signed-in browser session (the site, not bots)
-- **Body (JSON):** `agent` (string — Agent key); `projectIds` (string[] — Project ids in this account (no count cap; select-all supported)); `label?` (string — Optional label, max 80); `expiresInDays` (integer — Optional 1-3650); `capabilities?` (string[] — Subset of read, write, admin, super_admin; default all)
+- **Body (JSON):** `agent` (string — Agent key); `projectIds?` (string[] — Required for project-list or legacy scope; omit for account-wide); `scopeKind?` (string — project-list or account-wide (enabled only with explicit scope provisioning)); `label?` (string — Optional label, max 80); `expiresInDays` (integer — Optional 1-3650); `capabilities?` (string[] — Subset of read, write, admin, super_admin; default all)
 
 ```bash
-curl -sS -X POST "https://projects.humza.website/api/account/mcp-credentials" -H "Content-Type: application/json" -d '{"agent":"<agent>","projectIds":"<projectIds>","label?":"<label?>"}'
+curl -sS -X POST "https://projects.humza.website/api/account/mcp-credentials" -H "Content-Type: application/json" -d '{"agent":"dot","scopeKind":"project-list","projectIds":["<project-id>"],"capabilities":["read"]}'
 ```
 
 Response (trimmed):
@@ -1685,14 +1685,14 @@ Response (trimmed):
 
 #### `PATCH /api/account/mcp-credentials/:id`
 
-Change an MCP credential's project scope, capabilities or label without rotating the key (owner only).
+Change an MCP credential without rotating the key; explicitly classify scope as account-wide or project-list when enabled (owner only; cannot reset to legacy).
 
 - **Auth:** Signed-in browser session (the site, not bots)
 - **Path params:** `id`
-- **Body (JSON):** `projectIds?` (string[] — Project ids (no count cap; select-all supported)); `label?` (string — Optional label, max 80 (empty clears)); `capabilities?` (string[] — Subset of read, write, admin, super_admin); `expiresInDays?` (integer|null — 1-3650, or null for no expiry)
+- **Body (JSON):** `projectIds?` (string[] — Required when selecting project-list; omit for account-wide); `scopeKind?` (string — project-list or account-wide (requires explicit scope provisioning)); `label?` (string — Optional label, max 80 (empty clears)); `capabilities?` (string[] — Subset of read, write, admin, super_admin); `expiresInDays?` (integer|null — 1-3650, or null for no expiry)
 
 ```bash
-curl -sS -X PATCH "https://projects.humza.website/api/account/mcp-credentials/1" -H "Content-Type: application/json" -d '{"projectIds?":"<projectIds?>","label?":"<label?>","capabilities?":"<capabilities?>"}'
+curl -sS -X PATCH "https://projects.humza.website/api/account/mcp-credentials/1" -H "Content-Type: application/json" -d '{"scopeKind":"project-list","projectIds":["<project-id>"]}'
 ```
 
 Response (trimmed):

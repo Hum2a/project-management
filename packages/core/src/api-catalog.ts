@@ -114,8 +114,13 @@ function e(
   const ticketExample = method === "POST" && path === "/api/tickets/import" ? API_EXAMPLES.TicketImport
     : method === "POST" && path === "/api/tickets" ? API_EXAMPLES.TicketCreate
     : method === "PATCH" && path === "/api/tickets/:key" ? API_EXAMPLES.TicketPatch : null;
-  const bodyPart = ticketExample
-    ? ` -H "Content-Type: application/json" -d '${JSON.stringify(ticketExample)}'`
+  const explicitMcpExample = method === "POST" && path === "/api/account/mcp-credentials"
+    ? { agent: "dot", scopeKind: "project-list", projectIds: ["<project-id>"], capabilities: ["read"] }
+    : method === "PATCH" && path === "/api/account/mcp-credentials/:id"
+      ? { scopeKind: "project-list", projectIds: ["<project-id>"] } : null;
+  const exampleBody = ticketExample ?? explicitMcpExample;
+  const bodyPart = exampleBody
+    ? ` -H "Content-Type: application/json" -d '${JSON.stringify(exampleBody)}'`
     : body.length
     ? ` -H "Content-Type: application/json" -d '{${body
         .slice(0, 3)
@@ -201,11 +206,11 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("POST", "/api/account/tokens/:id/reveal", "Accounts", "Reveal a copyable agent board token (signed-in account owner session only)", "session"),
   e("POST", "/api/account/tokens/:id/rotate", "Accounts", "Rotate a hash-only or existing agent board token and return the new plaintext (signed-in account owner session only)", "session"),
   e("DELETE", "/api/account/tokens/:id", "Accounts", "Revoke an agent board token (owner/admin)", "session"),
-  e("GET", "/api/account/mcp-credentials", "Accounts", "MCP credentials in this account (signed-in owner session only): agent, projects, status, created/last used, copyable flag, plus legacy operator grants (hash-only, never copyable). Never returns plaintext", "session"),
-  e("POST", "/api/account/mcp-credentials", "Accounts", "Issue a dedicated MCP credential for an agent scoped to chosen projects with capabilities read/write/admin/super_admin (default all; owner only). Plaintext stored encrypted so the owner can copy it later", "session", [], ["agent:string:Agent key", "projectIds:string[]:Project ids in this account (no count cap; select-all supported)", "label?:string:Optional label, max 80", "expiresInDays:integer:Optional 1-3650", "capabilities?:string[]:Subset of read, write, admin, super_admin; default all"]),
+  e("GET", "/api/account/mcp-credentials", "Accounts", "MCP credentials in this account (signed-in owner only): agent, projects, scopeKind, explicitScopesEnabled, status, created/last used, copyable flag, plus legacy operator grants. Never returns plaintext", "session"),
+  e("POST", "/api/account/mcp-credentials", "Accounts", "Issue an MCP credential (owner only); optional explicit scope selection when MCP_EXPLICIT_SCOPES is enabled. A project-list key uses fixed project read tools only; explicit account-wide keys exclude human session/provider webhook endpoints. Omitted kind preserves legacy compatibility", "session", [], ["agent:string:Agent key", "projectIds?:string[]:Required for project-list or legacy scope; omit for account-wide", "scopeKind?:string:project-list or account-wide (enabled only with explicit scope provisioning)", "label?:string:Optional label, max 80", "expiresInDays:integer:Optional 1-3650", "capabilities?:string[]:Subset of read, write, admin, super_admin; default all"]),
   e("POST", "/api/account/mcp-credentials/:id/reveal", "Accounts", "Reveal a copyable MCP credential to copy it again (signed-in account owner session only)", "session"),
   e("POST", "/api/account/mcp-credentials/:id/rotate", "Accounts", "Rotate an MCP credential and return the new plaintext; the old key stops working (owner only)", "session"),
-  e("PATCH", "/api/account/mcp-credentials/:id", "Accounts", "Change an MCP credential's project scope, capabilities or label without rotating the key (owner only)", "session", [], ["projectIds?:string[]:Project ids (no count cap; select-all supported)", "label?:string:Optional label, max 80 (empty clears)", "capabilities?:string[]:Subset of read, write, admin, super_admin", "expiresInDays?:integer|null:1-3650, or null for no expiry"]),
+  e("PATCH", "/api/account/mcp-credentials/:id", "Accounts", "Change an MCP credential without rotating the key; explicitly classify scope as account-wide or project-list when enabled (owner only; cannot reset to legacy)", "session", [], ["projectIds?:string[]:Required when selecting project-list; omit for account-wide", "scopeKind?:string:project-list or account-wide (requires explicit scope provisioning)", "label?:string:Optional label, max 80 (empty clears)", "capabilities?:string[]:Subset of read, write, admin, super_admin", "expiresInDays?:integer|null:1-3650, or null for no expiry"]),
   e("POST", "/api/account/mcp-credentials/legacy/convert", "Accounts", "Convert a legacy operator MCP grant into a copyable DB key for the same agent with all capabilities and every project (owner only); old grant works until operator removes it", "session", [], ["legacyId:string:Legacy grant id from the credentials list"]),
   e("POST", "/api/account/mcp-credentials/grant-all-access", "Accounts", "Bulk grant all access: every existing MCP key for a product agents gets all capabilities, every project and no expiry; legacy grants for those agents are converted and returned copyable (owner only, explicit action)", "session", [], ["product:string:Agent product, e.g. Grokbot"]),
   e("DELETE", "/api/account/mcp-credentials/:id", "Accounts", "Revoke an MCP credential (owner only)", "session"),

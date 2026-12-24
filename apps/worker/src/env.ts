@@ -1,5 +1,8 @@
 export interface Env {
   MCP_ENABLED?: string;
+  /** Off by default; permits an owner explicitly classifying/new-issuing MCP
+   * credentials. Stored restrictions always apply regardless of this flag. */
+  MCP_EXPLICIT_SCOPES?: string;
   /** Explicit account/project grants for dedicated MCP credentials. Never log. */
   MCP_READ_GRANTS?: string;
   /** Optional named, explicit project lists shared by grants in one account. Never log. */

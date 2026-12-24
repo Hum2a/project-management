@@ -95,7 +95,7 @@ describe("scoped Projects MCP tools", () => {
     fake.sql.mockImplementationOnce((s: TemplateStringsArray, ...args: unknown[]) => {
       expect(currentAccount()).toBe(account);
       expect(s.join("?")).toMatch(/account_id = \?::uuid[\s\S]+id IN/);
-      expect(args).toEqual([account, JSON.stringify(["p-one", "p-two"]), 21, 0]);
+      expect(args).toEqual([account, false, JSON.stringify(["p-one", "p-two"]), 21, 0]);
       return Promise.resolve([{ id: "p-one", name: "One" }]);
     });
     await expect(registry.call("projects_list_spaces", {})).resolves.toEqual({ items: [{ spaceId: "p-one", name: "One" }], nextCursor: null });
@@ -136,7 +136,7 @@ describe("scoped Projects MCP tools", () => {
   it("accepts an owner-issued database credential with no env manifest", async () => {
     const env = await configured({ MCP_READ_GRANTS: undefined });
     fake.systemSql
-      .mockResolvedValueOnce([{ account_id: account, agent: "muse", project_ids: ["p-one"] }])
+      .mockResolvedValueOnce([{ account_id: account, agent: "muse", project_ids: ["p-one"], scope_kind: "legacy-unclassified" }])
       .mockResolvedValueOnce([]);
     fake.sql.mockResolvedValueOnce([{ id: "p-one", name: "One" }]);
     const registry = (await createMcpTools(request(), env))!;
@@ -154,7 +154,7 @@ describe("scoped Projects MCP tools", () => {
     fake.systemSql
       .mockResolvedValueOnce([{
         account_id: account, agent: "muse", project_ids: ["p-one"],
-        capabilities: ["read", "write", "admin", "super_admin"], created_by: "user-1",
+        capabilities: ["read", "write", "admin", "super_admin"], scope_kind: "legacy-unclassified", created_by: "user-1",
       }])
       .mockResolvedValueOnce([]);
     const seen: string[] = [];
@@ -175,13 +175,65 @@ describe("scoped Projects MCP tools", () => {
       .rejects.toThrow();
   });
 
+  it("never dispatches account-wide reads or writes for an explicitly project-list key, even with all capabilities", async () => {
+    const env = await configured({ MCP_READ_GRANTS: undefined, MCP_EXPLICIT_SCOPES: undefined });
+    fake.systemSql.mockResolvedValueOnce([{
+      account_id: account, agent: "dot", project_ids: ["p-one"],
+      capabilities: ["read", "write", "admin", "super_admin"], scope_kind: "project-list",
+    }]).mockResolvedValueOnce([]);
+    const dispatch = vi.fn(async () => Response.json({ ok: true }));
+    const registry = (await createMcpTools(request(), env, dispatch))!;
+    // Scope enforcement is persisted, not dependent on the issuance flag.
+    await expect(registry.call("projects_whoami", {})).resolves.toMatchObject({ scopeKind: "project-list" });
+    for (const endpoint of [
+      { method: "GET", path: "/api/projects" },
+      { method: "GET", path: "/api/issues", query: { project: "p-one" } },
+      { method: "POST", path: "/api/tickets", body: { project: "p-one" } },
+      { method: "GET", path: "/api/account/mcp-credentials" },
+    ]) await expect(registry.call("projects_call_endpoint", endpoint)).resolves.toMatchObject({ status: 403 });
+    expect(dispatch).not.toHaveBeenCalled();
+    await expect(registry.call("projects_get_work", { spaceId: "p-two" })).rejects.toThrow("Not found");
+    fake.sql.mockResolvedValueOnce([{ id: "p-one" }]).mockResolvedValueOnce([]);
+    await expect(registry.call("projects_get_work", { spaceId: "p-one" })).resolves.toMatchObject({ items: [] });
+  });
+
+  it("explicit account-wide keys cover new projects but cannot impersonate a human session", async () => {
+    const env = await configured({ MCP_READ_GRANTS: undefined });
+    fake.systemSql.mockResolvedValueOnce([{
+      account_id: account, agent: "dot", project_ids: ["p-one"],
+      capabilities: ["read", "write", "admin", "super_admin"], scope_kind: "account-wide",
+    }]).mockResolvedValueOnce([]);
+    const dispatch = vi.fn(async () => Response.json({ ok: true }));
+    const registry = (await createMcpTools(request(), env, dispatch))!;
+    fake.sql.mockResolvedValueOnce([{ id: "new-project" }]).mockResolvedValueOnce([]);
+    await expect(registry.call("projects_get_work", { spaceId: "new-project" })).resolves.toMatchObject({ items: [] });
+    // The target must still exist in the authenticated account.
+    fake.sql.mockResolvedValueOnce([]);
+    await expect(registry.call("projects_get_work", { spaceId: "other-account" })).rejects.toThrow("Not found");
+    await expect(registry.call("projects_call_endpoint", { method: "GET", path: "/api/projects" })).resolves.toMatchObject({ status: 200 });
+    await expect(registry.call("projects_call_endpoint", { method: "GET", path: "/api/account/mcp-credentials" })).resolves.toMatchObject({ status: 403 });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not grant fixed read tools without read capability, or infer a missing scope kind", async () => {
+    const env = await configured({ MCP_READ_GRANTS: undefined });
+    fake.systemSql.mockResolvedValueOnce([{
+      account_id: account, agent: "dot", project_ids: ["p-one"], capabilities: ["write"], scope_kind: "project-list",
+    }]).mockResolvedValueOnce([]);
+    const registry = (await createMcpTools(request(), env))!;
+    await expect(registry.call("projects_list_spaces", {})).rejects.toThrow("Not found");
+    expect(fake.sql).not.toHaveBeenCalled();
+    fake.systemSql.mockResolvedValueOnce([{ account_id: account, agent: "dot", project_ids: ["p-one"], capabilities: ["read"] }]);
+    await expect(createMcpTools(request(), env)).resolves.toBeNull();
+  });
+
   it("resolves database keys pre-account without touching the scoped client (MCP 503 regression)", async () => {
     const env = await configured({ MCP_READ_GRANTS: undefined });
     // Production getSql throws synchronously outside an account scope;
     // the credential lookup runs before any scope exists.
     fake.sql.mockImplementation(() => { currentAccount(); return Promise.resolve([]); });
     fake.systemSql
-      .mockResolvedValueOnce([{ account_id: account, agent: "claude", project_ids: ["p-one"] }])
+      .mockResolvedValueOnce([{ account_id: account, agent: "claude", project_ids: ["p-one"], scope_kind: "legacy-unclassified" }])
       .mockResolvedValueOnce([]);
     const registry = await createMcpTools(request(), env);
     expect(registry).not.toBeNull();

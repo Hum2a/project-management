@@ -58,6 +58,10 @@ class Browser {
   async fetch(path: string, init: { method?: string; body?: unknown; bearer?: string; origin?: string | null } = {}) {
     const headers = new Headers({ "cf-connecting-ip": `198.51.100.${(ip++ % 200) + 20}` });
     if (init.body !== undefined) headers.set("content-type", "application/json");
+    if (path === "/api/mcp") {
+      headers.set("accept", "application/json, text/event-stream");
+      headers.set("mcp-protocol-version", "2025-11-25");
+    }
     if (init.method && init.method !== "GET" && init.origin !== null) headers.set("origin", init.origin ?? ORIGIN);
     if (init.bearer) headers.set("authorization", `Bearer ${init.bearer}`);
     else if (this.cookies.size) headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
@@ -374,6 +378,66 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     expect(patched.body.projectIds).toHaveLength(150);
     expect((await friend.json(`/api/account/mcp-credentials/${issued.body.id}`, { method: "DELETE" })).status).toBe(200);
     await admin.query("DELETE FROM projects WHERE id = ANY($1)", [ids]);
+  });
+
+  it("classifies MCP credentials explicitly without silently changing legacy grants", async () => {
+    const projects = ["explicit-scope-a", "explicit-scope-b"];
+    for (const id of projects) await admin.query("INSERT INTO projects (id, name, account_id) VALUES ($1, $1, $2)", [id, friendAccount]);
+    const activated = new Browser({ MCP_EXPLICIT_SCOPES: "true" });
+    activated.cookies = new Map(friend.cookies);
+    const ordinary = new Browser({ MCP_ENABLED: "true" }); // classification flag is off
+    const body = { agent: "dot", projectIds: [projects[0]], capabilities: ["read", "write", "admin", "super_admin"] };
+    type Issued = { id: string; token: string; scopeKind: string };
+    const legacy = await friend.json<Issued>("/api/account/mcp-credentials", { method: "POST", body });
+    expect(legacy.status).toBe(201);
+    expect(legacy.body.scopeKind).toBe("legacy-unclassified");
+    const keys = [legacy.body.id];
+    const rpc = async (token: string, name: string, args: Record<string, unknown>) => {
+      const response = await ordinary.fetch("/api/mcp", {
+        method: "POST", bearer: token, body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+      });
+      expect(response.status).toBe(200);
+      const json = await response.json() as { result: { isError?: boolean; content: { text: string }[] } };
+      return { error: json.result.isError ?? false, text: json.result.isError ? json.result.content[0]!.text : JSON.parse(json.result.content[0]!.text) };
+    };
+    try {
+      expect((await friend.json("/api/account/mcp-credentials", {
+        method: "POST", body: { ...body, scopeKind: "project-list" },
+      })).status).toBe(503);
+      expect((await rpc(legacy.body.token, "projects_call_endpoint", { method: "GET", path: "/api/projects" })).text.status).toBe(200);
+      const classified = await activated.json<Issued>(`/api/account/mcp-credentials/${legacy.body.id}`, {
+        method: "PATCH", body: { scopeKind: "project-list", projectIds: [projects[0]] },
+      });
+      expect(classified.status).toBe(200);
+      expect(classified.body.scopeKind).toBe("project-list");
+      // Same raw key, classification stays enforced even with the flag off.
+      const blocked = await rpc(legacy.body.token, "projects_call_endpoint", { method: "GET", path: "/api/projects" });
+      expect(blocked.text.status).toBe(403);
+      expect((await rpc(legacy.body.token, "projects_list_spaces", {})).text.items.map((item: { spaceId: string }) => item.spaceId)).toEqual([projects[0]]);
+      expect((await rpc(legacy.body.token, "projects_get_work", { spaceId: projects[1] })).error).toBe(true);
+
+      const wide = await activated.json<Issued>("/api/account/mcp-credentials", {
+        method: "POST", body: { agent: "muse", scopeKind: "account-wide", capabilities: ["read", "super_admin"] },
+      });
+      expect(wide.status).toBe(201);
+      keys.push(wide.body.id);
+      expect(wide.body.scopeKind).toBe("account-wide");
+      expect((await rpc(wide.body.token, "projects_call_endpoint", { method: "GET", path: "/api/projects" })).text.status).toBe(200);
+      expect((await rpc(wide.body.token, "projects_call_endpoint", { method: "GET", path: "/api/account/mcp-credentials" })).text.status).toBe(403);
+      const newProject = "explicit-scope-new";
+      projects.push(newProject);
+      await admin.query("INSERT INTO projects (id, name, account_id) VALUES ($1, $1, $2)", [newProject, friendAccount]);
+      expect((await rpc(wide.body.token, "projects_list_spaces", {})).text.items.map((item: { spaceId: string }) => item.spaceId)).toContain(newProject);
+      expect((await friend.json(`/api/account/mcp-credentials/${wide.body.id}`, {
+        method: "PATCH", body: { projectIds: [projects[0]] },
+      })).status).toBe(409);
+      expect((await activated.json(`/api/account/mcp-credentials/${wide.body.id}`, {
+        method: "PATCH", body: { scopeKind: "legacy-unclassified" },
+      })).status).toBe(400);
+    } finally {
+      for (const id of keys) await friend.json(`/api/account/mcp-credentials/${id}`, { method: "DELETE" });
+      await admin.query("DELETE FROM projects WHERE id = ANY($1)", [projects]);
+    }
   });
 
   it("bulk grant-all-access upgrades Grokbot keys and converts legacy grants (owner action only)", async () => {

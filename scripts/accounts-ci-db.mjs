@@ -30,6 +30,7 @@ try {
     GRANT EXECUTE ON FUNCTION revoke_tokens_by_creator(text) TO pm_app;
     GRANT EXECUTE ON FUNCTION touch_board_token(text) TO pm_app;
     GRANT EXECUTE ON FUNCTION account_for_mcp_token(text) TO pm_app;
+    GRANT EXECUTE ON FUNCTION account_for_mcp_token_v2(text) TO pm_app;
     GRANT EXECUTE ON FUNCTION touch_mcp_token(text) TO pm_app;`);
 } finally {
   await db.end();
