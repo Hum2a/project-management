@@ -137,7 +137,9 @@ always runs with Postgres. Never point tests at production data.
   just pixels.
 - Sign-in in fixtures: click Read-only, fill any token, Sign in —
   identity resolves to `muse` unless a spec overrides `/api/whoami`
-  (do that to test as `humza`; see `qol.spec.ts`).
+  (do that to test as `humza`; see `qol.spec.ts`). For accounts-on flows
+  mock `/api/auth/me` as signed-in as in `session-write.spec.ts`; session writes
+  carry no Authorization header and no agent token.
 - Keep specs deterministic: fixed timestamps, no live network, no
   reliance on test order. Mobile checks assert no horizontal overflow.
 

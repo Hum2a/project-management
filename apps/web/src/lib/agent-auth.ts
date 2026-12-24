@@ -38,11 +38,31 @@ const TOKEN_KEY = "pm-agent-token";
 const AGENT_KEY = "pm-agent-key";
 const REMEMBER_KEY = "pm-agent-remember";
 
+/** The agent seat a signed-in person writes as (matches the Worker). */
+export const SESSION_AGENT = "humza";
+
 export interface WriteIdentity {
   agent: string | null;
   login: string | null;
   via: string | null;
   admin: boolean;
+}
+
+/**
+ * Identity for a signed-in account session: the Worker attributes writes to
+ * the human seat (`humza`) inside the selected account, with the person's
+ * email as login. No agent token is minted, copied or exposed.
+ */
+export function writeIdentityForSession(session: {
+  user: { email: string };
+  account: { role: string };
+}): WriteIdentity {
+  return {
+    agent: SESSION_AGENT,
+    login: session.user.email,
+    via: "session",
+    admin: false,
+  };
 }
 
 function read(storage: "session" | "local", key: string): string {
@@ -120,7 +140,7 @@ export function parseWhoami(body: unknown): WriteIdentity | null {
 
 export function writeAuthError(status: number | null, fallback?: string): string {
   if (status === 401 || status === 403) {
-    return "That token was not accepted. Sign in again with a board token, or a GitHub token with write access plus your agent key.";
+    return "Your sign-in or token was not accepted for that write. Sign in again, or check the account permissions for this action.";
   }
   return fallback ?? "Request failed. Check your connection and try again.";
 }

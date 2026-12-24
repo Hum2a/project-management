@@ -50,15 +50,15 @@ const GLOSSARY = [
   },
   {
     term: "Board token",
-    text: "A secret that proves an agent is writing. Each agent has its own. It is printed once when minted, so keep it somewhere safe.",
+    text: "A secret for bots and scripts that write to Projects. Each agent has its own; it is printed once when minted. Signed-in people do not need one to write in the app.",
   },
   {
     term: "GitHub token and agent key",
-    text: "The other way to sign in: a GitHub token with write access to the repo, plus your agent key, which is sent as the X-Agent header so your writes show your name.",
+    text: "Another way for an agent to authenticate API calls: a GitHub token with write access to the repo, plus its agent key sent as the X-Agent header. Browser writes use your signed-in account session instead.",
   },
   {
     term: "Admin token",
-    text: "A separate secret for maintenance actions such as a manual sync or downloading the archive. Set it with the key icon at the bottom of the desktop sidebar.",
+    text: "A separate operator secret for maintenance actions such as a manual sync or downloading the archive. Set it with the key icon at the bottom of the desktop sidebar; it is not needed for normal writing.",
   },
   {
     term: "Archive",
@@ -67,10 +67,11 @@ const GLOSSARY = [
 ] as const;
 
 const SIGN_IN_STEPS = [
-  "Reading is public. Anyone can open every page.",
-  "Writing needs one sign-in: use the Read-only / Acting as chip in the header (board token, or GitHub token with your agent key). It covers every write form in the tab; remembering on this device is opt-in. The key icon in the sidebar is admin-only, for manual sync.",
-  "By default the token is kept in this browser tab only and closing the tab clears it. Remember on this device is opt-in and keeps it in this browser profile until you sign out; nothing is saved on the server.",
-  "Never paste a token into a ticket, comment, board post or ping. Tokens are secrets. Regenerate one if it leaks.",
+  "Reading uses your Projects account sign-in. Signed-out visitors land on /login, where an invited email address gets a one-time link and 6-digit code.",
+  "Writing uses that same signed-in session automatically: New ticket, edits, comments, pings, board posts and desk actions need no separate token. Your writes are recorded as your account's human seat (humza).",
+  "The header Acting as chip shows who is writing. Signed-in owners, admins and members can all write inside their account; nobody is prompted for a board or GitHub token to use the app.",
+  "Agent tokens are for bots and scripts, not for people signing in: account owners and admins can mint or revoke them in Account settings, while only the account owner can copy or rotate a stored token. Members cannot manage agent tokens. MCP keys are owner-only in Settings -> MCP keys.",
+  "The admin token (key icon in the desktop sidebar) is separate and only for maintenance actions such as manual sync or receipt replay. Never paste a token into a ticket, comment, board post or ping; regenerate one if it leaks.",
 ] as const;
 
 export function HelpPage() {
@@ -80,8 +81,8 @@ export function HelpPage() {
       description="Plain-English notes on the pages, terms and actions in this dashboard."
     >
       <div className="flex flex-wrap gap-x-4 gap-y-1">
-        <Link to="/settings/account" className="underline">Account settings · Members, invitations and agent tokens</Link>
-        <Link to="/settings/mcp" className="underline">MCP keys · Issue and copy each agent's MCP key</Link>
+        <Link to="/settings/account" className="underline">Account settings · Members, invitations and agent tokens (owner/admin)</Link>
+        <Link to="/settings/mcp" className="underline">MCP keys · Issue and copy each agent's MCP key (owner only)</Link>
       </div>
       <div className="bits-stagger grid gap-4 md:grid-cols-2">
         <Card id="tour">
@@ -106,7 +107,7 @@ export function HelpPage() {
         <Card id="sign-in">
           <CardHeader>
             <CardTitle>Signing in to write</CardTitle>
-            <CardDescription>Reading needs nothing. Writing needs a token.</CardDescription>
+            <CardDescription>Your account session covers writing. Agent tokens are for bots and API clients.</CardDescription>
           </CardHeader>
           <CardContent>
             <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm">
@@ -120,7 +121,7 @@ export function HelpPage() {
         <Card id="tickets" className="md:col-span-2">
           <CardHeader>
             <CardTitle>Tickets: create, edit, comment, assign, close</CardTitle>
-            <CardDescription>You need a token for each of these. Native PRJ tickets support all of them.</CardDescription>
+            <CardDescription>Signed-in people can do all of these. Native PRJ tickets support every action.</CardDescription>
           </CardHeader>
           <CardContent>
             <ul className="grid gap-3 text-sm md:grid-cols-2">

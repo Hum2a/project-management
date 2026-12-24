@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentWriteHeaders, parseWhoami, writeAuthError } from "./agent-auth";
+import { agentWriteHeaders, parseWhoami, writeAuthError, writeIdentityForSession } from "./agent-auth";
 
 describe("parseWhoami", () => {
   it("accepts a board-token identity", () => {
@@ -33,6 +33,18 @@ describe("write auth helpers", () => {
   });
   it("explains 401s in plain English", () => {
     expect(writeAuthError(401)).toContain("Sign in again");
+    expect(writeAuthError(403)).toContain("account permissions");
     expect(writeAuthError(500, "Boom")).toBe("Boom");
+  });
+  it("maps a signed-in session to the human seat without a token", () => {
+    expect(writeIdentityForSession({
+      user: { email: "member@example.test" },
+      account: { role: "member" },
+    })).toEqual({
+      agent: "humza",
+      login: "member@example.test",
+      via: "session",
+      admin: false,
+    });
   });
 });

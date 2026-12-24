@@ -2,11 +2,12 @@
  * Pure helpers behind the /api-docs request explorer: sample values, path and
  * query substitution, curl generation, header assembly and a fetch wrapper.
  *
- * Token rules (PRJ-633): credentials live in React state only. Nothing in this
- * module persists them: the only storage access is a read of the values the
- * app's existing sign-in already keeps for this tab, used to prefill the
- * explorer. Real tokens only ever reach the `fetch` headers. curl output uses
+ * Token rules (PRJ-633, PRJ-1831): credentials live in React state only.
+ * Nothing in this module persists them: the only storage access is the
+ * explicit legacy prefill helper, kept out of the default UI path. Real
+ * tokens only ever reach the `fetch` headers. curl output uses
  * `$PLACEHOLDER` variables and anything shown on screen is masked or redacted.
+ * A signed-in browser session uses same-origin cookies instead of tokens.
  */
 
 export interface ExplorerParam {
@@ -204,7 +205,10 @@ export function buildFetchHeaders(plan: Pick<RequestPlan, "body" | "credentials"
 }
 
 /** Header names (and masked values) that the current inputs will send, for the "will send" label. */
-export function describeSentHeaders(plan: Pick<RequestPlan, "body" | "credentials">): string[] {
+export function describeSentHeaders(
+  plan: Pick<RequestPlan, "body" | "credentials">,
+  options: { signedIn?: boolean } = {},
+): string[] {
   const lines: string[] = [];
   const { mode, agentToken, agentKey, adminToken } = plan.credentials;
   if (mode === "agent") {
@@ -212,6 +216,8 @@ export function describeSentHeaders(plan: Pick<RequestPlan, "body" | "credential
     if (agentKey.trim()) lines.push(`X-Agent: ${agentKey.trim()}`);
   } else if (mode === "admin" && adminToken.trim()) {
     lines.push(`Authorization: Bearer ${maskToken(adminToken)}`);
+  } else if (mode === "none" && options.signedIn) {
+    lines.push("Cookie: signed-in account session (same-origin)");
   }
   if (plan.body) lines.push("Content-Type: application/json");
   return lines;
@@ -289,16 +295,21 @@ function utf8Size(text: string): number {
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
-/** A GET with no token chosen reads as the signed-in person. */
+/** No explicit token chosen: use this browser's sign-in session for reads and writes. */
+export function usesBrowserSession(plan: RequestPlan): boolean {
+  return plan.credentials.mode === "none";
+}
+
+/** @deprecated use usesBrowserSession; retained for older imports. */
 export function readsAsSignedIn(plan: RequestPlan): boolean {
-  return plan.credentials.mode === "none" && plan.method === "GET";
+  return usesBrowserSession(plan);
 }
 
 /**
  * Send the planned request same-origin and measure it. Tokens go into the
  * request headers only; the returned result is redacted so it is safe to render.
- * With no token chosen, a GET carries this browser's sign-in so reads work for
- * the signed-in person; anything else never sends cookies.
+ * With no token chosen, both reads and writes use this browser's same-origin
+ * signed-in session cookie; explicit token modes never send cookies.
  */
 export async function executeRequest(
   plan: RequestPlan,
@@ -313,7 +324,7 @@ export async function executeRequest(
       method: plan.method,
       headers: buildFetchHeaders(plan),
       body: plan.body && supportsBody(plan.method) ? plan.body : undefined,
-      credentials: readsAsSignedIn(plan) ? "same-origin" : "omit",
+      credentials: usesBrowserSession(plan) ? "same-origin" : "omit",
       cache: "no-store",
       signal: options.signal,
     });
