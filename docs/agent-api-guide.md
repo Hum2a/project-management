@@ -1977,11 +1977,11 @@ Response (trimmed):
 
 #### `GET /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets`
 
-Staged minimal native-only ticket list (no provider/mirror/repo rows); requires PRIVATE_SPACE_NATIVE_TICKETS_ENABLED and both space flags; explicit project/space membership.
+Staged minimal native-only ticket list (no provider/mirror/repo rows); requires PRIVATE_SPACE_NATIVE_TICKETS_ENABLED and both space flags; explicit project/space membership. Human summary view additionally requires closed loopback rehearsal..
 
 - **Auth:** Signed-in browser session (the site, not bots)
 - **Path params:** `accountId`, `spaceId`, `projectId`
-- **Query:** `limit` (1-200 (default 50)); `offset` (0-10000 (default 0))
+- **Query:** `limit` (1-200 (default 50)); `offset` (0-10000 (default 0)); `rehearsal` (human-summary (optional; closed loopback rehearsal only))
 
 ```bash
 curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project/tickets"

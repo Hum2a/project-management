@@ -645,3 +645,26 @@ migration creates no keys, data or tenant grants. Existing key paths are
 unchanged. No actual production issuance, activation, deployment or migration
 is authorized by this draft. Owner UI, broad account/provider route fencing,
 real memberships and rollout remain separate review gates.
+
+### Human native ticket summaries (closed rehearsal only)
+
+The human space switcher can optionally open a mapped project's native
+ticket summaries. It uses the existing restricted human GET list with
+`rehearsal=human-summary&limit=50&offset=0`; the optional marker only tightens
+access. In addition to the existing disabled-by-default metadata, project
+and native-ticket flags, it requires the closed rehearsal fence and a
+loopback database URL without query overrides. The original unmarked
+GET's behavior is unchanged. The marker grants no membership, account
+authority or project assignment. The same restricted SQL statement still
+checks the real session's explicit membership, active space, same-account
+project assignment and native local ticket relation on every page.
+
+Only PRJ key, title, status and updated timestamp are projected; provider
+mirrors/imports, raw data, descriptions, links, attachments, relations, history,
+and all writes remain unavailable in this UI. It makes no account-wide or
+generic MCP request. Selection changes cancel in-flight requests and
+discard their old results, and failed refresh/pagination clears visible
+summary data. A guessed/unmapped resource, revoked membership, or wrong
+account has the same not-found result. Real data transfer, provider content,
+credentials, memberships and production activation are not part of this
+phase.

@@ -82,6 +82,110 @@ describe("human private space content switcher", () => {
     expect(calls).toContain("/api/v2/accounts/synthetic-two/spaces");
   });
 
+  it("loads only selected native summary fields, paginates, and clears cached data after a denied read", async () => {
+    let revoked=false;
+    const calls:string[]=[];
+    vi.stubGlobal("fetch", vi.fn(async (path:string, init?:RequestInit)=>{
+      calls.push(path);
+      expect(init?.method??"GET").toBe("GET");
+      if(path.endsWith("/spaces"))return Response.json({spaces:[spaceA]});
+      if(path.endsWith("/projects?limit=50&offset=0"))return Response.json({projects:[projectA,projectB],nextOffset:null});
+      if(path.includes("/project-a/tickets?rehearsal=human-summary")){
+        if(revoked)return Response.json({error:"not found"},{status:404});
+        if(path.endsWith("offset=50"))return Response.json({tickets:[{key:"PRJ-2",title:"Second visible ticket",status:"done",updatedAt:null}],nextOffset:null});
+        return Response.json({tickets:[{key:"PRJ-1",title:"First visible ticket",status:"todo",updatedAt:null,
+          description:"must not display description",raw:{secret:"must not display raw fields"},url:"must not display link"}],nextOffset:50});
+      }
+      throw Error("unexpected route");
+    }));
+    render(<HumanSpaceContents account="synthetic-account" user="synthetic-member"/>);
+    await screen.findByText(projectA.name);
+    expect(calls.filter(path=>path.includes("/tickets"))).toEqual([]);
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectA.name}));
+    expect(await screen.findByText("First visible ticket")).toBeInTheDocument();
+    expect(screen.queryByText(/must not display/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Load more ticket summaries"}));
+    expect(await screen.findByText("Second visible ticket")).toBeInTheDocument();
+    revoked=true;
+    fireEvent.click(screen.getByRole("button",{name:"Refresh ticket summaries"}));
+    expect(screen.queryByText("First visible ticket")).not.toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("no longer available");
+    expect(screen.queryByText("Second visible ticket")).not.toBeInTheDocument();
+    expect(calls.filter(path=>path.includes("/tickets"))).toEqual([
+      "/api/v2/accounts/synthetic-account/spaces/synthetic-space-a/projects/project-a/tickets?rehearsal=human-summary&limit=50&offset=0",
+      "/api/v2/accounts/synthetic-account/spaces/synthetic-space-a/projects/project-a/tickets?rehearsal=human-summary&limit=50&offset=50",
+      "/api/v2/accounts/synthetic-account/spaces/synthetic-space-a/projects/project-a/tickets?rehearsal=human-summary&limit=50&offset=0",
+    ]);
+  });
+
+  it("aborts pending ticket requests on project and space changes, discards responses even if fetch ignores abort", async () => {
+    let finishA:((response:Response)=>void)|undefined, signalA:AbortSignal|undefined;
+    let finishB:((response:Response)=>void)|undefined, signalB:AbortSignal|undefined;
+    vi.stubGlobal("fetch",vi.fn((path:string,init?:RequestInit)=>{
+      if(path.endsWith("/spaces"))return Promise.resolve(Response.json({spaces:[spaceA,spaceB]}));
+      if(path.includes("/synthetic-space-a/projects?"))return Promise.resolve(Response.json({projects:[projectA,projectB],nextOffset:null}));
+      if(path.includes("/synthetic-space-b/projects?"))return Promise.resolve(Response.json({projects:[projectB],nextOffset:null}));
+      if(path.includes("/synthetic-space-a/projects/project-a/tickets")){signalA=init?.signal??undefined;return new Promise<Response>(resolve=>{finishA=resolve;});}
+      if(path.includes("/synthetic-space-a/projects/project-b/tickets")){signalB=init?.signal??undefined;return new Promise<Response>(resolve=>{finishB=resolve;});}
+      if(path.includes("/synthetic-space-b/projects/project-b/tickets"))return Promise.resolve(Response.json({tickets:[],nextOffset:null}));
+      throw Error("unexpected route");
+    }));
+    render(<HumanSpaceContents account="synthetic-account" user="synthetic-member"/>);
+    await screen.findByText(projectA.name);
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectA.name}));
+    await waitFor(()=>expect(signalA).toBeDefined());
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectB.name}));
+    await waitFor(()=>expect(signalB).toBeDefined());
+    expect(signalA?.aborted).toBe(true);
+    finishA?.(Response.json({tickets:[{key:"PRJ-11",title:"Stale project",status:"todo",updatedAt:null}],nextOffset:null}));
+    fireEvent.change(screen.getByLabelText("Your space membership"),{target:{value:spaceB.id}});
+    expect(signalB?.aborted).toBe(true);
+    finishB?.(Response.json({tickets:[{key:"PRJ-12",title:"Stale space",status:"todo",updatedAt:null}],nextOffset:null}));
+    await screen.findByText(projectB.name);
+    expect(screen.queryByText("Stale project")).not.toBeInTheDocument();
+    expect(screen.queryByText("Stale space")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region",{name:"Native ticket summaries in selected project"})).not.toBeInTheDocument();
+  });
+
+  it("aborts a pending next page when the selected space changes and never restores the previous rows", async () => {
+    let finishMore:((response:Response)=>void)|undefined, signalMore:AbortSignal|undefined;
+    vi.stubGlobal("fetch",vi.fn((path:string,init?:RequestInit)=>{
+      if(path.endsWith("/spaces"))return Promise.resolve(Response.json({spaces:[spaceA,spaceB]}));
+      if(path.includes("/synthetic-space-a/projects?"))return Promise.resolve(Response.json({projects:[projectA],nextOffset:null}));
+      if(path.includes("/synthetic-space-b/projects?"))return Promise.resolve(Response.json({projects:[projectB],nextOffset:null}));
+      if(path.endsWith("offset=50")){signalMore=init?.signal??undefined;return new Promise<Response>(resolve=>{finishMore=resolve;});}
+      return Promise.resolve(Response.json({tickets:[{key:"PRJ-1",title:"First space old row",status:"todo",updatedAt:null}],nextOffset:50}));
+    }));
+    render(<HumanSpaceContents account="synthetic-account" user="synthetic-member"/>);
+    await screen.findByText(projectA.name);
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectA.name}));
+    await screen.findByText("First space old row");
+    fireEvent.click(screen.getByRole("button",{name:"Load more ticket summaries"}));
+    await waitFor(()=>expect(signalMore).toBeDefined());
+    fireEvent.change(screen.getByLabelText("Your space membership"),{target:{value:spaceB.id}});
+    expect(signalMore?.aborted).toBe(true);
+    finishMore?.(Response.json({tickets:[{key:"PRJ-2",title:"Old pending page",status:"todo",updatedAt:null}],nextOffset:null}));
+    await screen.findByText(projectB.name);
+    expect(screen.queryByText("First space old row")).not.toBeInTheDocument();
+    expect(screen.queryByText("Old pending page")).not.toBeInTheDocument();
+  });
+  it("handles disabled and malformed ticket projections without displaying any summary", async () => {
+    let malformed=false;
+    vi.stubGlobal("fetch",vi.fn(async(path:string)=>{
+      if(path.endsWith("/spaces"))return Response.json({spaces:[spaceA]});
+      if(path.includes("/projects?"))return Response.json({projects:[projectA],nextOffset:null});
+      return malformed?Response.json({tickets:[{key:"external-123",title:"Not native",status:"todo",updatedAt:null}],nextOffset:null})
+        :Response.json({error:"disabled"},{status:503});
+    }));
+    render(<HumanSpaceContents account="synthetic-account" user="synthetic-member"/>);
+    await screen.findByText(projectA.name);
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectA.name}));
+    expect(await screen.findByText("Native ticket summaries are disabled for this database.")).toBeInTheDocument();
+    malformed=true;
+    fireEvent.click(screen.getByRole("button",{name:"Refresh ticket summaries"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify ticket access");
+    expect(screen.queryByText("Not native")).not.toBeInTheDocument();
+  });
   it("keeps project controls closed when the project flag is disabled", async () => {
     vi.stubGlobal("fetch", vi.fn(async (path: string) => path.endsWith("/spaces")
       ? Response.json({ spaces: [spaceA] })

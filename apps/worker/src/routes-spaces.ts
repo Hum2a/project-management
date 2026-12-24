@@ -399,6 +399,21 @@ export function registerSpaceRoutes(app: Hono<{ Bindings: Env }>): void {
     return Number(key.slice(4));
   };
   app.get("/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets", (c) => run(c, async (actor, sql) => {
+    // The new human summary interface is explicitly a closed local rehearsal.
+    // Its marker only tightens this already scoped GET; it never grants access,
+    // bypasses the membership/assignment query, or changes the older GET.
+    const rehearsal = c.req.query("rehearsal");
+    if (rehearsal !== undefined) {
+      if (rehearsal !== "human-summary") throw new SpaceError(404, "not found");
+      let local = false;
+      try {
+        const url = new URL(c.env.DATABASE_URL!);
+        local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && !url.search;
+      } catch { /* fail closed */ }
+      if (!local || c.env.PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED !== "true") {
+        throw new SpaceError(503, "human ticket summaries are not enabled");
+      }
+    }
     const { limit, offset } = projectPage(c);
     const result = await listPrivateNativeTickets(sql, scoped(c, actor), limit, offset);
     if (!result) throw new SpaceError(404, "not found");

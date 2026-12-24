@@ -18,17 +18,18 @@ const owner: Principal = {
   accounts: [{ id: account, name: "Example", role: "owner" }],
 };
 
-async function call(path: string, actor: Principal = owner, method = "GET", body?: unknown, enabled = true, projectsEnabled = false, ticketsEnabled = false) {
+async function call(path: string, actor: Principal = owner, method = "GET", body?: unknown, enabled = true, projectsEnabled = false, ticketsEnabled = false, rehearsal = false, databaseUrl = "postgres://localhost/fixture") {
   const request = new Request(origin + path, {
     method, headers: { "content-type": "application/json", origin },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   rememberPrincipal(request, actor);
   return worker.fetch(request, {
-    DATABASE_URL: "postgres://localhost/fixture", SITE_ORIGIN: origin,
+    DATABASE_URL: databaseUrl, SITE_ORIGIN: origin,
     PRIVATE_SPACE_METADATA_ENABLED: enabled ? "true" : undefined,
     PRIVATE_SPACE_PROJECTS_ENABLED: projectsEnabled ? "true" : undefined,
     PRIVATE_SPACE_NATIVE_TICKETS_ENABLED: ticketsEnabled ? "true" : undefined,
+    PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED: rehearsal ? "true" : undefined,
   } as Env);
 }
 
@@ -130,6 +131,26 @@ describe("private space metadata API", () => {
     expect(privateSpaceRoutePolicy("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/files")).toBeNull();
   });
 
+  it("the human summary marker only tightens the existing native list and blocks remote or open rehearsal before querying", async () => {
+    const path = `${base}/${space}/projects/p-one/tickets`;
+    const marker = path + "?rehearsal=human-summary";
+    const query = vi.fn().mockResolvedValue([]);
+    (sql as unknown as { query: typeof query }).query = query;
+    expect((await call(marker, owner, "GET", undefined, true, true, false, true)).status).toBe(503);
+    expect((await call(marker, owner, "GET", undefined, true, true, true, false)).status).toBe(503);
+    expect((await call(marker, owner, "GET", undefined, true, true, true, true, "postgres://example.test/fixture")).status).toBe(503);
+    expect((await call(marker, owner, "GET", undefined, true, true, true, true, "postgres://localhost/fixture?host=remote.example.test")).status).toBe(503);
+    expect((await call(path + "?rehearsal=other", owner, "GET", undefined, true, true, true, true)).status).toBe(404);
+    expect(query).not.toHaveBeenCalled();
+    expect((await call(marker, owner, "GET", undefined, true, true, true, true)).status).toBe(404);
+    expect((await call(path, owner, "GET", undefined, true, true, true, false)).status).toBe(404);
+    for (const [statement,args] of query.mock.calls) {
+      expect(statement).toContain("JOIN space_memberships");
+      expect(statement).toContain("JOIN space_project_assignments");
+      expect(statement).toContain("n.origin='api'");
+      expect(args).toEqual([account,owner.userId,space,"p-one",51,0]);
+    }
+  });
   it("requires every gate, uses one exact scoped SQL statement and admits only title-only changes", async () => {
     const path = `${base}/${space}/projects/p-one/tickets/PRJ-12`;
     const query = vi.fn().mockResolvedValueOnce([]);

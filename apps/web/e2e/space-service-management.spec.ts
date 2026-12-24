@@ -98,3 +98,59 @@ test("human member switches two synthetic spaces without account-wide content re
   expect(paths.filter(path=>path!=="/api/auth/me")).toEqual([base+"/spaces",base+"/spaces/space-a/projects",base+"/spaces/space-b/projects"]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
+
+test("mobile human native summary selection clears stale pages and makes only scoped read requests", async ({ page }) => {
+  await page.setViewportSize({ width:375, height:812 });
+  await page.emulateMedia({ reducedMotion:"reduce" });
+  const ticketPaths:string[]=[];
+  let denyBeta=false;
+  await page.route("**/api/**", async route => {
+    const url=new URL(route.request().url()), path=url.pathname;
+    expect(route.request().method()).toBe("GET");
+    if(path==="/api/auth/me")return route.fulfill({json:{enabled:true,user:{id:"fixture-member",name:"Member",email:"member@example.test"},account:{...account,role:"member"},accounts:[{...account,role:"member"}],siteAdmin:false}});
+    if(path===base+"/spaces")return route.fulfill({json:{spaces:[{id:"space-a",name:"Synthetic A",role:"reader"},{id:"space-b",name:"Synthetic B",role:"editor"}]}});
+    if(path===base+"/spaces/space-a/projects")return route.fulfill({json:{projects:[{id:"a",name:"Alpha only",state:"active"}],nextOffset:null}});
+    if(path===base+"/spaces/space-b/projects")return route.fulfill({json:{projects:[{id:"b",name:"Beta only",state:"active"}],nextOffset:null}});
+    if(path.includes("/tickets")){
+      ticketPaths.push(path+url.search);
+      expect(url.searchParams.get("rehearsal")).toBe("human-summary");
+      if(path===base+"/spaces/space-a/projects/a/tickets"){
+        if(url.searchParams.get("offset")==="50")return route.fulfill({json:{tickets:[{key:"PRJ-2",title:"Alpha second page",status:"done",updatedAt:null}],nextOffset:null}});
+        return route.fulfill({json:{tickets:[{key:"PRJ-1",title:"Alpha native summary",status:"todo",updatedAt:null,description:"Hidden fixture description",raw:{private:"Hidden fixture payload"}}],nextOffset:50}});
+      }
+      if(path===base+"/spaces/space-b/projects/b/tickets"){
+        if(denyBeta)return route.fulfill({status:404,json:{error:"not found"}});
+        return route.fulfill({json:{tickets:[{key:"PRJ-3",title:"Beta native summary",status:"todo",updatedAt:null}],nextOffset:null}});
+      }
+    }
+    return route.fulfill({status:404,json:{error:"unexpected fixture route"}});
+  });
+  await page.goto("/settings/spaces");
+  await expect(page.getByText("Alpha only")).toBeVisible();
+  expect(ticketPaths).toEqual([]);
+  const alpha=page.getByRole("button",{name:"View ticket summaries for Alpha only"});
+  await expect(alpha).toBeVisible();
+  expect((await alpha.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await alpha.focus();await page.keyboard.press("Enter");
+  await expect(page.getByText("Alpha native summary")).toBeVisible();
+  await expect(page.getByText(/Hidden fixture/)).toHaveCount(0);
+  await page.getByRole("button",{name:"Load more ticket summaries"}).click();
+  await expect(page.getByText("Alpha second page")).toBeVisible();
+  await page.getByLabel("Your space membership").selectOption("space-b");
+  await expect(page.getByText("Beta only")).toBeVisible();
+  await expect(page.getByText("Alpha native summary")).toHaveCount(0);
+  await expect(page.getByText("Alpha second page")).toHaveCount(0);
+  await page.getByRole("button",{name:"View ticket summaries for Beta only"}).click();
+  await expect(page.getByText("Beta native summary")).toBeVisible();
+  denyBeta=true;
+  await page.getByRole("button",{name:"Refresh ticket summaries"}).click();
+  await expect(page.getByRole("alert")).toContainText("no longer available");
+  await expect(page.getByText("Beta native summary")).toHaveCount(0);
+  expect(ticketPaths).toEqual([
+    base+"/spaces/space-a/projects/a/tickets?rehearsal=human-summary&limit=50&offset=0",
+    base+"/spaces/space-a/projects/a/tickets?rehearsal=human-summary&limit=50&offset=50",
+    base+"/spaces/space-b/projects/b/tickets?rehearsal=human-summary&limit=50&offset=0",
+    base+"/spaces/space-b/projects/b/tickets?rehearsal=human-summary&limit=50&offset=0",
+  ]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});
