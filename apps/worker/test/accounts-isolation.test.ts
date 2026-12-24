@@ -2,7 +2,7 @@ import { parseMagicFragment } from "@pm/core";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { OWNER_ACCOUNT } from "../src/account-scope.ts";
-import { resetIsolationCheckForTests } from "../src/accounts/session.ts";
+import { databaseEnforcesIsolation, resetIsolationCheckForTests, SYSTEM_TABLES } from "../src/accounts/session.ts";
 import worker from "../src/index.ts";
 import { loopback } from "./seeded-database.ts";
 
@@ -149,6 +149,102 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     const blocked = await superuser.json("/api/projects");
     expect(blocked.status).toBe(503);
     resetIsolationCheckForTests();
+  });
+
+  it("fails closed when a non-project data table is unprotected or its policy is broadened", async () => {
+    const caller = new Browser();
+    async function assertBlocked(change: string, restore: string) {
+      await admin.query(change);
+      try {
+        resetIsolationCheckForTests();
+        expect((await caller.json("/api/projects")).status).toBe(503);
+      } finally {
+        await admin.query(restore);
+        resetIsolationCheckForTests();
+      }
+      expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    }
+    expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    await assertBlocked("ALTER TABLE comments DISABLE ROW LEVEL SECURITY", "ALTER TABLE comments ENABLE ROW LEVEL SECURITY");
+    await assertBlocked(
+      "ALTER POLICY account_isolation ON comments USING (true) WITH CHECK (true)",
+      "ALTER POLICY account_isolation ON comments USING (account_id = nullif(current_setting('app.account', true), '')::uuid) WITH CHECK (account_id = nullif(current_setting('app.account', true), '')::uuid)",
+    );
+    await assertBlocked("CREATE POLICY isolation_guard_fixture ON comments USING (true)", "DROP POLICY isolation_guard_fixture ON comments");
+    await assertBlocked("CREATE TABLE isolation_guard_fixture (id text PRIMARY KEY)", "DROP TABLE isolation_guard_fixture");
+  });
+
+  it("accepts exactly migration 1024's restrictive space boundary and fails closed on policy, role, helper and ACL drift", async () => {
+    const caller = new Browser();
+    const projectBoundary = "CREATE POLICY pm_space_boundary ON projects AS RESTRICTIVE TO PUBLIC USING (current_user <> 'pm_space_app' OR public.pm_space_project_allowed(account_id,id,false))";
+    const cleanFunction = (await admin.query("SELECT pg_get_functiondef('public.pm_space_project_allowed(uuid,text,boolean)'::regprocedure) AS def")).rows[0].def as string;
+    async function assertBlocked(change: string, restore: string) {
+      await admin.query(change);
+      try {
+        resetIsolationCheckForTests();
+        expect((await caller.json("/api/projects")).status).toBe(503);
+      } finally {
+        await admin.query(restore);
+        resetIsolationCheckForTests();
+      }
+      expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    }
+    expect(await databaseEnforcesIsolation(env() as never)).toBe(true);
+    await assertBlocked(
+      "ALTER POLICY pm_space_boundary ON projects USING (true)",
+      "ALTER POLICY pm_space_boundary ON projects USING (current_user <> 'pm_space_app' OR public.pm_space_project_allowed(account_id,id,false))",
+    );
+    await assertBlocked("DROP POLICY pm_space_boundary ON projects", projectBoundary);
+    await assertBlocked(
+      "DROP POLICY pm_space_boundary ON projects; CREATE POLICY pm_space_boundary ON projects TO PUBLIC USING (true)",
+      "DROP POLICY pm_space_boundary ON projects; " + projectBoundary,
+    );
+    await assertBlocked(
+      "ALTER POLICY pm_space_boundary ON issues WITH CHECK (true)",
+      "ALTER POLICY pm_space_boundary ON issues WITH CHECK (current_user <> 'pm_space_app' OR public.pm_space_issue_allowed(account_id,id,true))",
+    );
+    await assertBlocked(
+      "CREATE POLICY unknown_restrictive ON comments AS RESTRICTIVE USING (true)",
+      "DROP POLICY unknown_restrictive ON comments",
+    );
+    await assertBlocked(
+      "CREATE OR REPLACE FUNCTION public.pm_space_project_allowed(row_account uuid,row_project text,write_access boolean DEFAULT false) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$ SELECT true $$",
+      cleanFunction,
+    );
+    await assertBlocked(
+      "ALTER FUNCTION pm_space_issue_allowed(uuid,text,boolean) SET search_path TO public",
+      "ALTER FUNCTION pm_space_issue_allowed(uuid,text,boolean) SET search_path TO pg_catalog,public",
+    );
+    await assertBlocked(
+      "GRANT EXECUTE ON FUNCTION pm_space_project_allowed(uuid,text,boolean) TO PUBLIC",
+      "REVOKE EXECUTE ON FUNCTION pm_space_project_allowed(uuid,text,boolean) FROM PUBLIC",
+    );
+    await assertBlocked("ALTER ROLE pm_space_app LOGIN", "ALTER ROLE pm_space_app NOLOGIN");
+    await assertBlocked("GRANT pm_space_app TO pm_app WITH INHERIT TRUE", "GRANT pm_space_app TO pm_app WITH INHERIT FALSE");
+    await assertBlocked("GRANT SELECT ON comments TO pm_space_app", "REVOKE SELECT ON comments FROM pm_space_app");
+    await assertBlocked("GRANT SELECT (email) ON auth_user TO pm_space_app", "REVOKE SELECT (email) ON auth_user FROM pm_space_app");
+    await assertBlocked("GRANT UPDATE (project_id) ON issues TO pm_space_app", "REVOKE UPDATE (project_id) ON issues FROM pm_space_app");
+    await assertBlocked("GRANT INSERT ON account_audit TO pm_space_app", "REVOKE INSERT ON account_audit FROM pm_space_app");
+    await assertBlocked(
+      "GRANT EXECUTE ON FUNCTION account_for_board_token(text) TO pm_space_app",
+      "REVOKE EXECUTE ON FUNCTION account_for_board_token(text) FROM pm_space_app",
+    );
+  });
+
+  it("rechecks the sign-in-off fallback after a second account is created", async () => {
+    resetIsolationCheckForTests();
+    const legacy = new Browser({ ACCOUNTS_ENABLED: undefined, DATABASE_URL: adminUrl });
+    expect((await legacy.json("/api/projects")).status).toBe(200);
+    const other = crypto.randomUUID();
+    await admin.query("INSERT INTO accounts (id, name) VALUES ($1, 'Fallback isolation fixture')", [other]);
+    try {
+      // Do not reset the isolate between these two requests: the previous
+      // permissive fallback must never be reused after a second account exists.
+      expect((await legacy.json("/api/projects")).status).toBe(503);
+    } finally {
+      await admin.query("DELETE FROM accounts WHERE id = $1", [other]);
+      resetIsolationCheckForTests();
+    }
   });
 
   it("Projects MCP enforces the dedicated grant against real account RLS", async () => {
@@ -846,11 +942,7 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
   it("leaves no table without account isolation except sign-in and system tables", async () => {
     // A new data table must be added to migrations/1000_accounts.sql (or a later
     // migration) with account_id and the account_isolation policy.
-    const system = new Set([
-      "schema_migrations", "accounts", "account_members", "account_invitations", "account_suspensions", "account_audit",
-      "auth_user", "auth_session", "auth_identity", "auth_verification", "auth_rate",
-      "ai_site_usage", // PRJ-774 global counter: no account data, deliberately unscoped
-    ]);
+    const system = new Set<string>(SYSTEM_TABLES);
     const { rows } = await admin.query(`SELECT c.relname AS name, c.relrowsecurity AS rls,
         EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname
                 AND p.policyname = 'account_isolation') AS policy,

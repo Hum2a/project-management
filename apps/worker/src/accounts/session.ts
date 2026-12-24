@@ -10,6 +10,7 @@ import {
 import { OWNER_ACCOUNT } from "../account-scope.ts";
 import { getSystemSql, type Sql } from "../db.ts";
 import type { Env } from "../env.ts";
+import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT } from "./space-isolation-contract.ts";
 
 /**
  * Who is calling, and for which account.
@@ -151,61 +152,187 @@ export function adminRequest(request: Request, env: Env): boolean {
 }
 
 /**
- * Accounts are only safe when the Worker's database role is subject to
- * row-level security: not a superuser, no BYPASSRLS, and not the owner of the
- * data tables. Checked once per isolate; sign-in stays closed until it holds.
+ * Control-plane tables are deliberately not tenant data: Better Auth and
+ * account membership must be resolved before there is a tenant scope.
+ * Every other application table (including future ones) must enforce RLS.
+ * Keep this allow-list small; add new exceptions only with a security review.
  */
-let isolationChecked: Promise<boolean> | null = null;
+export const SYSTEM_TABLES = [
+  "schema_migrations", "accounts", "account_members", "account_invitations", "account_suspensions", "account_audit",
+  "auth_user", "auth_session", "auth_identity", "auth_verification", "auth_rate", "ai_site_usage",
+] as const;
 
+// pg_get_expr deparses the canonical policy used by every account migration.
+const ACCOUNT_POLICY_EXPRESSION = "(account_id = (NULLIF(current_setting('app.account'::text, true), ''::text))::uuid)";
+const ISOLATION_CHECK_MS = 60_000;
+const ISOLATION_DENIAL_MS = 5_000;
+let isolationChecked: { databaseUrl: string; expires: number; result: Promise<boolean> } | null = null;
+
+/**
+ * Accounts are only safe when the Worker's effective database role cannot
+ * bypass RLS on any data table. A check of projects alone is not enough:
+ * a missing policy on comments, uploads, tokens or any newly added table
+ * must also fail closed. Check the entire public application catalog,
+ * not data rows. Coalesce concurrent requests, and recheck periodically
+ * so a warm isolate doesn't retain a successful pre-migration check forever.
+ */
 export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
-  isolationChecked ??= (async () => {
+  const databaseUrl = env.DATABASE_URL;
+  if (!databaseUrl) return Promise.resolve(false);
+  const now = Date.now();
+  if (isolationChecked?.databaseUrl === databaseUrl && isolationChecked.expires > now) {
+    return isolationChecked.result;
+  }
+
+  const result = (async () => {
     try {
-      const sql = getSystemSql(env.DATABASE_URL!);
-      const rows = await sql`SELECT (r.rolsuper OR r.rolbypassrls) AS bypass,
-          EXISTS (SELECT 1 FROM pg_class c WHERE c.relname = 'projects' AND c.relnamespace = 'public'::regnamespace
-                  AND c.relowner = r.oid) AS owns,
-          EXISTS (SELECT 1 FROM pg_class c WHERE c.relname = 'projects' AND c.relnamespace = 'public'::regnamespace
-                  AND c.relrowsecurity) AS rls
-        FROM pg_roles r WHERE r.rolname = current_user`;
+      const sql = getSystemSql(databaseUrl);
+      const rows = await sql`WITH tenant_tables AS (
+          SELECT c.oid, c.relname, c.relowner, c.relrowsecurity
+            FROM pg_class c
+           WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+             AND NOT (c.relname::text = ANY(${SYSTEM_TABLES}::text[]))
+        ), public_relations AS (
+          SELECT c.oid,c.relname FROM pg_class c
+            WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p','v','m','f')
+        ), space_policies AS (
+          SELECT * FROM jsonb_to_recordset(${JSON.stringify(SPACE_POLICY_CONTRACT)}::jsonb)
+            AS e(table_name text, qual text, check_expr text)
+        ), space_functions AS (
+          SELECT * FROM jsonb_to_recordset(${JSON.stringify(SPACE_FUNCTION_CONTRACT)}::jsonb)
+            AS e(signature text, body_md5 text, volatility text, language text, defaults integer, account_exec boolean)
+        ), space_runtime AS (
+          -- The migration marker survives accidental policy/role removal.
+          -- A partially applied or unmarked role/policy also fails shut.
+          SELECT EXISTS (SELECT 1 FROM public.schema_migrations WHERE id='1024_private_space_runtime.sql')
+            OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname='pm_space_app')
+            OR EXISTS (SELECT 1 FROM pg_policy WHERE polname='pm_space_boundary') AS installed
+        )
+        SELECT (r.rolsuper OR r.rolbypassrls) AS bypass,
+          EXISTS (SELECT 1 FROM tenant_tables WHERE relname = 'projects') AS migrated,
+          NOT EXISTS (
+            SELECT 1 FROM tenant_tables t CROSS JOIN space_runtime stage
+              LEFT JOIN space_policies expected ON expected.table_name=t.relname
+             WHERE NOT t.relrowsecurity OR NOT row_security_active(t.oid)
+                OR pg_has_role(t.relowner, 'MEMBER')
+                OR NOT EXISTS (
+                  SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attname = 'account_id'
+                    AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull AND a.atttypid = 'uuid'::regtype
+                )
+                OR (SELECT count(*) FROM pg_policy p WHERE p.polrelid = t.oid)
+                    <> CASE WHEN stage.installed AND expected.table_name IS NOT NULL THEN 2 ELSE 1 END
+                OR NOT EXISTS (
+                  SELECT 1 FROM pg_policy p WHERE p.polrelid = t.oid AND p.polname = 'account_isolation'
+                    AND p.polcmd = '*' AND p.polpermissive AND p.polroles = ARRAY[0::oid]
+                    AND pg_get_expr(p.polqual, p.polrelid) = ${ACCOUNT_POLICY_EXPRESSION}
+                    AND pg_get_expr(p.polwithcheck, p.polrelid) = ${ACCOUNT_POLICY_EXPRESSION}
+                )
+                OR (stage.installed AND expected.table_name IS NOT NULL AND NOT EXISTS (
+                  SELECT 1 FROM pg_policy p WHERE p.polrelid=t.oid AND p.polname='pm_space_boundary'
+                    AND p.polcmd='*' AND NOT p.polpermissive AND p.polroles=ARRAY[0::oid]
+                    AND regexp_replace(pg_get_expr(p.polqual,p.polrelid),'[[:space:]]+',' ','g') IS NOT DISTINCT FROM expected.qual
+                    AND regexp_replace(pg_get_expr(p.polwithcheck,p.polrelid),'[[:space:]]+',' ','g') IS NOT DISTINCT FROM expected.check_expr
+                ))
+          )
+          AND (NOT stage.installed OR (
+            -- Never accept partial removal of the reviewed seven-table runtime.
+            NOT EXISTS (SELECT 1 FROM space_policies e
+              WHERE NOT EXISTS (SELECT 1 FROM tenant_tables t WHERE t.relname=e.table_name))
+            AND EXISTS (
+              SELECT 1 FROM pg_roles space_role WHERE space_role.rolname='pm_space_app'
+                AND NOT space_role.rolcanlogin AND NOT space_role.rolsuper AND NOT space_role.rolbypassrls
+                AND NOT space_role.rolcreaterole AND NOT space_role.rolcreatedb AND NOT space_role.rolreplication
+                AND r.oid <> space_role.oid AND pg_has_role(r.oid,space_role.oid,'SET')
+                AND NOT pg_has_role(r.oid,space_role.oid,'USAGE')
+                AND NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=space_role.oid)
+                AND NOT EXISTS (SELECT 1 FROM tenant_tables t WHERE pg_has_role(space_role.oid,t.relowner,'MEMBER'))
+                -- An account-level SELECT/INSERT accidentally granted to this
+                -- role could bypass the staged per-space boundary on another
+                -- tenant table. Preserve the exact reviewed relation ACL.
+                AND NOT has_schema_privilege(space_role.oid,'public','CREATE')
+                AND NOT EXISTS (
+                  SELECT 1 FROM public_relations t WHERE
+                    has_table_privilege(space_role.oid,t.oid,'SELECT')
+                      <> (t.relname IN ('projects','issues','native_tickets','account_spaces','space_memberships','space_project_assignments'))
+                    OR has_any_column_privilege(space_role.oid,t.oid,'SELECT')
+                      <> (t.relname IN ('projects','issues','native_tickets','account_spaces','space_memberships','space_project_assignments'))
+                    OR has_table_privilege(space_role.oid,t.oid,'INSERT') <> (t.relname='issue_events')
+                    OR has_any_column_privilege(space_role.oid,t.oid,'INSERT') <> (t.relname='issue_events')
+                    OR has_table_privilege(space_role.oid,t.oid,'update,delete,truncate,references,trigger')
+                    OR has_any_column_privilege(space_role.oid,t.oid,'REFERENCES')
+                    OR EXISTS (
+                      SELECT 1 FROM pg_attribute a WHERE a.attrelid=t.oid AND a.attnum>0 AND NOT a.attisdropped
+                        AND has_column_privilege(space_role.oid,t.oid,a.attnum,'UPDATE') <>
+                          ((t.relname='issues' AND a.attname IN ('title','updated_at','synced_at'))
+                            OR (t.relname='native_tickets' AND a.attname='updated_at'))
+                    )
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='S'
+                    AND has_sequence_privilege(space_role.oid,c.oid,'USAGE,SELECT,UPDATE')
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM pg_proc f WHERE f.pronamespace='public'::regnamespace AND f.prosecdef
+                    AND has_function_privilege(space_role.oid,f.oid,'EXECUTE')
+                    AND NOT EXISTS (SELECT 1 FROM space_functions e WHERE f.oid=to_regprocedure(e.signature))
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM space_functions e WHERE NOT EXISTS (
+                    SELECT 1 FROM pg_proc f JOIN pg_language l ON l.oid=f.prolang
+                     WHERE f.oid=to_regprocedure(e.signature) AND f.prosecdef
+                       AND f.provolatile::text=e.volatility AND l.lanname=e.language
+                       AND f.prorettype='boolean'::regtype AND f.pronargdefaults=e.defaults
+                       AND f.proconfig=ARRAY['search_path=pg_catalog, public']::text[]
+                       AND md5(replace(f.prosrc,chr(13)||chr(10),chr(10)))=e.body_md5
+                       AND NOT pg_has_role(r.oid,f.proowner,'MEMBER')
+                       AND NOT pg_has_role(space_role.oid,f.proowner,'MEMBER')
+                       AND has_function_privilege(space_role.oid,f.oid,'EXECUTE')
+                       AND has_function_privilege(r.oid,f.oid,'EXECUTE')=e.account_exec
+                       AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a
+                         WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+                  )
+                )
+            )
+          )) AS protected
+        FROM pg_roles r CROSS JOIN space_runtime stage WHERE r.rolname = current_user`;
       const row = rows[0];
-      return Boolean(row && row.bypass === false && row.owns === false && row.rls === true);
+      return Boolean(row && row.bypass === false && row.migrated === true && row.protected === true);
     } catch {
-      isolationChecked = null;
       return false;
     }
   })();
-  return isolationChecked;
+  isolationChecked = { databaseUrl, expires: now + ISOLATION_CHECK_MS, result };
+  // Cache a denial for only a short period. This avoids an anonymous
+  // request storm hammering a broken database while allowing prompt recovery.
+  void result.then((safe) => {
+    if (!safe && isolationChecked?.result === result) isolationChecked.expires = Date.now() + ISOLATION_DENIAL_MS;
+  });
+  return result;
 }
 
 /**
  * With sign-in off, every request acts for the original account. That is only
  * safe if the database role enforces isolation, or if no other account has
  * data yet. A role that bypasses row-level security (the table owner or a
- * superuser) would otherwise mix other accounts' rows into the owner's views,
- * for example after a rollback that points the Worker back at the owner role.
- * Fails closed; a missing accounts table (before migrating) is not an error.
+ * superuser) would otherwise mix other accounts' rows into the owner's views.
+ * Do not cache the permissive fallback: another installation may create an
+ * account after this request, even while this isolate is still running.
+ * A missing accounts table (before migrating) is not an error.
  */
-let ownerModeChecked: Promise<boolean> | null = null;
-
-export function ownerModeIsSafe(env: Env): Promise<boolean> {
-  ownerModeChecked ??= (async () => {
-    if (!env.DATABASE_URL) return true;
-    if (await databaseEnforcesIsolation(env)) return true;
-    try {
-      const sql = getSystemSql(env.DATABASE_URL);
-      const rows = await sql`SELECT EXISTS (SELECT 1 FROM accounts WHERE id <> ${OWNER_ACCOUNT}::uuid) AS others`;
-      return rows[0]?.others !== true;
-    } catch (error) {
-      ownerModeChecked = null;
-      // Before the accounts migration there are no other accounts to expose.
-      return /relation "accounts" does not exist/.test(String(error));
-    }
-  })();
-  return ownerModeChecked;
+export async function ownerModeIsSafe(env: Env): Promise<boolean> {
+  if (!env.DATABASE_URL) return true;
+  if (await databaseEnforcesIsolation(env)) return true;
+  try {
+    const sql = getSystemSql(env.DATABASE_URL);
+    const rows = await sql`SELECT EXISTS (SELECT 1 FROM accounts WHERE id <> ${OWNER_ACCOUNT}::uuid) AS others`;
+    return rows[0]?.others === false;
+  } catch (error) {
+    // Before the accounts migration there are no other accounts to expose.
+    return /relation "accounts" does not exist/.test(String(error));
+  }
 }
 
 /** Test harness only. */
 export function resetIsolationCheckForTests(): void {
   isolationChecked = null;
-  ownerModeChecked = null;
 }

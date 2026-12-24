@@ -58,9 +58,17 @@ if (report.numPassedTests < 11 || report.numPendingTests > 0) {
   process.exit(1);
 }
 console.log(`Account isolation: ${report.numPassedTests} tests passed as pm_app`);
+const spaceReportFile = new URL("../apps/worker/private-space-db-report.json", import.meta.url);
 const spaceResult = spawnSync(
   "npm",
-  ["run", "test", "-w", "@pm/worker", "--", "private-space-db", "--reporter=default"],
+  ["run", "test", "-w", "@pm/worker", "--", "private-space-db", "--testTimeout=15000", "--reporter=default", "--reporter=json", "--outputFile.json=private-space-db-report.json"],
   { env, stdio: "inherit", shell: process.platform === "win32" },
 );
 if ((spaceResult.status ?? 1) !== 0) process.exit(spaceResult.status ?? 1);
+const spaceReport = JSON.parse(readFileSync(spaceReportFile, "utf8"));
+rmSync(spaceReportFile, { force: true });
+if (spaceReport.numPassedTests < 2 || spaceReport.numPendingTests > 0) {
+  console.error(`Expected the dedicated space database tests to run: ${spaceReport.numPassedTests} passed, ${spaceReport.numPendingTests} skipped`);
+  process.exit(1);
+}
+console.log(`Private spaces: ${spaceReport.numPassedTests} tests passed as pm_space_app`);

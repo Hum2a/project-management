@@ -217,18 +217,26 @@ The runtime membership grant is non-inheriting (`pm_app` may enter
 `pm_space_app` in a transaction). When provisioning `pm_app` after migrations,
 grant `pm_space_app TO pm_app WITH INHERIT FALSE` as the local fixture does.
 Do not connect to PostgreSQL as the table owner for account or space traffic.
-The #335 sign-in drift guard on `main` requires exactly one policy per tenant
-table. Before this migration is merged into that line, reconcile the guard
-with the exact additional restrictive `pm_space_boundary` policies while
-preserving its fail-closed checks for unknown policies and account isolation.
+The #335 sign-in drift guard still requires exactly the canonical account
+policy on every tenant table. Before migration 1024 it accepts no extra
+policy; once the marker, role or any space policy exists, it additionally
+requires all seven exact restrictive `pm_space_boundary` policies with
+correct USING/WITH CHECK and role. Missing, permissive, altered or unknown
+policies fail closed. The guard also verifies five fixed-search-path definer
+helpers (exact normalized body checksum, signature, security mode, volatility,
+owner and EXECUTE grants), the non-inheriting no-login role and its reviewed
+relation/column/sequence and helper privileges. This prevents a legacy-only
+account guard from accepting damaged space authorization; successful checks
+are still cached for at most 60 seconds. The same local and hosted restricted
+role regression verifies the exact catalog and intentional drift.
 
 1. Extend the shared principal contract with verified service principal/key
    binding, expiry/revocation and explicit per-key space/action scope; never
    turn a service key into a human session. Implement a space-scoped database
    context and restricted role policies for confidential resources. The
-   current runtime RLS drift guard expects the canonical account policy;
-   evolve that guard alongside the reviewed per-space policies, not by
-   weakening account isolation.
+   runtime RLS drift guard recognizes only the reviewed 1024 policies and
+   helper/grant contract. Evolve it alongside any additional reviewed
+   service-principal or resource policies, never by weakening account isolation.
 2. Inventory and migrate every confidential/derived store and route: projects,
    issues/tickets, comments, attachments, docs, cross-resource links, search/
    facets/counts, analytics, pings/board/digests, archives and export,
