@@ -4,7 +4,7 @@ import { withAccount } from "./account-scope.ts";
 import { principalOf, type Principal } from "./accounts/session.ts";
 import { getSql, text, type Sql } from "./db.ts";
 import type { Env } from "./env.ts";
-import { getPrivateNativeTicket, getPrivateNativeTicketDetail, listPrivateNativeTickets, renamePrivateNativeTicket, type PrivateTicketScope } from "./private-space-tickets.ts";
+import { getPrivateNativeTicket, getPrivateNativeTicketBody, getPrivateNativeTicketDetail, listPrivateNativeTickets, renamePrivateNativeTicket, type PrivateTicketScope } from "./private-space-tickets.ts";
 
 type AppContext = Context<{ Bindings: Env }>;
 type Session = Extract<Principal, { kind: "session" }>;
@@ -108,7 +108,7 @@ function requireProjectsEnabled(c: AppContext): void {
  * closed local rehearsal. Unmarked GETs retain their previous contract. The
  * marker tightens access; it never replaces session, account, membership,
  * project assignment, or resource checks below. */
-function humanTicketRehearsal(c: AppContext, marker: "human-summary" | "human-detail"): boolean {
+function humanTicketRehearsal(c: AppContext, marker: "human-summary" | "human-detail" | "human-body"): boolean {
   const rehearsal = c.req.query("rehearsal");
   if (rehearsal === undefined) return false;
   if (rehearsal !== marker) throw new SpaceError(404, "not found");
@@ -118,7 +118,7 @@ function humanTicketRehearsal(c: AppContext, marker: "human-summary" | "human-de
     local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && !url.search;
   } catch { /* fail closed */ }
   if (!local || c.env.PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED !== "true") {
-    throw new SpaceError(503, marker === "human-summary" ? "human ticket summaries are not enabled" : "human ticket details are not enabled");
+    throw new SpaceError(503, marker === "human-summary" ? "human ticket summaries are not enabled" : marker === "human-body" ? "human ticket descriptions are not enabled" : "human ticket details are not enabled");
   }
   return true;
 }
@@ -425,6 +425,12 @@ export function registerSpaceRoutes(app: Hono<{ Bindings: Env }>): void {
     return json(result);
   }));
   app.get("/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey", (c) => run(c, async (actor, sql) => {
+    if (c.req.query("rehearsal") === "human-body") {
+      humanTicketRehearsal(c, "human-body");
+      const result = await getPrivateNativeTicketBody(sql, scoped(c, actor), number(c));
+      if (!result) throw new SpaceError(404, "not found");
+      return json({ ticket: result });
+    }
     const detail = humanTicketRehearsal(c, "human-detail");
     const result = await (detail ? getPrivateNativeTicketDetail : getPrivateNativeTicket)(sql, scoped(c, actor), number(c));
     if (!result) throw new SpaceError(404, "not found");

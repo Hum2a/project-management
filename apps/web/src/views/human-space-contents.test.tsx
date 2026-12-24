@@ -278,6 +278,106 @@ describe("human private space content switcher", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify ticket detail access");
     expect(screen.queryByText("Wrong key should not show")).not.toBeInTheDocument();
   });
+  it("native description is explicitly requested, rendered as inert text, bounded and cleared on denial", async () => {
+    let revoked=false;
+    const calls:string[]=[];
+    const synthetic="<img src='https://example.invalid/fixture.png'/> <script>fixture</script> [link](https://example.invalid/fixture)";
+    vi.stubGlobal("fetch",vi.fn(async(path:string,init?:RequestInit)=>{
+      calls.push(path);expect(init?.method??"GET").toBe("GET");
+      if(path.endsWith("/spaces"))return Response.json({spaces:[spaceA]});
+      if(path.includes("/projects?"))return Response.json({projects:[projectA],nextOffset:null});
+      if(path.includes("human-summary"))return Response.json({tickets:[{key:"PRJ-20",title:"Native summary",status:"todo",updatedAt:null}],nextOffset:null});
+      if(path.includes("human-detail"))return Response.json({ticket:{key:"PRJ-20",title:"Metadata title",status:"todo",updatedAt:null,type:"task",priority:1,estimate:null,dueDate:null,createdAt:null,completedAt:null}});
+      if(path.endsWith("/PRJ-20?rehearsal=human-body"))return revoked?Response.json({error:"not found"},{status:404}):
+        Response.json({ticket:{key:"PRJ-20",body:synthetic,truncated:true,raw:"Excluded raw",attachments:["Excluded attachment"]}});
+      throw Error("unexpected route");
+    }));
+    render(<HumanSpaceContents account="synthetic-account" user="synthetic-member"/>);
+    await screen.findByText(projectA.name);
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectA.name}));
+    await screen.findByText("Native summary");
+    fireEvent.click(screen.getByRole("button",{name:"View details for PRJ-20"}));
+    await screen.findByText("Metadata title");
+    expect(calls.filter(path=>path.includes("human-body"))).toEqual([]);
+    fireEvent.click(screen.getByRole("button",{name:"Show native description"}));
+    const region=await screen.findByRole("region",{name:"Selected native ticket description"});
+    await waitFor(()=>expect(region.textContent?.includes(synthetic)).toBe(true));
+    expect(region.querySelector("img,script,a")).toBeNull();
+    expect(screen.queryByText(/Excluded raw|Excluded attachment/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing the first 4,000 characters/)).toBeInTheDocument();
+    revoked=true;
+    fireEvent.click(screen.getByRole("button",{name:"Refresh native description"}));
+    expect(region.textContent?.includes(synthetic)).toBe(false);
+    expect(await screen.findByRole("alert")).toHaveTextContent("no longer available");
+    fireEvent.click(screen.getByRole("button",{name:"Hide native description"}));
+    expect(screen.queryByRole("region",{name:"Selected native ticket description"})).not.toBeInTheDocument();
+    expect(calls.filter(path=>path.includes("human-body"))).toEqual([
+      "/api/v2/accounts/synthetic-account/spaces/synthetic-space-a/projects/project-a/tickets/PRJ-20?rehearsal=human-body",
+      "/api/v2/accounts/synthetic-account/spaces/synthetic-space-a/projects/project-a/tickets/PRJ-20?rehearsal=human-body",
+    ]);
+  });
+
+  it("native text requests are aborted and discarded on hide, ticket, project and space changes", async () => {
+    const pending:{path:string;signal:AbortSignal|undefined;finish:(response:Response)=>void}[]=[];
+    vi.stubGlobal("fetch",vi.fn((path:string,init?:RequestInit)=>{
+      if(path.endsWith("/spaces"))return Promise.resolve(Response.json({spaces:[spaceA,spaceB]}));
+      if(path.includes("/synthetic-space-a/projects?"))return Promise.resolve(Response.json({projects:[projectA,projectB],nextOffset:null}));
+      if(path.includes("/synthetic-space-b/projects?"))return Promise.resolve(Response.json({projects:[projectB],nextOffset:null}));
+      if(path.includes("human-summary"))return Promise.resolve(Response.json({tickets:[{key:"PRJ-20",title:"First summary",status:"todo",updatedAt:null},{key:"PRJ-21",title:"Second summary",status:"todo",updatedAt:null}],nextOffset:null}));
+      const key=path.includes("PRJ-20")?"PRJ-20":"PRJ-21";
+      if(path.includes("human-detail"))return Promise.resolve(Response.json({ticket:{key,title:"Metadata "+key,status:"todo",updatedAt:null,type:"task",priority:1,estimate:null,dueDate:null,createdAt:null,completedAt:null}}));
+      return new Promise<Response>(resolve=>pending.push({path,signal:init?.signal??undefined,finish:resolve}));
+    }));
+    const stale=(i:number)=>{const req=pending[i]!;expect(req.signal?.aborted).toBe(true);req.finish(Response.json({ticket:{key:req.path.includes("PRJ-20")?"PRJ-20":"PRJ-21",body:"Stale confidential fixture "+i,truncated:false}}));};
+    async function show(n:number,key:string) {
+      await screen.findByText("Metadata "+key);
+      fireEvent.click(screen.getByRole("button",{name:"Show native description"}));
+      await waitFor(()=>expect(pending.length).toBe(n));
+    }
+    render(<HumanSpaceContents account="synthetic-account" user="synthetic-member"/>);
+    await screen.findByText(projectA.name);
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectA.name}));
+    await screen.findByText("First summary");
+    fireEvent.click(screen.getByRole("button",{name:"View details for PRJ-20"}));
+    await show(1,"PRJ-20");
+    fireEvent.click(screen.getByRole("button",{name:"Hide native description"}));stale(0);
+    await show(2,"PRJ-20");
+    fireEvent.click(screen.getByRole("button",{name:"View details for PRJ-21"}));stale(1);
+    await show(3,"PRJ-21");
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectB.name}));stale(2);
+    await screen.findByText("First summary");
+    fireEvent.click(screen.getByRole("button",{name:"View details for PRJ-20"}));
+    await show(4,"PRJ-20");
+    fireEvent.change(screen.getByLabelText("Your space membership"),{target:{value:spaceB.id}});stale(3);
+    await screen.findByText(projectB.name);
+    expect(screen.queryByText(/Stale confidential fixture/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("region",{name:"Selected native ticket description"})).not.toBeInTheDocument();
+  });
+
+  it("fails closed for malformed or excessive text and for a disabled description viewer", async () => {
+    let mode:"disabled"|"wrong"|"oversize"="disabled";
+    vi.stubGlobal("fetch",vi.fn(async(path:string)=>{
+      if(path.endsWith("/spaces"))return Response.json({spaces:[spaceA]});
+      if(path.includes("/projects?"))return Response.json({projects:[projectA],nextOffset:null});
+      if(path.includes("human-summary"))return Response.json({tickets:[{key:"PRJ-20",title:"First summary",status:"todo",updatedAt:null}],nextOffset:null});
+      if(path.includes("human-detail"))return Response.json({ticket:{key:"PRJ-20",title:"Metadata title",status:"todo",updatedAt:null,type:"task",priority:1,estimate:null,dueDate:null,createdAt:null,completedAt:null}});
+      return mode==="disabled"?Response.json({error:"disabled"},{status:503}):Response.json({ticket:{key:mode==="wrong"?"PRJ-99":"PRJ-20",body:mode==="oversize"?"x".repeat(4001):"Wrong resource body",truncated:false}});
+    }));
+    render(<HumanSpaceContents account="synthetic-account" user="synthetic-member"/>);
+    await screen.findByText(projectA.name);
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectA.name}));
+    await screen.findByText("First summary");
+    fireEvent.click(screen.getByRole("button",{name:"View details for PRJ-20"}));
+    await screen.findByText("Metadata title");
+    fireEvent.click(screen.getByRole("button",{name:"Show native description"}));
+    expect(await screen.findByText("Native descriptions are disabled for this database.")).toBeInTheDocument();
+    mode="wrong";fireEvent.click(screen.getByRole("button",{name:"Refresh native description"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify native description access");
+    expect(screen.queryByText("Wrong resource body")).not.toBeInTheDocument();
+    mode="oversize";fireEvent.click(screen.getByRole("button",{name:"Refresh native description"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify native description access");
+    expect(screen.queryByText("x".repeat(4001))).not.toBeInTheDocument();
+  });
   it("keeps project controls closed when the project flag is disabled", async () => {
     vi.stubGlobal("fetch", vi.fn(async (path: string) => path.endsWith("/spaces")
       ? Response.json({ spaces: [spaceA] })

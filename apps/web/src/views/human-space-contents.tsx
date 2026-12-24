@@ -8,6 +8,7 @@ type Membership = { id: string; name: string; role: "reader" | "editor" | "admin
 type Project = { id: string; name: string | null; state: string | null };
 type ViewState = "loading" | "ready" | "unavailable" | "denied" | "error";
 type TicketSummary = { key: string; title: string | null; status: string; updatedAt: string | null };
+type TicketBody = { key:string; body:string; truncated:boolean };
 type TicketDetail = TicketSummary & { type: TicketType | null; priority: number | null; estimate: number | null; dueDate: string | null; createdAt: string | null; completedAt: string | null };
 const selectClass = "min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
@@ -185,7 +186,7 @@ function SpaceTicketSummaries({ path, projectName }: { path: string; projectName
   }
   return <section aria-label="Native ticket summaries in selected project" className="space-y-3 rounded-lg border border-border p-3">
     <h4 className="font-medium break-words">Native ticket summaries: {projectName}</h4>
-    <p className="text-sm text-muted-foreground">Local rehearsal, read-only. Select a ticket for bounded metadata; descriptions, provider imports, links, attachments and history are not available here.</p>
+    <p className="text-sm text-muted-foreground">Local rehearsal, read-only. Select a ticket for bounded metadata and explicitly requested native text; provider imports, links, attachments and history are not available here.</p>
     {state === "loading" && <p role="status">Checking native ticket access…</p>}
     {state === "unavailable" && <p role="status">Native ticket summaries are disabled for this database.</p>}
     {state === "denied" && <p role="alert">Ticket summaries are no longer available for this project. Refresh your memberships.</p>}
@@ -236,6 +237,7 @@ async function readTicketDetail(path: string, expected: string, signal: AbortSig
 function NativeTicketDetails({ path, ticketKey, close }: {path:string;ticketKey:string;close:()=>void}) {
   const [state,setState] = useState<ViewState>("loading");
   const [detail,setDetail] = useState<TicketDetail|null>(null);
+  const [showBody,setShowBody] = useState(false);
   const [revision,setRevision] = useState(0);
   const controller = useRef<AbortController|null>(null);
   useEffect(() => {
@@ -244,12 +246,12 @@ function NativeTicketDetails({ path, ticketKey, close }: {path:string;ticketKey:
     void readTicketDetail(path,ticketKey,ctl.signal).then(result => {
       if (!ctl.signal.aborted) { setDetail(result); setState("ready"); }
     }).catch(error => {
-      if (!ctl.signal.aborted) { setDetail(null); setState(ticketError(error)); }
+      if (!ctl.signal.aborted) { setDetail(null); setShowBody(false); setState(ticketError(error)); }
     });
     return () => ctl.abort();
   }, [path,ticketKey,revision]);
   function refresh() {
-    controller.current?.abort(); setDetail(null); setState("loading"); setRevision(value => value+1);
+    controller.current?.abort(); setDetail(null); setShowBody(false); setState("loading"); setRevision(value => value+1);
   }
   return <section aria-label="Selected native ticket details" className="space-y-3 rounded-lg border border-border p-3">
     <h5 className="font-medium">Ticket details: {ticketKey}</h5>
@@ -268,10 +270,57 @@ function NativeTicketDetails({ path, ticketKey, close }: {path:string;ticketKey:
           <dt className="text-muted-foreground">{label}</dt><dd className="break-words">{value ?? "Not set"}</dd>
         </div>)}
       </dl>
+      <Button type="button" variant="outline" className="min-h-11" aria-expanded={showBody}
+        onClick={()=>setShowBody(value=>!value)}>{showBody ? "Hide native description" : "Show native description"}</Button>
+      {showBody && <NativeTicketBody key={path+":"+ticketKey+":body"} path={path} ticketKey={ticketKey} />}
     </>}
     <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" className="min-h-11" disabled={state === "loading"} onClick={refresh}>Refresh ticket details</Button>
       <Button type="button" variant="outline" className="min-h-11" onClick={close}>Close ticket details</Button>
     </div>
+  </section>;
+}
+
+
+// This is a separate, explicitly selected read. Never use Markdown, HTML,
+// link previews, external fetches, or local/session storage for private text.
+async function readTicketBody(path:string, expected:string, signal:AbortSignal):Promise<TicketBody> {
+  const result = await read<{ticket:TicketBody}>(path+"?rehearsal=human-body",signal);
+  const item=result.ticket;
+  if (!item || item.key!==expected || !/^PRJ-[1-9]\d{0,9}$/.test(item.key) || typeof item.body!=="string" ||
+    item.body.length>8000 || Array.from(item.body).length>4000 || typeof item.truncated!=="boolean") throw new Error("invalid response");
+  return {key:item.key,body:item.body,truncated:item.truncated};
+}
+
+function NativeTicketBody({path,ticketKey}:{path:string;ticketKey:string}) {
+  const [state,setState]=useState<ViewState>("loading");
+  const [body,setBody]=useState<TicketBody|null>(null);
+  const [revision,setRevision]=useState(0);
+  const controller=useRef<AbortController|null>(null);
+  useEffect(()=>{
+    const ctl=new AbortController();
+    controller.current=ctl;
+    void readTicketBody(path,ticketKey,ctl.signal).then(result=>{
+      if (!ctl.signal.aborted) {setBody(result);setState("ready");}
+    }).catch(error=>{
+      if (!ctl.signal.aborted) {setBody(null);setState(ticketError(error));}
+    });
+    return ()=>ctl.abort();
+  },[path,ticketKey,revision]);
+  function refresh() {
+    controller.current?.abort();setBody(null);setState("loading");setRevision(value=>value+1);
+  }
+  return <section aria-label="Selected native ticket description" className="space-y-3 rounded-lg border border-border p-3">
+    <h6 className="font-medium">Native description</h6>
+    <p className="text-sm text-muted-foreground">Confidential text for this explicitly assigned project only. Links and formatting are not activated.</p>
+    {state==="loading" && <p role="status">Checking native description access…</p>}
+    {state==="unavailable" && <p role="status">Native descriptions are disabled for this database.</p>}
+    {state==="denied" && <p role="alert">Native description is no longer available. Refresh your ticket summaries.</p>}
+    {state==="error" && <p role="alert">Could not verify native description access. Refresh to try again.</p>}
+    {state==="ready" && body && <>
+      {body.body.length>0?<p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{body.body}</p>:<p role="status">This native ticket has no description.</p>}
+      {body.truncated && <p role="status" className="text-sm text-muted-foreground">Showing the first 4,000 characters. The remainder is not available in this read-only rehearsal.</p>}
+    </>}
+    <Button type="button" variant="outline" className="min-h-11" disabled={state==="loading"} onClick={refresh}>Refresh native description</Button>
   </section>;
 }

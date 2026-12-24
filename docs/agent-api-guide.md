@@ -1995,11 +1995,11 @@ Response (trimmed):
 
 #### `GET /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey`
 
-Staged minimal native ticket metadata for an explicit member of the mapped project space; unrelated or hidden ID 404. Optional closed-loopback detail projection adds bounded type, priority, estimate and dates only..
+Staged minimal native ticket metadata for an explicit member of the mapped project space; unrelated or hidden ID 404. Optional closed-loopback detail projection adds bounded type, priority, estimate and dates; human-body returns confidential native plain text, capped at 4000 characters, no provider data..
 
 - **Auth:** Signed-in browser session (the site, not bots)
 - **Path params:** `accountId`, `spaceId`, `projectId`, `ticketKey`
-- **Query:** `rehearsal` (human-detail (optional; closed loopback rehearsal only))
+- **Query:** `rehearsal` (human-detail or human-body (optional; closed loopback rehearsal only))
 
 ```bash
 curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project/tickets/:ticketKey"

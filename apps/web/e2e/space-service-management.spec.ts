@@ -214,3 +214,74 @@ test("mobile human native ticket detail selection aborts old detail and clears o
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   } finally {releaseFirst?.();}
 });
+
+test("mobile scoped native description is explicit, inert, bounded and discarded when ticket scope changes", async ({ page }) => {
+  await page.setViewportSize({ width:375,height:812 });
+  await page.emulateMedia({ reducedMotion:"reduce" });
+  const bodyPaths:string[]=[];
+  let externalRequests=0, firstStarted=false, releaseFirst:(()=>void)|undefined, revoked=false;
+  const inert="<img src='https://example.invalid/fixture.png'/> <script>fixture</script> [link](https://example.invalid/fixture)";
+  await page.route("https://example.invalid/**",async route=>{externalRequests++;await route.abort();});
+  const metadata=(key:string)=>({ticket:{key,title:"Metadata "+key,status:"todo",updatedAt:null,type:"task",priority:1,
+    estimate:null,dueDate:null,createdAt:null,completedAt:null}});
+  await page.route("**/api/**",async route=>{
+    const url=new URL(route.request().url()),path=url.pathname,marker=url.searchParams.get("rehearsal");
+    expect(route.request().method()).toBe("GET");
+    if(path==="/api/auth/me")return route.fulfill({json:{enabled:true,user:{id:"fixture-member",name:"Member",email:"member@example.test"},account:{...account,role:"member"},accounts:[{...account,role:"member"}],siteAdmin:false}});
+    if(path===base+"/spaces")return route.fulfill({json:{spaces:[{id:"space-a",name:"Synthetic A",role:"reader"},{id:"space-b",name:"Synthetic B",role:"reader"}]}});
+    if(path===base+"/spaces/space-a/projects")return route.fulfill({json:{projects:[{id:"a",name:"Alpha only",state:"active"}],nextOffset:null}});
+    if(path===base+"/spaces/space-b/projects")return route.fulfill({json:{projects:[{id:"b",name:"Beta only",state:"active"}],nextOffset:null}});
+    if(path===base+"/spaces/space-a/projects/a/tickets"){
+      expect(marker).toBe("human-summary");
+      return route.fulfill({json:{tickets:[{key:"PRJ-20",title:"First native summary",status:"todo",updatedAt:null},{key:"PRJ-21",title:"Second native summary",status:"todo",updatedAt:null}],nextOffset:null}});
+    }
+    if(path===base+"/spaces/space-a/projects/a/tickets/PRJ-20"&&marker==="human-detail")return route.fulfill({json:metadata("PRJ-20")});
+    if(path===base+"/spaces/space-a/projects/a/tickets/PRJ-21"&&marker==="human-detail")return route.fulfill({json:metadata("PRJ-21")});
+    if(path===base+"/spaces/space-a/projects/a/tickets/PRJ-20"&&marker==="human-body"){
+      bodyPaths.push(path+url.search);firstStarted=true;
+      await new Promise<void>(resolve=>{releaseFirst=resolve;});
+      await route.fulfill({json:{ticket:{key:"PRJ-20",body:"Stale first body",truncated:false}}}).catch(()=>undefined);return;
+    }
+    if(path===base+"/spaces/space-a/projects/a/tickets/PRJ-21"&&marker==="human-body"){
+      bodyPaths.push(path+url.search);
+      if(revoked)return route.fulfill({status:404,json:{error:"not found"}});
+      return route.fulfill({json:{ticket:{key:"PRJ-21",body:inert,truncated:true,raw:"Excluded raw",attachments:["Excluded attachment"]}}});
+    }
+    return route.fulfill({status:404,json:{error:"unexpected fixture route"}});
+  });
+  await page.goto("/settings/spaces");
+  await page.getByRole("button",{name:"View ticket summaries for Alpha only"}).click();
+  await page.getByRole("button",{name:"View details for PRJ-20"}).click();
+  await expect(page.getByText("Metadata PRJ-20")).toBeVisible();
+  expect(bodyPaths).toEqual([]);
+  const show=page.getByRole("button",{name:"Show native description"});
+  await expect(show).toBeVisible();expect((await show.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await show.focus();await page.keyboard.press("Enter");
+  await expect.poll(()=>firstStarted).toBe(true);
+  try {
+    await page.getByRole("button",{name:"View details for PRJ-21"}).click();
+    await expect(page.getByText("Metadata PRJ-21")).toBeVisible();
+    await page.getByRole("button",{name:"Show native description"}).click();
+    const panel=page.getByRole("region",{name:"Selected native ticket description"});
+    await expect(panel).toContainText(inert);
+    await expect(panel.locator("a,img,script")).toHaveCount(0);
+    await expect(panel.getByText(/Showing the first 4,000 characters/)).toBeVisible();
+    await expect(page.getByText(/Excluded raw|Excluded attachment/)).toHaveCount(0);
+    expect(externalRequests).toBe(0);
+    releaseFirst?.();await expect(panel.getByText("Stale first body")).toHaveCount(0);
+    revoked=true;
+    await page.getByRole("button",{name:"Refresh native description"}).click();
+    await expect(panel.getByRole("alert")).toContainText("no longer available");
+    await expect(panel.getByText(inert)).toHaveCount(0);
+    await page.getByLabel("Your space membership").selectOption("space-b");
+    await expect(page.getByText("Beta only")).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    expect(bodyPaths).toEqual([
+      base+"/spaces/space-a/projects/a/tickets/PRJ-20?rehearsal=human-body",
+      base+"/spaces/space-a/projects/a/tickets/PRJ-21?rehearsal=human-body",
+      base+"/spaces/space-a/projects/a/tickets/PRJ-21?rehearsal=human-body",
+    ]);
+    expect(externalRequests).toBe(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  }finally{releaseFirst?.();}
+});

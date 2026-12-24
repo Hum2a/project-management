@@ -147,6 +147,48 @@ describe.skipIf(!enabled)("private-space restricted PostgreSQL runtime", () => {
       await db.query("INSERT INTO space_memberships(account_id,space_id,user_id,role) VALUES($1,$2,$3,'editor') ON CONFLICT(account_id,space_id,user_id) DO UPDATE SET role='editor'",[account,space,user]);
     }
   });
+  it("confidential native body read is bounded and denied for provider-linked, imported, foreign, unmapped or revoked targets", async () => {
+    await db.query("UPDATE space_memberships SET role='reader' WHERE account_id=$1 AND space_id=$2 AND user_id=$3",[account,space,user]);
+    const synthetic="🟦".repeat(4000)+"Synthetic remainder";
+    await db.query("UPDATE issues SET description=$2,raw=$3::jsonb WHERE id=$1",[issue,synthetic,JSON.stringify({private:"Synthetic raw excluded"})]);
+    await db.query("UPDATE issues SET description='Synthetic sibling body' WHERE id=$1",[otherIssue]);
+    await db.query("UPDATE issues SET description='Synthetic imported body' WHERE id=$1",[importedIssue]);
+    const suffix=`/tickets/PRJ-${number}?rehearsal=human-body`;
+    try {
+      const own=await route(path(space)+suffix,"GET",undefined,true);
+      expect(own.status).toBe(200);expect(own.headers.get("cache-control")).toBe("private, no-store");
+      const data=await own.json() as {ticket:{key:string;body:string;truncated:boolean}};
+      expect(data.ticket.key).toBe(`PRJ-${number}`);expect(data.ticket.truncated).toBe(true);
+      expect(Array.from(data.ticket.body).length).toBe(4000);expect(data.ticket.body==="🟦".repeat(4000)).toBe(true);
+      expect(Object.keys(data.ticket).sort()).toEqual(["body","key","truncated"]);
+      for(const guessed of [path(otherSpace,sibling)+suffix,path(space,sibling)+suffix,path(space,foreignProject)+suffix,
+        path(space)+suffix.replace(`PRJ-${number}`,`PRJ-${otherNumber}`),path(space)+suffix.replace(`PRJ-${number}`,`PRJ-${importedNumber}`),
+        path(space).replace(account,otherAccount)+suffix]){
+        const denied=await route(guessed,"GET",undefined,true);
+        expect(denied.status).toBe(404);expect(await denied.json()).toEqual({error:"not found"});
+      }
+      expect((await route(path(space)+suffix)).status).toBe(503);
+      const legacy=await route(path(space)+`/tickets/PRJ-${number}`);
+      expect(Object.keys((await legacy.json() as {ticket:object}).ticket).sort()).toEqual(["key","status","title","updatedAt"]);
+      const metadata=await route(path(space)+`/tickets/PRJ-${number}?rehearsal=human-detail`,"GET",undefined,true);
+      expect(Object.hasOwn((await metadata.json() as {ticket:object}).ticket,"body")).toBe(false);
+      // An API-origin row carrying a repository scope is still ineligible.
+      await db.query("UPDATE issues SET scope_key='synthetic/repo' WHERE id=$1",[issue]);
+      expect((await route(path(space)+suffix,"GET",undefined,true)).status).toBe(404);
+      await db.query("UPDATE issues SET scope_key=NULL,description=NULL WHERE id=$1",[issue]);
+      const empty=await route(path(space)+suffix,"GET",undefined,true);
+      expect(await empty.json()).toEqual({ticket:{key:`PRJ-${number}`,body:"",truncated:false}});
+      await db.query("DELETE FROM space_project_assignments WHERE account_id=$1 AND space_id=$2 AND project_id=$3",[account,space,project]);
+      expect((await route(path(space)+suffix,"GET",undefined,true)).status).toBe(404);
+      await db.query("INSERT INTO space_project_assignments(account_id,space_id,project_id) VALUES($1,$2,$3)",[account,space,project]);
+      await db.query("DELETE FROM space_memberships WHERE account_id=$1 AND space_id=$2 AND user_id=$3",[account,space,user]);
+      expect((await route(path(space)+suffix,"GET",undefined,true)).status).toBe(404);
+    } finally {
+      await db.query("UPDATE issues SET scope_key=NULL WHERE id=$1",[issue]);
+      await db.query("INSERT INTO space_project_assignments(account_id,space_id,project_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",[account,space,project]);
+      await db.query("INSERT INTO space_memberships(account_id,space_id,user_id,role) VALUES($1,$2,$3,'editor') ON CONFLICT(account_id,space_id,user_id) DO UPDATE SET role='editor'",[account,space,user]);
+    }
+  });
   it("denies missing scope, foreign account, and revoked membership on the next query", async () => {
     const sql = getSql(appUrl, { spaceId: space, userId: user });
     await withAccount(otherAccount, async () => expect(await sql`SELECT id FROM projects`).toEqual([]));

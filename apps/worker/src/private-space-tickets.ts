@@ -82,6 +82,23 @@ export async function getPrivateNativeTicketDetail(sql: Sql, scope: PrivateTicke
   };
 }
 
+/** Bounded confidential native text, requested separately from the detail
+ * metadata. The canonical body is issues.description, set from draft.body by
+ * the native ticket creator. SQL bounds the transferred value before it
+ * leaves the existing restricted role; no provider or other resource read. */
+const HUMAN_BODY_LIMIT = 4000;
+export async function getPrivateNativeTicketBody(sql: Sql, scope: PrivateTicketScope, number: number) {
+  const rows = await sql.query(`WITH visible AS MATERIALIZED (${scopeSql})
+    SELECT i.identifier,coalesce(left(i.description,$6),'') AS body,
+      coalesce(char_length(i.description),0)>$6 AS truncated
+      FROM visible v ${nativeSql} WHERE n.number=$5`, [...baseParams(scope), number, HUMAN_BODY_LIMIT]);
+  const row = rows[0];
+  if (!row || typeof row.identifier !== "string" || row.identifier !== "PRJ-" + number ||
+    typeof row.body !== "string" || row.body.length > HUMAN_BODY_LIMIT * 2 || Array.from(row.body).length > HUMAN_BODY_LIMIT ||
+    typeof row.truncated !== "boolean") return null;
+  return { key: row.identifier, body: row.body, truncated: row.truncated };
+}
+
 /** Rehearsal title-only write: no agent impersonation, provider forwarding,
  * status transitions, relation edits/recomputation or watcher notifications.
  * Decline records with relations/parent/children and any explicitly restricted

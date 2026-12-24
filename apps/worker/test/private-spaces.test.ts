@@ -180,6 +180,37 @@ describe("private space metadata API", () => {
       expect(args).toEqual([account,owner.userId,space,"p-one",12]);
     }
   });
+  it("native body read is separately loopback-gated, bounded, and uses the same exact scope without any broadening", async () => {
+    const path=`${base}/${space}/projects/p-one/tickets/PRJ-12`;
+    const bodyPath=path+"?rehearsal=human-body";
+    const synthetic="<script>not executable</script> [text](https://example.invalid/fixture)";
+    const row={identifier:"PRJ-12",body:synthetic,truncated:false,raw:{private:"excluded"},description:"excluded-other-field"};
+    const query=vi.fn().mockResolvedValueOnce([row])
+      .mockResolvedValueOnce([{identifier:"PRJ-12",body:"🟦".repeat(4000),truncated:true}])
+      .mockResolvedValueOnce([{identifier:"PRJ-12",body:"x".repeat(4001),truncated:true}])
+      .mockResolvedValueOnce([{identifier:"PRJ-99",body:"wrong resource",truncated:false}])
+      .mockResolvedValueOnce([]);
+    (sql as unknown as {query:typeof query}).query=query;
+    expect((await call(bodyPath,owner,"GET",undefined,true,true,false,true)).status).toBe(503);
+    expect((await call(bodyPath,owner,"GET",undefined,true,true,true,false)).status).toBe(503);
+    expect((await call(bodyPath,owner,"GET",undefined,true,true,true,true,"postgres://remote.example.test/fixture")).status).toBe(503);
+    expect((await call(bodyPath,owner,"GET",undefined,true,true,true,true,"postgres://localhost/fixture?host=remote.example.test")).status).toBe(503);
+    expect((await call(path.replace("/PRJ-12","")+"?rehearsal=human-body",owner,"GET",undefined,true,true,true,true)).status).toBe(404);
+    expect(query).not.toHaveBeenCalled();
+    const result=await call(bodyPath,owner,"GET",undefined,true,true,true,true);
+    expect(result.status).toBe(200);expect(result.headers.get("cache-control")).toBe("private, no-store");
+    expect(await result.json()).toEqual({ticket:{key:"PRJ-12",body:synthetic,truncated:false}});
+    const bounded=await (await call(bodyPath,owner,"GET",undefined,true,true,true,true)).json() as {ticket:{body:string;truncated:boolean}};
+    expect(Array.from(bounded.ticket.body).length).toBe(4000);expect(bounded.ticket.truncated).toBe(true);
+    for(let i=0;i<3;i++)expect((await call(bodyPath,owner,"GET",undefined,true,true,true,true)).status).toBe(404);
+    for(const [statement,args] of query.mock.calls){
+      expect(statement).toContain("JOIN space_memberships");expect(statement).toContain("JOIN space_project_assignments");
+      expect(statement).toContain("n.account_id=i.account_id");expect(statement).toContain("n.origin='api'");expect(statement).toContain("i.scope_key IS NULL");
+      expect(statement).toContain("left(i.description,$6)");expect(statement).toContain("char_length(i.description)");
+      expect(statement).not.toContain("SELECT *");expect(statement).not.toContain("attachments");expect(statement).not.toContain("comments");
+      expect(args).toEqual([account,owner.userId,space,"p-one",12,4000]);
+    }
+  });
   it("requires every gate, uses one exact scoped SQL statement and admits only title-only changes", async () => {
     const path = `${base}/${space}/projects/p-one/tickets/PRJ-12`;
     const query = vi.fn().mockResolvedValueOnce([]);

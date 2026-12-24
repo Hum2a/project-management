@@ -694,3 +694,33 @@ and clears pending detail requests on ticket/project/space changes and
 list refresh, and clears detail on denied/invalid responses. No writes or
 new grants are provided. Full native body/attachments and non-native
 content access remain unimplemented and require separate review.
+
+### Explicit confidential native description read (closed rehearsal only)
+
+The owner specifically approved the next code-only phase for native ticket
+descriptions. The human detail metadata view is unchanged; a person can
+separately choose **Show native description** for the selected visible PRJ
+ticket, using the same scoped detail GET with `rehearsal=human-body`.
+The marker requires existing disabled-by-default human metadata/project/native
+ticket flags, the closed rehearsal fence, and a loopback database URL without
+query overrides. Neither the marker nor an owner account role grants content
+access: the existing restricted-role SQL statement still checks authenticated
+account, explicit active space membership, active project assignment and the
+same native resource relation. No new grants or migration are needed; the
+native ticket creator already stores the authored body in the canonical
+`issues.description` column under existing RLS. Guessed, provider-linked,
+imported, foreign, unmapped and revoked resources return the same 404.
+
+The query returns only key, first 4,000 Unicode code points of canonical
+native description, and a truncation boolean. This cap is enforced in SQL
+before returning a value and defensively in application/UI. Null body
+becomes empty text. The ordinary summary and metadata GETs still never
+return a body. No provider, raw payload, comments, attached file, external
+URL, relationship, export, history, or write is read or enabled. The React
+view renders private text as inert text; no HTML, Markdown, anchors,
+image embeds, link previews or external fetches. No body is stored in
+browser persistence, sent to logs, or reused across spaces, tickets or
+projects. Closing/hiding/changing scope aborts pending responses; a failed
+read or recheck clears the earlier text. The rest of the body, comments and
+other confidential content types remain unavailable. No production flags,
+membership, permissions, data or deployment changes are included.
