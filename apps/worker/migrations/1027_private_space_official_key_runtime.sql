@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS pm_space_plugin.apikey (
   "createdAt" timestamptz NOT NULL,
   "updatedAt" timestamptz NOT NULL,
   permissions text NOT NULL CHECK (permissions::jsonb='{"space":["read"]}'::jsonb),
-  metadata text CHECK (metadata IS NULL),
+  -- Official plugin serializes an absent metadata value as JSON text null.
+  metadata text CHECK (metadata IS NULL OR metadata='null'),
   CHECK ("expiresAt">"createdAt" AND "expiresAt"<="createdAt"+interval '90 days')
 );
 REVOKE ALL ON pm_space_plugin.apikey FROM PUBLIC;

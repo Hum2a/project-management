@@ -84,7 +84,7 @@ export const SPACE_PLUGIN_CONSTRAINTS=[
   'CHECK ((("rateLimitMax" >= 1) AND ("rateLimitMax" <= 60)))',
   `CHECK (((permissions)::jsonb = '{"space": ["read"]}'::jsonb))`,
   "CHECK ((key ~ '^[A-Za-z0-9_-]{43}$'::text))",
-  'CHECK ((metadata IS NULL))',
+    "CHECK (((metadata IS NULL) OR (metadata = 'null'::text)))",
   "CHECK ((prefix = 'pm_space_service_plugin_'::text))",
   'CHECK ((remaining IS NULL))',
   'PRIMARY KEY (id)',

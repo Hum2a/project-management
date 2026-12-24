@@ -521,7 +521,8 @@ key store. It creates no data or keys. The Worker uses a separate, never
 mounted Better Auth instance and a one-connection PostgreSQL pool in the
 `pm_space_plugin_verifier` no-login role. It can read the dedicated plugin
 table and update only the official quota counter/timestamp columns;
-it cannot issue keys, alter authorization, delete keys, read other tenant
+the store accepts only SQL NULL or the official plugin's serialized JSON null as metadata.
+It cannot issue keys, alter authorization, delete keys, read other tenant
 data or become a browser session. The real browser Better Auth instance and
 legacy key management remain unchanged.
 

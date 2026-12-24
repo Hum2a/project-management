@@ -208,6 +208,7 @@ describe.skipIf(!enabled)("private-space synthetic service credential on restric
       resetIsolationCheckForTests();
       expect(await databaseEnforcesIsolation(env)).toBe(true);
       const keyA=await issue(spaceId), keyB=await issue(siblingSpace);
+      await expect(db.query("UPDATE pm_space_plugin.apikey SET metadata='{}' WHERE id=$1",[keyA.id])).rejects.toThrow(/apikey_metadata_check/);
       expect((await call(base,keyA.key)).status).toBe(401); // new flag omitted
       const result=await call(base,keyA.key,"GET",env);
       expect(result.status).toBe(200);
@@ -261,7 +262,7 @@ describe.skipIf(!enabled)("private-space synthetic service credential on restric
       ['GRANT SELECT ON public.space_plugin_bindings TO pm_app','REVOKE SELECT ON public.space_plugin_bindings FROM pm_app'],
       ['ALTER TABLE public.space_plugin_bindings DISABLE TRIGGER space_plugin_binding_retire','ALTER TABLE public.space_plugin_bindings ENABLE TRIGGER space_plugin_binding_retire'],
       ['ALTER TABLE pm_space_plugin.apikey ADD COLUMN fixture_extra text','ALTER TABLE pm_space_plugin.apikey DROP COLUMN fixture_extra'],
-      ['ALTER TABLE pm_space_plugin.apikey DROP CONSTRAINT apikey_metadata_check','ALTER TABLE pm_space_plugin.apikey ADD CONSTRAINT apikey_metadata_check CHECK(metadata IS NULL)'],
+      ['ALTER TABLE pm_space_plugin.apikey DROP CONSTRAINT apikey_metadata_check',"ALTER TABLE pm_space_plugin.apikey ADD CONSTRAINT apikey_metadata_check CHECK(metadata IS NULL OR metadata='null')"],
     ]){
       await db.query(breakSql!);resetIsolationCheckForTests();
       try{expect(await databaseEnforcesIsolation(env)).toBe(false);}
