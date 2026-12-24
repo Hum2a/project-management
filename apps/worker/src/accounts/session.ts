@@ -10,7 +10,7 @@ import {
 import { OWNER_ACCOUNT } from "../account-scope.ts";
 import { getSystemSql, type Sql } from "../db.ts";
 import type { Env } from "../env.ts";
-import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT, SPACE_MANAGEMENT_CONTRACT, SPACE_PLUGIN_FUNCTION_CONTRACT } from "./space-isolation-contract.ts";
+import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT, SPACE_MANAGEMENT_CONTRACT, SPACE_PLUGIN_FUNCTION_CONTRACT, SPACE_PLUGIN_COLUMNS, SPACE_PLUGIN_CONSTRAINTS } from "./space-isolation-contract.ts";
 
 /**
  * Who is calling, and for which account.
@@ -208,6 +208,11 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
         ), plugin_functions AS (
           SELECT * FROM jsonb_to_recordset(${JSON.stringify(SPACE_PLUGIN_FUNCTION_CONTRACT)}::jsonb)
             AS e(signature text, body_md5 text, language text, volatility text, return_type text, returns_set boolean, all_types text,modes text,names text,account_exec boolean, reader_exec boolean)
+        ), plugin_columns AS (
+          SELECT * FROM jsonb_to_recordset(${JSON.stringify(SPACE_PLUGIN_COLUMNS)}::jsonb)
+            AS e(name text,type text,required boolean)
+        ), plugin_constraints AS (
+          SELECT unnest(${SPACE_PLUGIN_CONSTRAINTS}::text[]) AS definition
         ), plugin_runtime AS (
           SELECT EXISTS (SELECT 1 FROM public.schema_migrations WHERE id='1027_private_space_official_key_runtime.sql')
             OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('pm_space_plugin_reader','pm_space_plugin_verifier'))
@@ -398,6 +403,15 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
                 AND NOT has_table_privilege(r.oid,b.oid,'select,insert,update,delete,truncate,references,trigger')
                 AND NOT has_any_column_privilege(r.oid,b.oid,'select,insert,update,references')
                 AND k.relrowsecurity AND NOT pg_has_role(r.oid,k.relowner,'MEMBER')
+                AND (SELECT count(*) FROM pg_class t WHERE t.relnamespace=ns.oid AND t.relkind IN ('r','p'))=1
+                AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid=k.oid AND a.attnum>0 AND NOT a.attisdropped)=(SELECT count(*) FROM plugin_columns)
+                AND NOT EXISTS (SELECT 1 FROM plugin_columns e WHERE NOT EXISTS (
+                  SELECT 1 FROM pg_attribute a WHERE a.attrelid=k.oid AND a.attnum>0 AND NOT a.attisdropped
+                    AND a.attname=e.name AND a.atttypid::regtype::text=e.type AND a.attnotnull=e.required))
+                AND (SELECT count(*) FROM pg_constraint c WHERE c.conrelid=k.oid AND c.contype IN ('c','u','p'))=(SELECT count(*) FROM plugin_constraints)
+                AND NOT EXISTS (SELECT 1 FROM plugin_constraints e WHERE NOT EXISTS (
+                  SELECT 1 FROM pg_constraint c WHERE c.conrelid=k.oid AND c.convalidated AND c.contype IN ('c','u','p')
+                    AND pg_get_constraintdef(c.oid)=e.definition))
                 AND EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid=b.oid AND c.contype='u' AND pg_get_constraintdef(c.oid)='UNIQUE (plugin_key_id)')
                 AND EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid=b.oid AND c.contype='f' AND c.confrelid=k.oid AND c.confdeltype='r'
                   AND pg_get_constraintdef(c.oid)='FOREIGN KEY (plugin_key_id) REFERENCES pm_space_plugin.apikey(id) ON DELETE RESTRICT')

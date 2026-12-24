@@ -260,6 +260,8 @@ describe.skipIf(!enabled)("private-space synthetic service credential on restric
       ['GRANT UPDATE (enabled) ON pm_space_plugin.apikey TO pm_space_plugin_verifier','REVOKE UPDATE (enabled) ON pm_space_plugin.apikey FROM pm_space_plugin_verifier'],
       ['GRANT SELECT ON public.space_plugin_bindings TO pm_app','REVOKE SELECT ON public.space_plugin_bindings FROM pm_app'],
       ['ALTER TABLE public.space_plugin_bindings DISABLE TRIGGER space_plugin_binding_retire','ALTER TABLE public.space_plugin_bindings ENABLE TRIGGER space_plugin_binding_retire'],
+      ['ALTER TABLE pm_space_plugin.apikey ADD COLUMN fixture_extra text','ALTER TABLE pm_space_plugin.apikey DROP COLUMN fixture_extra'],
+      ['ALTER TABLE pm_space_plugin.apikey DROP CONSTRAINT apikey_metadata_check','ALTER TABLE pm_space_plugin.apikey ADD CONSTRAINT apikey_metadata_check CHECK(metadata IS NULL)'],
     ]){
       await db.query(breakSql!);resetIsolationCheckForTests();
       try{expect(await databaseEnforcesIsolation(env)).toBe(false);}

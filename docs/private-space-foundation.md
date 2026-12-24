@@ -527,7 +527,10 @@ legacy key management remain unchanged.
 
 A verified official key is identified by the reserved
 `pm_space_service_plugin_` prefix, named plugin configuration and fixed read
-permissions. The actual server resolves official key ID and verified
+permissions. The dedicated plugin instance intentionally has no user/session/account/verification tables;
+its official broad schema validation is disabled only here, replaced by the exact
+Worker verifier-only column/constraint/role catalog guard. Browser authentication
+keeps its normal schema validation. The actual server resolves official key ID and verified
 reference against the independent `space_plugin_bindings` table, whose
 composite FK ties it to the explicit account, space and service-principal
 grant. The plugin's reference is checked, not used as authority.

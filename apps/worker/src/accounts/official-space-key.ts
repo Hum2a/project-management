@@ -21,6 +21,11 @@ export async function officialSpaceKeyOptions(database:BetterAuthOptions["databa
   return {
     database,baseURL:origin,basePath:"/internal/private-space-key-verifier",
     secret,logger:{disabled:true},
+    // The official plugin-only database intentionally contains no human
+    // user/session/account/verification tables. The Worker exact catalog
+    // guard checks every verifier field, constraint, role and reader
+    // function instead. Never disable validation on the browser instance.
+    advanced:{database:{validateSchema:false}},
     plugins:[apiKey({
       configId:OFFICIAL_SPACE_KEY_CONFIG,references:"user",storage:"database",fallbackToDatabase:false,
       deferUpdates:false,disableKeyHashing:false,enableSessionForAPIKeys:false,enableMetadata:false,

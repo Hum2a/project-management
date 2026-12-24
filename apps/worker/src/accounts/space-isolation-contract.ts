@@ -59,3 +59,34 @@ export const SPACE_PLUGIN_FUNCTION_CONTRACT=[
   {signature:"public.pm_space_plugin_project_rows(uuid,uuid,text,integer,integer)",body_md5:"fdc2e75ac74485ad982c9eaa16fe3385",language:"sql",volatility:"s",return_type:"record",returns_set:true,all_types:"{2950,2950,25,23,23,2950,25,25,25,701,1184}",modes:"{i,i,i,i,i,t,t,t,t,t,t}",names:"{row_account,row_space,row_key,row_limit,row_offset,visible_space,id,name,state,progress,updated_at}",account_exec:false,reader_exec:true},
   {signature:"public.pm_space_plugin_ticket_rows(uuid,uuid,text,text,integer,integer)",body_md5:"ee5032619fb2987d7eb4a216795ecf1a",language:"sql",volatility:"s",return_type:"record",returns_set:true,all_types:"{2950,2950,25,25,23,23,25,25,25,25,1184}",modes:"{i,i,i,i,i,i,t,t,t,t,t}",names:"{row_account,row_space,row_key,row_project,row_limit,row_offset,visible_project,identifier,title,status,updated_at}",account_exec:false,reader_exec:true},
 ] as const;
+
+// The isolated plugin instance deliberately has no Better Auth browser
+// tables. Check the pinned verifier-only schema exactly instead.
+export const SPACE_PLUGIN_COLUMNS = [
+  ["id","text",true],["configId","text",true],["name","text",false],["start","text",false],
+  ["referenceId","text",true],["prefix","text",true],["key","text",true],["refillInterval","integer",false],
+  ["refillAmount","integer",false],["lastRefillAt","timestamp with time zone",false],
+  ["enabled","boolean",true],["rateLimitEnabled","boolean",true],["rateLimitTimeWindow","integer",true],
+  ["rateLimitMax","integer",true],["requestCount","integer",true],["remaining","integer",false],
+  ["lastRequest","timestamp with time zone",false],["expiresAt","timestamp with time zone",true],
+  ["createdAt","timestamp with time zone",true],["updatedAt","timestamp with time zone",true],
+  ["permissions","text",true],["metadata","text",false],
+].map(([name,type,required])=>({name,type,required}));
+export const SPACE_PLUGIN_CONSTRAINTS=[
+  'CHECK ("rateLimitEnabled")',
+  `CHECK (("configId" = 'private-space-runtime'::text))`,
+  'CHECK (("lastRefillAt" IS NULL))',
+  'CHECK (("rateLimitTimeWindow" = 60000))',
+  'CHECK (("refillAmount" IS NULL))',
+  'CHECK (("refillInterval" IS NULL))',
+  'CHECK (("requestCount" >= 0))',
+  `CHECK ((("expiresAt" > "createdAt") AND ("expiresAt" <= ("createdAt" + '90 days'::interval))))`,
+  'CHECK ((("rateLimitMax" >= 1) AND ("rateLimitMax" <= 60)))',
+  `CHECK (((permissions)::jsonb = '{"space": ["read"]}'::jsonb))`,
+  "CHECK ((key ~ '^[A-Za-z0-9_-]{43}$'::text))",
+  'CHECK ((metadata IS NULL))',
+  "CHECK ((prefix = 'pm_space_service_plugin_'::text))",
+  'CHECK ((remaining IS NULL))',
+  'PRIMARY KEY (id)',
+  'UNIQUE (key)',
+] as const;
