@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 377 endpoints · generated from the
+Version v1.0.0 · 384 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -505,7 +505,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (377 endpoints)
+## Full endpoint reference (384 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -526,7 +526,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 377, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 384, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -543,7 +543,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 377, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 384, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -1181,7 +1181,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (45)
+### Accounts (52)
 
 #### `GET /api/auth/methods`
 
@@ -1506,7 +1506,7 @@ Change a member role (owner).
 - **Body (JSON):** `role` (string — member|admin)
 
 ```bash
-curl -sS -X PATCH "https://projects.humza.website/api/account/members/:userId" -H "Content-Type: application/json" -d '{"role":"<role>"}'
+curl -sS -X PATCH "https://projects.humza.website/api/account/members/example-member" -H "Content-Type: application/json" -d '{"role":"<role>"}'
 ```
 
 Response (trimmed):
@@ -1523,7 +1523,7 @@ Remove a member (owner), or leave the account (yourself).
 - **Path params:** `userId`
 
 ```bash
-curl -sS -X DELETE "https://projects.humza.website/api/account/members/:userId"
+curl -sS -X DELETE "https://projects.humza.website/api/account/members/example-member"
 ```
 
 Response (trimmed):
@@ -1744,6 +1744,127 @@ Revoke an MCP credential (owner only).
 
 ```bash
 curl -sS -X DELETE "https://projects.humza.website/api/account/mcp-credentials/1"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces`
+
+Private-space metadata foundation (disabled unless PRIVATE_SPACE_METADATA_ENABLED); real signed-in active account, explicit human memberships only, no project data.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/manage`
+
+Account owner/admin control-plane list of space metadata; does not grant content access (staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/manage"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces`
+
+Create an empty space as account owner/admin, without implicit membership or project assignment (staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`
+- **Body (JSON):** `name` (string — 1-100 characters)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces" -H "Content-Type: application/json" -d '{"name":"<name>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId`
+
+Space metadata for an explicit member; unseen or foreign spaces return 404 (staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/members`
+
+Space membership metadata (current-account owner only; staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/members"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `PUT /api/v2/accounts/:accountId/spaces/:spaceId/members/:userId`
+
+Explicitly grant/change space membership for an existing account member (owner only; staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `userId`
+- **Body (JSON):** `role` (string — reader, editor or admin)
+
+```bash
+curl -sS -X PUT "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/members/example-member" -H "Content-Type: application/json" -d '{"role":"<role>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/v2/accounts/:accountId/spaces/:spaceId/members/:userId`
+
+Revoke a human space membership (owner only; staged).
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `userId`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/members/example-member"
 ```
 
 Response (trimmed):

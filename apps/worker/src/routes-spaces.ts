@@ -1,0 +1,209 @@
+import type { Context, Hono } from "hono";
+import { withAccount } from "./account-scope.ts";
+import { principalOf, type Principal } from "./accounts/session.ts";
+import { getSql, text, type Sql } from "./db.ts";
+import type { Env } from "./env.ts";
+
+type AppContext = Context<{ Bindings: Env }>;
+type Session = Extract<Principal, { kind: "session" }>;
+type SpaceRole = "reader" | "editor" | "admin";
+type Status = 200 | 201 | 400 | 401 | 403 | 404 | 413 | 500 | 503;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ROLE = new Set<SpaceRole>(["reader", "editor", "admin"]);
+
+class SpaceError extends Error {
+  constructor(readonly status: Status, message: string) { super(message); }
+}
+
+function json(body: unknown, status: Status = 200): Response {
+  return Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
+}
+
+function session(c: AppContext): Session {
+  if (c.env.PRIVATE_SPACE_METADATA_ENABLED !== "true") throw new SpaceError(503, "private spaces are not enabled");
+  const caller = principalOf(c.req.raw);
+  // Do not reuse the legacy MCP synthetic human session or any owner-token
+  // fallback. Only a real verified browser session may manage this foundation.
+  if (caller?.kind !== "session" || !caller.sessionId || caller.sessionId === "mcp") {
+    throw new SpaceError(401, "sign in required");
+  }
+  const account = c.req.param("accountId");
+  if (!account || !UUID.test(account) || account !== caller.account) throw new SpaceError(404, "not found");
+  return caller;
+}
+
+function spaceId(c: AppContext): string {
+  const id = c.req.param("spaceId");
+  if (!id || !UUID.test(id)) throw new SpaceError(404, "not found");
+  return id;
+}
+
+function memberId(c: AppContext): string {
+  const id = c.req.param("userId");
+  if (!id || id.length > 200) throw new SpaceError(404, "not found");
+  return id;
+}
+
+function requireManager(actor: Session, ownerOnly = false): void {
+  if (actor.role !== "owner" && (ownerOnly || actor.role !== "admin")) {
+    throw new SpaceError(403, "not allowed in this account");
+  }
+}
+
+async function body(c: AppContext, key: string): Promise<unknown> {
+  const max = 4000;
+  if (Number(c.req.header("content-length") ?? 0) > max) throw new SpaceError(413, "payload too large");
+  const reader = c.req.raw.body?.getReader();
+  if (!reader) throw new SpaceError(400, `provide only ${key}`);
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let count = 0;
+  let raw = "";
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) {
+        raw += decoder.decode();
+        break;
+      }
+      count += chunk.value.byteLength;
+      if (count > max) {
+        void reader.cancel().catch(() => undefined);
+        throw new SpaceError(413, "payload too large");
+      }
+      raw += decoder.decode(chunk.value, { stream: true });
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && Object.keys(parsed).length === 1 &&
+        Object.hasOwn(parsed, key)) return (parsed as Record<string, unknown>)[key];
+  } catch (error) {
+    if (error instanceof SpaceError) throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  throw new SpaceError(400, `provide only ${key}`);
+}
+
+function space(row: Record<string, unknown>) {
+  return { id: String(row.id), name: String(row.name), createdAt: text(row.created_at), role: row.role ?? null };
+}
+
+/** No project content is exposed by these routes. Every membership query is
+ * resolved in the active account and includes the verified human identity.
+ * Owner/admin control-plane visibility is not content membership. */
+export function registerSpaceRoutes(app: Hono<{ Bindings: Env }>): void {
+  const run = async (c: AppContext, action: (actor: Session, sql: Sql) => Promise<Response>) => {
+    try {
+      const actor = session(c);
+      if (!c.env.DATABASE_URL) throw new SpaceError(503, "database is not configured");
+      return await withAccount(actor.account, () => action(actor, getSql(c.env.DATABASE_URL!)));
+    } catch (error) {
+      if (error instanceof SpaceError) return json({ error: error.message }, error.status);
+      console.error(JSON.stringify({ route: "private-space-metadata", error: error instanceof Error ? error.name : "unknown" }));
+      return json({ error: "internal error" }, 500);
+    }
+  };
+
+  // A person can see only spaces they explicitly joined, regardless of their
+  // account role. No account-wide fallback, categories or provider records.
+  app.get("/api/v2/accounts/:accountId/spaces", (c) => run(c, async (actor, sql) => {
+    const rows = await sql`SELECT s.id, s.name, s.created_at, m.role
+      FROM account_spaces s
+      JOIN space_memberships m ON m.account_id = s.account_id AND m.space_id = s.id
+      WHERE s.account_id = ${actor.account}::uuid AND m.user_id = ${actor.userId}
+        AND s.archived_at IS NULL ORDER BY s.name, s.id`;
+    return json({ spaces: rows.map(space) });
+  }));
+
+  // Separate management metadata from content visibility. Neither creating a
+  // space nor listing its metadata confers a membership.
+  app.get("/api/v2/accounts/:accountId/spaces/manage", (c) => run(c, async (actor, sql) => {
+    requireManager(actor);
+    const rows = await sql`SELECT s.id, s.name, s.created_at
+      FROM account_spaces s JOIN account_members a ON a.account_id = s.account_id
+      WHERE s.account_id = ${actor.account}::uuid AND a.user_id = ${actor.userId}
+        AND a.role IN ('owner', 'admin') AND s.archived_at IS NULL ORDER BY s.name, s.id`;
+    return json({ spaces: rows.map(space) });
+  }));
+
+  app.post("/api/v2/accounts/:accountId/spaces", (c) => run(c, async (actor, sql) => {
+    requireManager(actor);
+    const value = await body(c, "name");
+    const name = typeof value === "string" ? value.trim() : "";
+    if (!name || name.length > 100) throw new SpaceError(400, "name must be 1-100 characters");
+    const rows = await sql`WITH created AS (
+      INSERT INTO account_spaces (account_id, name)
+      SELECT a.account_id, ${name} FROM account_members a
+      WHERE a.account_id = ${actor.account}::uuid AND a.user_id = ${actor.userId} AND a.role IN ('owner', 'admin')
+      RETURNING id, name, created_at, account_id
+    ), audited AS (
+      INSERT INTO account_audit (account_id, actor_user, actor_email, action, target, detail)
+      SELECT account_id, ${actor.userId}, ${actor.email}, 'space.create', id::text, '{}'::jsonb FROM created
+    ) SELECT id, name, created_at FROM created`;
+    if (!rows[0]) throw new SpaceError(403, "not allowed in this account");
+    return json({ space: space(rows[0]) }, 201);
+  }));
+
+  app.get("/api/v2/accounts/:accountId/spaces/:spaceId", (c) => run(c, async (actor, sql) => {
+    const rows = await sql`SELECT s.id, s.name, s.created_at, m.role
+      FROM account_spaces s
+      JOIN space_memberships m ON m.account_id = s.account_id AND m.space_id = s.id
+      WHERE s.account_id = ${actor.account}::uuid AND s.id = ${spaceId(c)}::uuid
+        AND m.user_id = ${actor.userId} AND s.archived_at IS NULL`;
+    if (!rows[0]) throw new SpaceError(404, "not found");
+    return json({ space: space(rows[0]) });
+  }));
+
+  // Only an account owner may assign members in this staged foundation.
+  // Space-admin delegation is separate future work; no automatic or implicit
+  // account-admin membership or agent key provisioning.
+  app.get("/api/v2/accounts/:accountId/spaces/:spaceId/members", (c) => run(c, async (actor, sql) => {
+    requireManager(actor, true);
+    const rows = await sql`SELECT s.id, m.user_id, m.role
+      FROM account_spaces s
+      JOIN account_members a ON a.account_id = s.account_id AND a.user_id = ${actor.userId} AND a.role = 'owner'
+      LEFT JOIN space_memberships m ON m.account_id = s.account_id AND m.space_id = s.id
+      WHERE s.account_id = ${actor.account}::uuid AND s.id = ${spaceId(c)}::uuid AND s.archived_at IS NULL
+      ORDER BY m.user_id`;
+    if (!rows.length) throw new SpaceError(404, "not found");
+    return json({ members: rows.filter((row) => row.user_id !== null).map((row) => ({ userId: row.user_id, role: row.role })) });
+  }));
+
+  app.put("/api/v2/accounts/:accountId/spaces/:spaceId/members/:userId", (c) => run(c, async (actor, sql) => {
+    requireManager(actor, true);
+    const role = await body(c, "role");
+    if (typeof role !== "string" || !ROLE.has(role as SpaceRole)) throw new SpaceError(400, "role must be reader, editor or admin");
+    const rows = await sql`WITH granted AS (
+      INSERT INTO space_memberships (account_id, space_id, user_id, role)
+      SELECT s.account_id, s.id, target.user_id, ${role}
+      FROM account_spaces s
+      JOIN account_members owner ON owner.account_id = s.account_id AND owner.user_id = ${actor.userId} AND owner.role = 'owner'
+      JOIN account_members target ON target.account_id = s.account_id AND target.user_id = ${memberId(c)}
+      WHERE s.account_id = ${actor.account}::uuid AND s.id = ${spaceId(c)}::uuid AND s.archived_at IS NULL
+      ON CONFLICT (account_id, space_id, user_id) DO UPDATE SET role = excluded.role
+      RETURNING account_id, space_id, user_id, role
+    ), audited AS (
+      INSERT INTO account_audit (account_id, actor_user, actor_email, action, target, detail)
+      SELECT account_id, ${actor.userId}, ${actor.email}, 'space.member.grant', space_id::text,
+        jsonb_build_object('userId', user_id, 'role', role) FROM granted
+    ) SELECT user_id, role FROM granted`;
+    if (!rows[0]) throw new SpaceError(404, "not found");
+    return json({ member: { userId: rows[0].user_id, role: rows[0].role } });
+  }));
+
+  app.delete("/api/v2/accounts/:accountId/spaces/:spaceId/members/:userId", (c) => run(c, async (actor, sql) => {
+    requireManager(actor, true);
+    const rows = await sql`WITH revoked AS (
+      DELETE FROM space_memberships m USING account_spaces s, account_members a
+      WHERE s.account_id = ${actor.account}::uuid AND s.id = ${spaceId(c)}::uuid AND s.archived_at IS NULL
+        AND m.account_id = s.account_id AND m.space_id = s.id AND m.user_id = ${memberId(c)}
+        AND a.account_id = s.account_id AND a.user_id = ${actor.userId} AND a.role = 'owner'
+      RETURNING m.account_id, m.space_id, m.user_id
+    ), audited AS (
+      INSERT INTO account_audit (account_id, actor_user, actor_email, action, target, detail)
+      SELECT account_id, ${actor.userId}, ${actor.email}, 'space.member.revoke', space_id::text,
+        jsonb_build_object('userId', user_id) FROM revoked
+    ) SELECT user_id FROM revoked`;
+    if (!rows[0]) throw new SpaceError(404, "not found");
+    return json({ ok: true });
+  }));
+}

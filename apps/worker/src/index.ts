@@ -2,6 +2,7 @@ import { handleProjectsMcp } from "./mcp-http.ts";
 import { createMcpTools } from "./mcp-tools.ts";
 import { OWNER_ACCOUNT, currentAccount, withAccount } from "./account-scope.ts";
 import { registerAccountRoutes } from "./accounts/routes.ts";
+import { registerSpaceRoutes } from "./routes-spaces.ts";
 import { registerMetaRoutes } from "./routes-meta.ts";
 import { registerHealthRoutes } from "./health-checks.ts";
 import { registerContentRoutes } from "./content.ts";
@@ -514,6 +515,7 @@ app.use("/api/*", async (c, next) => {
 });
 
 registerAccountRoutes(app);
+registerSpaceRoutes(app);
 registerMetaRoutes(app);
 registerHealthRoutes(app);
 // Library first: its static paths (/api/content/library, /collections) must win over /api/content/:id.

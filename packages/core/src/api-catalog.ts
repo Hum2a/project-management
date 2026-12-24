@@ -83,6 +83,9 @@ function samplePath(path: string): string {
   if (path === "/api/source-record") return path + "?id=PRJ-601";
   if (path.startsWith("/api/agents/:key")) return path.replace(":key", "muse");
   return path
+    .replace(":accountId", "00000000-0000-4000-8000-000000000100")
+    .replace(":spaceId", "00000000-0000-4000-8000-000000000101")
+    .replace(":userId", "example-member")
     .replace(":key", "PRJ-601")
     .replace(":week", "2026-12-14")
     .replace(":year", "2026")
@@ -214,6 +217,13 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("POST", "/api/account/mcp-credentials/legacy/convert", "Accounts", "Convert a legacy operator MCP grant into a copyable DB key for the same agent with all capabilities and every project (owner only); old grant works until operator removes it", "session", [], ["legacyId:string:Legacy grant id from the credentials list"]),
   e("POST", "/api/account/mcp-credentials/grant-all-access", "Accounts", "Bulk grant all access: every existing MCP key for a product agents gets all capabilities, every project and no expiry; legacy grants for those agents are converted and returned copyable (owner only, explicit action)", "session", [], ["product:string:Agent product, e.g. Grokbot"]),
   e("DELETE", "/api/account/mcp-credentials/:id", "Accounts", "Revoke an MCP credential (owner only)", "session"),
+  e("GET", "/api/v2/accounts/:accountId/spaces", "Accounts", "Private-space metadata foundation (disabled unless PRIVATE_SPACE_METADATA_ENABLED); real signed-in active account, explicit human memberships only, no project data", "session"),
+  e("GET", "/api/v2/accounts/:accountId/spaces/manage", "Accounts", "Account owner/admin control-plane list of space metadata; does not grant content access (staged)", "session"),
+  e("POST", "/api/v2/accounts/:accountId/spaces", "Accounts", "Create an empty space as account owner/admin, without implicit membership or project assignment (staged)", "session", [], ["name:string:1-100 characters"]),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId", "Accounts", "Space metadata for an explicit member; unseen or foreign spaces return 404 (staged)", "session"),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/members", "Accounts", "Space membership metadata (current-account owner only; staged)", "session"),
+  e("PUT", "/api/v2/accounts/:accountId/spaces/:spaceId/members/:userId", "Accounts", "Explicitly grant/change space membership for an existing account member (owner only; staged)", "session", [], ["role:string:reader, editor or admin"]),
+  e("DELETE", "/api/v2/accounts/:accountId/spaces/:spaceId/members/:userId", "Accounts", "Revoke a human space membership (owner only; staged)", "session"),
   e("GET", "/api/account/audit", "Accounts", "Account administration audit log: invites, roles, suspensions, tokens (owner/admin)", "session"),
   e("GET", "/api/account/connections", "Accounts", "List this account's Linear/GitHub connections (credentials are write-only, never returned)", "session"),
   e("POST", "/api/account/connections", "Accounts", "Save a Linear/GitHub connection; secret is encrypted at rest and used only by scheduled sync", "session", [], ["provider:string:linear|github", "secret:string", "label?:string", "sources?:string (github owners/repos)"]),

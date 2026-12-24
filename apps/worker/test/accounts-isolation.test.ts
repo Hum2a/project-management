@@ -27,6 +27,7 @@ const DATA_TABLES = [
   "preferences", "project_agent_restrictions", "project_restriction_denials", "project_updates", "projects", "reconcile_state", "reconciliations", "repo_ci_checks",
   "repo_commit_days", "repo_project_map", "saved_views", "sources", "sync_runs", "sync_state", "teams",
   "ticket_attachments", "ticket_links", "users", "webhook_receipts", "weekly_digest_sends", "weekly_digests",
+  "space_memberships", "space_project_assignments", "space_service_grants", "space_service_principals", "account_spaces",
 ];
 
 const mail: { to: string; url: string; code: string }[] = [];
@@ -496,6 +497,83 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     // Members cannot invite or issue tokens.
     expect((await collaborator.json("/api/account/invitations", { method: "POST", body: { email: STRANGER } })).status).toBe(403);
     expect((await collaborator.json("/api/account/tokens", { method: "POST", body: { agent: "claude" } })).status).toBe(403);
+  });
+
+  it("requires explicit private-space memberships, isolates same-looking space ids, and audits grants", async () => {
+    const activeOwner = new Browser({ PRIVATE_SPACE_METADATA_ENABLED: "true" });
+    activeOwner.cookies = new Map(friend.cookies);
+    const member = new Browser({ PRIVATE_SPACE_METADATA_ENABLED: "true" });
+    member.cookies = new Map(collaborator.cookies);
+    const memberId = (await collaborator.json<{ user: { id: string } }>("/api/auth/me")).body.user.id;
+    const originalId = (await owner.json<{ user: { id: string } }>("/api/auth/me")).body.user.id;
+    const base = `/api/v2/accounts/${friendAccount}/spaces`;
+    expect((await friend.json(base)).status).toBe(503);
+    expect((await activeOwner.json(base)).body).toEqual({ spaces: [] });
+    const created = await activeOwner.json<{ space: { id: string; role: null } }>(base, { method: "POST", body: { name: "Example company" } });
+    expect(created.status).toBe(201);
+    const id = created.body.space.id;
+    expect(created.body.space.role).toBeNull();
+    const path = `${base}/${id}`;
+    const principalId = crypto.randomUUID();
+    const cascadeUser = `space-cascade-${crypto.randomUUID()}`;
+    const otherProject = "space-foreign-project";
+    const localProject = "space-local-project";
+    try {
+      // Same immutable-looking ID in a different account is independent.
+      await admin.query("INSERT INTO account_spaces (id, account_id, name) VALUES ($1,$2,'Other company')", [id, OWNER_ACCOUNT]);
+      expect((await activeOwner.json(path)).status).toBe(404);
+      expect((await activeOwner.json(base + "/manage")).body).toMatchObject({ spaces: [{ id, name: "Example company", role: null }] });
+      expect((await member.json(path)).status).toBe(404);
+      expect((await activeOwner.json(`/api/v2/accounts/${OWNER_ACCOUNT}/spaces/${id}`)).status).toBe(404);
+      // Account admin metadata management is not a content membership and
+      // cannot grant themselves a space role.
+      await admin.query("UPDATE account_members SET role='admin' WHERE account_id=$1 AND user_id=$2", [friendAccount, memberId]);
+      expect((await member.json(base + "/manage")).status).toBe(200);
+      expect((await member.json(path)).status).toBe(404);
+      expect((await member.json(`${path}/members/${memberId}`, { method: "PUT", body: { role: "admin" } })).status).toBe(403);
+      await admin.query("UPDATE account_members SET role='member' WHERE account_id=$1 AND user_id=$2", [friendAccount, memberId]);
+      expect((await activeOwner.json(`${path}/members/${originalId}`, { method: "PUT", body: { role: "reader" } })).status).toBe(404);
+      expect((await activeOwner.json(`${path}/members/${memberId}`, { method: "PUT", body: { role: "reader" } })).status).toBe(200);
+      const detail = await member.fetch(path);
+      expect(detail.status).toBe(200);
+      expect(detail.headers.get("cache-control")).toBe("private, no-store");
+      expect(await detail.json()).toMatchObject({ space: { id, name: "Example company", role: "reader" } });
+      expect((await activeOwner.json(path)).status).toBe(404); // no implicit owner membership
+      expect((await activeOwner.json(`${path}/members`)).body).toEqual({ members: [{ userId: memberId, role: "reader" }] });
+      expect((await activeOwner.json(`${path}/members/${memberId}`, { method: "DELETE" })).status).toBe(200);
+      expect((await member.json(path)).status).toBe(404);
+      const audited = await admin.query("SELECT action FROM account_audit WHERE account_id=$1 AND target=$2 ORDER BY created_at", [friendAccount, id]);
+      expect(audited.rows.map((row) => row.action)).toEqual(["space.create", "space.member.grant", "space.member.revoke"]);
+      // Removing an account membership immediately cascades space membership.
+      await admin.query('INSERT INTO auth_user(id,name,email,"emailVerified") VALUES ($1,$1,$2,true)', [cascadeUser, cascadeUser + "@example.test"]);
+      await admin.query("INSERT INTO account_members(account_id,user_id,role) VALUES ($1,$2,'member')", [friendAccount, cascadeUser]);
+      expect((await activeOwner.json(`${path}/members/${cascadeUser}`, { method: "PUT", body: { role: "reader" } })).status).toBe(200);
+      await admin.query("DELETE FROM account_members WHERE account_id=$1 AND user_id=$2", [friendAccount, cascadeUser]);
+      expect((await activeOwner.json(`${path}/members`)).body).toEqual({ members: [] });
+
+      // The database constraints reject cross-account joins even under its
+      // owner role: membership must be an actual member of that account.
+      await expect(admin.query("INSERT INTO space_memberships(account_id,space_id,user_id,role) VALUES ($1,$2,$3,'reader')", [OWNER_ACCOUNT, id, memberId]))
+        .rejects.toThrow(/foreign key/);
+      await admin.query("INSERT INTO projects(id,name,account_id) VALUES ($1,$1,$2),($3,$3,$4)", [otherProject, OWNER_ACCOUNT, localProject, friendAccount]);
+      await expect(admin.query("INSERT INTO space_project_assignments(account_id,space_id,project_id) VALUES ($1,$2,$3)", [friendAccount, id, otherProject]))
+        .rejects.toThrow(/foreign key/);
+      await admin.query("INSERT INTO space_project_assignments(account_id,space_id,project_id) VALUES ($1,$2,$3)", [friendAccount, id, localProject]);
+      const second = (await admin.query("INSERT INTO account_spaces(account_id,name) VALUES ($1,'Second company') RETURNING id", [friendAccount])).rows[0].id;
+      try {
+        await expect(admin.query("INSERT INTO space_project_assignments(account_id,space_id,project_id) VALUES ($1,$2,$3)", [friendAccount, second, localProject]))
+          .rejects.toThrow(/duplicate key/);
+      } finally { await admin.query("DELETE FROM account_spaces WHERE account_id=$1 AND id=$2", [friendAccount, second]); }
+      await admin.query("INSERT INTO space_service_principals(account_id,id,agent_key,label) VALUES ($1,$2,'dot','Example principal')", [OWNER_ACCOUNT, principalId]);
+      await expect(admin.query("INSERT INTO space_service_grants(account_id,space_id,principal_id,capabilities) VALUES ($1,$2,$3,ARRAY['read'])", [friendAccount, id, principalId]))
+        .rejects.toThrow(/foreign key/);
+    } finally {
+      await admin.query("UPDATE account_members SET role='member' WHERE account_id=$1 AND user_id=$2", [friendAccount, memberId]);
+      await admin.query("DELETE FROM account_spaces WHERE id=$1 AND account_id IN ($2,$3)", [id, friendAccount, OWNER_ACCOUNT]);
+      await admin.query("DELETE FROM projects WHERE id IN ($1,$2)", [localProject, otherProject]);
+      await admin.query("DELETE FROM space_service_principals WHERE account_id=$1 AND id=$2", [OWNER_ACCOUNT, principalId]);
+      await admin.query("DELETE FROM auth_user WHERE id=$1", [cascadeUser]);
+    }
   });
 
   it("token lifecycle, audit log, export and removal revocation (PRJ-722/723/724/772)", async () => {
