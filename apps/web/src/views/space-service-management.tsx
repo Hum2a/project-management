@@ -207,6 +207,7 @@ function SpaceManagement({accountBase,space}:{accountBase:string;space:string}) 
     {error&&<p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">{error}</p>}
     {!data&&!error&&<p role="status">Loading this space’s access list…</p>}
     {data&&<>
+      <OfficialKeys accountBase={accountBase} space={space} principals={active} grants={readGrants}/>
       <SettingsSection title="Service principals" description="Create an explicit read grant for the selected space. Creating a principal does not issue a key.">
         <form className="space-y-3" onSubmit={e=>{e.preventDefault();void mutate(base+"/principals","POST",{agentKey:agent,label},"Create principal with read access?", "The new principal receives read access to this space only. It cannot use any other space or legacy API.")}}>
           <Field label="Agent key" name="agent-key"><Input id="agent-key" value={agent} onChange={e=>setAgent(e.target.value)} minLength={1} maxLength={64} pattern="[a-z][a-z0-9-]*" required disabled={busy} className="min-h-11"/></Field>
@@ -266,4 +267,91 @@ function SpaceManagement({accountBase,space}:{accountBase:string;space:string}) 
       </DialogContent>
     </Dialog>
   </div>;
+}
+
+type OfficialKey = {id:string;principalId:string;enabled:boolean;createdAt:string|null;expiresAt:string;lastUsedAt:string|null;revokedAt:string|null};
+function OfficialKeys({accountBase,space,principals,grants}:{accountBase:string;space:string;principals:Principal[];grants:Grant[]}) {
+  const base=accountBase+"/spaces/"+encode(space)+"/service/official-keys";
+  const [state,setState]=useState<"loading"|"unavailable"|"ready">("loading");
+  const [keys,setKeys]=useState<OfficialKey[]>([]);
+  const [nextOffset,setNextOffset]=useState<number|null>(null);
+  const [principal,setPrincipal]=useState("");
+  const [days,setDays]=useState("30");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [token,setToken]=useState<string|null>(null);
+  const [revealed,setRevealed]=useState(false);
+  const [copied,setCopied]=useState("");
+  const ctlRef=useRef<AbortController|null>(null);
+  const {requestConfirm,confirmDialog}=useConfirmDialog();
+  const eligible=principals.filter(p=>grants.some(g=>g.principalId===p.id));
+  const validDays=Number.isInteger(Number(days))&&Number(days)>=1&&Number(days)<=90;
+  function dismiss(){setToken(null);setRevealed(false);setCopied("");}
+  async function load(signal:AbortSignal,offset=0){
+    const result=await call<{credentials:OfficialKey[];nextOffset:number|null}>(base+"?offset="+offset,signal);
+    if(signal.aborted)return;
+    setKeys(prior=>offset?[...prior,...result.credentials]:result.credentials);
+    setNextOffset(result.nextOffset);
+    setState("ready");
+  }
+  useEffect(()=>{
+    const ctl=new AbortController();ctlRef.current=ctl;
+    void load(ctl.signal).catch(()=>{if(!ctl.signal.aborted)setState("unavailable");});
+    return ()=>{ctl.abort();ctlRef.current=null;};
+  },[base]);
+  async function refresh(offset=0){
+    const ctl=ctlRef.current;if(!ctl||busy)return;
+    setBusy(true);setError("");
+    try{await load(ctl.signal,offset);}
+    catch{if(!ctl.signal.aborted){setError(errorWords);setState("unavailable");}}
+    finally{if(!ctl.signal.aborted)setBusy(false);}
+  }
+  async function mutate(action:"issue"|"rotate"|"revoke",id:string){
+    const ctl=ctlRef.current;if(!ctl||busy)return;
+    setBusy(true);setError("");
+    try{
+      const title=action==="issue"?"Issue official key?":action==="rotate"?"Rotate official key?":"Revoke official key?";
+      const description=action==="issue"?"Issue a key for this explicitly read-granted principal and selected space only. The raw key is shown once.":action==="rotate"?"Atomically retire this key and issue a replacement for the same principal and space. The replacement is shown once.":"This key stops working. Other grants and keys remain unchanged.";
+      if(!await requestConfirm({title,description,confirmLabel:"Continue",destructive:action!=="issue"})||ctl.signal.aborted)return;
+      dismiss();
+      const body=action==="issue"?{action,principalId:id,expiresInDays:Number(days)}:action==="rotate"?{action,keyId:id,expiresInDays:Number(days)}:{action,keyId:id};
+      const result=await call<{token?:string}>(base,ctl.signal,"POST",body);
+      if(ctl.signal.aborted)return;
+      if(action!=="revoke"){
+        if(typeof result.token!=="string"||!/^pm_space_service_plugin_[a-f0-9]{64}$/.test(result.token))throw new Error("Invalid response");
+        setToken(result.token);
+      }
+      await load(ctl.signal);
+    }catch{if(!ctl.signal.aborted){setError(errorWords);setState("unavailable");}}
+    finally{if(!ctl.signal.aborted)setBusy(false);}
+  }
+  return <SettingsSection title="Official service keys" description="Separate Better Auth key lifecycle for this space. Available only when all server and database readiness gates are enabled; never use rehearsal keys here.">
+    {state==="loading"&&<p role="status">Checking official key readiness…</p>}
+    {state==="unavailable"&&<div className="space-y-2"><p role="status">Official key management is unavailable for this account and space. The lifecycle stays disabled until its separate readiness gates pass.</p><Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={()=>void refresh()}>Check official readiness again</Button></div>}
+    {state==="ready"&&<div className="space-y-3">
+      <p className="text-sm text-muted-foreground">Only explicitly read-granted active principals in this space can receive official keys. Existing key values cannot be retrieved.</p>
+      <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={()=>void refresh()}>Refresh official keys</Button>
+      <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(eligible.some(p=>p.id===principal)&&validDays)void mutate("issue",principal);}}>
+        <Field name="official-principal" label="Explicitly read-granted principal"><select id="official-principal" className={selectStyle} value={principal} onChange={e=>setPrincipal(e.target.value)} disabled={busy||!eligible.length}><option value="">Choose a principal</option>{eligible.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></Field>
+        <Field name="official-expiry" label="Official key expiry in days"><Input id="official-expiry" type="number" min={1} max={90} step={1} required className="min-h-11" value={days} disabled={busy} onChange={e=>setDays(e.target.value)}/></Field>
+        <Button type="submit" className="min-h-11" disabled={busy||!validDays||!eligible.some(p=>p.id===principal)}>Issue official key</Button>
+      </form>
+      {keys.length===0&&<p className="text-sm text-muted-foreground">No official keys in this space.</p>}
+      <ul className="bits-stagger space-y-2">{keys.map(k=><Row key={k.id}>
+        <p className="font-medium break-words">{principals.find(p=>p.id===k.principalId)?.label??"Unknown principal"}</p>
+        <p className="text-xs text-muted-foreground break-all">Key ID: {k.id}</p>
+        <p className="text-sm">{k.revokedAt?"Revoked":Date.parse(k.expiresAt)<=Date.now()?"Expired":k.enabled?"Active":"Disabled"} · Expires {date(k.expiresAt)}</p>
+        {!k.revokedAt&&<div className="flex flex-wrap gap-2"><Button type="button" variant="outline" className="min-h-11" disabled={busy||!validDays} onClick={()=>void mutate("rotate",k.id)}>Rotate official key</Button><Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={()=>void mutate("revoke",k.id)}>Revoke official key</Button></div>}
+      </Row>)}</ul>
+      {nextOffset!==null&&<Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={()=>void refresh(nextOffset)}>Load more official keys</Button>}
+    </div>}
+    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+    {confirmDialog}
+    <Dialog open={token!==null} onOpenChange={open=>{if(!open)dismiss();}}><DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
+      <DialogHeader><DialogTitle>Official key shown once</DialogTitle><DialogDescription>Copy this key to your local synthetic rehearsal client, then close this dialog. The raw key cannot be retrieved again.</DialogDescription></DialogHeader>
+      {token&&<Field name="new-official-key" label="New official key"><Input id="new-official-key" type={revealed?"text":"password"} readOnly value={token} autoComplete="off" spellCheck={false}/></Field>}
+      <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" className="min-h-11" onClick={()=>setRevealed(v=>!v)}>{revealed?"Hide key":"Reveal key"}</Button><Button type="button" variant="outline" className="min-h-11" onClick={()=>{if(token&&navigator.clipboard)void navigator.clipboard.writeText(token).then(()=>setCopied("Copied.")).catch(()=>setCopied("Clipboard unavailable."));else setCopied("Clipboard unavailable.");}}>Copy official key</Button><span role="status" className="text-sm">{copied}</span></div>
+      <DialogFooter><Button type="button" className="min-h-11" onClick={dismiss}>Done</Button></DialogFooter>
+    </DialogContent></Dialog>
+  </SettingsSection>;
 }

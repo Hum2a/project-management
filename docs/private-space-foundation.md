@@ -575,6 +575,18 @@ credentials or production flags are touched as part of this phase.
 
 ### Disabled official owner lifecycle (1028)
 
+The standalone owner console at `/settings/spaces` now has a separate
+**Official service keys** section. It first requests the selected space's
+redacted official key inventory; when the lifecycle or database gate is off,
+it displays an unavailable state and offers no official key actions. When
+ready, it offers issue only for active principals with an explicit read grant
+in that space, and rotate or revoke only for listed keys. Every write requires
+confirmation. A newly issued or rotated raw key is held in page memory for a
+one-time dialog, then cleared when the dialog closes or the account/space
+changes. Do not enable this UI by itself: all server and database gates remain
+default off, and the legacy rehearsal key section is unchanged. Use synthetic
+fixtures for local acceptance; no live key lifecycle is approved.
+
 The pinned plugin's server-only create API awaits the database adapter's
 create operation before returning raw key material. The PostgreSQL Kysely
 adapter uses INSERT with RETURNING; its optional transaction callback is
