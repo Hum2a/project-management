@@ -93,11 +93,18 @@ What to do per alert:
 - Before migrations, the deploy workflow creates a Neon branch
   `pre-deploy-<timestamp>` when `NEON_API_KEY` and `NEON_PROJECT_ID`
   GitHub secrets exist. When those Neon secrets are not set, the deploy
-  workflow automatically falls back to `pg_dump --format=custom` of
-  `DATABASE_URL` and uploads the compressed snapshot to R2 at
-  `project-management-archive/pre-migration/pre-deploy-<timestamp>-<sha>.dump`
-  using the existing Cloudflare credentials, and migrations still run
-  atomically (PRJ-749).
+  workflow runs `scripts/pre-migration-snapshot.mjs`: it probes the server
+  major version, uses/installs the matching PostgreSQL client (currently 18
+  from PGDG, so a runner `pg_dump` 16 cannot fail against PostgreSQL 18),
+  dumps `DATABASE_URL` with `--format=custom`, verifies the archive with
+  `pg_restore --list`, and uploads it to the private R2 bucket
+  `project-management-archive` at
+  `pre-migration/pre-deploy-<timestamp>-<sha>.dump`. Connection details are
+  passed through PostgreSQL environment variables, never command arguments or
+  logs. A green deploy with the `Pre-migration pg_dump created and verified`
+  log line proves the dump and readback passed and the R2 upload succeeded;
+  skipped snapshot warnings still continue with atomic migrations (PRJ-749)
+  and are not backup proof. CI also exercises `--verify` against PostgreSQL 18.
 - **Code rollback**: `npx wrangler deployments list -c apps/worker/wrangler.jsonc`
   then `npx wrangler rollback -c apps/worker/wrangler.jsonc` (or deploy
   the previous green commit). The deploy log prints recent deployments

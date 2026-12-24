@@ -67,7 +67,10 @@ touched by the workflow.
 
 1. **Back up.** In Neon, create a branch or snapshot of the production
    database. Do it before merging any PR that adds a migration, because the
-   merge runs it. (For `1000_accounts.sql` this step is past: the merge of
+   merge runs it. The deploy workflow tries a Neon branch first when its API
+   secrets exist, otherwise it dumps with the matching PostgreSQL client
+   version and verifies the custom archive before uploading to private R2
+   (see `docs/runbook.md`). (For `1000_accounts.sql` this step is past: the merge of
    PR #234 applied it. Neon's point-in-time restore covers that window.)
 2. **Migrate as the database owner.** This happens on merge, through the
    workflow above. To run it by hand: `DATABASE_URL=<owner url> npm run db:migrate`.

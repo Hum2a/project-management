@@ -42,50 +42,18 @@ jobs:
         run: npm install -g npm@11.6.2
       - run: npm ci
       - run: npm run build
-      - name: Snapshot the database before migrating (PRJ-734)
+      - name: Snapshot the database before migrating (PRJ-734, #354)
         # Creates a Neon branch when NEON_API_KEY + NEON_PROJECT_ID secrets
-        # exist. Otherwise dumps DATABASE_URL with pg_dump and uploads a
-        # compressed pre-migration snapshot to R2 (project-management-archive)
-        # using the already-configured Cloudflare credentials.
+        # exist. Otherwise probes the server major version, selects/installs
+        # the matching PostgreSQL client, verifies the custom dump by reading
+        # it back, and uploads it to private R2 (project-management-archive).
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          name="pre-deploy-$(date -u +%Y%m%d-%H%M%S)"
-          if [ -n "$NEON_API_KEY" ] && [ -n "$NEON_PROJECT_ID" ]; then
-            code=$(curl -sS -o /tmp/neon-branch.json -w '%{http_code}' -X POST \
-              "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches" \
-              -H "Authorization: Bearer $NEON_API_KEY" -H 'Content-Type: application/json' \
-              -d "{\"branch\":{\"name\":\"$name\"}}")
-            echo "Neon branch $name -> HTTP $code"
-            [ "$code" = "201" ] || { cat /tmp/neon-branch.json; exit 1; }
-            exit 0
-          fi
-          if [ -z "$DATABASE_URL" ]; then
-            echo "::warning::DATABASE_URL not set; skipping pre-migration snapshot"
-            exit 0
-          fi
-          if ! command -v pg_dump >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client >/dev/null
-          fi
-          dump="/tmp/${name}.dump"
-          if pg_dump --format=custom --no-owner --no-acl "$DATABASE_URL" -f "$dump"; then
-            size=$(wc -c < "$dump")
-            echo "Pre-migration pg_dump created: $dump ($size bytes)"
-            bucket=project-management-archive
-            key="pre-migration/${name}-${GITHUB_SHA:0:7}.dump"
-            if npx wrangler r2 object put "${bucket}/${key}" --file "$dump" --remote 2>/dev/null; then
-              echo "Uploaded pre-migration snapshot to R2: ${bucket}/${key}"
-            else
-              echo "::warning::Could not upload ${key} to R2; continuing with atomic migrations (PRJ-749)"
-            fi
-            rm -f "$dump"
-          else
-            echo "::warning::pg_dump failed; continuing with atomic migrations (PRJ-749)"
-          fi
+        run: node scripts/pre-migration-snapshot.mjs
       - name: Apply database migrations
         run: npm run db:migrate
         env:
