@@ -42,6 +42,40 @@ export interface IssueItem {
   ciStatus?: string | null;
 }
 
+export interface IssueStatsResponse {
+  total: number;
+  open: number;
+  done: number;
+  blocked: number;
+  archived: number;
+  deleted: number;
+  inFlight?: number;
+  inProgress?: number;
+  inReview?: number;
+  canceled?: number;
+  stale?: number;
+  bySource: { key: string | null; count: number }[];
+  byState: { key: string | null; count: number }[];
+  openByAgent: { key: string | null; count: number }[];
+  byAgent?: {
+    key: string;
+    open: number;
+    inProgress: number;
+    inReview: number;
+    done: number;
+    blocked: number;
+    canceled: number;
+  }[];
+  byPriority?: { key: string | null; count: number }[];
+  byProject?: {
+    key: string;
+    name: string;
+    open: number;
+    done: number;
+    total: number;
+  }[];
+}
+
 export interface OverviewResponse {
   totals: {
     created: number;

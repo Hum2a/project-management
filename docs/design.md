@@ -185,6 +185,12 @@ or reference existing authorisation before merging or deploying.
 
 ## Finding issues and projects
 
+The Issues page opens with whole-archive insight cards: total, done, in flight
+and blocked signals, then collapsible status and agent breakdowns with open
+priority, source and project chips. Every card or row links into the existing
+URL filters; mobile puts the compact cards below search and starts the
+breakdown cards collapsed.
+
 Mobile Issues puts search and the Filters button above the results. Applied
 filters can be removed individually, and an empty filtered list offers a reset.
 Ticket type and priority are available in the filter sheet alongside CSV export.
