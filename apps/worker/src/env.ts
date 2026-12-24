@@ -17,6 +17,8 @@ export interface Env {
   /** Synthetic owner key/grant lifecycle; additionally requires a loopback DB
    * and the closed rehearsal. Never enabled on a shared/production database. */
   PRIVATE_SPACE_SERVICE_MANAGEMENT_ENABLED?: string;
+  /** Off by default; dedicated loopback-only single-space read MCP transport. */
+  PRIVATE_SPACE_SERVICE_MCP_ENABLED?: string;
   /** Explicit account/project grants for dedicated MCP credentials. Never log. */
   MCP_READ_GRANTS?: string;
   /** Optional named, explicit project lists shared by grants in one account. Never log. */

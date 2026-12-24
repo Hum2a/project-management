@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 402 endpoints · generated from the
+Version v1.0.0 · 403 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -538,7 +538,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (402 endpoints)
+## Full endpoint reference (403 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -559,7 +559,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 402, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 403, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -576,7 +576,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 402, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 403, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -1214,7 +1214,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (70)
+### Accounts (71)
 
 #### `GET /api/auth/methods`
 
@@ -2030,7 +2030,7 @@ Response (trimmed):
 
 #### `GET /api/v2/accounts/:accountId/spaces/:spaceId/service/projects`
 
-Synthetic-only space service project summaries; isolated closed rehearsal, explicit single-space expiring read credential; no account-wide agent/owner token.
+Synthetic closed-rehearsal project summaries; explicit single-space expiring read key; no account-wide tokens.
 
 - **Auth:** Dedicated synthetic single-space read key (closed rehearsal only; no generic agent/admin/session)
 - **Path params:** `accountId`, `spaceId`
@@ -2048,7 +2048,7 @@ Response (trimmed):
 
 #### `GET /api/v2/accounts/:accountId/spaces/:spaceId/service/projects/:projectId/tickets`
 
-Synthetic-only explicit space service native-ticket summaries for one mapped project; no provider imports, raw fields, writes or generic MCP.
+Synthetic native-ticket summaries for a mapped project; no provider imports, raw fields, writes or generic MCP.
 
 - **Auth:** Dedicated synthetic single-space read key (closed rehearsal only; no generic agent/admin/session)
 - **Path params:** `accountId`, `spaceId`, `projectId`
@@ -2062,6 +2062,24 @@ Response (trimmed):
 
 ```json
 { ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/v2/accounts/:accountId/spaces/:spaceId/service/mcp`
+
+Loopback MCP: space_list_projects, space_list_native_tickets only.
+
+- **Auth:** Dedicated synthetic single-space read key (closed rehearsal only; no generic agent/admin/session)
+- **Path params:** `accountId`, `spaceId`
+- **Body (JSON):** `jsonrpc` (string — 2.0); `id` (integer — request ID); `method` (string — initialize, tools/list or tools/call); `params` (object — tool arguments)
+
+```bash
+curl -sS -X POST "$REHEARSAL_ORIGIN/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/service/mcp" -H "Authorization: Bearer $SPACE_SERVICE_TOKEN" -H "Accept: application/json, text/event-stream" -H "MCP-Protocol-Version: 2025-11-25" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
 #### `GET /api/v2/accounts/:accountId/service-management/status`

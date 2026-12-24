@@ -14,6 +14,7 @@ const principalId = "00000000-0000-4000-8000-000000000103";
 const foreignAccount = "00000000-0000-4000-8000-000000000104";
 const fixtureKey = "pm_space_service_" + "a".repeat(64);
 const base = `/api/v2/accounts/${account}/spaces/${spaceId}/service/projects`;
+const rpcPath = base.replace("/projects","/mcp");
 const env = {
   DATABASE_URL: "postgres://localhost/fixture", SITE_ORIGIN: origin, ACCOUNTS_ENABLED: "true",
   AUTH_SECRET: "fixture-only-placeholder-long-enough",
@@ -102,6 +103,73 @@ describe("synthetic read-only space service API", () => {
     expect((await call(base+"/project/tickets",fixtureKey,env,"PATCH")).status).toBe(503);
     expect((await call(base+"/project/comments")).status).toBe(503);
     expect(sql).toHaveBeenCalledOnce();
+  });
+
+  async function rpc(method:string,params?:object, options:{path?:string;flags?:Env;token?:string;origin?:string;raw?:string}={}) {
+    const flags=options.flags??{...env,PRIVATE_SPACE_SERVICE_MCP_ENABLED:"true"};
+    return worker.fetch(new Request(origin+(options.path??rpcPath),{
+      method:"POST",headers:{origin:options.origin??origin,authorization:"Bearer "+(options.token??fixtureKey),
+        accept:"application/json, text/event-stream","content-type":"application/json","mcp-protocol-version":"2025-11-25"},
+      body:options.raw??JSON.stringify({jsonrpc:"2.0",id:1,method,params}),
+    }),flags);
+  }
+  it("scope MCP is default-off, loopback-only, origin checked, and rejects other credentials before SQL",async()=>{
+    expect((await rpc("tools/list",{}, {flags:env})).status).toBe(404);
+    expect((await rpc("tools/list",{}, {flags:{...env,PRIVATE_SPACE_SERVICE_MCP_ENABLED:"true",DATABASE_URL:"postgres://remote.example.test/fixture"}})).status).toBe(404);
+    expect((await rpc("tools/list",{}, {origin:"https://untrusted.example.test"})).status).toBe(403);
+    expect((await rpc("tools/list",{}, {token:"generic-board-key"})).status).toBe(401);
+    expect(system).not.toHaveBeenCalled();expect(sql).not.toHaveBeenCalled();
+  });
+  it("MCP initialize and list advertise exactly two isolated read-only tools, not generic endpoints",async()=>{
+    authorize();
+    const initialized=await rpc("initialize",{protocolVersion:"2025-11-25",capabilities:{},clientInfo:{name:"fixture",version:"1"}});
+    expect(initialized.status).toBe(200);
+    expect(await initialized.json()).toMatchObject({result:{serverInfo:{name:"projects-space-rehearsal"}}});
+    system.mockResolvedValueOnce([valid]);
+    const list=await rpc("tools/list",{});expect(list.status).toBe(200);
+    const result=await list.json() as {result:{tools:{name:string;annotations:{readOnlyHint:boolean}}[]}};
+    expect(result.result.tools.map(t=>t.name)).toEqual(["space_list_projects","space_list_native_tickets"]);
+    expect(result.result.tools.every(t=>t.annotations.readOnlyHint)).toBe(true);
+    expect(list.headers.get("cache-control")).toBe("private, no-store");
+    expect(sql).not.toHaveBeenCalled();
+  });
+  it("MCP forbids generic tools, arbitrary scope selectors, malformed pagination, and cross-space keys",async()=>{
+    authorize();
+    const generic=await rpc("tools/call",{name:"projects_call_endpoint",arguments:{path:"/api/issues"}});
+    expect(await generic.json()).toMatchObject({error:{code:-32602}});
+    for(const args of [{spaceId:foreignAccount},{accountId:foreignAccount},{limit:101},{offset:null},{limit:"2"},{offset:-1}]){
+      system.mockResolvedValueOnce([valid]);
+      const invalid=await rpc("tools/call",{name:"space_list_projects",arguments:args});
+      expect(await invalid.json()).toMatchObject({result:{isError:true,content:[{text:"Invalid tool arguments"}]}});
+    }
+    system.mockResolvedValueOnce([valid]);
+    expect((await rpc("tools/list",{}, {path:rpcPath.replace(spaceId,foreignAccount)})).status).toBe(404);
+    system.mockResolvedValueOnce([valid]);
+    const batch=await rpc("tools/list",{}, {raw:'[{"jsonrpc":"2.0","id":1,"method":"tools/list"}]'});
+    expect(batch.status).toBe(400);
+    expect(sql).not.toHaveBeenCalled();
+  });
+  it("MCP invokes the same restricted reader, yields narrow summaries, and rechecks revocation before data",async()=>{
+    authorize();
+    sql.mockImplementationOnce((parts:TemplateStringsArray,...args:unknown[])=>{
+      expect(parts.join("?")).toContain("pm_space_service_project_rows");expect(currentAccount()).toBe(account);
+      expect(args).toEqual([account,spaceId,credentialId,2,0]);
+      return Promise.resolve([{id:"visible",name:"Example",progress:null,state:null,updated_at:null,secret:"redacted"}]);
+    });
+    const projects=await rpc("tools/call",{name:"space_list_projects",arguments:{limit:1}});
+    const output=await projects.json() as {result:{content:{text:string}[]}};
+    expect(JSON.parse(output.result.content[0]!.text)).toEqual({projects:[{id:"visible",name:"Example",state:null,progress:null,updatedAt:null}],nextOffset:null});
+    expect(database.getSql).toHaveBeenCalledWith(env.DATABASE_URL,{kind:"service",spaceId,credentialId});
+    system.mockResolvedValueOnce([valid]);
+    sql.mockImplementationOnce((parts:TemplateStringsArray,...args:unknown[])=>{
+      expect(parts.join("?")).toContain("pm_space_service_ticket_rows");expect(args).toEqual([account,spaceId,credentialId,"project",51,0]);
+      return Promise.resolve([]);
+    });
+    const revoked=await rpc("tools/call",{name:"space_list_native_tickets",arguments:{projectId:"project"}});
+    expect(await revoked.json()).toMatchObject({result:{isError:true,content:[{text:"Not found"}]}});
+    system.mockResolvedValueOnce([]);
+    expect((await rpc("tools/list",{})).status).toBe(401);
+    expect(sql).toHaveBeenCalledTimes(2);
   });
   it("fails shut before lookup if the comprehensive database drift guard denies", async () => {
     system.mockResolvedValueOnce([{bypass:false,migrated:true,protected:false}]);

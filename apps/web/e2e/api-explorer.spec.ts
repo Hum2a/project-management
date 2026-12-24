@@ -116,7 +116,7 @@ test("space service docs explain the synthetic-only boundary and never send a pr
     return fulfillApi(route);
   });
   await page.goto("/api-docs");
-  await page.getByLabel("Search endpoints").fill("Synthetic-only space service project summaries");
+  await page.getByLabel("Search endpoints").fill("Synthetic closed-rehearsal project summaries");
   await page.getByRole("button", { name: "Try GET /api/v2/accounts/{accountId}/spaces/{spaceId}/service/projects", exact: true }).click();
   await expect(page.getByText(/Synthetic rehearsal only/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Send GET", exact: true })).toHaveCount(0);
@@ -149,4 +149,28 @@ test("synthetic owner management docs cannot issue or rotate a production key", 
   expect(curl).toContain("$REHEARSAL_COOKIE_JAR");
   expect(curl).not.toContain("projects.humza.website");
   expect(writes).toBe(0);
+});
+
+test("dedicated private-space MCP example is local-only and cannot send a production request", async ({ page }) => {
+  let calls=0;
+  await page.route("**/api/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path==="/api/openapi.json")return route.continue();
+    if(path.endsWith("/service/mcp"))calls++;
+    return fulfillApi(route);
+  });
+  await page.goto("/api-docs");
+  await page.getByLabel("Search endpoints").fill("Loopback MCP: space_list_projects");
+  await page.getByRole("button",{name:"Try POST /api/v2/accounts/{accountId}/spaces/{spaceId}/service/mcp",exact:true}).click();
+  await expect(page.getByText(/Synthetic rehearsal only/)).toBeVisible();
+  await expect(page.getByRole("button",{name:"Send POST",exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"Close POST /api/v2/accounts/{accountId}/spaces/{spaceId}/service/mcp",exact:true}).click();
+  await page.getByRole("button",{name:"Copy curl",exact:true}).click();
+  const curl=await page.evaluate(()=>navigator.clipboard.readText());
+  expect(curl).toContain("-X POST");
+  expect(curl).toContain("$REHEARSAL_ORIGIN");
+  expect(curl).toContain("Bearer $SPACE_SERVICE_TOKEN");
+  expect(curl).toContain("tools/list");
+  expect(curl).not.toContain("projects.humza.website");
+  expect(calls).toBe(0);
 });

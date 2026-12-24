@@ -27,6 +27,7 @@ const policy = new Map<string, "metadata" | "projects" | "tickets" | "service" |
   [`PATCH ${S}/:spaceId/projects/:projectId/tickets/:ticketKey`, "tickets"],
   [`GET ${S}/:spaceId/service/projects`, "service"],
   [`GET ${S}/:spaceId/service/projects/:projectId/tickets`, "service"],
+  [`POST ${S}/:spaceId/service/mcp`, "service"],
   ["GET /api/v2/accounts/:accountId/service-management/status", "management"],
   [`GET ${S}/:spaceId/service/manage`, "management"],
   [`POST ${S}/:spaceId/service/principals`, "management"],

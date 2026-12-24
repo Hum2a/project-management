@@ -427,3 +427,46 @@ This console does not expose the legacy MCP transport, provider data, project
 content, member invitations, or production key issuance. The account-owner
 and restricted-role database tests are independent of the browser fixture.
 Do not set any production flags or provision real credentials from this phase.
+
+### Dedicated scoped MCP transport
+
+An additional independent, default-off flag
+`PRIVATE_SPACE_SERVICE_MCP_ENABLED=true` enables the following **only** inside
+the closed synthetic rehearsal with the previous service-read flags enabled
+and a loopback database URL. It is not the legacy `/api/mcp` route. A browser
+session, owner/admin token, legacy MCP key, board token or GitHub token is not
+accepted. Do not point existing agent clients at this while the real product
+is running.
+
+Connect a standards-compliant Streamable HTTP MCP client to
+`$REHEARSAL_ORIGIN/api/v2/accounts/$ACCOUNT_ID/spaces/$SPACE_ID/service/mcp`
+with `Authorization: Bearer $SPACE_SERVICE_TOKEN` supplied at runtime by
+the secure local test client. Never paste the token into a prompt, source
+file, shell history or log. This uses the already-issued synthetic
+single-space service key, not a new credential type or migration.
+
+The server identifies itself as `projects-space-rehearsal`; it supports
+stateless MCP POST initialize, notifications/initialized, tools/list, and
+tools/call. Exactly these two read-only tools are advertised:
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `space_list_projects` | optional integer limit 1–100 (default 50), offset 0–10000 (default 0) | redacted mapped project rows and nextOffset |
+| `space_list_native_tickets` | required projectId from the preceding result; same optional pagination | redacted native ticket summaries and nextOffset |
+
+Every POST revalidates the actual service key, exact URL account and space
+scope, expiry and current grant plus the database guard. The two readers use
+the same dedicated restricted role and fixed database functions as the REST
+summaries, including an atomic current grant/mapping check. Tools have no
+account/space selectors, generic request forwarding, arbitrary JSON-RPC batch,
+provider access, writes, or raw data. Unknown tool/extra arguments fail
+closed; a foreign or removed mapping yields not found. Revoked/expired/disabled
+keys cannot even enumerate the tool list. Production `/api/mcp` retains its
+existing behavior; the API explorer cannot send these synthetic requests.
+
+This completes the narrow rehearsal read transport, not private company data
+migration or general agent permissions. Actual rollout still requires a
+separately approved isolated deployment, explicit assignment of real human
+and service memberships, review of all remaining content/provider routes
+and integration/storage authorization, and a restricted-role cutover. No
+production key or setting has been changed.

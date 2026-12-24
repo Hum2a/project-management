@@ -60,7 +60,7 @@ class Browser {
   async fetch(path: string, init: { method?: string; body?: unknown; bearer?: string; origin?: string | null } = {}) {
     const headers = new Headers({ "cf-connecting-ip": `198.51.100.${(ip++ % 200) + 20}` });
     if (init.body !== undefined) headers.set("content-type", "application/json");
-    if (path === "/api/mcp") {
+    if (path === "/api/mcp" || path.endsWith("/service/mcp")) {
       headers.set("accept", "application/json, text/event-stream");
       headers.set("mcp-protocol-version", "2025-11-25");
     }
@@ -843,7 +843,7 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
 
   it("owner-only synthetic service key/grant lifecycle, one-time key delivery, exact scopes and atomic audit", async () => {
     const flags={PRIVATE_SPACE_METADATA_ENABLED:"true",PRIVATE_SPACE_PROJECTS_ENABLED:"true",PRIVATE_SPACE_NATIVE_TICKETS_ENABLED:"true",
-      PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED:"true",PRIVATE_SPACE_SERVICE_READS_ENABLED:"true",PRIVATE_SPACE_SERVICE_MANAGEMENT_ENABLED:"true"};
+      PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED:"true",PRIVATE_SPACE_SERVICE_READS_ENABLED:"true",PRIVATE_SPACE_SERVICE_MANAGEMENT_ENABLED:"true",PRIVATE_SPACE_SERVICE_MCP_ENABLED:"true"};
     const actualOwner=new Browser(flags);actualOwner.cookies=new Map(friend.cookies);
     const member=new Browser(flags);member.cookies=new Map(collaborator.cookies);
     const bearerClient=new Browser(flags);
@@ -886,6 +886,17 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
       const first=await issue(pathA);
       const read=await bearerClient.json<{projects:{id:string}[]}>(pathA+"/projects",{bearer:first.token});
       expect(read.status).toBe(200);expect(read.body.projects.map(p=>p.id)).toEqual([projects[0]]);
+      const rpc=async(path:string,token:string,name:string,args:object={})=>bearerClient.json<{result:{isError?:boolean;content:{text:string}[]}}>(path+"/mcp",{method:"POST",bearer:token,
+        body:{jsonrpc:"2.0",id:1,method:"tools/call",params:{name,arguments:args}}});
+      const scoped=await rpc(pathA,first.token,"space_list_projects");
+      expect(scoped.status).toBe(200);
+      expect(JSON.parse(scoped.body.result.content[0]!.text).projects.map((p:{id:string})=>p.id)).toEqual([projects[0]]);
+      const ownTickets=await rpc(pathA,first.token,"space_list_native_tickets",{projectId:projects[0]});
+      expect(JSON.parse(ownTickets.body.result.content[0]!.text)).toEqual({tickets:[],nextOffset:null});
+      const foreign=await rpc(pathA,first.token,"space_list_native_tickets",{projectId:projects[1]});
+      expect(foreign.body.result).toMatchObject({isError:true,content:[{text:"Not found"}]});
+      expect((await rpc(pathB,first.token,"space_list_projects")).status).toBe(404);
+
       expect((await bearerClient.json(pathB+"/projects",{bearer:first.token})).status).toBe(404);
       expect((await bearerClient.json(pathA+"/manage",{bearer:first.token})).status).toBe(401);
       // A duplicate verifier is impossible to intentionally submit through
@@ -899,6 +910,7 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
       const rotated=await actualOwner.json<{credential:{id:string};token:string}>(pathA+"/credentials/"+first.credential.id+"/rotate",{method:"POST",body:{expiresInDays:7}});
       expect(rotated.status).toBe(201);tokens.push(rotated.body.token);
       expect((await bearerClient.json(pathA+"/projects",{bearer:first.token})).status).toBe(401);
+      expect((await rpc(pathA,first.token,"space_list_projects")).status).toBe(401);
       expect((await bearerClient.json(pathA+"/projects",{bearer:rotated.body.token})).status).toBe(200);
       expect((await actualOwner.json(pathA+"/credentials/"+first.credential.id+"/rotate",{method:"POST",body:{expiresInDays:7}})).status).toBe(404);
       expect((await actualOwner.json(pathB+"/credentials/"+rotated.body.credential.id+"/revoke",{method:"POST"})).status).toBe(404);
@@ -917,6 +929,7 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
       expect(disabled.status).toBe(200);expect(disabled.body.revokedCredentials).toBe(2);
       expect((await bearerClient.json(pathA+"/projects",{bearer:liveA.token})).status).toBe(401);
       expect((await bearerClient.json(pathB+"/projects",{bearer:liveB.token})).status).toBe(401);
+      expect((await rpc(pathA,liveA.token,"space_list_projects")).status).toBe(401);
       expect((await actualOwner.json(pathA+"/credentials",{method:"POST",body:{principalId:principal,expiresInDays:7}})).status).toBe(404);
       const listed=await actualOwner.json<{audit:{action:string}[]}>(pathA+"/manage");
       expect(listed.status).toBe(200);expect(listed.body.audit.map(r=>r.action)).toEqual(expect.arrayContaining(["space.service.key.issue","space.service.key.rotate","space.service.key.revoke","space.service.grant.revoke","space.service.principal.disable"]));

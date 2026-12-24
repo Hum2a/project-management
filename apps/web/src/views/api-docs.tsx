@@ -189,7 +189,13 @@ function buildCurl(baseUrl: string, item: EndpointItem): string {
     const body=item.bodyFields.length && sample.ok ? " -H \"Content-Type: application/json\" -d '" + sample.text.replaceAll("'", "'\\''") + "'" : "";
     return 'curl -sS'+(item.method==="GET"?"":" -X "+item.method)+' "$REHEARSAL_ORIGIN'+path+'" -b "$REHEARSAL_COOKIE_JAR" -H "Origin: $REHEARSAL_ORIGIN"'+body;
   }
-  if (item.auth === "space-service") return 'curl -sS "$REHEARSAL_ORIGIN' + item.path.replace("{accountId}", "$ACCOUNT_ID").replace("{spaceId}", "$SPACE_ID").replace("{projectId}", "$PROJECT_ID") + '" -H "Authorization: Bearer $SPACE_SERVICE_TOKEN"';
+  if (item.auth === "space-service") {
+    const path=item.path.replace("{accountId}","$ACCOUNT_ID").replace("{spaceId}","$SPACE_ID").replace("{projectId}","$PROJECT_ID");
+    const rpc=item.path.endsWith("/service/mcp");
+    const rpcBody = JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"});
+    return 'curl -sS'+(rpc?' -X POST':'')+' "$REHEARSAL_ORIGIN'+path+'" -H "Authorization: Bearer $SPACE_SERVICE_TOKEN"'+
+      (rpc?' -H "Accept: application/json, text/event-stream" -H "MCP-Protocol-Version: 2025-11-25" -H "Content-Type: application/json" -d '+"'"+rpcBody+"'":'');
+  }
   if (item.auth === "logs") return 'curl -sS "' + baseUrl + '/api/logs" -H "Authorization: Bearer $LOG_READ_TOKEN"';
   const body = supportsBody(item.method) ? checkBody(sampleBody(item.bodyFields)) : null;
   return buildCurlCommand(baseUrl, {

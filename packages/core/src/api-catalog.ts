@@ -124,7 +124,8 @@ function e(
     ? { agent: "dot", scopeKind: "project-list", projectIds: ["<project-id>"], capabilities: ["read"] }
     : method === "PATCH" && path === "/api/account/mcp-credentials/:id"
       ? { scopeKind: "project-list", projectIds: ["<project-id>"] } : null;
-  const exampleBody = ticketExample ?? explicitMcpExample;
+  const serviceMcp = path === "/api/v2/accounts/:accountId/spaces/:spaceId/service/mcp";
+  const exampleBody = ticketExample ?? explicitMcpExample ?? (serviceMcp ? {jsonrpc:"2.0",id:1,method:"tools/list"} : null);
   const bodyPart = exampleBody
     ? ` -H "Content-Type: application/json" -d '${JSON.stringify(exampleBody)}'`
     : body.length
@@ -141,7 +142,7 @@ function e(
     auth,
     params: params(path, query),
     body,
-    example: `curl -sS${method !== "GET" ? ` -X ${method}` : ""} "${auth === "space-service" || auth === "space-management" ? "$REHEARSAL_ORIGIN" : BASE}${samplePath(path)}"${authHeaders}${bodyPart}`,
+    example: `curl -sS${method !== "GET" ? ` -X ${method}` : ""} "${auth === "space-service" || auth === "space-management" ? "$REHEARSAL_ORIGIN" : BASE}${samplePath(path)}"${authHeaders}${serviceMcp ? ' -H "Accept: application/json, text/event-stream" -H "MCP-Protocol-Version: 2025-11-25"' : ""}${bodyPart}`,
   };
 }
 
@@ -234,8 +235,9 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
   e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets", "Accounts", "Staged minimal native-only ticket list (no provider/mirror/repo rows); requires PRIVATE_SPACE_NATIVE_TICKETS_ENABLED and both space flags; explicit project/space membership", "session", ["limit=1-200 (default 50)", "offset=0-10000 (default 0)"]),
   e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey", "Accounts", "Staged minimal native ticket metadata for an explicit member of the mapped project space; unrelated or hidden ID 404", "session"),
   e("PATCH", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey", "Accounts", "Staged title-only native ticket edit for explicit space editor/admin; declines linked/related/restricted tickets; atomic audit and timeline event", "session", [], ["title:string:1-200 characters"]),
-  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/service/projects", "Accounts", "Synthetic-only space service project summaries; isolated closed rehearsal, explicit single-space expiring read credential; no account-wide agent/owner token", "space-service", ["limit=1-100 (default 50)", "offset=0-10000 (default 0)"]),
-  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/service/projects/:projectId/tickets", "Accounts", "Synthetic-only explicit space service native-ticket summaries for one mapped project; no provider imports, raw fields, writes or generic MCP", "space-service", ["limit=1-100 (default 50)", "offset=0-10000 (default 0)"]),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/service/projects", "Accounts", "Synthetic closed-rehearsal project summaries; explicit single-space expiring read key; no account-wide tokens", "space-service", ["limit=1-100 (default 50)", "offset=0-10000 (default 0)"]),
+  e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/service/projects/:projectId/tickets", "Accounts", "Synthetic native-ticket summaries for a mapped project; no provider imports, raw fields, writes or generic MCP", "space-service", ["limit=1-100 (default 50)", "offset=0-10000 (default 0)"]),
+  e("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/service/mcp", "Accounts", "Loopback MCP: space_list_projects, space_list_native_tickets only", "space-service", [], ["jsonrpc:string:2.0","id:integer:request ID","method:string:initialize, tools/list or tools/call","params:object:tool arguments"]),
   e("GET", "/api/v2/accounts/:accountId/service-management/status", "Accounts", "Loopback rehearsal only: owner session and installed service schema readiness", "space-management"),
   e("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/service/manage", "Accounts", "Loopback rehearsal owner-only redacted principal/grant/credential/audit metadata; paginated, no verifier or raw token", "space-management", ["offset=0-10000 (default 0; pages of 100)"]),
   e("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/service/principals", "Accounts", "Loopback rehearsal owner creates an explicit service principal and read grant for this space; no key issued", "space-management", [], ["agentKey:string:lowercase agent key, not humza", "label:string:1-100 characters"]),
