@@ -668,3 +668,29 @@ summary data. A guessed/unmapped resource, revoked membership, or wrong
 account has the same not-found result. Real data transfer, provider content,
 credentials, memberships and production activation are not part of this
 phase.
+
+### Human native ticket detail metadata (closed rehearsal only)
+
+The selected visible native PRJ ticket may be opened using the existing
+member-scoped detail GET with `rehearsal=human-detail`. This marker
+requires the same loopback database without query overrides, enabled
+metadata/project/native-ticket stages and closed fence as the summary
+view. Unmarked detail GET retains the original four-field projection;
+the marker cannot authorize a guessed key. A single restricted SQL
+statement rechecks authenticated account, explicit space membership,
+current project assignment, native resource relation and the same exclusions
+as the list. An unrelated or revoked target returns the same 404 as a
+nonexistent ticket. Native PRJ numbers are globally unique; the isolation
+test guesses the same existing key across spaces, projects and a foreign
+account with the same-looking space UUID.
+
+The detail adds only bounded, validated native type, priority, estimate,
+due date and created/completed timestamps. It does not return arbitrary
+descriptions (which may contain copied confidential text), raw payloads,
+people, provider records, links, attachments, relationships, exports or
+history. Unknown/invalid metadata maps to null; no data is fetched from
+another API or external URL. The UI treats these values as text, aborts
+and clears pending detail requests on ticket/project/space changes and
+list refresh, and clears detail on denied/invalid responses. No writes or
+new grants are provided. Full native body/attachments and non-native
+content access remain unimplemented and require separate review.

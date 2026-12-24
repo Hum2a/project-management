@@ -154,3 +154,63 @@ test("mobile human native summary selection clears stale pages and makes only sc
   ]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
+
+test("mobile human native ticket detail selection aborts old detail and clears on space change", async ({ page }) => {
+  await page.setViewportSize({ width:375,height:812 });
+  await page.emulateMedia({ reducedMotion:"reduce" });
+  const detailPaths:string[]=[];
+  let firstStarted=false, releaseFirst:(()=>void)|undefined;
+  const detail=(key:string,title:string)=>({ticket:{key,title,status:"todo",updatedAt:"2026-12-24T12:00:00.000Z",
+    type:"bug",priority:2,estimate:7,dueDate:"2027-01-03",createdAt:"2026-12-20T12:00:00.000Z",completedAt:null,
+    description:"Excluded private freeform",raw:{secret:"Excluded private raw"},attachments:["Excluded attachment"]}});
+  await page.route("**/api/**",async route=>{
+    const url=new URL(route.request().url()),path=url.pathname;
+    expect(route.request().method()).toBe("GET");
+    if(path==="/api/auth/me")return route.fulfill({json:{enabled:true,user:{id:"fixture-member",name:"Member",email:"member@example.test"},account:{...account,role:"member"},accounts:[{...account,role:"member"}],siteAdmin:false}});
+    if(path===base+"/spaces")return route.fulfill({json:{spaces:[{id:"space-a",name:"Synthetic A",role:"reader"},{id:"space-b",name:"Synthetic B",role:"reader"}]}});
+    if(path===base+"/spaces/space-a/projects")return route.fulfill({json:{projects:[{id:"a",name:"Alpha only",state:"active"}],nextOffset:null}});
+    if(path===base+"/spaces/space-b/projects")return route.fulfill({json:{projects:[{id:"b",name:"Beta only",state:"active"}],nextOffset:null}});
+    if(path===base+"/spaces/space-a/projects/a/tickets"){
+      expect(url.searchParams.get("rehearsal")).toBe("human-summary");
+      return route.fulfill({json:{tickets:[{key:"PRJ-20",title:"First native summary",status:"todo",updatedAt:null},{key:"PRJ-21",title:"Second native summary",status:"todo",updatedAt:null}],nextOffset:null}});
+    }
+    if(path===base+"/spaces/space-a/projects/a/tickets/PRJ-20"){
+      detailPaths.push(path+url.search);expect(url.searchParams.get("rehearsal")).toBe("human-detail");
+      firstStarted=true;await new Promise<void>(resolve=>{releaseFirst=resolve;});
+      await route.fulfill({json:detail("PRJ-20","Stale first detail")}).catch(()=>undefined);return;
+    }
+    if(path===base+"/spaces/space-a/projects/a/tickets/PRJ-21"){
+      detailPaths.push(path+url.search);expect(url.searchParams.get("rehearsal")).toBe("human-detail");
+      return route.fulfill({json:detail("PRJ-21","Current second detail")});
+    }
+    return route.fulfill({status:404,json:{error:"unexpected fixture route"}});
+  });
+  await page.goto("/settings/spaces");
+  await page.getByRole("button",{name:"View ticket summaries for Alpha only"}).click();
+  await expect(page.getByText("First native summary")).toBeVisible();
+  expect(detailPaths).toEqual([]);
+  const first=page.getByRole("button",{name:"View details for PRJ-20"});
+  await expect(first).toBeVisible();
+  expect((await first.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await first.focus();await page.keyboard.press("Enter");
+  await expect.poll(()=>firstStarted).toBe(true);
+  try{
+    await page.getByRole("button",{name:"View details for PRJ-21"}).click();
+    const panel=page.getByRole("region",{name:"Selected native ticket details"});
+    await expect(panel.getByText("Current second detail")).toBeVisible();
+    await expect(panel.getByText("2027-01-03")).toBeVisible();
+    await expect(panel.getByText("7",{exact:true})).toBeVisible();
+    await expect(page.getByText(/Excluded private|Excluded attachment/)).toHaveCount(0);
+    releaseFirst?.();
+    await expect(panel.getByText("Stale first detail")).toHaveCount(0);
+    await page.getByLabel("Your space membership").selectOption("space-b");
+    await expect(page.getByText("Beta only")).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByText("Current second detail")).toHaveCount(0);
+    expect(detailPaths).toEqual([
+      base+"/spaces/space-a/projects/a/tickets/PRJ-20?rehearsal=human-detail",
+      base+"/spaces/space-a/projects/a/tickets/PRJ-21?rehearsal=human-detail",
+    ]);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  } finally {releaseFirst?.();}
+});

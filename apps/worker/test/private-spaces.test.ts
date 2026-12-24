@@ -151,6 +151,35 @@ describe("private space metadata API", () => {
       expect(args).toEqual([account,owner.userId,space,"p-one",51,0]);
     }
   });
+  it("closed detail marker reuses explicit scope and projects only validated bounded metadata", async () => {
+    const path = `${base}/${space}/projects/p-one/tickets/PRJ-12`;
+    const marker=path+"?rehearsal=human-detail";
+    const row={identifier:"PRJ-12",title:"Synthetic ticket",status:"todo",updated_at:"2026-12-24T12:00:00Z",
+      ticket_type:"bug",priority:2,estimate:3,due_date:"2027-01-03",created_at:"2026-12-20T12:00:00Z",completed_at:null,
+      description:"excluded",raw:{private:"excluded"},links:["excluded"],assignee_id:"excluded"};
+    const query = vi.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([row]).mockResolvedValueOnce([{...row,ticket_type:"unknown",priority:999,estimate:99999,due_date:"not a date",created_at:"not a date"}]).mockResolvedValueOnce([]);
+    (sql as unknown as { query: typeof query }).query=query;
+    expect((await call(marker,owner,"GET",undefined,true,true,false,true)).status).toBe(503);
+    expect((await call(marker,owner,"GET",undefined,true,true,true,false)).status).toBe(503);
+    expect((await call(marker,owner,"GET",undefined,true,true,true,true,"postgres://remote.example.test/fixture")).status).toBe(503);
+    expect((await call(marker,owner,"GET",undefined,true,true,true,true,"postgres://localhost/fixture?host=remote.example.test")).status).toBe(503);
+    expect((await call(path+"?rehearsal=human-summary",owner,"GET",undefined,true,true,true,true)).status).toBe(404);
+    expect(query).not.toHaveBeenCalled();
+    const detail=await call(marker,owner,"GET",undefined,true,true,true,true);
+    expect(detail.headers.get("cache-control")).toBe("private, no-store");
+    expect(await detail.json()).toEqual({ticket:{key:"PRJ-12",title:"Synthetic ticket",status:"todo",updatedAt:"2026-12-24T12:00:00.000Z",
+      type:"bug",priority:2,estimate:3,dueDate:"2027-01-03",createdAt:"2026-12-20T12:00:00.000Z",completedAt:null}});
+    const legacy=await call(path,owner,"GET",undefined,true,true,true,false);
+    expect(await legacy.json()).toEqual({ticket:{key:"PRJ-12",title:"Synthetic ticket",status:"todo",updatedAt:row.updated_at}});
+    expect(await (await call(marker,owner,"GET",undefined,true,true,true,true)).json()).toMatchObject({ticket:{type:null,priority:null,estimate:null,dueDate:null,createdAt:null}});
+    expect((await call(marker,owner,"GET",undefined,true,true,true,true)).status).toBe(404);
+    for(const [statement,args] of query.mock.calls){
+      expect(statement).toContain("JOIN space_memberships");expect(statement).toContain("JOIN space_project_assignments");
+      expect(statement).toContain("n.account_id=i.account_id");expect(statement).toContain("n.origin='api'");
+      expect(statement).not.toContain("i.description");expect(statement).not.toContain("SELECT *");
+      expect(args).toEqual([account,owner.userId,space,"p-one",12]);
+    }
+  });
   it("requires every gate, uses one exact scoped SQL statement and admits only title-only changes", async () => {
     const path = `${base}/${space}/projects/p-one/tickets/PRJ-12`;
     const query = vi.fn().mockResolvedValueOnce([]);

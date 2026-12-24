@@ -4,7 +4,7 @@ import { withAccount } from "./account-scope.ts";
 import { principalOf, type Principal } from "./accounts/session.ts";
 import { getSql, text, type Sql } from "./db.ts";
 import type { Env } from "./env.ts";
-import { getPrivateNativeTicket, listPrivateNativeTickets, renamePrivateNativeTicket, type PrivateTicketScope } from "./private-space-tickets.ts";
+import { getPrivateNativeTicket, getPrivateNativeTicketDetail, listPrivateNativeTickets, renamePrivateNativeTicket, type PrivateTicketScope } from "./private-space-tickets.ts";
 
 type AppContext = Context<{ Bindings: Env }>;
 type Session = Extract<Principal, { kind: "session" }>;
@@ -102,6 +102,25 @@ function projectId(c: AppContext): string {
 
 function requireProjectsEnabled(c: AppContext): void {
   if (c.env.PRIVATE_SPACE_PROJECTS_ENABLED !== "true") throw new SpaceError(503, "space project metadata is not enabled");
+}
+
+/** The new human views can opt into the existing scoped reads only in a
+ * closed local rehearsal. Unmarked GETs retain their previous contract. The
+ * marker tightens access; it never replaces session, account, membership,
+ * project assignment, or resource checks below. */
+function humanTicketRehearsal(c: AppContext, marker: "human-summary" | "human-detail"): boolean {
+  const rehearsal = c.req.query("rehearsal");
+  if (rehearsal === undefined) return false;
+  if (rehearsal !== marker) throw new SpaceError(404, "not found");
+  let local = false;
+  try {
+    const url = new URL(c.env.DATABASE_URL!);
+    local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && !url.search;
+  } catch { /* fail closed */ }
+  if (!local || c.env.PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED !== "true") {
+    throw new SpaceError(503, marker === "human-summary" ? "human ticket summaries are not enabled" : "human ticket details are not enabled");
+  }
+  return true;
 }
 
 function projectPage(c: AppContext) {
@@ -399,28 +418,15 @@ export function registerSpaceRoutes(app: Hono<{ Bindings: Env }>): void {
     return Number(key.slice(4));
   };
   app.get("/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets", (c) => run(c, async (actor, sql) => {
-    // The new human summary interface is explicitly a closed local rehearsal.
-    // Its marker only tightens this already scoped GET; it never grants access,
-    // bypasses the membership/assignment query, or changes the older GET.
-    const rehearsal = c.req.query("rehearsal");
-    if (rehearsal !== undefined) {
-      if (rehearsal !== "human-summary") throw new SpaceError(404, "not found");
-      let local = false;
-      try {
-        const url = new URL(c.env.DATABASE_URL!);
-        local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && !url.search;
-      } catch { /* fail closed */ }
-      if (!local || c.env.PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED !== "true") {
-        throw new SpaceError(503, "human ticket summaries are not enabled");
-      }
-    }
+    humanTicketRehearsal(c, "human-summary");
     const { limit, offset } = projectPage(c);
     const result = await listPrivateNativeTickets(sql, scoped(c, actor), limit, offset);
     if (!result) throw new SpaceError(404, "not found");
     return json(result);
   }));
   app.get("/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey", (c) => run(c, async (actor, sql) => {
-    const result = await getPrivateNativeTicket(sql, scoped(c, actor), number(c));
+    const detail = humanTicketRehearsal(c, "human-detail");
+    const result = await (detail ? getPrivateNativeTicketDetail : getPrivateNativeTicket)(sql, scoped(c, actor), number(c));
     if (!result) throw new SpaceError(404, "not found");
     return json({ ticket: result });
   }));

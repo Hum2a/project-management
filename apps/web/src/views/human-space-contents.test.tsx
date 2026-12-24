@@ -186,6 +186,98 @@ describe("human private space content switcher", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify ticket access");
     expect(screen.queryByText("Not native")).not.toBeInTheDocument();
   });
+  it("opens only an explicitly selected ticket's bounded detail metadata and clears it on loss of access", async () => {
+    let revoked=false;
+    const calls:string[]=[];
+    vi.stubGlobal("fetch",vi.fn(async(path:string,init?:RequestInit)=>{
+      calls.push(path);expect(init?.method??"GET").toBe("GET");
+      if(path.endsWith("/spaces"))return Response.json({spaces:[spaceA]});
+      if(path.includes("/projects?"))return Response.json({projects:[projectA],nextOffset:null});
+      if(path.includes("rehearsal=human-summary"))return Response.json({tickets:[{key:"PRJ-20",title:"Synthetic summary",status:"todo",updatedAt:null}],nextOffset:null});
+      if(path.endsWith("/PRJ-20?rehearsal=human-detail"))return revoked?Response.json({error:"not found"},{status:404}):Response.json({ticket:{
+        key:"PRJ-20",title:"Synthetic detail title",status:"todo",updatedAt:"2026-12-24T12:00:00.000Z",type:"bug",priority:1,
+        estimate:7,dueDate:"2027-01-03",createdAt:"2026-12-20T12:00:00.000Z",completedAt:null,
+        description:"Forbidden freeform description",raw:{secret:"Forbidden raw"},links:["Forbidden link"],attachments:["Forbidden attachment"]}});
+      throw Error("unexpected route");
+    }));
+    render(<HumanSpaceContents account="synthetic-account" user="synthetic-member"/>);
+    await screen.findByText(projectA.name);
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectA.name}));
+    await screen.findByText("Synthetic summary");
+    expect(calls.filter(path=>path.includes("human-detail"))).toEqual([]);
+    fireEvent.click(screen.getByRole("button",{name:"View details for PRJ-20"}));
+    expect(await screen.findByText("Synthetic detail title")).toBeInTheDocument();
+    expect(screen.getByText("2027-01-03")).toBeInTheDocument();
+    expect(screen.getByText("7")).toBeInTheDocument();
+    expect(screen.queryByText(/Forbidden/)).not.toBeInTheDocument();
+    revoked=true;
+    fireEvent.click(screen.getByRole("button",{name:"Refresh ticket details"}));
+    expect(screen.queryByText("Synthetic detail title")).not.toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("no longer available");
+    expect(screen.queryByText("2027-01-03")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Close ticket details"}));
+    expect(screen.queryByRole("region",{name:"Selected native ticket details"})).not.toBeInTheDocument();
+    expect(calls.filter(path=>path.includes("human-detail"))).toEqual([
+      "/api/v2/accounts/synthetic-account/spaces/synthetic-space-a/projects/project-a/tickets/PRJ-20?rehearsal=human-detail",
+      "/api/v2/accounts/synthetic-account/spaces/synthetic-space-a/projects/project-a/tickets/PRJ-20?rehearsal=human-detail",
+    ]);
+  });
+
+  it("aborts stale selected details on ticket, project and space switch even if fetch ignores abort", async () => {
+    const pending=new Map<string,{signal:AbortSignal|undefined;finish:(response:Response)=>void}>();
+    vi.stubGlobal("fetch",vi.fn((path:string,init?:RequestInit)=>{
+      if(path.endsWith("/spaces"))return Promise.resolve(Response.json({spaces:[spaceA,spaceB]}));
+      if(path.includes("/synthetic-space-a/projects?"))return Promise.resolve(Response.json({projects:[projectA,projectB],nextOffset:null}));
+      if(path.includes("/synthetic-space-b/projects?"))return Promise.resolve(Response.json({projects:[projectB],nextOffset:null}));
+      if(path.includes("human-summary"))return Promise.resolve(Response.json({tickets:[{key:"PRJ-20",title:"First summary",status:"todo",updatedAt:null},{key:"PRJ-21",title:"Second summary",status:"todo",updatedAt:null}],nextOffset:null}));
+      const key=path.includes("project-a")?(path.includes("PRJ-20")?"first":"second"):"project-b";
+      return new Promise<Response>(resolve=>pending.set(key,{signal:init?.signal??undefined,finish:resolve}));
+    }));
+    const response=(key:string,title:string)=>Response.json({ticket:{key,title,status:"todo",updatedAt:null,type:"task",priority:1,estimate:null,dueDate:null,createdAt:null,completedAt:null}});
+    render(<HumanSpaceContents account="synthetic-account" user="synthetic-member"/>);
+    await screen.findByText(projectA.name);
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectA.name}));
+    await screen.findByText("First summary");
+    fireEvent.click(screen.getByRole("button",{name:"View details for PRJ-20"}));
+    await waitFor(()=>expect(pending.has("first")).toBe(true));
+    fireEvent.click(screen.getByRole("button",{name:"View details for PRJ-21"}));
+    await waitFor(()=>expect(pending.has("second")).toBe(true));
+    expect(pending.get("first")?.signal?.aborted).toBe(true);
+    pending.get("first")?.finish(response("PRJ-20","Stale ticket detail"));
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectB.name}));
+    expect(pending.get("second")?.signal?.aborted).toBe(true);
+    pending.get("second")?.finish(response("PRJ-21","Stale project detail"));
+    await screen.findByText("First summary");
+    fireEvent.click(screen.getByRole("button",{name:"View details for PRJ-20"}));
+    await waitFor(()=>expect(pending.has("project-b")).toBe(true));
+    fireEvent.change(screen.getByLabelText("Your space membership"),{target:{value:spaceB.id}});
+    expect(pending.get("project-b")?.signal?.aborted).toBe(true);
+    pending.get("project-b")?.finish(response("PRJ-20","Stale space detail"));
+    await screen.findByText(projectB.name);
+    expect(screen.queryByText(/Stale .* detail/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("region",{name:"Selected native ticket details"})).not.toBeInTheDocument();
+  });
+
+  it("rejects a detail response for the wrong key and fails closed when detail rehearsal is disabled", async () => {
+    let mismatch=false;
+    vi.stubGlobal("fetch",vi.fn(async(path:string)=>{
+      if(path.endsWith("/spaces"))return Response.json({spaces:[spaceA]});
+      if(path.includes("/projects?"))return Response.json({projects:[projectA],nextOffset:null});
+      if(path.includes("human-summary"))return Response.json({tickets:[{key:"PRJ-20",title:"First summary",status:"todo",updatedAt:null}],nextOffset:null});
+      return mismatch?Response.json({ticket:{key:"PRJ-99",title:"Wrong key should not show",status:"todo",updatedAt:null,type:"task",priority:1,estimate:null,dueDate:null,createdAt:null,completedAt:null}})
+        :Response.json({error:"disabled"},{status:503});
+    }));
+    render(<HumanSpaceContents account="synthetic-account" user="synthetic-member"/>);
+    await screen.findByText(projectA.name);
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectA.name}));
+    await screen.findByText("First summary");
+    fireEvent.click(screen.getByRole("button",{name:"View details for PRJ-20"}));
+    expect(await screen.findByText("Native ticket details are disabled for this database.")).toBeInTheDocument();
+    mismatch=true;
+    fireEvent.click(screen.getByRole("button",{name:"Refresh ticket details"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify ticket detail access");
+    expect(screen.queryByText("Wrong key should not show")).not.toBeInTheDocument();
+  });
   it("keeps project controls closed when the project flag is disabled", async () => {
     vi.stubGlobal("fetch", vi.fn(async (path: string) => path.endsWith("/spaces")
       ? Response.json({ spaces: [spaceA] })
