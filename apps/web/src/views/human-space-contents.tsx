@@ -9,6 +9,7 @@ type Project = { id: string; name: string | null; state: string | null };
 type ViewState = "loading" | "ready" | "unavailable" | "denied" | "error";
 type TicketSummary = { key: string; title: string | null; status: string; updatedAt: string | null };
 type TicketBody = { key:string; body:string; truncated:boolean };
+type TicketComment = { authorName: string | null; authorAgent: string | null; body: string; truncated: boolean; createdAt: string | null };
 type TicketDetail = TicketSummary & { type: TicketType | null; priority: number | null; estimate: number | null; dueDate: string | null; createdAt: string | null; completedAt: string | null };
 const selectClass = "min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
@@ -238,6 +239,7 @@ function NativeTicketDetails({ path, ticketKey, close }: {path:string;ticketKey:
   const [state,setState] = useState<ViewState>("loading");
   const [detail,setDetail] = useState<TicketDetail|null>(null);
   const [showBody,setShowBody] = useState(false);
+  const [showComments,setShowComments] = useState(false);
   const [revision,setRevision] = useState(0);
   const controller = useRef<AbortController|null>(null);
   useEffect(() => {
@@ -246,12 +248,12 @@ function NativeTicketDetails({ path, ticketKey, close }: {path:string;ticketKey:
     void readTicketDetail(path,ticketKey,ctl.signal).then(result => {
       if (!ctl.signal.aborted) { setDetail(result); setState("ready"); }
     }).catch(error => {
-      if (!ctl.signal.aborted) { setDetail(null); setShowBody(false); setState(ticketError(error)); }
+      if (!ctl.signal.aborted) { setDetail(null); setShowBody(false); setShowComments(false); setState(ticketError(error)); }
     });
     return () => ctl.abort();
   }, [path,ticketKey,revision]);
   function refresh() {
-    controller.current?.abort(); setDetail(null); setShowBody(false); setState("loading"); setRevision(value => value+1);
+    controller.current?.abort(); setDetail(null); setShowBody(false); setShowComments(false); setState("loading"); setRevision(value => value+1);
   }
   return <section aria-label="Selected native ticket details" className="space-y-3 rounded-lg border border-border p-3">
     <h5 className="font-medium">Ticket details: {ticketKey}</h5>
@@ -270,9 +272,14 @@ function NativeTicketDetails({ path, ticketKey, close }: {path:string;ticketKey:
           <dt className="text-muted-foreground">{label}</dt><dd className="break-words">{value ?? "Not set"}</dd>
         </div>)}
       </dl>
-      <Button type="button" variant="outline" className="min-h-11" aria-expanded={showBody}
-        onClick={()=>setShowBody(value=>!value)}>{showBody ? "Hide native description" : "Show native description"}</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" className="min-h-11" aria-expanded={showBody}
+          onClick={()=>setShowBody(value=>!value)}>{showBody ? "Hide native description" : "Show native description"}</Button>
+        <Button type="button" variant="outline" className="min-h-11" aria-expanded={showComments}
+          onClick={()=>setShowComments(value=>!value)}>{showComments ? "Hide native comments" : "Show native comments"}</Button>
+      </div>
       {showBody && <NativeTicketBody key={path+":"+ticketKey+":body"} path={path} ticketKey={ticketKey} />}
+      {showComments && <NativeTicketComments key={path+":"+ticketKey+":comments"} path={path} ticketKey={ticketKey} />}
     </>}
     <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" className="min-h-11" disabled={state === "loading"} onClick={refresh}>Refresh ticket details</Button>
@@ -322,5 +329,80 @@ function NativeTicketBody({path,ticketKey}:{path:string;ticketKey:string}) {
       {body.truncated && <p role="status" className="text-sm text-muted-foreground">Showing the first 4,000 characters. The remainder is not available in this read-only rehearsal.</p>}
     </>}
     <Button type="button" variant="outline" className="min-h-11" disabled={state==="loading"} onClick={refresh}>Refresh native description</Button>
+  </section>;
+}
+
+// Comments are a separate explicit read. Keep the projection inert and bounded;
+// never render Markdown/HTML, link previews or persist private comment text.
+async function readTicketComments(path:string,offset:number,signal:AbortSignal):Promise<{comments:TicketComment[];nextOffset:number|null}> {
+  const result=await read<{comments:TicketComment[];nextOffset:number|null}>(path+"/comments?rehearsal=human-comments&limit=20&offset="+offset,signal);
+  if (!Array.isArray(result.comments) || result.comments.length>20 ||
+    (result.nextOffset!==null && (!Number.isInteger(result.nextOffset) || result.nextOffset<=offset || result.nextOffset>10000))) {
+    throw new Error("invalid response");
+  }
+  const comments=result.comments.map(item=>{
+    if (!item || typeof item.body!=="string" || item.body.length>4000 || Array.from(item.body).length>2000 ||
+      typeof item.truncated!=="boolean" || !validTime(item.createdAt) ||
+      (item.authorName!==null && (typeof item.authorName!=="string" || item.authorName.length>200)) ||
+      (item.authorAgent!==null && (typeof item.authorAgent!=="string" || item.authorAgent.length>200))) throw new Error("invalid response");
+    return {authorName:item.authorName,authorAgent:item.authorAgent,body:item.body,truncated:item.truncated,createdAt:item.createdAt};
+  });
+  return {comments,nextOffset:result.nextOffset};
+}
+
+function NativeTicketComments({path,ticketKey}:{path:string;ticketKey:string}) {
+  const [state,setState]=useState<ViewState>("loading");
+  const [comments,setComments]=useState<TicketComment[]>([]);
+  const [nextOffset,setNextOffset]=useState<number|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [revision,setRevision]=useState(0);
+  const initial=useRef<AbortController|null>(null);
+  const more=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{initial.current?.abort();more.current?.abort();},[path,ticketKey]);
+  useEffect(()=>{
+    const ctl=new AbortController();
+    initial.current=ctl;
+    void readTicketComments(path,0,ctl.signal).then(result=>{
+      if (!ctl.signal.aborted) {setComments(result.comments);setNextOffset(result.nextOffset);setState("ready");}
+    }).catch(error=>{
+      if (!ctl.signal.aborted) {setComments([]);setNextOffset(null);setState(ticketError(error));}
+    });
+    return ()=>ctl.abort();
+  },[path,ticketKey,revision]);
+  function refresh() {
+    initial.current?.abort();more.current?.abort();more.current=null;
+    setBusy(false);setComments([]);setNextOffset(null);setState("loading");setRevision(value=>value+1);
+  }
+  async function loadMore() {
+    if (busy || nextOffset===null) return;
+    const ctl=new AbortController();
+    more.current=ctl;setBusy(true);
+    try {
+      const result=await readTicketComments(path,nextOffset,ctl.signal);
+      if (!ctl.signal.aborted) {setComments(current=>[...current,...result.comments]);setNextOffset(result.nextOffset);}
+    } catch (error) {
+      if (!ctl.signal.aborted) {setComments([]);setNextOffset(null);setState(ticketError(error));}
+    } finally {
+      if (!ctl.signal.aborted) setBusy(false);
+      if (more.current===ctl) more.current=null;
+    }
+  }
+  return <section aria-label="Selected native ticket comments" className="space-y-3 rounded-lg border border-border p-3">
+    <h6 className="font-medium">Native comments</h6>
+    <p className="text-sm text-muted-foreground">Confidential comment text for this explicitly assigned project only. Plain text; links and formatting are not activated.</p>
+    {state==="loading" && <p role="status">Checking native comment access…</p>}
+    {state==="unavailable" && <p role="status">Native comments are disabled for this database.</p>}
+    {state==="denied" && <p role="alert">Native comments are no longer available. Refresh your ticket summaries.</p>}
+    {state==="error" && <p role="alert">Could not verify native comment access. Refresh to try again.</p>}
+    {state==="ready" && <>
+      {comments.length===0 ? <p role="status">This native ticket has no comments.</p> :
+        <ul className="bits-stagger space-y-2">{comments.map((comment,index)=><li key={(comment.createdAt??"unknown")+"-"+index} className="min-w-0 rounded-md border border-border p-3">
+          <p className="text-xs text-muted-foreground break-words">{comment.authorName ?? (comment.authorAgent ? comment.authorAgent : "Unknown author")} · {comment.createdAt ?? "Unknown time"}</p>
+          {comment.body.length>0 ? <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{comment.body}</p> : <p className="text-sm text-muted-foreground">Empty comment.</p>}
+          {comment.truncated && <p className="text-xs text-muted-foreground">Showing the first 2,000 characters of this comment.</p>}
+        </li>)}</ul>}
+      {nextOffset!==null && <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={()=>void loadMore()}>{busy ? "Loading…" : "Load more native comments"}</Button>}
+    </>}
+    <Button type="button" variant="outline" className="min-h-11" disabled={state==="loading"} onClick={refresh}>Refresh native comments</Button>
   </section>;
 }

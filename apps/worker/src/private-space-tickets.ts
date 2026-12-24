@@ -99,6 +99,47 @@ export async function getPrivateNativeTicketBody(sql: Sql, scope: PrivateTicketS
   return { key: row.identifier, body: row.body, truncated: row.truncated };
 }
 
+/** Bounded confidential comment text, requested separately from ticket
+ * metadata and description. The same restricted statement checks current
+ * membership, space, project mapping and native provenance; comments are
+ * bounded per field and page, deleted rows are excluded, and only inert
+ * author/body/time fields leave SQL (never provider ids, URLs or raw JSON). */
+const HUMAN_COMMENT_LIMIT = 2000;
+export async function listPrivateNativeTicketComments(sql: Sql, scope: PrivateTicketScope, number: number, limit: number, offset: number) {
+  const rows = await sql.query(`WITH visible AS MATERIALIZED (${scopeSql}),
+    visible_ticket AS MATERIALIZED (
+      SELECT i.account_id, i.id AS issue_id, i.identifier
+      FROM visible v ${nativeSql} WHERE n.number=$5
+    ), page AS MATERIALIZED (
+      SELECT c.id, c.user_name, c.author_agent, c.body, c.created_at
+      FROM visible_ticket t
+      JOIN comments c ON c.account_id=t.account_id AND c.issue_id=t.issue_id
+      WHERE c.deleted_at IS NULL
+      ORDER BY c.created_at ASC NULLS LAST, c.id ASC
+      LIMIT $6 OFFSET $8
+    )
+    SELECT t.identifier, p.id, p.user_name, p.author_agent,
+      coalesce(left(p.body,$7),'') AS body,
+      coalesce(char_length(p.body),0)>$7 AS truncated,
+      p.created_at
+    FROM visible_ticket t LEFT JOIN page p ON true
+    ORDER BY p.created_at ASC NULLS LAST, p.id ASC`,
+  [...baseParams(scope), number, limit + 1, HUMAN_COMMENT_LIMIT, offset]);
+  if (!rows.length || typeof rows[0]?.identifier !== "string") return null;
+  const visible = rows.filter((row) => row.id !== null);
+  if (visible.some((row) => typeof row.body !== "string" || Array.from(row.body).length > HUMAN_COMMENT_LIMIT)) return null;
+  return {
+    comments: visible.slice(0, limit).map((row) => ({
+      body: String(row.body),
+      authorName: text(row.user_name),
+      authorAgent: text(row.author_agent),
+      truncated: row.truncated === true,
+      createdAt: safeTimestamp(row.created_at),
+    })),
+    nextOffset: visible.length > limit && offset + limit <= 10_000 ? offset + limit : null,
+  };
+}
+
 /** Rehearsal title-only write: no agent impersonation, provider forwarding,
  * status transitions, relation edits/recomputation or watcher notifications.
  * Decline records with relations/parent/children and any explicitly restricted
