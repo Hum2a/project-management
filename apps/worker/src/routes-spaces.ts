@@ -28,6 +28,24 @@ const policy = new Map<string, "metadata" | "projects" | "tickets">([
 ]);
 export function privateSpaceRoutePolicy(method: string, path: string) { return policy.get(`${method} ${path}`) ?? null; }
 
+/** Match concrete HTTP paths only against this reviewed route inventory.
+ * A dynamic segment may not span a separator, and all other segments must
+ * match literally. The receiving handler still validates its IDs and real
+ * session/membership, and separately enforces the stage flags. */
+export function matchesPrivateSpaceRoute(method: string, path: string): boolean {
+  const actual = path.split("/");
+  if (actual.some((part, index) => index !== 0 && (!part || /[%\\\u0000-\u0020\u007f]/u.test(part)))) return false;
+  for (const key of policy.keys()) {
+    const separator = key.indexOf(" ");
+    if (key.slice(0, separator) !== method) continue;
+    const expected = key.slice(separator + 1).split("/");
+    if (expected.length !== actual.length) continue;
+    if (expected.every((segment, index) => segment.startsWith(":") ? actual[index]!.length <= 200 : segment === actual[index])) return true;
+  }
+  return false;
+}
+
+
 class SpaceError extends Error {
   readonly status: Status;
   constructor(status: Status, message: string) { super(message); this.status = status; }

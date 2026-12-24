@@ -70,6 +70,20 @@ Check your token before writing: `GET /api/whoami`.
 - Ticket refs are interchangeable in most places: `PRJ-601`, `MUD-12`,
   `github:Hum2a/repo#12`, or a full URL.
 
+## Inactive private-space rehearsal
+
+Private-space APIs under /api/v2/accounts/:accountId/spaces are staged,
+disabled by default, and require an explicit member's verified human
+session, not an owner/admin fallback or agent key. A separate closed
+rehearsal fence (PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED) is intended only
+for isolated synthetic data: it denies every unreviewed legacy route before
+authentication, including MCP, providers/webhooks, public content,
+uploads, logs, exports and broad account data. It pauses scheduled jobs.
+A 503 rehearsal denial is not an invitation to retry as a different agent
+or use an admin token; the route is deliberately unavailable. Discovery
+still lists the full catalog, not the caller's grants. Do not enable
+this global fence on production or treat it as complete company isolation.
+
 ## Authentication
 
 | Level | Headers | Scope |

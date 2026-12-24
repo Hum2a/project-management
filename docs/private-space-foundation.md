@@ -139,6 +139,61 @@ until per-space RLS, every legacy route, events, cross-reference stores,
 notifications, exports and provider boundaries are accounted for; a new
 feature flag is not a privacy boundary.
 
+### Closed legacy-route rehearsal fence
+
+`PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED=true` is a **fourth, independent,
+default-off switch**, reserved for an isolated synthetic rehearsal. It is
+not enabled automatically by mappings, memberships or credential
+classification. No real data/credentials should be moved into this mode.
+The switch fences the entire Worker, not an account selected by a request:
+several legacy transports do not even have an authenticated account at
+entry, so an account-specific HTTP allowlist would be bypassable.
+
+The earliest Worker fence, before traffic logs, MCP, normal account auth,
+public video projections and provider/upload handlers, allows only:
+
+- exact sign-in and session-switch/revocation routes, with their existing
+  authentication, same-origin and rate limits; health/version/API discovery
+  and generated static documentation;
+- the fourteen explicitly registered v2 space routes, with the current
+  verified real human session, active-account match, stage flags, member
+  permissions and resource-specific SQL joins still required;
+- root/sign-in shells and the static compiled assets handler.
+
+Everything else (including normal admin/agent/owner requests) returns
+`503` with `Cache-Control: private, no-store`, before any data/auth/provider
+lookup. This includes account export and credential management, all search,
+statistics and derived reads, the MCP transport, direct or single-use upload
+links, public content, logs, webhook ingestion/replay and manual provider
+sync. Unknown routes, methods, noncanonical encoded path separators and
+unreviewed v2 subpaths fail shut. Cross-origin preflight is not enabled for
+this rehearsal: the verified human session surface is same-origin.
+
+The scheduled Worker entrypoint skips all legacy owner digests/sync/archive
+and account provider connection sync. The global traffic logger is disabled
+in this mode, including its external logging database: scoped resource IDs
+must not be copied into the existing account-wide observability store.
+
+The default-off value leaves every previous route and cron unchanged.
+Turning this switch on intentionally deactivates most of the ordinary app;
+it is **not** a per-account production authorization mode and never a safe
+way to make existing real mapped data private. The real production cutover
+still needs durable tenant mode, per-space RLS and service principal grants;
+safe provider replay/export/notifications and a private-space UI. A rollback
+after real data migration must retain denial of every legacy path, not
+merely switch this rehearsal flag off. Do not enable the flag against a
+production/shared database or disable legacy traffic there without a
+separate rollout plan and explicit approval. A real transition must drain
+previously admitted background work, revoke or expire external signed file
+links, and purge/partition previous public or edge caches; this Worker
+fence cannot retroactively retract a response or job already delivered.
+
+The actual Worker tests exercise the entire endpoint catalog against its
+closed allowlist and call representative unsafe endpoints as unsigned,
+human, admin, board-token and all-capability MCP principals, confirming no
+database access before denial and no scheduled dispatch. This is a
+closed synthetic HTTP/cron boundary; it does not replace database isolation.
+
 ## Remaining independent implementation gates
 
 1. Extend the shared principal contract with verified service principal/key

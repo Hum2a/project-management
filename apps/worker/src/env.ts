@@ -8,6 +8,9 @@ export interface Env {
   /** Off by default; staged project assignment + minimal member-scoped metadata only. */
   PRIVATE_SPACE_PROJECTS_ENABLED?: string;
   PRIVATE_SPACE_NATIVE_TICKETS_ENABLED?: string;
+  /** Default off. Closed synthetic rehearsal only; blocks unsafe legacy HTTP
+   * and scheduled paths for the entire worker. Never use as data migration. */
+  PRIVATE_SPACE_REHEARSAL_FENCE_ENABLED?: string;
   /** Explicit account/project grants for dedicated MCP credentials. Never log. */
   MCP_READ_GRANTS?: string;
   /** Optional named, explicit project lists shared by grants in one account. Never log. */
