@@ -25,6 +25,21 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      postgres18:
+        # Production runs PostgreSQL 18; exercise the pre-migration
+        # snapshot client against the matching server major (#354).
+        image: public.ecr.aws/docker/library/postgres:18
+        env:
+          POSTGRES_USER: pm
+          POSTGRES_PASSWORD: pm
+          POSTGRES_DB: pm
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U pm -d pm"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       DATABASE_URL: postgres://pm:pm@localhost:5432/pm
     steps:
@@ -40,6 +55,11 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - run: npm run db:migrate
       - run: npm run db:seed
+      - name: Exercise pre-migration snapshot against PostgreSQL 18 (#354)
+        env:
+          DATABASE_URL: postgres://pm:pm@localhost:5433/pm
+          GITHUB_SHA: ${{ github.sha }}
+        run: node scripts/pre-migration-snapshot.mjs --verify
       - name: Lint (Biome, PRJ-757)
         run: npm run lint
       - run: npm run typecheck
