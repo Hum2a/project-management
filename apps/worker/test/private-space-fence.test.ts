@@ -46,7 +46,7 @@ describe("closed private-space rehearsal: deny legacy data paths before auth", (
     const authWrites = new Set(["/api/auth/link", "/api/auth/magic", "/api/auth/code", "/api/auth/google",
       "/api/auth/logout", "/api/auth/logout-all", "/api/auth/switch"]);
     const expected = API_ENDPOINTS.filter(e => privateSpaceRoutePolicy(e.method, e.path) !== null);
-    expect(expected).toHaveLength(24);
+    expect(expected).toHaveLength(25);
     for (const endpoint of API_ENDPOINTS) {
       const path = endpoint.path.replace(/:[A-Za-z][A-Za-z0-9]*/g, "fixture-id");
       const allowed = (endpoint.method === "GET" && staticReads.has(endpoint.path)) ||
@@ -54,6 +54,9 @@ describe("closed private-space rehearsal: deny legacy data paths before auth", (
         privateSpaceRoutePolicy(endpoint.method, endpoint.path) !== null;
       expect(privateSpaceFenceAllows(endpoint.method, path), endpoint.method + " " + endpoint.path).toBe(allowed);
     }
+    expect(privateSpaceFenceAllows("GET", "/settings/spaces")).toBe(true);
+    expect(privateSpaceFenceAllows("POST", "/settings/spaces")).toBe(false);
+    expect(privateSpaceFenceAllows("GET", "/settings/spaces/extra")).toBe(false);
     // An unregistered or wrong-method scoped route can never slip through.
     expect(privateSpaceFenceAllows("GET", `/api/v2/accounts/${account}/spaces/${space}/files`)).toBe(false);
     expect(privateSpaceFenceAllows("POST", `/api/v2/accounts/${account}/spaces/${space}/projects/p-one/tickets`)).toBe(false);

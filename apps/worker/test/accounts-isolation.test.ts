@@ -853,10 +853,16 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     const a=(await actualOwner.json<{space:{id:string}}>(base,{method:"POST",body:{name:"Synthetic management A"}})).body.space.id;
     const b=(await actualOwner.json<{space:{id:string}}>(base,{method:"POST",body:{name:"Synthetic management B"}})).body.space.id;
     const pathA=`${base}/${a}/service`, pathB=`${base}/${b}/service`;
+    const statusPath=`/api/v2/accounts/${friendAccount}/service-management/status`;
     const projects=["synthetic-management-project-a","synthetic-management-project-b"];
     let principal="";
     const tokens:string[]=[];
     try {
+      expect((await actualOwner.json(statusPath)).body).toEqual({enabled:true,accountId:friendAccount});
+      expect((await friend.json(statusPath)).status).toBe(503);
+      expect((await bearerClient.json(statusPath)).status).toBe(401);
+      expect((await member.json(statusPath)).status).toBe(403);
+      expect((await actualOwner.json(statusPath.replace(friendAccount,OWNER_ACCOUNT))).status).toBe(404);
       expect((await member.json(pathA+"/manage")).status).toBe(403);
       await admin.query("UPDATE account_members SET role='admin' WHERE account_id=$1 AND user_id=$2",[friendAccount,memberId]);
       expect((await member.json(pathA+"/principals",{method:"POST",body:{agentKey:"dot",label:"Forbidden"}})).status).toBe(403);

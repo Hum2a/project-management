@@ -86,6 +86,20 @@ function projectResult(action: Action,data: Record<string,unknown>): unknown | n
 }
 
 export function registerSpaceServiceManagementRoutes(app: Hono<{ Bindings: Env }>): void {
+  app.get("/api/v2/accounts/:accountId/service-management/status", async c => {
+    try {
+      const actor = owner(c);
+      if (actor instanceof Response) return actor;
+      if (!(await databaseEnforcesIsolation(c.env))) return json({ error: "space service database unavailable" },503);
+      // A compatible older schema is valid for legacy traffic, but cannot
+      // advertise management readiness until the exact migration is present.
+      const rows = await withAccount(actor.account,()=>getSql(c.env.DATABASE_URL!)`SELECT EXISTS (
+        SELECT 1 FROM public.schema_migrations WHERE id='1026_private_space_service_management.sql'
+      ) AS installed`);
+      if (rows[0]?.installed !== true) return json({ error: "space service management unavailable" },503);
+      return json({ enabled:true, accountId:actor.account });
+    } catch { return json({ error: "space service management unavailable" },503); }
+  });
   const run = async (c: AppContext, action: Action) => {
     try {
       const actor=owner(c);

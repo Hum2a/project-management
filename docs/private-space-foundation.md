@@ -397,3 +397,33 @@ sessions, same-looking account-space UUIDs, explicit membership, metadata-only
 account-admin authority, atomic audit, immediate revoke, cross-account foreign
 keys, and single-space project mapping. These are foundation tests, not full
 private-company acceptance.
+
+
+### Local rehearsal owner console
+
+Open `/settings/spaces` as the verified owner of the synthetic account. It
+does not mount the legacy account-wide application shell. The status route
+`GET /api/v2/accounts/:accountId/service-management/status` checks the
+closed rehearsal, loopback-only service management flags, authenticated owner,
+exact database isolation guard and presence of migration 1026 before the
+console requests any management metadata. Other deployments show an unavailable
+state and cannot issue keys.
+
+If your verified session has multiple accounts, explicitly choose the active
+account before managing its spaces; switching removes prior management data
+and raw keys from the console. Create an empty private space or select an existing space. Creating a space
+does not give human or service principals implicit content access. The console
+supports creation of a service principal with an explicit read grant, adding
+or revoking the selected space grant for an existing principal, issuing,
+rotating or revoking a single-space expiring rehearsal key, disabling a principal
+across the account after explicit confirmation, and reviewing paginated
+redacted records and audit events. The raw newly issued/replacement key is
+shown once, hidden by default, copied only by explicit choice, and discarded
+from the page on closing the dialog or switching scope. It is never saved in
+browser storage or automatically copied. A lost issuance response cannot be
+recovered; reload the list and revoke the affected key before issuing another.
+
+This console does not expose the legacy MCP transport, provider data, project
+content, member invitations, or production key issuance. The account-owner
+and restricted-role database tests are independent of the browser fixture.
+Do not set any production flags or provision real credentials from this phase.

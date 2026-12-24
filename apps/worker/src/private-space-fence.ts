@@ -17,7 +17,7 @@ export function privateSpaceFenceEnabled(env: Env): boolean {
 const SAFE_READS = new Set([
   "/api", "/api/health", "/api/version", "/api/openapi.json", "/api/agent-guide",
   "/api/auth/methods", "/api/auth/me", "/api/auth/callback/google",
-  "/", "/login", "/llms.txt", "/favicon.ico", "/robots.txt",
+  "/", "/login", "/settings/spaces", "/llms.txt", "/favicon.ico", "/robots.txt",
 ]);
 const SIGN_IN_WRITES = new Set([
   "/api/auth/link", "/api/auth/magic", "/api/auth/code", "/api/auth/google",
