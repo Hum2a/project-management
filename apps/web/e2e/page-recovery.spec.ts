@@ -84,21 +84,37 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   });
 }
 
-test("a document with a valid source record renders its title and body", async ({ page }) => {
-  await page.route("**/api/documents/smoke-document", (route) => route.fulfill({
-    json: {
-      id: "smoke-document",
-      title: "Document fixture",
-      content: "The seeded documentation body.",
-      projectId: null,
-      projectName: null,
-      url: null,
-      updatedAt: null,
-    },
-  }));
-  await page.goto("/documents/smoke-document");
-  await expect(page.getByRole("heading", { name: "Document fixture" })).toBeVisible();
-  await expect(page.getByText("The seeded documentation body.")).toBeVisible();
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`a document with a valid source record renders its title and body at ${viewport.width}px (PRJ-1831)`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.route("**/api/documents/smoke-document", (route) => route.fulfill({
+      json: {
+        id: "smoke-document",
+        title: "Document fixture",
+        content: "The seeded documentation body.",
+        projectId: null,
+        projectName: null,
+        url: null,
+        updatedAt: "2026-12-14T12:00:00.000Z",
+      },
+    }));
+    await page.goto("/documents/smoke-document");
+    await expect(page.getByRole("heading", { name: "Document fixture" })).toBeVisible();
+    await expect(page.getByText("The seeded documentation body.")).toBeVisible();
+    await expect(page.getByText("Could not load this view")).toHaveCount(0);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+}
+
+test("a missing document shows the not-found error state (PRJ-1831)", async ({ page }) => {
+  await page.route("**/api/documents/missing-document", (route) =>
+    route.fulfill({ status: 404, json: { error: "not found" } }),
+  );
+  await page.goto("/documents/missing-document");
+  await expect(page.getByRole("heading", { name: "Document", exact: true })).toBeVisible();
+  await expect(page.getByText("Could not load this view")).toBeVisible();
+  await expect(page.getByText("not found", { exact: true })).toBeVisible();
 });
 
 test("a failed lazy chunk shows the error boundary, not a blank page (PRJ-758)", async ({ page }) => {

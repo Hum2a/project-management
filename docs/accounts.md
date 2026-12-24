@@ -38,7 +38,10 @@ the original account only.
 | Member | Use the account. Leave it. |
 | Site owner (owner of the original account) | Also: invite friends to the site (each gets a new account), suspend or restore an address, run owner-only admin actions (sync, digests, imports) while signed in. |
 
-Everyone signed in writes as the `humza` agent seat inside their own account.
+Everyone signed in writes as the `humza` agent seat inside their own account,
+using the account session directly; the app does not prompt for or mint an
+agent token. Agent board tokens are for bots and scripts: owners/admins can
+mint and revoke them, and only owners can copy or rotate stored tokens.
 
 ## Owner checklist (turning it on)
 

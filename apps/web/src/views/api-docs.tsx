@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EndpointExplorer, ExplorerCredentialsPanel } from "@/components/api-explorer";
 import { useApi } from "@/lib/api";
 import { agentLabel, groupedAgentOptions } from "@/lib/agents";
+import { useSession } from "@/lib/session";
 import {
   type ExplorerCredentials,
   type ExplorerSchema,
@@ -24,7 +25,6 @@ import {
   checkBody,
   defaultPathValues,
   defaultQueryValues,
-  readSessionCredentials,
   sampleBody,
   supportsBody,
 } from "@/lib/api-explorer";
@@ -191,6 +191,7 @@ function buildCurl(baseUrl: string, item: EndpointItem): string {
 
 export function ApiDocsPage() {
   const spec = useApi<OpenApiDoc>("/api/openapi.json");
+  const { session } = useSession();
   const [search, setSearch] = useState("");
   const [authFilter, setAuthFilter] = useState<"all" | EndpointItem["auth"]>("all");
   const [methodFilter, setMethodFilter] = useState<"all" | "GET" | "POST" | "PATCH" | "DELETE">("all");
@@ -198,10 +199,8 @@ export function ApiDocsPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   // Credentials live in memory only. They are never written to any storage.
   const [credentials, setCredentials] = useState<ExplorerCredentials>(EMPTY_CREDENTIALS);
-  const signedIn = useMemo(() => {
-    const stored = readSessionCredentials(typeof sessionStorage === "undefined" ? null : sessionStorage);
-    return Boolean(stored.agentToken || stored.adminToken);
-  }, []);
+  const signedIn = session.status === "signed-in";
+  const sessionAdmin = signedIn && session.siteAdmin;
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://projects.humza.website";
   const baseUrl = spec.data?.servers?.[0]?.url ?? origin;
@@ -255,13 +254,9 @@ export function ApiDocsPage() {
   }, [filtered]);
 
   function applySessionSignIn() {
-    const stored = readSessionCredentials(sessionStorage);
-    setCredentials({
-      mode: stored.agentToken || !stored.adminToken ? "agent" : "admin",
-      agentToken: stored.agentToken,
-      agentKey: stored.agentKey,
-      adminToken: stored.adminToken,
-    });
+    // Use the same-origin session cookie; never copy a stored agent token
+    // into the explorer or mint a credential for the signed-in person.
+    setCredentials({ ...EMPTY_CREDENTIALS });
   }
 
   function copyText(id: string, text: string, label: string) {
@@ -520,6 +515,8 @@ export function ApiDocsPage() {
                               item={{ ...item, auth: item.auth }}
                               credentials={credentials}
                               baseUrl={baseUrl}
+                              signedIn={signedIn}
+                              sessionAdmin={sessionAdmin}
                               copied={copiedId === item.id}
                               onCopy={(text) => copyText(item.id, text, `curl for ${item.id}`)}
                             />}
@@ -545,7 +542,26 @@ export function ApiDocsPage() {
         </TabsContent>
 
         <TabsContent value="auth" className="flex flex-col gap-4">
-          <div className="bits-stagger grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="bits-stagger grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <KeyRound className="size-4 text-[var(--status-info)]" />
+                  0. Signed-in browser session
+                </CardTitle>
+                <CardDescription>For people using the site: no token header needed.</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2 text-xs text-muted-foreground">
+                <pre className="overflow-x-auto rounded-lg bg-muted p-2.5 font-mono text-foreground">
+                  Cookie: &lt;signed-in session&gt;
+                </pre>
+                <p>
+                  Signed-in owners, admins and members read and write through the same-origin session cookie. Writes record
+                  the account&apos;s human seat (<code className="font-mono">humza</code>). No agent token is copied or
+                  minted for you.
+                </p>
+              </CardContent>
+            </Card>
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
@@ -558,7 +574,7 @@ export function ApiDocsPage() {
                 <pre className="overflow-x-auto rounded-lg bg-muted p-2.5 font-mono text-foreground">
                   Authorization: Bearer $AGENT_BOARD_TOKEN
                 </pre>
-                <p>The token identifies the agent automatically. Mint tokens with <code className="font-mono">node scripts/agent-board-token.mjs mint &lt;agent&gt;</code>.</p>
+                <p>The token identifies the agent automatically. Mint tokens with <code className="font-mono">node scripts/agent-board-token.mjs mint &lt;agent&gt;</code> or from Account settings (owners/admins).</p>
               </CardContent>
             </Card>
             <Card>

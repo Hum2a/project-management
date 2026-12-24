@@ -77,11 +77,18 @@ function json(route: Route, body: unknown) {
 }
 
 async function setupIssues(page: Page, calls: { path: string; body: unknown }[] = []) {
+  const issueRequests: string[] = [];
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
     if (path === "/api/issues") {
+      issueRequests.push(`${url.pathname}${url.search}`);
+      // Mirror the Worker fieldset guard: view= only accepts compact/full.
+      const view = url.searchParams.get("view");
+      if (view && view !== "compact" && view !== "full") {
+        return route.fulfill({ status: 400, json: { error: `invalid view "${view}": use view=compact or view=full` } });
+      }
       return json(route, { page: 1, pageSize: 40, total: issues.length, issues });
     }
     const direct = /^\/api\/issues\/([^/]+)$/.exec(path);
@@ -96,6 +103,7 @@ async function setupIssues(page: Page, calls: { path: string; body: unknown }[] 
     }
     return fulfillApi(route);
   });
+  return { issueRequests };
 }
 
 async function signIn(page: Page) {
@@ -137,8 +145,8 @@ test("issues can be triaged from the peek sheet without opening each ticket", as
   await expect(page.getByText("1 of 3")).toBeVisible();
 });
 
-test("issues sort, page size and table quick look stay in the URL", async ({ page }) => {
-  await setupIssues(page);
+test("issues sort, page size, layouts and table quick look stay in the URL", async ({ page }) => {
+  const { issueRequests } = await setupIssues(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/issues");
   await expect(page.getByText("1–3 of 3")).toBeVisible();
@@ -152,11 +160,22 @@ test("issues sort, page size and table quick look stay in the URL", async ({ pag
   await page.getByLabel("Rows per page").selectOption("20");
   await expect(page).toHaveURL(/pageSize=20/);
 
-  await page.getByRole("button", { name: "Table" }).click();
-  await expect(page).toHaveURL(/view=table/);
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await expect(page).toHaveURL(/layout=table/);
+  await expect(page.getByRole("button", { name: "Quick look at PRJ-2" })).toBeVisible();
   await page.getByRole("button", { name: "Quick look at PRJ-2" }).click();
   await expect(page.getByRole("heading", { name: /PRJ-2 Native two/ })).toBeVisible();
   await expect(page.getByText("2 of 3")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await expect(page).toHaveURL(/layout=board/);
+  await expect(page.getByRole("region", { name: "Issue board" })).toBeVisible();
+  await expect(page).toHaveURL(/layout=board/);
+  expect(issueRequests.length).toBeGreaterThan(0);
+  expect(issueRequests.every((request) => !/[?&]view=(table|board)(&|$)/.test(request))).toBe(true);
+  expect(issueRequests.every((request) => !/[?&]layout=/.test(request))).toBe(true);
+  await expect(page.getByText("Could not load this view")).toHaveCount(0);
 
   // Mobile list still fits.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -164,4 +183,62 @@ test("issues sort, page size and table quick look stay in the URL", async ({ pag
   await expect(page.getByText("Native one")).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test("legacy layout bookmarks recover and API field selection stays separate (PRJ-1831)", async ({ page }) => {
+  const { issueRequests } = await setupIssues(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // An old ?view=table bookmark still opens the table and is moved to layout=.
+  await page.goto("/issues?view=table&agent=grok&sort=title&dir=asc");
+  await expect(page).toHaveURL(/layout=table/);
+  await expect(page).not.toHaveURL(/[?&]view=table/);
+  await expect(page).toHaveURL(/agent=grok/);
+  await expect(page.getByRole("button", { name: "Quick look at PRJ-1" })).toBeVisible();
+  await expect(page.getByText("Could not load this view")).toHaveCount(0);
+  await page.reload();
+  await expect(page).toHaveURL(/layout=table/);
+  await expect(page.getByRole("button", { name: "Quick look at PRJ-1" })).toBeVisible();
+  expect(issueRequests.length).toBeGreaterThan(0);
+  expect(issueRequests.some((request) => request.includes("agent=grok"))).toBe(true);
+  expect(issueRequests.every((request) => !/[?&]view=(table|board)(&|$)/.test(request))).toBe(true);
+
+  // An old ?view=board bookmark opens the board.
+  await page.goto("/issues?view=board&agent=grok");
+  await expect(page).toHaveURL(/layout=board/);
+  await expect(page.getByRole("region", { name: "Issue board" })).toBeVisible();
+  expect(issueRequests.at(-1)).not.toMatch(/view=(table|board)/);
+
+  // API field selection (?view=compact) survives alongside a layout bookmark.
+  await page.goto("/issues?layout=table&view=compact&agent=grok");
+  await expect(page).toHaveURL(/layout=table/);
+  await expect(page).toHaveURL(/view=compact/);
+  await expect(page.getByRole("button", { name: "Quick look at PRJ-1" })).toBeVisible();
+  await expect.poll(() => issueRequests.at(-1)).toContain("view=compact");
+  expect(issueRequests.at(-1)).toContain("agent=grok");
+  expect(issueRequests.at(-1)).not.toContain("layout=");
+  expect(issueRequests.every((request) => !/[?&]view=(table|board)(&|$)/.test(request))).toBe(true);
+});
+
+test("legacy issue layout bookmarks recover on mobile without overflow (PRJ-1831)", async ({ page }) => {
+  const { issueRequests } = await setupIssues(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/issues?view=board&agent=grok");
+  await expect(page.getByTestId("shell")).toHaveAttribute("data-layout", "mobile");
+  await expect(page).toHaveURL(/layout=board/);
+  await expect(page).not.toHaveURL(/[?&]view=board/);
+  await expect(page.getByRole("heading", { name: "Board", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Issue board" })).toBeVisible();
+  expect(issueRequests.length).toBeGreaterThan(0);
+  expect(issueRequests.every((request) => !/[?&]view=(table|board)(&|$)/.test(request))).toBe(true);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+
+  await page.goto("/issues?view=table&agent=grok");
+  await expect(page).toHaveURL(/layout=table/);
+  await expect(page.getByText("Native one")).toBeVisible();
+  await expect(page.getByText("Could not load this view")).toHaveCount(0);
+  expect(issueRequests.every((request) => !/[?&]view=(table|board)(&|$)/.test(request))).toBe(true);
+  const tableOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(tableOverflow).toBeLessThanOrEqual(1);
 });

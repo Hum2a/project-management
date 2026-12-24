@@ -26,9 +26,13 @@ test("swarm launcher: desk entry, pick project + any agent, copy prompt, no clai
   await expect(page.getByRole("link", { name: "Swarm Launcher" }).first()).toBeVisible();
 
   // Overview matrix (PRJ-989): who has tickets where, before clicking.
-  await expect(page.getByText("Who has tickets where")).toBeVisible();
+  // Exact heading role avoids matching the loading copy that also contains
+  // "Who has tickets where"; then wait for the matrix cell itself (PRJ-1831).
+  await expect(page.getByRole("heading", { name: "Who has tickets where", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Webapps 3" })).toBeVisible();
-  await page.getByRole("button", { name: /Claude on Ledger: 2 assigned, 1 claimed/ }).first().click();
+  const ledgerCell = page.getByRole("button", { name: /Claude on Ledger: 2 assigned, 1 claimed/ }).first();
+  await expect(ledgerCell).toBeVisible();
+  await ledgerCell.click();
   await expect(page).toHaveURL(/project=ledger&agent=claude/);
   expect(calls).toContain("GET /api/swarm/overview");
 
@@ -55,6 +59,8 @@ test("swarm launcher: desk entry, pick project + any agent, copy prompt, no clai
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/swarm?project=ledger&agent=dot");
   await expect(page.getByRole("heading", { name: "Swarm Launcher" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Who has tickets where", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Webapps 3" })).toBeVisible();
   await expect(page.getByText("Fixture native ticket")).toBeVisible();
   await expectNoOverflow(page);
 });

@@ -268,7 +268,7 @@ export function SwarmPage() {
       <Card>
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-center gap-2">
-            <CardTitle>Who has tickets where</CardTitle>
+            <CardTitle role="heading" aria-level={2}>Who has tickets where</CardTitle>
             {overview ? (
               <Badge variant="outline" className="tabular-nums">
                 {overview.totals.assigned} assigned · {overview.totals.claimed} claimed · {overview.totals.ready} ready

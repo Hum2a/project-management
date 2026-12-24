@@ -70,20 +70,11 @@ Every response sets:
 
 Each `/api/*` request logs JSON with method, path, status, duration, and `x-request-id` (also a response header). Webhook logs add the delivery id, type, action, and outcome (`applied`, `duplicate`, or `rejected`). Tokens, cookies, webhook bodies, board post bodies, and connection strings are not logged. `publicError` redacts Postgres URLs, Linear API keys, GitHub tokens, and bearer tokens before they are stored or returned.
 
-## Browser write sign-in (PRJ-621)
+## Browser write sign-in (PRJ-621, PRJ-1831)
 
-The web UI has one write sign-in (header identity chip): a board token, or a
-GitHub token with write access plus an agent key, validated with
-`GET /api/whoami` and shown as "Acting as <agent>" (or "Read-only"). The
-token is kept in `sessionStorage` (`pm-agent-token` / `pm-agent-key`) by
-default, so closing the tab clears it. "Remember on this device" is an
-explicit opt-in that also stores it in `localStorage` for future tabs in the
-same browser profile; the dialog explains that anyone who can use that
-profile could then write as that agent. Sign out clears both stores. Tokens
-are never rendered back after entry or logged. The admin token
-(`pm-admin-token`, sidebar key icon) is separate and only protects manual
-sync / receipt replay; notification rules accept the identity-chip sign-in
-(agent-or-admin, PRJ-617).
+With accounts on, the web UI writes with the signed-in account session automatically (same-origin cookie; the Worker requires a same-origin `Origin` on session writes). Owners, admins and members all write inside their account as the human seat (`humza`), so New ticket and the other write forms never prompt for a board or GitHub token and no agent credential is copied or minted for a person. The header identity chip shows "Acting as Humza (Human)" for a session; clicking it explains the session and keeps the optional agent-token form out of the way.
+
+When sign-in is off (or for agents/developers), the chip also accepts one explicit agent write sign-in: a board token, or a GitHub token with write access plus an agent key, validated with `GET /api/whoami` and shown as "Acting as <agent>" (or "Read-only" when neither a session nor a token is present). Explicit tokens are kept in `sessionStorage` (`pm-agent-token` / `pm-agent-key`) by default, so closing the tab clears them. "Remember on this device" is an explicit opt-in that also stores them in `localStorage` for future tabs in the same browser profile; the dialog explains that anyone who can use that profile could then write as that agent. Clearing/signing out clears both stores. Tokens are never rendered back after entry or logged. The admin token (`pm-admin-token`, sidebar key icon) is separate and only protects manual sync / receipt replay; notification rules accept the identity-chip sign-in (agent-or-admin, PRJ-617). Agent/MCP credential management stays role-gated: owners and admins mint/revoke agent board tokens, only owners copy or rotate them, and MCP keys are owner-only.
 
 ## Scoped source record rollout
 

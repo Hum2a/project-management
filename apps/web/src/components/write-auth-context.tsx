@@ -30,7 +30,7 @@ export function SignInPrompt({ action = "write" }: { action?: string }) {
   if (signedIn) return null;
   return (
     <p className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-      <span>You are read-only. Sign in once to {action} — no token boxes in every form.</span>
+      <span>You are not signed in to write. Sign in once to {action} — no token boxes in every form.</span>
       <Button size="sm" variant="outline" onClick={openSignIn}>
         Sign in to write
       </Button>

@@ -21,6 +21,7 @@ import { issueHref } from "@/components/source-badge";
 import { ToolbarCard } from "@/components/ui-kit";
 import { useLayoutMode } from "@/hooks/use-layout";
 import { isShortcutSuppressed, isTypingTarget } from "@/lib/keyboard";
+import { issuesApiQuery, issuesLayoutOf, normalizeIssuesParams, withIssuesLayout, type IssuesLayout } from "@/lib/issues-query";
 import { Page } from "@/components/page";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
@@ -127,11 +128,11 @@ export function IssuesPage() {
   const queryText = params.get("q") ?? "";
   const [draft, setDraft] = useState(queryText);
   const meta = useApi<MetaResponse>("/api/meta?include=filters");
-  const viewMode = params.get("view");
-  const table = viewMode === "table";
-  const board = viewMode === "board";
+  const layout = issuesLayoutOf(params);
+  const table = layout === "table";
+  const board = layout === "board";
   const groupBy: IssueGroupBy | null = isIssueGroup(params.get("group")) ? (params.get("group") as IssueGroupBy) : null;
-  const listQuery = new URLSearchParams(params);
+  const listQuery = new URLSearchParams(issuesApiQuery(params));
   if ((board || groupBy) && !listQuery.has("limit")) listQuery.set("limit", "200");
   const query = params.toString();
   const list = useSourcedApi<{ page: number; pageSize: number; total: number; issues: IssueItem[] }>(`/api/issues?${listQuery.toString()}`, { keepPrevious: true });
@@ -152,6 +153,12 @@ export function IssuesPage() {
   useEffect(() => {
     setDraft(queryText);
   }, [queryText]);
+
+  // Old layout bookmarks (?view=table|board) keep working and move to ?layout=.
+  useEffect(() => {
+    const normalized = normalizeIssuesParams(params);
+    if (normalized.toString() !== params.toString()) setParams(normalized, { replace: true });
+  }, [params, setParams]);
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -215,6 +222,12 @@ export function IssuesPage() {
     if (!value || value === "all") next.delete(key);
     else next.set(key, value);
     if ((key === "from" || key === "to") && value) next.set("range", "custom");
+    next.delete("page");
+    setParams(next);
+  }
+
+  function setLayout(nextLayout: IssuesLayout) {
+    const next = withIssuesLayout(params, nextLayout);
     next.delete("page");
     setParams(next);
   }
@@ -433,15 +446,15 @@ export function IssuesPage() {
           </div>
 
           <div className="inline-flex items-center rounded-lg border bg-muted/40 p-0.5">
-            <Button size="xs" variant={!table && !board ? "default" : "ghost"} onClick={() => setFilter("view", "all")}>
+            <Button size="xs" variant={!table && !board ? "default" : "ghost"} onClick={() => setLayout("list")}>
               <LayoutList className="size-3.5" />
               List
             </Button>
-            <Button size="xs" variant={table ? "default" : "ghost"} onClick={() => setFilter("view", "table")}>
+            <Button size="xs" variant={table ? "default" : "ghost"} onClick={() => setLayout("table")}>
               <Table2 className="size-3.5" />
               Table
             </Button>
-            <Button size="xs" variant={board ? "default" : "ghost"} onClick={() => setFilter("view", "board")}>
+            <Button size="xs" variant={board ? "default" : "ghost"} onClick={() => setLayout("board")}>
               <Kanban className="size-3.5" />
               Board
             </Button>

@@ -30,8 +30,8 @@ import {
 } from "@/lib/api-explorer";
 
 const AUTH_OPTIONS: { value: AuthMode; label: string; hint: string }[] = [
-  { value: "none", label: "Your sign-in", hint: "Reads use this browser's sign-in. Writes need a token." },
-  { value: "agent", label: "Agent (board or GitHub token)", hint: "Authorization: Bearer plus optional X-Agent." },
+  { value: "none", label: "Your browser sign-in", hint: "Reads and writes use this browser's signed-in account session; no token is copied or shown." },
+  { value: "agent", label: "Agent (board or GitHub token)", hint: "Authorization: Bearer plus optional X-Agent, for bots and scripts." },
   { value: "admin", label: "Admin token", hint: "Authorization: Bearer for admin routes." },
 ];
 
@@ -66,7 +66,8 @@ export function ExplorerCredentialsPanel({
   onUseSession: () => void;
 }) {
   const uid = useId();
-  const sending = describeSentHeaders({ body: "", credentials: value });
+  const sending = describeSentHeaders({ body: "", credentials: value }, { signedIn });
+  const selectedOption = AUTH_OPTIONS.find((option) => option.value === value.mode);
   return (
     <fieldset className="flex flex-col gap-3 rounded-lg border bg-muted/20 p-3">
       <legend className="flex items-center gap-1.5 px-1 text-xs font-medium">
@@ -87,6 +88,7 @@ export function ExplorerCredentialsPanel({
           </label>
         ))}
       </div>
+      {selectedOption ? <p className="text-xs text-muted-foreground">{selectedOption.hint}</p> : null}
       {value.mode === "agent" ? (
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div className="flex flex-col gap-1">
@@ -141,7 +143,7 @@ export function ExplorerCredentialsPanel({
         )}
         {signedIn ? (
           <Button type="button" size="xs" variant="outline" className="sm:ml-auto" onClick={onUseSession}>
-            Use my signed-in session
+            Use browser sign-in
           </Button>
         ) : null}
       </div>
@@ -158,12 +160,16 @@ export function EndpointExplorer({
   item,
   credentials,
   baseUrl,
+  signedIn,
+  sessionAdmin,
   onCopy,
   copied,
 }: {
   item: ExplorerItem;
   credentials: ExplorerCredentials;
   baseUrl: string;
+  signedIn: boolean;
+  sessionAdmin?: boolean;
   onCopy: (text: string) => void;
   copied: boolean;
 }) {
@@ -195,11 +201,21 @@ export function EndpointExplorer({
     [item, pathValues, queryValues, bodyCheck, credentials],
   );
   const curl = useMemo(() => buildCurlCommand(baseUrl, plan), [baseUrl, plan]);
-  const sent = describeSentHeaders(plan);
-  // Reads work with this browser's sign-in; everything else needs a pasted token.
-  const needsAuth = item.auth !== "public" && !(item.auth === "read" && credentials.mode === "none" && item.method === "GET");
+  const sent = describeSentHeaders(plan, { signedIn });
+  // A signed-in account session covers reads and agent writes (and site-owner
+  // admin routes) without copying or minting an agent token.
+  const sessionCovers =
+    credentials.mode === "none" &&
+    signedIn &&
+    (item.auth === "read" || item.auth === "agent" || (item.auth === "admin" && sessionAdmin === true));
   const hasCredential =
-    credentials.mode === "agent" ? credentials.agentToken.trim() !== "" : credentials.mode === "admin" ? credentials.adminToken.trim() !== "" : false;
+    sessionCovers ||
+    (credentials.mode === "agent"
+      ? credentials.agentToken.trim() !== ""
+      : credentials.mode === "admin"
+        ? credentials.adminToken.trim() !== ""
+        : false);
+  const needsAuth = item.auth !== "public" && !hasCredential;
   const queryParams = item.params.filter((param) => param.in === "query");
   const pathNames = pathParamNames(item.path);
   const canSend = !pending && missing.length === 0 && bodyCheck.ok;
@@ -323,12 +339,14 @@ export function EndpointExplorer({
         <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
           {sent.length === 0 ? <span>No headers beyond defaults</span> : sent.map((line) => <code key={line} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">{line}</code>)}
         </div>
-        {needsAuth && !hasCredential ? (
+        {needsAuth ? (
           <p className="flex items-center gap-1 text-[var(--status-warning)]">
             <ShieldAlert className="size-3.5 shrink-0" aria-hidden="true" />
             {item.auth === "read"
-              ? "This call needs a token unless it is a GET using your sign-in; set one in the credentials panel or expect 401."
-              : `This endpoint needs ${item.auth === "admin" ? "an admin" : "agent"} credentials; set them in the credentials panel or expect 401/403.`}
+              ? "This call needs your browser sign-in session or a token; use browser sign-in or set one in the credentials panel, or expect 401."
+              : item.auth === "admin" && credentials.mode === "none" && signedIn && !sessionAdmin
+                ? "This admin endpoint needs the site owner's signed-in session or an admin token; set one in the credentials panel or expect 403."
+                : `This endpoint needs a signed-in account session or ${item.auth === "admin" ? "an admin" : "an agent"} credentials; use browser sign-in or set them in the credentials panel, or expect 401/403.`}
           </p>
         ) : null}
         {missing.length > 0 ? <p className="text-destructive">Fill in: {missing.join(", ")}</p> : null}

@@ -137,6 +137,13 @@ describe("headers and display", () => {
     expect(label).not.toContain(TOKEN);
   });
 
+  it("describes the browser cookie only when a session uses it", () => {
+    const noneMode = plan({ credentials: { ...agent, mode: "none" } });
+    expect(describeSentHeaders(noneMode)).toEqual([]);
+    expect(describeSentHeaders(noneMode, { signedIn: true }).join("\n")).toContain("Cookie: signed-in account session");
+    expect(describeSentHeaders(plan(), { signedIn: true }).join("\n")).not.toContain("Cookie:");
+  });
+
   it("redacts secrets from text", () => {
     expect(redactSecrets(`echo ${TOKEN} and ${ADMIN}`, [TOKEN, ADMIN])).toBe("echo [redacted] and [redacted]");
   });
@@ -194,13 +201,13 @@ describe("executeRequest", () => {
     expect(result.headers).toContainEqual(["content-type", "application/json"]);
   });
 
-  it("sends this browser's sign-in only on a GET with no token chosen", async () => {
+  it("sends this browser's sign-in on reads and writes with no token chosen, never with explicit tokens", async () => {
     const fetchImpl = vi.fn(async (_input: string, _init: RequestInit) => new Response("{}", { status: 200 }));
-    const none = { ...agent, mode: "none" as const };
-    await executeRequest(plan({ credentials: none }), fetchImpl);
-    await executeRequest(plan({ credentials: none, method: "POST", body: "{}" }), fetchImpl);
+    const noneMode = { ...agent, mode: "none" as const };
+    await executeRequest(plan({ credentials: noneMode }), fetchImpl);
+    await executeRequest(plan({ credentials: noneMode, method: "POST", body: "{}" }), fetchImpl);
     await executeRequest(plan(), fetchImpl);
-    expect(fetchImpl.mock.calls.map(([, init]) => init.credentials)).toEqual(["same-origin", "omit", "omit"]);
+    expect(fetchImpl.mock.calls.map(([, init]) => init.credentials)).toEqual(["same-origin", "same-origin", "omit"]);
   });
 
   it("redacts a token echoed by the server and reports network errors without it", async () => {

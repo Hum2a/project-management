@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiCache } from "@/lib/api-cache";
@@ -154,9 +154,10 @@ describe("SwarmPage (PRJ-988)", () => {
     );
 
     // Overview matrix (PRJ-989): who has tickets where, category filter,
-    // tap a cell to open that project + agent.
-    expect(await screen.findByText("Who has tickets where")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Claude on Lifesmart: 3 assigned, 1 claimed/ })).toBeInTheDocument();
+    // tap a cell to open that project + agent. Use the exact heading role;
+    // the loading copy also contains the heading text (PRJ-1831).
+    expect(await screen.findByRole("heading", { name: /^Who has tickets where$/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Claude on Lifesmart: 3 assigned, 1 claimed/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Games 1" }));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^Claude on Lifesmart/ })).not.toBeInTheDocument(),
@@ -198,6 +199,35 @@ describe("SwarmPage (PRJ-988)", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Dot (GPT)")));
     expect(toastMocks.success).toHaveBeenCalledWith(expect.stringContaining("Nothing is claimed yet"));
     expect(calls.every((url) => url.startsWith("/api/swarm"))).toBe(true);
+  });
+
+  it("keeps the exact matrix heading unambiguous while loading and waits for the matrix (PRJ-1831)", async () => {
+    let releaseOverview!: (response: Response) => void;
+    const overviewPending = new Promise<Response>((resolve) => {
+      releaseOverview = resolve;
+    });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/swarm/overview") return overviewPending;
+      if (url === "/api/swarm/projects") return jsonResponse(projectsBody);
+      if (url.startsWith("/api/swarm?")) return jsonResponse(swarmBody("muse"));
+      return jsonResponse({}, 404);
+    }));
+    render(
+      <MemoryRouter initialEntries={["/swarm"]}>
+        <SwarmPage />
+      </MemoryRouter>,
+    );
+    // The loading copy and card title share words, but the exact heading role
+    // is unique and the matrix cell is not assumed until it renders.
+    expect(await screen.findByText("Loading who has tickets where…")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^Who has tickets where$/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Claude on Lifesmart/ })).not.toBeInTheDocument();
+    await act(async () => {
+      releaseOverview(jsonResponse(overviewBody));
+    });
+    expect(await screen.findByRole("button", { name: /^Claude on Lifesmart: 3 assigned, 1 claimed/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Loading who has tickets where…")).not.toBeInTheDocument());
   });
 
   it("filters unassigned, selects, assigns to the picked agent and undoes (PRJ-991)", async () => {
