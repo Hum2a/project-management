@@ -96,7 +96,7 @@ describe.skipIf(!enabled)("private-space restricted PostgreSQL runtime", () => {
       expect((await sql`SELECT id FROM projects ORDER BY id`).map((r) => r.id)).toEqual([project]);
       expect((await sql`SELECT id FROM issues`).map((r) => r.id)).toEqual([issue]);
       expect((await sql`SELECT issue_id FROM native_tickets`).map((r) => r.issue_id)).toEqual([issue]);
-      expect((await sql`SELECT id FROM comments ORDER BY id`).map((r) => r.id)).toEqual([commentVisible, commentLong].sort());
+      expect((await sql`SELECT id FROM comments ORDER BY id`).map((r) => r.id)).toEqual([commentVisible, commentLong, commentDeleted].sort());
       expect(await sql`UPDATE issues SET title='Forbidden' WHERE id=${otherIssue} RETURNING id`).toEqual([]);
       expect(await sql`UPDATE issues SET title='Forbidden' WHERE id=${importedIssue} RETURNING id`).toEqual([]);
       await expect(sql`SELECT * FROM attachments`).rejects.toThrow(/permission denied/);
