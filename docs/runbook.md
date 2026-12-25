@@ -83,7 +83,7 @@ What to do per alert:
 
 ## Backups and rollback (PRJ-734/745)
 
-- Nightly (03:00 UTC) the Worker streams the allow-listed archive
+- Once a week (checked nightly at 03:00 UTC) the Worker streams the allow-listed archive
   (docs/archive.md) to R2 bucket `project-management-archive` as
   `archive/YYYY-MM-DD.jsonl`, multipart, 30-day expiry. The deploy
   workflow creates the bucket and binds `ARCHIVE` when the Cloudflare
@@ -96,7 +96,8 @@ What to do per alert:
   workflow runs `scripts/pre-migration-snapshot.mjs`: it probes the server
   major version, uses/installs the matching PostgreSQL client (currently 18
   from PGDG, so a runner `pg_dump` 16 cannot fail against PostgreSQL 18),
-  dumps `DATABASE_URL` with `--format=custom`, verifies the archive with
+  dumps `DATABASE_URL` with `--format=custom` (without the rows of
+  `webhook_receipts` and `ai_cache`), verifies the archive with
   `pg_restore --list`, and uploads it to the private R2 bucket
   `project-management-archive` at
   `pre-migration/pre-deploy-<timestamp>-<sha>.dump`. Connection details are
@@ -104,7 +105,8 @@ What to do per alert:
   logs. A green deploy with the `Pre-migration pg_dump created and verified`
   log line proves the dump and readback passed and the R2 upload succeeded;
   skipped snapshot warnings still continue with atomic migrations (PRJ-749)
-  and are not backup proof. CI also exercises `--verify` against PostgreSQL 18.
+  and are not backup proof. A deploy with no pending migration takes no
+  dump and logs `No pending migrations`. CI also exercises `--verify` against PostgreSQL 18.
 - **Code rollback**: `npx wrangler deployments list -c apps/worker/wrangler.jsonc`
   then `npx wrangler rollback -c apps/worker/wrangler.jsonc` (or deploy
   the previous green commit). The deploy log prints recent deployments
@@ -122,10 +124,26 @@ What to do per alert:
     in `apps/worker/test/restore-archive.test.ts`. Rehearse on a branch,
     never production.
 
+## Neon data transfer
+
+Neon Free allows 5 GB of data sent per project per month. Over that it
+suspends the database until the next month and every API route returns 503
+(25 December 2026). The limit counts data sent, not data stored. Large
+readers, measured on the 24 December 2026 dump (579 MB uncompressed):
+
+| Reader | Before | Now |
+| --- | --- | --- |
+| Pre-migration `pg_dump` | 579 MB, every deploy | about 153 MB, only with a pending migration |
+| R2 archive | about 145 MB, every night | about 110 MB, once a week |
+
+Check a new job that reads whole tables against this limit before it ships.
+
 ## Retention (PRJ-748)
 
-Nightly pruning (`apps/worker/src/retention.ts`): applied webhook
-receipts 30 days, unapplied 90 days, sync runs 90 days, expired
+Nightly pruning (`apps/worker/src/retention.ts`): notifications, pings,
+dialog logs and board posts 7 days, read or not (starred and pinned ones are
+kept, and a thread goes only when its newest message is 7 days old), applied
+webhook receipts 7 days, unapplied 90 days, sync runs 90 days, expired
 sessions/verifications immediately, auth-rate windows 2 days,
 idempotency keys 7 days, AI cache 30 days. Issue/ticket history is
 never pruned. Traffic logs live in the separate `LOG_DATABASE_URL`

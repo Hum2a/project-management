@@ -1,4 +1,4 @@
-import { archiveLine, archiveObjectKey, expiredArchiveKeys } from "@pm/core";
+import { archiveDue, archiveLine, archiveObjectKey, expiredArchiveKeys } from "@pm/core";
 import { getSql, type Sql } from "./db.ts";
 import type { Env } from "./env.ts";
 
@@ -111,13 +111,21 @@ export async function* exportArchiveLines(
       ? "id, issue_id, ticket_number, comment_id, filename, content_type, size_bytes, sha256, object_key, uploader_agent, uploader_login, created_at, deleted_at, account_id"
       : table === "content_assets"
         ? "id, account_id, number, title, kind, role, storage, filename, content_type, size_bytes, sha256, object_key, url, link_host, description, tags, characters, franchises, series, item_id, family_id, is_current, is_final, provider, model, prompt, cost_pence, rights_origin, rights_status, ip_risk, ai_generated, owner, media, notes, version, created_by, created_at, updated_at, archived_at"
-        : "*";
+        : table === "issue_events"
+          // raw is a second copy of payload on almost every row; send it only when it differs.
+          ? "id, issue_id, event_type, occurred_at, actor_id, actor_name, source, external_id, payload, source_id, source_kind, account_id, CASE WHEN raw IS DISTINCT FROM payload THEN raw END AS raw"
+          : "*";
     for (let offset = 0; ; offset += pageSize) {
       const rows = await sql.query(
         `SELECT ${columns} FROM ${table} ORDER BY ctid LIMIT $1 OFFSET $2`,
         [pageSize, offset],
       );
-      for (const row of rows) yield `${archiveLine(table, normalize(row))}\n`;
+      for (const row of rows) {
+        const record = normalize(row);
+        // An absent raw means "same as payload"; restore-archive.ts puts it back.
+        if (table === "issue_events" && record.raw == null) delete record.raw;
+        yield `${archiveLine(table, record)}\n`;
+      }
       if (rows.length < pageSize) break;
     }
     if (table === "ticket_attachments") {
@@ -159,30 +167,50 @@ export async function exportArchive(sql: Sql): Promise<string> {
   return body;
 }
 
+/** R2 rejects a multipart upload unless every part but the last is the same size (error 10048). */
+export const ARCHIVE_PART_BYTES = 8 * 1024 * 1024;
+
+/** Regroup text lines into byte chunks of exactly `size`, with a shorter last one. */
+export async function* fixedSizeParts(lines: AsyncIterable<string>, size = ARCHIVE_PART_BYTES): AsyncGenerator<Uint8Array> {
+  const encoder = new TextEncoder();
+  let part = new Uint8Array(size);
+  let used = 0;
+  let sent = false;
+  for await (const line of lines) {
+    let bytes = encoder.encode(line);
+    while (bytes.length > 0) {
+      const take = Math.min(bytes.length, size - used);
+      part.set(bytes.subarray(0, take), used);
+      used += take;
+      bytes = bytes.subarray(take);
+      if (used === size) {
+        yield part;
+        sent = true;
+        part = new Uint8Array(size);
+        used = 0;
+      }
+    }
+  }
+  if (used > 0 || !sent) yield part.subarray(0, used);
+}
+
 /**
- * Nightly copy to R2 (PRJ-745). Multipart upload in ~8 MB parts keeps
- * memory bounded however large the archive grows. No-op until the
- * ARCHIVE bucket is bound; the caller alerts on failure.
+ * Weekly copy to R2 (PRJ-745), checked on every nightly cron. Multipart
+ * upload in 8 MiB parts keeps memory bounded however large the archive
+ * grows. No-op until the ARCHIVE bucket is bound; the caller alerts on failure.
  */
-export async function writeNightlyArchive(env: Env, now = new Date()): Promise<boolean> {
-  if (!env.ARCHIVE || !env.DATABASE_URL) return false;
+export async function writeNightlyArchive(env: Env, now = new Date()): Promise<"written" | "recent" | "unbound"> {
+  if (!env.ARCHIVE || !env.DATABASE_URL) return "unbound";
+  const existing = await env.ARCHIVE.list({ prefix: "archive/" });
+  if (!archiveDue(existing.objects.map((object) => ({ key: object.key, uploadedAt: object.uploaded.toISOString() })), now)) return "recent";
   const key = archiveObjectKey(now.toISOString().slice(0, 10));
   const upload = await env.ARCHIVE.createMultipartUpload(key, {
     httpMetadata: { contentType: "application/x-ndjson" },
   });
   const parts: R2UploadedPart[] = [];
   try {
-    let buffer = "";
-    let partNumber = 1;
-    for await (const line of exportArchiveLines(getSql(env.DATABASE_URL))) {
-      buffer += line;
-      if (buffer.length >= 8_000_000) {
-        parts.push(await upload.uploadPart(partNumber++, buffer));
-        buffer = "";
-      }
-    }
-    if (buffer.length > 0 || parts.length === 0) {
-      parts.push(await upload.uploadPart(partNumber, buffer));
+    for await (const part of fixedSizeParts(exportArchiveLines(getSql(env.DATABASE_URL)))) {
+      parts.push(await upload.uploadPart(parts.length + 1, part));
     }
     await upload.complete(parts);
   } catch (error) {
@@ -195,5 +223,5 @@ export async function writeNightlyArchive(env: Env, now = new Date()): Promise<b
     now,
   );
   if (stale.length > 0) await env.ARCHIVE.delete(stale);
-  return true;
+  return "written";
 }

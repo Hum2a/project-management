@@ -116,7 +116,7 @@ interface LinearCapacity {
 }
 
 type FleetFilter = "all" | "active" | "blocking" | "blocked";
-type RefreshIntervalSec = 0 | 30 | 60;
+type RefreshIntervalSec = 0 | 60 | 300;
 
 interface CommsItem {
   id: string;
@@ -143,8 +143,8 @@ function capacityTone(level: string | undefined): StatusTone {
 
 export function OpsPage() {
   const { refresh, refreshing } = useRefresh();
-  const [intervalSec, setIntervalSec] = useState<RefreshIntervalSec>(30);
-  const [secondsLeft, setSecondsLeft] = useState<number>(30);
+  const [intervalSec, setIntervalSec] = useState<RefreshIntervalSec>(60);
+  const [secondsLeft, setSecondsLeft] = useState<number>(60);
   const [wallMode, setWallMode] = useState(false);
   const [fleetFilter, setFleetFilter] = useState<FleetFilter>("all");
 
@@ -161,6 +161,8 @@ export function OpsPage() {
     if (intervalSec === 0) return;
     setSecondsLeft(intervalSec);
     const id = window.setInterval(() => {
+      // Each refresh is eight API reads; a hidden tab waits until it is shown.
+      if (document.hidden) return;
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           refresh();
@@ -323,7 +325,7 @@ export function OpsPage() {
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Auto-refresh interval">
-            {([30, 60, 0] as RefreshIntervalSec[]).map((sec) => (
+            {([60, 300, 0] as RefreshIntervalSec[]).map((sec) => (
               <Button
                 key={sec}
                 size="xs"
@@ -332,7 +334,7 @@ export function OpsPage() {
                 aria-pressed={intervalSec === sec}
               >
                 {sec === 0 ? <Pause className="size-3" /> : <Play className="size-3" />}
-                {sec === 0 ? "Paused" : `${sec}s`}
+                {sec === 0 ? "Paused" : `${sec / 60}m`}
               </Button>
             ))}
           </div>

@@ -80,6 +80,26 @@ describe("pre-migration snapshot (#354)", () => {
     expect(logs.join("\n")).not.toContain("super-secret-password");
   });
 
+  it("dumps webhook payload and AI cache schema without their rows", async () => {
+    const { deps, calls } = fakeDeps();
+    await runPreMigrationSnapshot({ deps });
+    const dump = calls.find((call) => call.args.includes("--file") && call.command.endsWith("pg_dump"));
+    expect(dump?.args).toContain("--exclude-table-data=public.webhook_receipts");
+    expect(dump?.args).toContain("--exclude-table-data=public.ai_cache");
+  });
+
+  it("skips the dump only when it knows no migration is pending", async () => {
+    const none = fakeDeps({ pendingMigrations: async () => 0 });
+    expect(await runPreMigrationSnapshot({ deps: none.deps })).toMatchObject({ status: "no_migrations", exitCode: 0 });
+    expect(none.calls).toHaveLength(0);
+    const some = fakeDeps({ pendingMigrations: async () => 1 });
+    expect(await runPreMigrationSnapshot({ deps: some.deps })).toMatchObject({ status: "uploaded" });
+    const unknown = fakeDeps({ pendingMigrations: async () => { throw new Error("no table"); } });
+    expect(await runPreMigrationSnapshot({ deps: unknown.deps })).toMatchObject({ status: "uploaded" });
+    const verify = fakeDeps({ pendingMigrations: async () => 0 });
+    expect(await runPreMigrationSnapshot({ deps: verify.deps, verify: true })).toMatchObject({ status: "verified" });
+  });
+
   it("verifies the archive in --verify mode without uploading", async () => {
     const { deps, calls } = fakeDeps();
     const result = await runPreMigrationSnapshot({ deps, verify: true });

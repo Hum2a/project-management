@@ -442,7 +442,7 @@ export async function runScheduled(controller: ScheduledController, env: Env): P
     try {
       const { writeNightlyArchive } = await import("./archive.ts");
       const wrote = await writeNightlyArchive(env);
-      if (!wrote) {
+      if (wrote === "unbound") {
         console.log(JSON.stringify({ route: "archive", outcome: "skipped", reason: "no ARCHIVE R2 binding" }));
       }
       // Backfill attachment bytes into R2 a slice at a time (PRJ-747).

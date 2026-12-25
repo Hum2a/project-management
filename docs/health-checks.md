@@ -20,7 +20,7 @@ including the smallest outside integrations.
   Secret values are never returned, stored in history or logged; errors pass
   through the same redaction as the rest of the API.
 - Amber means degraded or not configured (for example the R2 bucket is not
-  bound, so the nightly backup is skipped); red means broken or failing.
+  bound, so the weekly backup is skipped); red means broken or failing.
 - Results persist to `health_check_results` (account-scoped, RLS) and the
   page shows recent history. API parity: `GET /api/health-checks`,
   `POST /api/health-checks/run` (`{checkId}` for one), typed client

@@ -129,7 +129,7 @@ function Dashboard({ token, lock }: { token: string; lock: () => void }) {
   }
   useEffect(() => {
     if (!live) return;
-    const timer = setInterval(refresh, 30000);
+    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 60_000);
     return () => clearInterval(timer);
   }, [live]);
   useEffect(() => {
@@ -239,7 +239,7 @@ function Dashboard({ token, lock }: { token: string; lock: () => void }) {
               if (e.target.checked) refresh();
             }}
           />
-          Live · 30s
+          Live · 1m
         </label>
         <Button size="sm" variant="outline" disabled={busy} onClick={refresh}>
           <RefreshCw className={busy ? "animate-spin" : ""} />
