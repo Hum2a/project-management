@@ -38,8 +38,8 @@ import {
   accountsConfigured,
   accountsEnabled,
   adminRequest,
-  databaseEnforcesIsolation,
-  isolationDeniedMessage,
+  databaseIsolationState,
+  ISOLATION_UNAVAILABLE_ERROR,
   ownerModeIsSafe,
   principalOf,
   rememberPrincipal,
@@ -463,12 +463,14 @@ async function authenticate(request: Request, env: Env, path: string): Promise<P
   if (remembered) return remembered;
   if (!accountsEnabled(env)) {
     if (!PUBLIC_PATHS.has(path) && !(await ownerModeIsSafe(env))) {
-      return denied(503, "the database role would expose other accounts");
+      return denied(503, (await databaseIsolationState(env)) === "unavailable" ? ISOLATION_UNAVAILABLE_ERROR : "the database role would expose other accounts");
     }
     return { kind: "owner", via: "disabled" };
   }
   if (!accountsConfigured(env)) return denied(503, "sign-in is not configured");
-  if (!(await databaseEnforcesIsolation(env))) return denied(503, isolationDeniedMessage());
+  const isolation = await databaseIsolationState(env);
+  if (isolation === "unavailable") return denied(503, ISOLATION_UNAVAILABLE_ERROR);
+  if (isolation !== "enforced") return denied(503, "the database role can bypass account isolation");
   if (WEBHOOK_PATHS.test(path)) return { kind: "owner", via: "webhook" };
   // Upload part links (PRJ-1848) carry a single-use token; the route finds the account from it.
   if (UPLOAD_PART_PATHS.test(path)) return null;
