@@ -169,13 +169,19 @@ const ISOLATION_DENIAL_MS = 5_000;
 
 /**
  * - enforced:     the catalog check ran and passed
- * - not_enforced: the catalog check ran and found a role, table or policy problem
+ * - not_enforced: the check found a role, table or policy problem, or Postgres rejected it with a schema or permission error
  * - unavailable:  the check could not run (database down, suspended, over quota, bad credentials)
  *
  * Only "enforced" may serve data. The other two differ only in what they report.
  */
 export type IsolationState = "enforced" | "not_enforced" | "unavailable";
 export const ISOLATION_UNAVAILABLE_ERROR = "the database is unavailable, so account isolation could not be checked";
+
+/** SQLSTATE classes 42, 0A and 3F mean the catalog or privileges are wrong, not the connection. */
+function isSchemaError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^(42|0A|3F)/.test(code);
+}
 
 let isolationChecked: { databaseUrl: string; expires: number; state: Promise<IsolationState>; result: Promise<boolean> } | null = null;
 
@@ -547,7 +553,7 @@ function isolationCheck(env: Env): typeof isolationChecked {
       return row && row.bypass === false && row.migrated === true && row.protected === true ? "enforced" : "not_enforced";
     } catch (error) {
       console.error("database isolation check could not run", publicError(error));
-      return "unavailable";
+      return isSchemaError(error) ? "not_enforced" : "unavailable";
     }
   })();
   const result = state.then((value) => value === "enforced");

@@ -101,6 +101,18 @@ describe("database isolation guard", () => {
     expect(await databaseEnforcesIsolation(env)).toBe(true);
   });
 
+  it("still reports catalog and permission errors as an isolation problem", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const code of ["42P01", "42501", "0A000", "3F000"]) {
+      query.mockRejectedValueOnce(Object.assign(new Error("fixture"), { code }));
+      expect(await databaseIsolationState(env)).toBe("not_enforced");
+      expect(await databaseEnforcesIsolation(env)).toBe(false);
+      vi.advanceTimersByTime(5_000);
+    }
+    query.mockRejectedValueOnce(Object.assign(new Error("quota exceeded"), { code: "" }));
+    expect(await databaseIsolationState(env)).toBe("unavailable");
+  });
+
   it("does not cache the permissive sign-in-off fallback or accept an ambiguous result", async () => {
     query.mockResolvedValueOnce(unsafe).mockResolvedValueOnce([{ others: false }]).mockResolvedValueOnce([{ others: true }]).mockResolvedValueOnce([]);
     expect(await ownerModeIsSafe(env)).toBe(true);
