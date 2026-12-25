@@ -7,7 +7,7 @@
  */
 import { API_ENDPOINTS, APP_VERSION, linearWorkspaceSpecs, openApiSpec, readEnvSecret } from "@pm/core";
 import type { Hono } from "hono";
-import { accountsConfigured, accountsEnabled, databaseEnforcesIsolation } from "./accounts/session.ts";
+import { accountsConfigured, accountsEnabled, databaseIsolationState } from "./accounts/session.ts";
 import { listCategories } from "./categories.ts";
 import { getSql, getSystemSql, num, text, type Sql } from "./db.ts";
 import { desk } from "./desk.ts";
@@ -96,9 +96,13 @@ function buildChecks(env: Env): Check[] {
     { id: "database", name: "Database (Neon Postgres)", group: "Core", description: "SELECT 1 round trip on the account-scoped client.",
       run: async (ctx) => { const row = await one(ctx, needSql(ctx)`SELECT 1 AS ok, current_database() AS db, now() AS at`); return green("Database round trip succeeded.", { database: text(row.db), serverTime: text(row.at) }, ctx.now.toISOString()); } },
     { id: "database-isolation", name: "Account isolation (RLS)", group: "Core", description: "Every tenant data table uses the canonical account RLS policy and the runtime role cannot bypass it.",
-      run: async (ctx) => !ctx.env.DATABASE_URL ? red("DATABASE_URL is not configured.") : await databaseEnforcesIsolation(ctx.env)
-        ? green("Account isolation checks passed on every tenant data table.", {}, ctx.now.toISOString())
-        : red("Database role or tenant table policy does not enforce account isolation.") },
+      run: async (ctx) => {
+        if (!ctx.env.DATABASE_URL) return red("DATABASE_URL is not configured.");
+        const state = await databaseIsolationState(ctx.env);
+        if (state === "unavailable") return red("Database unavailable; account isolation could not be checked.");
+        return state === "enforced" ? green("Account isolation checks passed on every tenant data table.", {}, ctx.now.toISOString())
+          : red("Database role or tenant table policy does not enforce account isolation.");
+      } },
     { id: "migrations", name: "Schema & migrations", group: "Core", description: "Core tables exist, including the newest health-check history table.",
       run: async (ctx) => {
         const rows = await needSql(ctx)`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`;

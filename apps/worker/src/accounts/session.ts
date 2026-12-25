@@ -9,7 +9,7 @@ import {
 } from "@pm/core";
 import { OWNER_ACCOUNT } from "../account-scope.ts";
 import { getSystemSql, type Sql } from "../db.ts";
-import type { Env } from "../env.ts";
+import { publicError, type Env } from "../env.ts";
 import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT, SPACE_MANAGEMENT_CONTRACT, SPACE_PLUGIN_FUNCTION_CONTRACT, SPACE_PLUGIN_LIFECYCLE_FUNCTION_CONTRACT, SPACE_PLUGIN_COLUMNS, SPACE_PLUGIN_CONSTRAINTS } from "./space-isolation-contract.ts";
 
 /**
@@ -166,22 +166,24 @@ export const SYSTEM_TABLES = [
 const ACCOUNT_POLICY_EXPRESSION = "(account_id = (NULLIF(current_setting('app.account'::text, true), ''::text))::uuid)";
 const ISOLATION_CHECK_MS = 60_000;
 const ISOLATION_DENIAL_MS = 5_000;
-let isolationChecked: { databaseUrl: string; expires: number; result: Promise<boolean> } | null = null;
-/** Why the last failed check failed: a schema/role problem, or the database not answering. */
-let isolationFailure: "unsafe" | "unavailable" = "unsafe";
 
-/** SQLSTATE class 42 (undefined table, privilege, syntax) means the catalog is wrong, not the connection. */
+/**
+ * - enforced:     the catalog check ran and passed
+ * - not_enforced: the check found a role, table or policy problem, or Postgres rejected it with a schema or permission error
+ * - unavailable:  the check could not run (database down, suspended, over quota, bad credentials)
+ *
+ * Only "enforced" may serve data. The other two differ only in what they report.
+ */
+export type IsolationState = "enforced" | "not_enforced" | "unavailable";
+export const ISOLATION_UNAVAILABLE_ERROR = "the database is unavailable, so account isolation could not be checked";
+
+/** SQLSTATE classes 42, 0A and 3F mean the catalog or privileges are wrong, not the connection. */
 function isSchemaError(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "string" && /^(42|0A|3F)/.test(code);
 }
 
-/** The 503 message for a failed isolation check, so an outage is not reported as a security fault. */
-export function isolationDeniedMessage(): string {
-  return isolationFailure === "unavailable"
-    ? "the database is unavailable"
-    : "the database role can bypass account isolation";
-}
+let isolationChecked: { databaseUrl: string; expires: number; state: Promise<IsolationState>; result: Promise<boolean> } | null = null;
 
 /**
  * Accounts are only safe when the Worker's effective database role cannot
@@ -192,14 +194,23 @@ export function isolationDeniedMessage(): string {
  * so a warm isolate doesn't retain a successful pre-migration check forever.
  */
 export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
+  return isolationCheck(env)?.result ?? Promise.resolve(false);
+}
+
+/** Why the guard refused, for error messages and health checks. Shares the guard's cached check. */
+export function databaseIsolationState(env: Env): Promise<IsolationState> {
+  return isolationCheck(env)?.state ?? Promise.resolve("unavailable");
+}
+
+function isolationCheck(env: Env): typeof isolationChecked {
   const databaseUrl = env.DATABASE_URL;
-  if (!databaseUrl) return Promise.resolve(false);
+  if (!databaseUrl) return null;
   const now = Date.now();
   if (isolationChecked?.databaseUrl === databaseUrl && isolationChecked.expires > now) {
-    return isolationChecked.result;
+    return isolationChecked;
   }
 
-  const result = (async () => {
+  const state = (async (): Promise<IsolationState> => {
     try {
       const sql = getSystemSql(databaseUrl);
       const rows = await sql`WITH tenant_tables AS (
@@ -539,21 +550,21 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
         FROM pg_roles r CROSS JOIN space_runtime stage CROSS JOIN service_runtime service
           CROSS JOIN management_runtime management CROSS JOIN plugin_runtime plugin CROSS JOIN plugin_lifecycle lifecycle WHERE r.rolname = current_user`;
       const row = rows[0];
-      const safe = Boolean(row && row.bypass === false && row.migrated === true && row.protected === true);
-      if (!safe) isolationFailure = "unsafe";
-      return safe;
+      return row && row.bypass === false && row.migrated === true && row.protected === true ? "enforced" : "not_enforced";
     } catch (error) {
-      isolationFailure = isSchemaError(error) ? "unsafe" : "unavailable";
-      return false;
+      console.error("database isolation check could not run", publicError(error));
+      return isSchemaError(error) ? "not_enforced" : "unavailable";
     }
   })();
-  isolationChecked = { databaseUrl, expires: now + ISOLATION_CHECK_MS, result };
+  const result = state.then((value) => value === "enforced");
+  const check = { databaseUrl, expires: now + ISOLATION_CHECK_MS, state, result };
+  isolationChecked = check;
   // Cache a denial for only a short period. This avoids an anonymous
   // request storm hammering a broken database while allowing prompt recovery.
   void result.then((safe) => {
-    if (!safe && isolationChecked?.result === result) isolationChecked.expires = Date.now() + ISOLATION_DENIAL_MS;
+    if (!safe) check.expires = Date.now() + ISOLATION_DENIAL_MS;
   });
-  return result;
+  return check;
 }
 
 /**
@@ -581,5 +592,4 @@ export async function ownerModeIsSafe(env: Env): Promise<boolean> {
 /** Test harness only. */
 export function resetIsolationCheckForTests(): void {
   isolationChecked = null;
-  isolationFailure = "unsafe";
 }
