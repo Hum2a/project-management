@@ -167,6 +167,21 @@ const ACCOUNT_POLICY_EXPRESSION = "(account_id = (NULLIF(current_setting('app.ac
 const ISOLATION_CHECK_MS = 60_000;
 const ISOLATION_DENIAL_MS = 5_000;
 let isolationChecked: { databaseUrl: string; expires: number; result: Promise<boolean> } | null = null;
+/** Why the last failed check failed: a schema/role problem, or the database not answering. */
+let isolationFailure: "unsafe" | "unavailable" = "unsafe";
+
+/** SQLSTATE class 42 (undefined table, privilege, syntax) means the catalog is wrong, not the connection. */
+function isSchemaError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^(42|0A|3F)/.test(code);
+}
+
+/** The 503 message for a failed isolation check, so an outage is not reported as a security fault. */
+export function isolationDeniedMessage(): string {
+  return isolationFailure === "unavailable"
+    ? "the database is unavailable"
+    : "the database role can bypass account isolation";
+}
 
 /**
  * Accounts are only safe when the Worker's effective database role cannot
@@ -524,8 +539,11 @@ export function databaseEnforcesIsolation(env: Env): Promise<boolean> {
         FROM pg_roles r CROSS JOIN space_runtime stage CROSS JOIN service_runtime service
           CROSS JOIN management_runtime management CROSS JOIN plugin_runtime plugin CROSS JOIN plugin_lifecycle lifecycle WHERE r.rolname = current_user`;
       const row = rows[0];
-      return Boolean(row && row.bypass === false && row.migrated === true && row.protected === true);
-    } catch {
+      const safe = Boolean(row && row.bypass === false && row.migrated === true && row.protected === true);
+      if (!safe) isolationFailure = "unsafe";
+      return safe;
+    } catch (error) {
+      isolationFailure = isSchemaError(error) ? "unsafe" : "unavailable";
       return false;
     }
   })();
@@ -563,4 +581,5 @@ export async function ownerModeIsSafe(env: Env): Promise<boolean> {
 /** Test harness only. */
 export function resetIsolationCheckForTests(): void {
   isolationChecked = null;
+  isolationFailure = "unsafe";
 }
