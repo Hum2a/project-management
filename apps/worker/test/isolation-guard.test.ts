@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT, SPACE_MANAGEMENT_CONTRACT } from "../src/accounts/space-isolation-contract.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { databaseEnforcesIsolation, ownerModeIsSafe, resetIsolationCheckForTests } from "../src/accounts/session.ts";
+import { databaseEnforcesIsolation, isolationDeniedMessage, ownerModeIsSafe, resetIsolationCheckForTests } from "../src/accounts/session.ts";
 import * as database from "../src/db.ts";
 import type { Env } from "../src/env.ts";
 
@@ -84,6 +84,22 @@ describe("database isolation guard", () => {
     expect(await databaseEnforcesIsolation(env)).toBe(false);
     vi.advanceTimersByTime(5_000);
     expect(await databaseEnforcesIsolation(env)).toBe(true);
+  });
+
+  it("reports an unreachable database as unavailable, not as an isolation fault", async () => {
+    query.mockRejectedValueOnce(Object.assign(new Error("quota exceeded"), { code: "" }));
+    expect(await databaseEnforcesIsolation(env)).toBe(false);
+    expect(isolationDeniedMessage()).toBe("the database is unavailable");
+  });
+
+  it("still reports catalog and policy faults as an isolation problem", async () => {
+    query.mockRejectedValueOnce(Object.assign(new Error("relation does not exist"), { code: "42P01" }));
+    expect(await databaseEnforcesIsolation(env)).toBe(false);
+    expect(isolationDeniedMessage()).toBe("the database role can bypass account isolation");
+    vi.advanceTimersByTime(5_000);
+    query.mockResolvedValueOnce(unsafe);
+    expect(await databaseEnforcesIsolation(env)).toBe(false);
+    expect(isolationDeniedMessage()).toBe("the database role can bypass account isolation");
   });
 
   it("does not cache the permissive sign-in-off fallback or accept an ambiguous result", async () => {
