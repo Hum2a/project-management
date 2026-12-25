@@ -1,11 +1,15 @@
 import { spawn } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
 const BUCKET = "project-management-archive";
+// Raw webhook payloads and the AI cache are about 75% of the database. Neon
+// meters data sent, so a dump carries their schema but not their rows.
+export const SNAPSHOT_EXCLUDED_DATA = ["public.webhook_receipts", "public.ai_cache"];
+const MIGRATIONS = new URL("../apps/worker/migrations/", import.meta.url);
 const PGDG_KEY = "https://www.postgresql.org/media/keys/ACCC4CF8.asc";
 
 function spawned(command, args, { env = {}, input, cwd } = {}) {
@@ -92,6 +96,13 @@ export function createDefaultDeps() {
       const sql = neon(databaseUrl);
       const rows = await sql`SELECT current_setting('server_version_num') AS version`;
       return serverMajor(rows[0]?.version);
+    },
+    pendingMigrations: async (databaseUrl) => {
+      const files = (await readdir(fileURLToPath(MIGRATIONS))).filter((name) => name.endsWith(".sql"));
+      const { neon } = await import("@neondatabase/serverless");
+      const rows = await neon(databaseUrl)`SELECT id FROM public.schema_migrations`;
+      const applied = new Set(rows.map((row) => String(row.id)));
+      return files.filter((name) => !applied.has(name)).length;
     },
     readFile: (file) => readFile(file, "utf8"),
     fetchText: async (url) => {
@@ -185,6 +196,15 @@ export async function runPreMigrationSnapshot(options = {}) {
     return { status: "skipped", exitCode: 0 };
   }
 
+  // Nothing to migrate means nothing to snapshot. If the check fails, take the snapshot.
+  if (!verify && deps.pendingMigrations) {
+    const pending = await deps.pendingMigrations(databaseUrl).catch(() => null);
+    if (pending === 0) {
+      log("No pending migrations; skipping the pre-migration snapshot");
+      return { status: "no_migrations", exitCode: 0 };
+    }
+  }
+
   let major;
   try {
     major = await deps.probeServerMajor(databaseUrl);
@@ -213,7 +233,11 @@ export async function runPreMigrationSnapshot(options = {}) {
     directory = await deps.mkdtemp(path.join(tmpdir(), "pm-pre-migration-"));
     const dumpPath = path.join(directory, `${name}.dump`);
     const pgEnv = parseDatabaseUrl(databaseUrl);
-    const dump = await deps.run(clients.pgDump, ["--format=custom", "--no-owner", "--no-acl", "--file", dumpPath], { env: pgEnv });
+    const dump = await deps.run(clients.pgDump, [
+      "--format=custom", "--no-owner", "--no-acl",
+      ...SNAPSHOT_EXCLUDED_DATA.map((table) => `--exclude-table-data=${table}`),
+      "--file", dumpPath,
+    ], { env: pgEnv });
     if (!dump.ok) {
       warning(`pg_dump ${major} failed; continuing with atomic migrations (PRJ-749)${dump.stderr ? `: ${summary(dump.stderr, secrets)}` : ""}`);
       return { status: "dump_failed", major, exitCode: 0 };

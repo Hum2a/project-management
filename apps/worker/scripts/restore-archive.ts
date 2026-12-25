@@ -28,6 +28,7 @@ await client.connect();
 try {
   await client.query("BEGIN");
   let count = 0;
+  const tables = new Set<string>();
   const lines = createInterface({ input: createReadStream(file, "utf8") });
   for await (const line of lines) {
     if (!line.trim()) continue;
@@ -42,6 +43,10 @@ try {
       count += 1;
       continue;
     }
+    // The export leaves raw out of an event when it equals payload (docs/archive.md).
+    if (record.table === "issue_events" && !("raw" in record.row) && record.row.payload != null) {
+      record.row.raw = record.row.payload;
+    }
     const columns = Object.keys(record.row);
     if (columns.length === 0 || columns.some((name) => !column.test(name))) {
       throw new Error(`invalid columns for ${record.table}`);
@@ -52,12 +57,27 @@ try {
         ? Buffer.from(value.$bytes, "base64")
         : record.row[name];
     });
+    tables.add(record.table);
+    // Generated ids are restored as they were, so rows that point at them still match.
     const placeholders = values.map((_, index) => `$${index + 1}`).join(", ");
     await client.query(
-      `INSERT INTO ${record.table} (${columns.join(", ")}) VALUES (${placeholders})`,
+      `INSERT INTO ${record.table} (${columns.join(", ")}) OVERRIDING SYSTEM VALUE VALUES (${placeholders})`,
       values,
     );
     count += 1;
+  }
+  // Move each generated id past the restored rows, or the next insert would collide.
+  const identities = await client.query(
+    `SELECT table_name, column_name FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = ANY($1::text[])
+       AND (is_identity = 'YES' OR column_default LIKE 'nextval(%')`,
+    [[...tables]],
+  );
+  for (const { table_name: table, column_name: name } of identities.rows as { table_name: string; column_name: string }[]) {
+    await client.query(
+      `SELECT setval(pg_get_serial_sequence($1, $2), max(${name})) FROM ${table} HAVING max(${name}) IS NOT NULL`,
+      [table, name],
+    );
   }
   await client.query("COMMIT");
   console.log(`restored ${count} rows`);

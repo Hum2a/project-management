@@ -29,7 +29,7 @@ export function LiveActivityTicker() {
       }
     };
     void load();
-    const handle = window.setInterval(() => void load(), 25_000);
+    const handle = window.setInterval(() => void load(), 120_000);
     const onVisible = () => void load();
     document.addEventListener("visibilitychange", onVisible);
     return () => {

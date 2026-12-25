@@ -4,8 +4,13 @@ import type { Sql } from "./db.ts";
  * Retention (PRJ-748). Operational tables that only grow are pruned on the
  * nightly cron. Issue/ticket history itself is never touched.
  *
- * - webhook_receipts: applied receipts 30 days (replay window), unapplied
- *   90 days so permanently failing deliveries stay visible for a quarter.
+ * - notifications, agent_pings (pings and dialog logs) and agent_board_posts:
+ *   7 days, read or not. Starred or pinned rows are kept. A ping chain or
+ *   board thread goes only once its newest message is 7 days old, so a live
+ *   conversation never loses its start. Board reads and reactions cascade.
+ * - webhook_receipts: applied receipts 7 days (replay window; raw payloads are
+ *   the largest table), unapplied 90 days so permanently failing deliveries
+ *   stay visible for a quarter.
  * - sync_runs: 90 days of run history.
  * - auth_session / auth_verification: expired rows only (Dot's tables;
  *   deleting expired credentials cannot break a live sign-in).
@@ -15,7 +20,8 @@ import type { Sql } from "./db.ts";
  * Traffic logs live in the separate LOG database; see docs/runbook.md.
  */
 export const RETENTION = {
-  webhookAppliedDays: 30,
+  messageDays: 7,
+  webhookAppliedDays: 7,
   webhookUnappliedDays: 90,
   syncRunDays: 90,
   authRateDays: 2,
@@ -24,6 +30,9 @@ export const RETENTION = {
 } as const;
 
 export interface RetentionResult {
+  notifications: number;
+  pings: number;
+  boardPosts: number;
   webhookReceipts: number;
   syncRuns: number;
   authSessions: number;
@@ -45,7 +54,24 @@ async function prune(sql: Sql, query: string): Promise<number> {
 }
 
 export async function runRetention(sql: Sql): Promise<RetentionResult> {
+  const messageCutoff = `now() - interval '${RETENTION.messageDays} days'`;
   const result: RetentionResult = {
+    notifications: await prune(sql, `DELETE FROM notifications
+      WHERE created_at < ${messageCutoff}
+        AND starred_at IS NULL AND pinned_at IS NULL
+      RETURNING id`),
+    pings: await prune(sql, `DELETE FROM agent_pings p
+      WHERE NOT EXISTS (SELECT 1 FROM agent_pings c
+        WHERE c.chain_id = p.chain_id
+          AND (c.created_at >= ${messageCutoff} OR c.starred_at IS NOT NULL OR c.pinned_at IS NOT NULL))
+      RETURNING p.id`),
+    boardPosts: await prune(sql, `DELETE FROM agent_board_posts p
+      WHERE NOT EXISTS (SELECT 1 FROM agent_board_posts t
+        WHERE COALESCE(t.parent_id, t.id) = COALESCE(p.parent_id, p.id)
+          AND (t.created_at >= ${messageCutoff}
+            OR EXISTS (SELECT 1 FROM agent_board_reads r
+              WHERE r.post_id = t.id AND (r.starred_at IS NOT NULL OR r.pinned_at IS NOT NULL))))
+      RETURNING p.id`),
     webhookReceipts: await prune(sql, `DELETE FROM webhook_receipts
       WHERE (applied = true AND received_at < now() - interval '${RETENTION.webhookAppliedDays} days')
          OR (applied = false AND received_at < now() - interval '${RETENTION.webhookUnappliedDays} days')

@@ -20,6 +20,16 @@ export function expiredArchiveKeys(
     .map((object) => object.key);
 }
 
+/** Days between full exports. Each one reads the whole archive out of Neon, which meters data sent. */
+export const ARCHIVE_INTERVAL_DAYS = 7;
+
+/** True when no archive was written in the last interval; a failed week is retried the next night. */
+export function archiveDue(objects: { key: string; uploadedAt: string }[], now: Date): boolean {
+  // Half a day of slack so a run that starts slightly early still counts as a week later.
+  const cutoff = now.getTime() - (ARCHIVE_INTERVAL_DAYS - 0.5) * 24 * 60 * 60 * 1000;
+  return !objects.some((object) => object.key.startsWith("archive/") && Date.parse(object.uploadedAt) > cutoff);
+}
+
 export function archiveLine(table: string, row: Record<string, unknown>): string {
   if (!TABLE_NAME.test(table)) throw new Error("invalid table");
   return JSON.stringify({ table, row });

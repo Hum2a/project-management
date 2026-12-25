@@ -5,6 +5,8 @@ import {
   ARCHIVE_TABLES,
   assertArchiveCoverage,
   exportArchiveLines,
+  fixedSizeParts,
+  writeNightlyArchive,
 } from "../src/archive.ts";
 import { runRetention } from "../src/retention.ts";
 
@@ -80,6 +82,39 @@ describe("streaming export (PRJ-746)", () => {
   });
 });
 
+describe("weekly archive", () => {
+  it("sends equal parts with a shorter last one, as R2 requires", async () => {
+    async function* lines() { yield "ab\n"; yield "é".repeat(5); yield "tail"; }
+    const parts: Uint8Array[] = [];
+    for await (const part of fixedSizeParts(lines(), 4)) parts.push(part);
+    expect(parts.slice(0, -1).every((part) => part.length === 4)).toBe(true);
+    expect(parts.at(-1)!.length).toBeLessThanOrEqual(4);
+    expect(Buffer.concat(parts).toString("utf8")).toBe(`ab\n${"é".repeat(5)}tail`);
+  });
+
+  it("does not read the database again within a week", async () => {
+    const now = new Date("2026-12-27T03:00:00Z");
+    let uploads = 0;
+    const bucket = (uploaded: string) => ({
+      list: async () => ({ objects: [{ key: "archive/x.jsonl", uploaded: new Date(uploaded) }] }),
+      createMultipartUpload: async () => { uploads += 1; throw new Error("started"); },
+    });
+    const env = (uploaded: string) => ({ DATABASE_URL: "postgres://u:p@example.test/db", ARCHIVE: bucket(uploaded) }) as never;
+    expect(await writeNightlyArchive(env("2026-12-22T03:05:00Z"), now)).toBe("recent");
+    expect(uploads).toBe(0);
+    await expect(writeNightlyArchive(env("2026-12-20T03:05:00Z"), now)).rejects.toThrow("started");
+  });
+
+  it("leaves out an event's raw copy when it matches payload", async () => {
+    const sql = Object.assign(async () => [{ table_name: "issue_events" }], {
+      query: async () => [{ id: 1, payload: { a: 1 }, raw: null }, { id: 2, payload: { a: 1 }, raw: { b: 2 } }],
+    });
+    const rows: Record<string, unknown>[] = [];
+    for await (const line of exportArchiveLines(sql as never)) rows.push(JSON.parse(line).row);
+    expect(rows).toEqual([{ id: 1, payload: { a: 1 } }, { id: 2, payload: { a: 1 }, raw: { b: 2 } }]);
+  });
+});
+
 describe("retention (PRJ-748)", () => {
   it("prunes operational tables only", async () => {
     const queries: string[] = [];
@@ -94,6 +129,13 @@ describe("retention (PRJ-748)", () => {
     const joined = queries.join("\n");
     expect(joined).toContain("webhook_receipts");
     expect(joined).toContain("auth_session");
+    expect(result).toMatchObject({ notifications: 1, pings: 1, boardPosts: 1 });
+    for (const table of ["notifications", "agent_pings", "agent_board_posts"]) {
+      const query = queries.find((text) => text.startsWith(`DELETE FROM ${table}`));
+      expect(query).toContain("interval '7 days'");
+      expect(query).toContain("starred_at");
+      expect(query).toContain("pinned_at");
+    }
     expect(joined).not.toMatch(/DELETE FROM (issues|comments|issue_events|native_tickets)\b/);
   });
 });

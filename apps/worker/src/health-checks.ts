@@ -258,7 +258,7 @@ function buildChecks(env: Env): Check[] {
       run: async (ctx) => {
         const attach = ctx.sql ? await one(ctx, ctx.sql`SELECT count(*)::int AS total, 0::int AS in_r2 FROM ticket_attachments`).catch(() => ({})) : {};
         const detail: Record<string, unknown> = { bound: Boolean(ctx.env.ARCHIVE), attachments: num((attach as Record<string, unknown>).total), attachmentsInR2: num((attach as Record<string, unknown>).in_r2) };
-        if (!ctx.env.ARCHIVE) return amber("ARCHIVE R2 bucket is not bound; nightly JSONL backup is skipped and attachments stay in Postgres.", detail);
+        if (!ctx.env.ARCHIVE) return amber("ARCHIVE R2 bucket is not bound; weekly JSONL backup is skipped and attachments stay in Postgres.", detail);
         const listed = await ctx.env.ARCHIVE.list({ limit: 100 });
         const objects = listed.objects.map((o) => ({ key: o.key, uploaded: o.uploaded.toISOString(), size: o.size })).sort((a, b) => b.uploaded.localeCompare(a.uploaded));
         detail.objectsSampled = objects.length; detail.latest = objects[0] ?? null;

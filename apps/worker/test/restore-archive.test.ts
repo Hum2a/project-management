@@ -81,6 +81,16 @@ describe.skipIf(!hasDb)("archive restore rehearsal against Postgres (PRJ-745)", 
           id: "projects:attachment:rehearsal-1",
           dataBase64: pngBytes.toString("base64"),
         }),
+        archiveLine("issue_events", {
+          id: 4321,
+          account_id: ownerAccount,
+          issue_id: "projects:PRJ-1",
+          event_type: "created",
+          occurred_at: "2026-12-24T00:00:00.000Z",
+          source: "projects",
+          external_id: "rehearsal-event",
+          payload: { key: "PRJ-1" },
+        }),
       ];
       writeFileSync(archivePath, `${lines.join("\n")}\n`, "utf8");
 
@@ -98,7 +108,7 @@ describe.skipIf(!hasDb)("archive restore rehearsal against Postgres (PRJ-745)", 
           encoding: "utf8",
         },
       );
-      expect(out).toContain("restored 3 rows");
+      expect(out).toContain("restored 4 rows");
 
       const verify = new pg.Client({ connectionString: targetUrl.toString() });
       await verify.connect();
@@ -109,6 +119,12 @@ describe.skipIf(!hasDb)("archive restore rehearsal against Postgres (PRJ-745)", 
           "projects:attachment:rehearsal-1",
         ]);
         expect(att.rows[0]?.hex).toBe(pngBytes.toString("hex"));
+        const event = await verify.query("SELECT payload, raw FROM issue_events WHERE external_id = 'rehearsal-event'");
+        expect(event.rows[0]?.raw).toEqual({ key: "PRJ-1" });
+        expect(event.rows[0]?.payload).toEqual({ key: "PRJ-1" });
+        const next = await verify.query(`INSERT INTO issue_events (account_id, event_type, occurred_at, source, external_id)
+          VALUES ($1, 'created', now(), 'projects', 'after-restore') RETURNING id::int AS id`, [ownerAccount]);
+        expect(next.rows[0]?.id).toBe(4322);
       } finally {
         await verify.end();
       }
