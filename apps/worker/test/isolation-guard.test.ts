@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { SPACE_FUNCTION_CONTRACT, SPACE_POLICY_CONTRACT, SPACE_SERVICE_FUNCTION_CONTRACT, SPACE_MANAGEMENT_CONTRACT } from "../src/accounts/space-isolation-contract.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { databaseEnforcesIsolation, ownerModeIsSafe, resetIsolationCheckForTests } from "../src/accounts/session.ts";
+import { databaseEnforcesIsolation, databaseIsolationState, ownerModeIsSafe, resetIsolationCheckForTests } from "../src/accounts/session.ts";
 import * as database from "../src/db.ts";
 import type { Env } from "../src/env.ts";
 
@@ -83,6 +83,21 @@ describe("database isolation guard", () => {
     vi.advanceTimersByTime(5_000);
     expect(await databaseEnforcesIsolation(env)).toBe(false);
     vi.advanceTimersByTime(5_000);
+    expect(await databaseEnforcesIsolation(env)).toBe(true);
+  });
+
+  it("tells an unreachable database apart from a failed check, and denies both", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    query.mockRejectedValueOnce(new Error("fetch failed")).mockResolvedValueOnce(unsafe).mockResolvedValueOnce(safe);
+    expect(await databaseIsolationState(env)).toBe("unavailable");
+    expect(await databaseEnforcesIsolation(env)).toBe(false);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(5_000);
+    expect(await databaseIsolationState(env)).toBe("not_enforced");
+    expect(await databaseEnforcesIsolation(env)).toBe(false);
+    vi.advanceTimersByTime(5_000);
+    expect(await databaseIsolationState(env)).toBe("enforced");
     expect(await databaseEnforcesIsolation(env)).toBe(true);
   });
 

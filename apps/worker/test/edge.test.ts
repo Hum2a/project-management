@@ -124,7 +124,28 @@ describe("generic 500s (PRJ-728)", () => {
         env({ DATABASE_URL: "postgres://localhost/fixture" }),
       );
       expect(response.status).toBe(503);
-      expect(await response.json()).toEqual({ error: "the database role would expose other accounts" });
+      expect(await response.json()).toEqual({ error: "the database is unavailable, so account isolation could not be checked" });
+      expect(getData).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+      resetIsolationCheckForTests();
+    }
+  });
+
+  it.each([
+    ["an unreachable database", async () => { throw new Error("private fixture detail"); }, "the database is unavailable, so account isolation could not be checked"],
+    ["a role that bypasses isolation", async () => [{ bypass: true, migrated: true, protected: false }], "the database role can bypass account isolation"],
+  ])("with sign-in on, denies and correctly names %s", async (_name, read, error) => {
+    resetIsolationCheckForTests();
+    vi.spyOn(database, "getSystemSql").mockReturnValue(read as unknown as database.Sql);
+    const getData = vi.spyOn(database, "getSql");
+    try {
+      const response = await call(
+        new Request("https://projects.humza.website/api/health"),
+        env({ DATABASE_URL: "postgres://localhost/fixture", ACCOUNTS_ENABLED: "true", AUTH_SECRET: "x".repeat(32), SITE_ORIGIN: "https://projects.humza.website" }),
+      );
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error });
       expect(getData).not.toHaveBeenCalled();
     } finally {
       vi.restoreAllMocks();
