@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 407 endpoints · generated from the
+Version v1.0.0 · 428 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -538,7 +538,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (407 endpoints)
+## Full endpoint reference (428 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -559,7 +559,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 407, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 428, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -576,12 +576,12 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 407, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 428, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
 
-System health checks: every integration and surface (database, auth, MCP, Linear/GitHub/Resend/Google live probes, sync, webhooks, cron, R2/backups, Cloudflare bindings, categories/swarm/desk) with green/amber/red, latency, last success, safe detail and history. Secret values are never returned.
+System health checks: every integration and surface (database, auth, MCP, Linear/GitHub/Resend/Google live probes, sync, webhooks, cron, R2/backups, Cloudflare bindings, content tables/pipeline/planning/accounts/budgets/storage, categories/swarm/desk) with green/amber/red, latency, last success, safe detail and history. Secret values are never returned.
 
 - **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
 - **Query:** `history` (History rows to return (default 100, max 500))
@@ -7534,6 +7534,365 @@ Response (trimmed):
 
 ```json
 { "webhookId": "whk_...", "delivery": { "id": "whd_...", "eventType": "webhook.test", "status": "delivered", "httpStatus": 200, "attempt": 1 } }
+```
+
+### Secrets (21)
+
+#### `GET /api/secrets/health`
+
+Vault health check: KEK availability, synthetic decrypt probe, and aggregate counts (no secret values).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+
+```bash
+curl -sS "https://projects.humza.website/api/secrets/health" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/secrets/systems`
+
+List vault system catalogue (Cloudflare, GitHub, Linear, Projects, Finance, etc.).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+
+```bash
+curl -sS "https://projects.humza.website/api/secrets/systems" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/secrets/systems`
+
+Create or update a vault system definition (owner only).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Body (JSON):** `slug` (string — Lowercase system identifier); `name` (string — Display name); `description` (string — Optional description); `rotationUrl` (string — Optional https:// provider rotation URL); `rotationNotes` (string — Optional rotation guidance); `icon` (string — Optional Lucide icon name); `sortOrder` (number — Optional sort order)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/secrets/systems" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"slug":"<slug>","name":"<name>","description":"<description>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/secrets/grants`
+
+List per-key agent grants across the vault (owner only).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Query:** `key` (Filter by secret key); `agent` (Filter by agent key)
+
+```bash
+curl -sS "https://projects.humza.website/api/secrets/grants" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/secrets`
+
+List and search encrypted vault metadata (owner sees all; granted agents see only granted keys; never returns values).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Query:** `q` (Free-text search over key, name, system, service, project, description, scopes, tags); `system` (Filter by system slug (cloudflare|github|linear|projects|finance|...)); `category` (api_key|oauth|database|webhook|ssh|certificate|env|password|other); `environment` (production|staging|development|shared); `service` (Filter by provider/service name); `project` (Filter by project slug); `tag` (Filter by tag); `status` (healthy|expiring_soon|expired|rotation_due|rotation_overdue|revoked|name_only); `valueStatus` (stored|name_only); `limit` (Page size (default 50, max 200)); `offset` (Page offset)
+
+```bash
+curl -sS "https://projects.humza.website/api/secrets" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/secrets`
+
+Create an envelope-encrypted secret in the vault (owner only).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Body (JSON):** `key` (string — Unique key per account (e.g. STRIPE_LIVE_KEY)); `name` (string — Human-readable label); `value` (string — Secret value (envelope-encrypted at rest with per-secret DEK + AES-256-GCM)); `valueStatus` (string — stored|name_only (default stored)); `systemSlug` (string — System catalogue slug (default other)); `category` (string — api_key|oauth|database|webhook|ssh|certificate|env|password|other); `environment` (string — production|staging|development|shared); `service` (string — Optional provider/service name); `projectSlug` (string — Optional project scope); `scopes` (array — Optional permission scopes list); `owner` (string — Optional owner label); `tags` (array — Optional string tags); `description` (string — Optional notes); `externalLocation` (string — Optional external secret store location); `rotationCadenceDays` (number — Optional rotation cadence in days); `expiresAt` (string — Optional ISO-8601 expiry timestamp)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/secrets" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"key":"<key>","name":"<name>","value":"<value>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/secrets/import`
+
+Bulk upload secrets from .env text or JSON entries (owner only; skip or overwrite).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Body (JSON):** `envText` (string — Raw .env file contents); `entries` (array — Array of secret create objects); `mode` (string — skip|overwrite (default skip)); `systemSlug` (string — Default system slug); `category` (string — Default category); `environment` (string — Default environment); `service` (string — Default service); `projectSlug` (string — Default project slug); `tags` (array — Default tags)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/secrets/import" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"envText":"<envText>","entries":[],"mode":"<mode>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/secrets/inventory`
+
+Import secret NAMES ONLY from GitHub/Cloudflare inventory (marked name_only; owner only).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Body (JSON):** `names` (array — Array of secret names); `namesText` (string — Newline or comma separated secret names); `systemSlug` (string — System slug (e.g. github, cloudflare)); `environment` (string — production|staging|development|shared); `projectSlug` (string — Optional project slug); `externalLocation` (string — Optional external location description); `category` (string — Default category); `tags` (array — Optional tags)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/secrets/inventory" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"names":[],"namesText":"<namesText>","systemSlug":"<systemSlug>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/secrets/rewrap`
+
+Re-wrap all secret DEKs under the active master KEK without decrypting plaintext (owner only).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/secrets/rewrap" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/secrets/export`
+
+Export vault as passphrase-encrypted pm-vault-export-v1 bundle (PBKDF2 + AES-256-GCM; owner only).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Body (JSON):** `passphrase` (string — Encryption passphrase (min 12 chars))
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/secrets/export" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"passphrase":"<passphrase>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/secrets/restore`
+
+Restore vault from a passphrase-encrypted pm-vault-export-v1 bundle (supports dryRun; owner only).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Body (JSON):** `passphrase` (string — Decryption passphrase); `bundle` (object — Encrypted export bundle JSON); `mode` (string — skip|overwrite (default skip)); `dryRun` (boolean — Preview changes without writing)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/secrets/restore" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"passphrase":"<passphrase>","bundle":"<bundle>","mode":"<mode>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `GET /api/secrets/audit`
+
+Paginated append-only audit log for vault access and changes (owner only; flags unusual reveal volume).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Query:** `key` (Filter by exact secret key); `action` (create|update|rotate|read|copy|revoke|grant|grant_revoke|bulk_import|inventory_import|export|restore|rewrap|delete|denied); `actor` (Substring filter on actor id); `limit` (Page size (default 50, max 200)); `offset` (Page offset)
+
+```bash
+curl -sS "https://projects.humza.website/api/secrets/audit" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/secrets/:key`
+
+Read single secret metadata record (grant-gated; never returns plaintext value).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Path params:** `key`
+
+```bash
+curl -sS "https://projects.humza.website/api/secrets/PRJ-601" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/secrets/:key/value`
+
+Decrypt and pull a single secret value by key (grant-gated & audited; Cache-Control: no-store).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Path params:** `key`
+- **Query:** `copy` (Set 1 to record audit action as copy)
+
+```bash
+curl -sS "https://projects.humza.website/api/secrets/PRJ-601/value" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/secrets/:key/versions`
+
+List metadata-only version history for a secret (owner only).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Path params:** `key`
+
+```bash
+curl -sS "https://projects.humza.website/api/secrets/PRJ-601/versions" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/secrets/:key/grants`
+
+List agent grants for a specific secret (owner only).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Path params:** `key`
+
+```bash
+curl -sS "https://projects.humza.website/api/secrets/PRJ-601/grants" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `POST /api/secrets/:key/grants`
+
+Grant an agent scoped capability access to one secret (owner only).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Path params:** `key`
+- **Body (JSON):** `agentKey` (string — Agent key (e.g. grok, muse, antigravity)); `capabilities` (array — Subset of read_meta|use|reveal|rotate|revoke); `expiresAt` (string — Optional ISO-8601 expiry timestamp); `note` (string — Optional grant note)
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/secrets/PRJ-601/grants" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"agentKey":"<agentKey>","capabilities":[],"expiresAt":"<expiresAt>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/secrets/:key/grants/:grantId`
+
+Immediately revoke an agent grant for a secret (owner only).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Path params:** `key`, `grantId`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/secrets/PRJ-601/grants/:grantId" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `POST /api/secrets/:key/revoke`
+
+Revoke a secret (grant-gated; blocks future reveals until rotated).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Path params:** `key`
+
+```bash
+curl -sS -X POST "https://projects.humza.website/api/secrets/PRJ-601/revoke" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `PATCH /api/secrets/:key`
+
+Update secret metadata and/or rotate its envelope-encrypted value (grant-gated).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Path params:** `key`
+- **Body (JSON):** `name` (string — Updated label); `value` (string — New secret value (increments keyVersion, fresh DEK, sets rotatedAt)); `systemSlug` (string — Updated system slug); `category` (string — Updated category); `environment` (string — Updated environment); `service` (string — Updated service); `projectSlug` (string — Updated project scope); `scopes` (array — Updated scopes); `owner` (string — Updated owner); `tags` (array — Updated tags); `description` (string — Updated description); `externalLocation` (string — Updated external location); `rotationCadenceDays` (number — Updated rotation cadence in days); `expiresAt` (string — Updated expiry ISO-8601 timestamp or null)
+
+```bash
+curl -sS -X PATCH "https://projects.humza.website/api/secrets/PRJ-601" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"name":"<name>","value":"<value>","systemSlug":"<systemSlug>"}'
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
+```
+
+#### `DELETE /api/secrets/:key`
+
+Permanently delete a secret and its encrypted value (owner only; audited).
+
+- **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
+- **Path params:** `key`
+
+```bash
+curl -sS -X DELETE "https://projects.humza.website/api/secrets/PRJ-601" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Response (trimmed):
+
+```json
+{ "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 ## Deferred / not in this API
 

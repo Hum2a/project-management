@@ -7,7 +7,7 @@ const env = { ASSETS: { fetch: async () => new Response("<html>ok</html>", { sta
 describe("health checks", () => {
   it("covers every integration and surface, catalogued", () => {
     const ids = healthCheckDefinitions(env).map((c) => c.id);
-    for (const id of ["database", "auth-config", "board-tokens", "mcp", "linear:primary", "linear:lifesmart", "github-api", "resend", "google-oauth", "sync", "webhooks-inbound", "cron-sync", "digest-email", "r2-archive", "cloudflare-bindings", "outbound-webhooks", "account-connections", "sources", "categories", "swarm", "desk", "env-inventory"]) {
+    for (const id of ["database", "auth-config", "board-tokens", "mcp", "linear:primary", "linear:lifesmart", "github-api", "resend", "google-oauth", "sync", "webhooks-inbound", "cron-sync", "digest-email", "r2-archive", "cloudflare-bindings", "outbound-webhooks", "account-connections", "sources", "categories", "swarm", "desk", "content-schema", "content-pipeline", "content-planning", "content-platform-accounts", "content-budgets", "content-storage", "env-inventory"]) {
       expect(ids, id).toContain(id);
     }
     expect(API_ENDPOINTS.some((e) => e.method === "GET" && e.path === "/api/health-checks")).toBe(true);

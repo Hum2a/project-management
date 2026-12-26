@@ -755,7 +755,7 @@ A separate explicit read of the selected ticket uses
 The unmarked route returns 404, and every stage flag and loopback fence
 must be present. The restricted role has SELECT on exactly the five
 relation columns needed to represent an edge, and no SELECT on raw payloads
-or write grants. Migration 1030 enforces native provenance and both endpoint
+or write grants. Migration 1031 enforces native provenance and both endpoint
 space checks in RLS; the endpoint further rechecks explicit membership,
 active project mapping and both native endpoints in the **same project**.
 Directed blocking and duplicate edges, and symmetric related edges, are

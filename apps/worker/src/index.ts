@@ -33,6 +33,7 @@ import {
   setProjectRestriction,
 } from "./project-restrictions.ts";
 import { registerWebhookRoutes } from "./routes-webhooks.ts";
+import { registerSecretRoutes } from "./routes-secrets.ts";
 import { scheduleOutboundEvent } from "./outbound-webhooks.ts";
 import {
   accountsConfigured,
@@ -572,6 +573,7 @@ registerContentRoutes(app);
 registerCommsRoutes(app);
 registerCategoryRoutes(app);
 registerWebhookRoutes(app);
+registerSecretRoutes(app);
 
 const filterOf = (c: { req: { query: (name: string) => string | undefined } }) =>
   readFilter({ source: c.req.query("source"), scope: c.req.query("scope") });

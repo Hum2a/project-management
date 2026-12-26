@@ -18,6 +18,7 @@ import {
   Gauge,
   Hourglass,
   Kanban,
+  KeyRound,
   Layers,
   LayoutDashboard,
   Mail,
@@ -115,6 +116,7 @@ export const NAV_GROUPS: NavGroup[] = [
     collapsible: true,
     items: [
       { to: "/sources", label: "Sources", icon: CloudDownload, end: false, scoped: true },
+      { to: "/secrets", label: "Secrets", icon: KeyRound, end: false, scoped: false },
       { to: "/health", label: "Health checks", icon: Activity, end: false, scoped: false },
       { to: "/sync", label: "Sync", icon: RefreshCw, end: false, scoped: true },
       { to: "/api-docs", label: "API docs", icon: BookOpen, end: false, scoped: false },
@@ -207,6 +209,7 @@ export const MOBILE_MORE_GROUPS: { label: string; items: { to: string; label: st
     label: "System",
     items: [
       { to: "/sources", label: "Sources" },
+      { to: "/secrets", label: "Secrets" },
       { to: "/health", label: "Health checks" },
       { to: "/sync", label: "Sync" },
       { to: "/api-docs", label: "API docs" },

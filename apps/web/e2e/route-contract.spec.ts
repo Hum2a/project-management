@@ -62,6 +62,7 @@ function routeCases(code: string) {
 const routes = routeCases(readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8"));
 const exceptions: Record<string, string> = {
   "/digest": "POST /api/digest/preview 401", // Anonymous admin preview
+  "/secrets": "GET /api/secrets?limit=200&offset=0 401", // Anonymous owner-only vault
   "/documents/qa-missing-document": "GET /api/documents/qa-missing-document 404", // No seeded documents
   "/content/qa-missing-content": "GET /api/content/qa-missing-content 404", // No seeded content items
   "/content/library/ASSET-999999": "GET /api/content/library/ASSET-999999 404", // No seeded library assets

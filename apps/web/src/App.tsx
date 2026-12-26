@@ -71,6 +71,7 @@ const DigestWeekPage = lazy(() => import("@/views/digests").then((module) => ({ 
 const AskPage = lazy(() => import("@/views/ask").then((module) => ({ default: module.AskPage })));
 const HelpPage = lazy(() => import("@/views/help").then((module) => ({ default: module.HelpPage })));
 const ApiDocsPage = lazy(() => import("@/views/api-docs").then((module) => ({ default: module.ApiDocsPage })));
+const SecretsPage = lazy(() => import("@/views/secrets").then((module) => ({ default: module.SecretsPage })));
 
 const NotFoundPage = lazy(() => import("@/views/not-found").then((module) => ({ default: module.NotFoundPage })));
 
@@ -142,6 +143,7 @@ export function App() {
           <Route path="ci" element={<PageRoute><CiPage /></PageRoute>} />
           <Route path="pending" element={<PageRoute><PendingPage /></PageRoute>} />
           <Route path="api-docs" element={<PageRoute><ApiDocsPage /></PageRoute>} />
+          <Route path="secrets" element={<PageRoute><SecretsPage /></PageRoute>} />
           <Route path="help" element={<PageRoute><HelpPage /></PageRoute>} />
           <Route path="settings" element={<Navigate to="/settings/profile" replace />} />
           <Route path="settings/profile" element={<PageRoute><ProfilePage /></PageRoute>} />

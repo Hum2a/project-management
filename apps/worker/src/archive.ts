@@ -42,6 +42,8 @@ export const ARCHIVE_EXCLUDED_TABLES = [
   "pm_space_plugin.apikey", "space_plugin_bindings",
   // Credentials and replay state, never part of a data backup.
   "agent_board_tokens", "mcp_credentials", "idempotency_keys", "account_connections",
+  // Credential Vault tables have their own passphrase-encrypted export (pm-vault-export-v1).
+  "vault_systems", "secrets", "secret_values", "secret_versions", "secret_grants", "secret_audit_log",
   // Outbound webhook subscriptions hold signing secrets; delivery logs hold raw payloads.
   "outbound_webhooks", "outbound_webhook_deliveries",
   // Raw provider payloads (sensitive, ~85 MB): replay window is retention,

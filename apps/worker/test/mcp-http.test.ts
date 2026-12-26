@@ -27,6 +27,8 @@ describe("Projects MCP stateless HTTP", () => {
     expect(await list.json()).toMatchObject({ result: { tools: [
       { name: "projects_list_spaces" }, { name: "projects_get_work" }, { name: "projects_get_ticket" },
       { name: "projects_whoami" }, { name: "projects_list_endpoints" }, { name: "projects_call_endpoint" },
+      { name: "projects_list_secrets" }, { name: "projects_get_secret" }, { name: "projects_set_secret" },
+      { name: "projects_revoke_secret" },
     ] } });
   });
 
