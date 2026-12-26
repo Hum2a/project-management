@@ -1,8 +1,27 @@
-import { API_ENDPOINTS, agentKeysMatching, bearerToken, canonicalAgentKey, hashBoardToken } from "@pm/core";
+import {
+  API_ENDPOINTS,
+  agentKeysMatching,
+  bearerToken,
+  canonicalAgentKey,
+  hashBoardToken,
+  parseSecretCreate,
+  parseSecretListQuery,
+} from "@pm/core";
 import { withAccount } from "./account-scope.ts";
 import { accountsConfigured, accountsEnabled, databaseEnforcesIsolation, rememberPrincipal } from "./accounts/session.ts";
 import { getSql, getSystemSql, text, type Sql } from "./db.ts";
 import type { Env } from "./env.ts";
+import { secretsEncryptionConfigured } from "./secrets-crypto.ts";
+import {
+  SecretVaultError,
+  createSecret,
+  getSecretMetadata,
+  listSecrets,
+  readSecretValue,
+  recordSecretAudit,
+  revokeSecret,
+  updateSecret,
+} from "./secrets.ts";
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const TOKEN = /^pm_mcp_[a-f0-9]{64}$/;
@@ -11,7 +30,7 @@ const PROJECT = /^[A-Za-z0-9_.:@/-]{1,80}$/;
 const TICKET = /^(?:[A-Z][A-Z0-9_-]*-[1-9][0-9]*|github:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]*)$/;
 const MAX_OFFSET = 10_000;
 type Row = Record<string, unknown>;
-export const MCP_CAPABILITIES = ["read", "write", "admin", "super_admin"] as const;
+export const MCP_CAPABILITIES = ["read", "write", "admin", "super_admin", "secrets:read", "secrets:write"] as const;
 export const MCP_SCOPE_KINDS = ["legacy-unclassified", "account-wide", "project-list"] as const;
 export type McpScopeKind = typeof MCP_SCOPE_KINDS[number];
 export function mcpScopeKind(value: unknown): McpScopeKind | null {
@@ -404,6 +423,134 @@ function scopedTools(
       let parsed: unknown = textBody;
       try { parsed = JSON.parse(textBody); } catch { /* plain text endpoint */ }
       return { status: response.status, body: parsed };
+    }
+    if (name === "projects_list_secrets") {
+      const input = parameters(args, ["q", "system", "category", "environment", "service", "project", "tag", "status", "valueStatus", "limit", "offset"]);
+      const actor = {
+        type: "mcp" as const,
+        id: grant.agent,
+        via: "mcp" as const,
+        ipHash: null,
+        isOwner: grant.capabilities.includes("super_admin"),
+      };
+      const query = parseSecretListQuery({
+        q: typeof input.q === "string" ? input.q : undefined,
+        system: typeof input.system === "string" ? input.system : undefined,
+        category: typeof input.category === "string" ? input.category : undefined,
+        environment: typeof input.environment === "string" ? input.environment : undefined,
+        service: typeof input.service === "string" ? input.service : undefined,
+        project: typeof input.project === "string" ? input.project : undefined,
+        tag: typeof input.tag === "string" ? input.tag : undefined,
+        status: typeof input.status === "string" ? input.status : undefined,
+        valueStatus: typeof input.valueStatus === "string" ? input.valueStatus : undefined,
+        limit: typeof input.limit === "number" ? String(input.limit) : undefined,
+        offset: typeof input.offset === "number" ? String(input.offset) : undefined,
+      });
+      try {
+        const result = await listSecrets(sql, query, actor);
+        return {
+          total: result.total,
+          limit: result.limit,
+          offset: result.offset,
+          facets: result.facets,
+          secrets: result.secrets,
+        };
+      } catch (error) {
+        if (error instanceof SecretVaultError) return { status: error.status, error: error.message };
+        throw error;
+      }
+    }
+    if (name === "projects_get_secret") {
+      const input = parameters(args, ["key"]);
+      const secretKey = typeof input.key === "string" ? input.key.trim() : "";
+      if (!secretKey) throw new McpToolError("invalid_arguments");
+      const actor = {
+        type: "mcp" as const,
+        id: grant.agent,
+        via: "mcp" as const,
+        ipHash: null,
+        isOwner: grant.capabilities.includes("super_admin"),
+      };
+      if (!secretsEncryptionConfigured(env)) {
+        return { status: 503, error: "Vault encryption key is not configured" };
+      }
+      try {
+        return await readSecretValue(sql, env, secretKey, actor, "read");
+      } catch (error) {
+        if (error instanceof SecretVaultError) return { status: error.status, error: error.message };
+        throw error;
+      }
+    }
+    if (name === "projects_set_secret") {
+      const input = parameters(args, ["key", "name", "value", "systemSlug", "category", "environment", "service", "projectSlug", "scopes", "owner", "tags", "description", "externalLocation", "rotationCadenceDays", "expiresAt"]);
+      const actor = {
+        type: "mcp" as const,
+        id: grant.agent,
+        via: "mcp" as const,
+        ipHash: null,
+        isOwner: grant.capabilities.includes("super_admin"),
+      };
+      if (!secretsEncryptionConfigured(env)) {
+        return { status: 503, error: "Vault encryption key is not configured" };
+      }
+      const parsed = parseSecretCreate(input);
+      if (!parsed.ok) throw new McpToolError("invalid_arguments");
+      try {
+        const existing = await getSecretMetadata(sql, parsed.value.key);
+        if (existing) {
+          const updated = await updateSecret(sql, env, parsed.value.key, {
+            name: parsed.value.name,
+            value: parsed.value.value,
+            systemSlug: parsed.value.systemSlug,
+            category: parsed.value.category,
+            environment: parsed.value.environment,
+            service: parsed.value.service,
+            projectSlug: parsed.value.projectSlug,
+            scopes: parsed.value.scopes,
+            owner: parsed.value.owner,
+            tags: parsed.value.tags,
+            description: parsed.value.description,
+            externalLocation: parsed.value.externalLocation,
+            rotationCadenceDays: parsed.value.rotationCadenceDays,
+            expiresAt: parsed.value.expiresAt,
+          }, actor);
+          return { action: "updated", secret: updated };
+        }
+        if (!actor.isOwner) {
+          await recordSecretAudit(sql, {
+            secretId: null,
+            secretKey: parsed.value.key,
+            action: "denied",
+            outcome: "error",
+            actor,
+            detail: { needed: "owner_create" },
+          });
+          return { status: 403, error: "Forbidden: creating new vault keys is owner only" };
+        }
+        const created = await createSecret(sql, env, parsed.value, actor);
+        return { action: "created", secret: created };
+      } catch (error) {
+        if (error instanceof SecretVaultError) return { status: error.status, error: error.message };
+        throw error;
+      }
+    }
+    if (name === "projects_revoke_secret") {
+      const input = parameters(args, ["key"]);
+      const secretKey = typeof input.key === "string" ? input.key.trim() : "";
+      if (!secretKey) throw new McpToolError("invalid_arguments");
+      const actor = {
+        type: "mcp" as const,
+        id: grant.agent,
+        via: "mcp" as const,
+        ipHash: null,
+        isOwner: grant.capabilities.includes("super_admin"),
+      };
+      try {
+        return { secret: await revokeSecret(sql, secretKey, actor) };
+      } catch (error) {
+        if (error instanceof SecretVaultError) return { status: error.status, error: error.message };
+        throw error;
+      }
     }
     throw new McpToolError("invalid_arguments");
   }) };

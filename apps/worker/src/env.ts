@@ -41,6 +41,13 @@ export interface Env {
    * board token ciphertext. Auth still uses the SHA-256 hash. Never a var.
    */
   TOKEN_ENCRYPTION_KEY?: string;
+  /**
+   * Optional dedicated encryption key for the Secrets & Credentials Vault.
+   * Falls back to TOKEN_ENCRYPTION_KEY when unset. Never a var.
+   */
+  SECRETS_ENCRYPTION_KEY?: string;
+  SECRETS_ENCRYPTION_KEY_PREVIOUS?: string;
+  SECRETS_ENCRYPTION_KEY_ID?: string;
   /** Exact site origin, e.g. https://projects.humza.website (var). */
   SITE_ORIGIN?: string;
   /** Secret. The owner's sign-in address; joins the original account on first sign-in. */
