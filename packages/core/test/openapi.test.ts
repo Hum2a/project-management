@@ -207,9 +207,9 @@ describe("OpenAPI document (PRJ-634)", () => {
   });
 
   it("fits in a Worker bundle comfortably", () => {
-    // 830 KB since agent uploads (375 endpoints); the Worker bundle stays well inside the 3 MiB gzip limit.
-    // Was 780 720 680 600 555 545/535/530/525/520/480/460/450/400 KB.
-    expect(JSON.stringify(spec).length).toBeLessThan(830_000);
+    // 880 KB since Credential Vault (PRJ-2545..PRJ-2559); the Worker bundle stays well inside the 3 MiB gzip limit.
+    // Was 830 780 720 680 600 555 545/535/530/525/520/480/460/450/400 KB.
+    expect(JSON.stringify(spec).length).toBeLessThan(880_000);
   });
 });
 

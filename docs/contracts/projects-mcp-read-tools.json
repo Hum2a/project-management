@@ -186,6 +186,243 @@
         "destructiveHint": true,
         "openWorldHint": false
       }
+    },
+    {
+      "name": "projects_list_secrets",
+      "description": "Search and list encrypted vault secret metadata (owner sees all; non-owner agents see only keys with an active grant, or 403). Never returns plaintext values.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "system": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "api_key",
+              "oauth",
+              "database",
+              "webhook",
+              "ssh",
+              "certificate",
+              "env",
+              "password",
+              "other"
+            ]
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "production",
+              "staging",
+              "development",
+              "shared"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "tag": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "healthy",
+              "expiring_soon",
+              "expired",
+              "rotation_due",
+              "rotation_overdue",
+              "revoked",
+              "name_only"
+            ]
+          },
+          "valueStatus": {
+            "type": "string",
+            "enum": [
+              "stored",
+              "name_only"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "projects_get_secret",
+      "description": "Decrypt and pull one secret value from the vault by key. Requires owner/super_admin or an active per-key reveal/use grant. Every pull is audited.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "projects_set_secret",
+      "description": "Create (owner only) or rotate (owner or active per-key rotate grant) an envelope-encrypted secret in the vault. Audited in secret_audit_log.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "systemSlug": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "api_key",
+              "oauth",
+              "database",
+              "webhook",
+              "ssh",
+              "certificate",
+              "env",
+              "password",
+              "other"
+            ]
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "production",
+              "staging",
+              "development",
+              "shared"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "projectSlug": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "maxItems": 32
+          },
+          "owner": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "maxItems": 16
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "externalLocation": {
+            "type": "string",
+            "maxLength": 240
+          },
+          "rotationCadenceDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "projects_revoke_secret",
+      "description": "Revoke a secret in the vault so future reveals fail until rotated. Requires owner/super_admin or an active per-key revoke grant.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
     }
   ]
 }
