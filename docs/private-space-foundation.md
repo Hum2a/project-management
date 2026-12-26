@@ -746,3 +746,22 @@ and clears pending requests on close/refresh/ticket/project/space change, and
 clears comments on denial or failed validation. This is one further reviewed
 read surface; per-space RLS on every other derived/confidential table, real
 memberships and production cutover remain open under #202.
+
+
+### Native ticket relations (closed rehearsal only)
+
+A separate explicit read of the selected ticket uses
+`GET /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey/relations?rehearsal=human-relations&limit=20&offset=0`.
+The unmarked route returns 404, and every stage flag and loopback fence
+must be present. The restricted role has SELECT on exactly the five
+relation columns needed to represent an edge, and no SELECT on raw payloads
+or write grants. Migration 1030 enforces native provenance and both endpoint
+space checks in RLS; the endpoint further rechecks explicit membership,
+active project mapping and both native endpoints in the **same project**.
+Directed blocking and duplicate edges, and symmetric related edges, are
+normalized and deduplicated before bounded pagination. Only the peer's
+PRJ key and relation kind leave the query; no hidden-count difference,
+titles, links, raw payload, provider data or cross-project references.
+The UI uses inert, explicitly requested relation metadata, and clears on
+failed access, refresh, scope change and close. No production activation,
+real membership or project mapping changes are part of this phase.

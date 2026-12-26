@@ -262,6 +262,52 @@ test("mobile scoped native comments are explicit, inert, bounded and cleared on 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test("mobile scoped native relations are explicit, inert, bounded and cleared on denied or scope change", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const relationPaths: string[] = [];
+  let revoked = false;
+  await page.route("**/api/**", async route => {
+    const url = new URL(route.request().url()), path = url.pathname, marker = url.searchParams.get("rehearsal");
+    expect(route.request().method()).toBe("GET");
+    if (path === "/api/auth/me") return route.fulfill({ json: { enabled: true, user: { id: "fixture-member", name: "Member", email: "member@example.test" }, account: { ...account, role: "member" }, accounts: [{ ...account, role: "member" }], siteAdmin: false } });
+    if (path === base + "/spaces") return route.fulfill({ json: { spaces: [{ id: "space-a", name: "Synthetic A", role: "reader" }, { id: "space-b", name: "Synthetic B", role: "reader" }] } });
+    if (path === base + "/spaces/space-a/projects") return route.fulfill({ json: { projects: [{ id: "a", name: "Alpha only", state: "active" }], nextOffset: null } });
+    if (path === base + "/spaces/space-b/projects") return route.fulfill({ json: { projects: [{ id: "b", name: "Beta only", state: "active" }], nextOffset: null } });
+    if (path === base + "/spaces/space-a/projects/a/tickets") return route.fulfill({ json: { tickets: [{ key: "PRJ-20", title: "Relation native summary", status: "todo", updatedAt: null }], nextOffset: null } });
+    if (path === base + "/spaces/space-a/projects/a/tickets/PRJ-20" && marker === "human-detail") return route.fulfill({ json: { ticket: { key: "PRJ-20", title: "Relation metadata", status: "todo", updatedAt: null, type: "task", priority: 1, estimate: null, dueDate: null, createdAt: null, completedAt: null } } });
+    if (path === base + "/spaces/space-a/projects/a/tickets/PRJ-20/relations" && marker === "human-relations") {
+      relationPaths.push(path + url.search);
+      if (revoked) return route.fulfill({ status: 404, json: { error: "not found" } });
+      return route.fulfill({ json: { key: "PRJ-20", relations: [{ key: "PRJ-21", kind: "blockedBy", raw: "must not display" }], nextOffset: null } });
+    }
+    return route.fulfill({ status: 404, json: { error: "unexpected fixture route" } });
+  });
+  await page.goto("/settings/spaces");
+  await page.getByRole("button", { name: "View ticket summaries for Alpha only" }).click();
+  await page.getByRole("button", { name: "View details for PRJ-20" }).click();
+  await expect(page.getByText("Relation metadata")).toBeVisible();
+  expect(relationPaths).toEqual([]);
+  const show = page.getByRole("button", { name: "Show native relations" });
+  expect((await show.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await show.click();
+  const panel = page.getByRole("region", { name: "Selected native ticket relations" });
+  await expect(panel).toContainText("Blocked by · PRJ-21");
+  await expect(panel.locator("a,img,script")).toHaveCount(0);
+  await expect(panel).not.toContainText("must not display");
+  revoked = true;
+  await page.getByRole("button", { name: "Refresh native relations" }).click();
+  await expect(panel.getByRole("alert")).toContainText("no longer available");
+  await expect(panel.getByText("PRJ-21")).toHaveCount(0);
+  await page.getByLabel("Your space membership").selectOption("space-b");
+  await expect(panel).toHaveCount(0);
+  expect(relationPaths).toEqual([
+    base + "/spaces/space-a/projects/a/tickets/PRJ-20/relations?rehearsal=human-relations&limit=20&offset=0",
+    base + "/spaces/space-a/projects/a/tickets/PRJ-20/relations?rehearsal=human-relations&limit=20&offset=0",
+  ]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test("mobile scoped native description is explicit, inert, bounded and discarded when ticket scope changes", async ({ page }) => {
   await page.setViewportSize({ width:375,height:812 });
   await page.emulateMedia({ reducedMotion:"reduce" });

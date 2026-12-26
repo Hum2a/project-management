@@ -3,7 +3,7 @@
 **Hand this file to any agent as-is.** It is the complete reference for
 [https://projects.humza.website](https://projects.humza.website) — the single fast source for tickets, blockers, board
 posts, pings and stats across **Linear + GitHub + native PRJ tickets**.
-Version v1.0.0 · 406 endpoints · generated from the
+Version v1.0.0 · 407 endpoints · generated from the
 same catalog as `GET /api`, `GET /api/openapi.json` and `/llms.txt`, so it
 cannot drift from the live API. Interactive version with try-it:
 https://projects.humza.website/api-docs · this guide live: https://projects.humza.website/api/agent-guide
@@ -538,7 +538,7 @@ fail if a catalog route, Worker route, OpenAPI operation or client method
 drifts. See `packages/client/README.md`. For an endpoint with no method yet
 (analytics, sync...) use `pm.request("GET", "/api/...")`.
 
-## Full endpoint reference (406 endpoints)
+## Full endpoint reference (407 endpoints)
 
 Grouped by resource. Auth, params, body fields, a one-line curl example and
 a trimmed response for every endpoint. Anything not listed here does not
@@ -559,7 +559,7 @@ curl -sS "https://projects.humza.website/api"
 Response (trimmed):
 
 ```json
-{ "name": "Projects API", "endpointCount": 406, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
+{ "name": "Projects API", "endpointCount": 407, "groups": { "Tickets": [ { "method": "GET", "path": "/api/tickets", "example": "curl -sS ..." } ] } }
 ```
 
 #### `GET /api/health`
@@ -576,7 +576,7 @@ curl -sS "https://projects.humza.website/api/health"
 Response (trimmed):
 
 ```json
-{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 406, "databaseConfigured": true }
+{ "ok": true, "version": "1.0.0", "time": "2026-12-15T21:40:00.000Z", "endpoints": 407, "databaseConfigured": true }
 ```
 
 #### `GET /api/health-checks`
@@ -1214,7 +1214,7 @@ Response (trimmed):
 { "ok": true, ... }  // or the created/updated resource; errors are { "error": "..." }
 ```
 
-### Accounts (74)
+### Accounts (75)
 
 #### `GET /api/auth/methods`
 
@@ -2021,6 +2021,24 @@ Closed-loopback rehearsal read of bounded native ticket comment text, author and
 
 ```bash
 curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project/tickets/:ticketKey/comments"
+```
+
+Response (trimmed):
+
+```json
+{ ... }  // JSON object — fields follow the summary above; try it live with your token
+```
+
+#### `GET /api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets/:ticketKey/relations`
+
+Closed-loopback rehearsal read of native relation kind and peer PRJ key only; both endpoints must be eligible in the same mapped project. Hidden, imported, deleted, provider and raw edges, URLs, cross-project edges and writes are excluded.
+
+- **Auth:** Signed-in browser session (the site, not bots)
+- **Path params:** `accountId`, `spaceId`, `projectId`, `ticketKey`
+- **Query:** `rehearsal` (human-relations (required; closed loopback rehearsal only)); `limit` (1-50 (default 20)); `offset` (0-10000 (default 0))
+
+```bash
+curl -sS "https://projects.humza.website/api/v2/accounts/00000000-0000-4000-8000-000000000100/spaces/00000000-0000-4000-8000-000000000101/projects/example-project/tickets/:ticketKey/relations"
 ```
 
 Response (trimmed):

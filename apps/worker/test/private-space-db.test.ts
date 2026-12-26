@@ -234,6 +234,66 @@ describe.skipIf(!enabled)("private-space restricted PostgreSQL runtime", () => {
       await db.query("INSERT INTO space_memberships(account_id,space_id,user_id,role) VALUES($1,$2,$3,'editor') ON CONFLICT(account_id,space_id,user_id) DO UPDATE SET role='editor'",[account,space,user]);
     }
   });
+  it("scopes both ends of native relation edges, excludes hidden peers before paging, and denies raw reads/writes", async () => {
+    const peer = `space-peer-${crypto.randomUUID()}`;
+    const peerNumber = (await db.query("SELECT nextval('native_ticket_number_seq')::int AS n")).rows[0].n as number;
+    const relation = `space-relation-${crypto.randomUUID()}`;
+    const ids = ["blocked","reverse","related","duplicate","import","sibling","provider","missing"].map(s => relation+"-"+s);
+    const suffix=`/tickets/PRJ-${number}/relations?rehearsal=human-relations`;
+    try {
+      await db.query("UPDATE space_memberships SET role='reader' WHERE account_id=$1 AND space_id=$2 AND user_id=$3",[account,space,user]);
+      await db.query("INSERT INTO issues(id,identifier,title,project_id,source_id,source_kind,account_id) VALUES ($1,$2,'Visible peer',$3,'projects','projects',$4)", [peer,`PRJ-${peerNumber}`,project,account]);
+      await db.query("INSERT INTO native_tickets(issue_id,number,creator_agent,account_id) VALUES ($1,$2,'dot',$3)",[peer,peerNumber,account]);
+      await db.query(`INSERT INTO issue_relations(id,issue_id,related_issue_id,type,direction,raw,account_id) VALUES
+        ($1,$9,$10,'blocks','incoming','{"native":true}',$13),
+        ($2,$10,$9,'blocks','outgoing','{"native":true}',$13),
+        ($3,$9,$10,'related','outgoing','{"native":true}',$13),
+        ($4,$10,$9,'duplicate','outgoing','{"native":true}',$13),
+        ($5,$9,$11,'blocks','incoming','{"native":true}',$13),
+        ($6,$9,$12,'related','outgoing','{"native":true}',$13),
+        ($7,$9,$10,'duplicate','outgoing','{"native":false,"secret":"excluded"}',$13),
+        ($8,$9,NULL,'related','outgoing','{"native":true}',$13)`,[...ids,issue,peer,importedIssue,otherIssue,account]);
+      const own=await route(path(space)+suffix,"GET",undefined,true);
+      expect(own.status).toBe(200);
+      expect(own.headers.get("cache-control")).toBe("private, no-store");
+      expect(await own.json()).toEqual({key:`PRJ-${number}`,relations:[
+        {key:`PRJ-${peerNumber}`,kind:"blockedBy"},{key:`PRJ-${peerNumber}`,kind:"duplicates"},{key:`PRJ-${peerNumber}`,kind:"related"},
+      ],nextOffset:null});
+      for(const [offset,kind,nextOffset] of [[0,"blockedBy",1],[1,"duplicates",2],[2,"related",null]] as const) {
+        const res=await route(path(space)+suffix+`&limit=1&offset=${offset}`,"GET",undefined,true);
+        expect(await res.json()).toEqual({key:`PRJ-${number}`,relations:[{key:`PRJ-${peerNumber}`,kind}],nextOffset});
+      }
+      const sql=getSql(appUrl,{spaceId:space,userId:user});
+      await withAccount(account,async()=>{
+        expect((await sql`SELECT issue_id FROM issue_relations`)).toHaveLength(4);
+        await expect(sql`SELECT raw FROM issue_relations`).rejects.toThrow(/permission denied/);
+        await expect(sql`UPDATE issue_relations SET type='duplicate'`).rejects.toThrow(/permission denied/);
+      });
+      // A visible sibling project must not turn a cross-project edge into an API result.
+      await db.query("DELETE FROM space_project_assignments WHERE account_id=$1 AND space_id=$2 AND project_id=$3",[account,otherSpace,sibling]);
+      await db.query("INSERT INTO space_project_assignments(account_id,space_id,project_id) VALUES($1,$2,$3)",[account,space,sibling]);
+      const across=await route(path(space)+suffix,"GET",undefined,true);
+      expect(await across.json()).toEqual({key:`PRJ-${number}`,relations:[
+        {key:`PRJ-${peerNumber}`,kind:"blockedBy"},{key:`PRJ-${peerNumber}`,kind:"duplicates"},{key:`PRJ-${peerNumber}`,kind:"related"},
+      ],nextOffset:null});
+      expect((await route(path(otherSpace,sibling)+suffix,"GET",undefined,true)).status).toBe(404);
+      expect((await route(path(space)+suffix.replace(`PRJ-${number}`,`PRJ-${importedNumber}`),"GET",undefined,true)).status).toBe(404);
+      expect((await route(path(space).replace(account,otherAccount)+suffix,"GET",undefined,true)).status).toBe(404);
+      await db.query("UPDATE native_tickets SET deleted_at=now() WHERE issue_id=$1",[peer]);
+      const afterDelete=await route(path(space)+suffix,"GET",undefined,true);
+      expect(await afterDelete.json()).toEqual({key:`PRJ-${number}`,relations:[],nextOffset:null});
+      await db.query("DELETE FROM space_memberships WHERE account_id=$1 AND space_id=$2 AND user_id=$3",[account,space,user]);
+      const revoked=await route(path(space)+suffix,"GET",undefined,true);
+      expect(revoked.status).toBe(404);
+    } finally {
+      await db.query("DELETE FROM issue_relations WHERE id=ANY($1::text[])",[ids]);
+      await db.query("DELETE FROM native_tickets WHERE issue_id=$1",[peer]);
+      await db.query("DELETE FROM issues WHERE id=$1",[peer]);
+      await db.query("DELETE FROM space_project_assignments WHERE account_id=$1 AND space_id=$2 AND project_id=$3",[account,space,sibling]);
+      await db.query("INSERT INTO space_project_assignments(account_id,space_id,project_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",[account,otherSpace,sibling]);
+      await db.query("INSERT INTO space_memberships(account_id,space_id,user_id,role) VALUES($1,$2,$3,'editor') ON CONFLICT(account_id,space_id,user_id) DO UPDATE SET role='editor'",[account,space,user]);
+    }
+  });
   it("denies missing scope, foreign account, and revoked membership on the next query", async () => {
     const sql = getSql(appUrl, { spaceId: space, userId: user });
     await withAccount(otherAccount, async () => expect(await sql`SELECT id FROM projects`).toEqual([]));

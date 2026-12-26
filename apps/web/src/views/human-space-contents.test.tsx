@@ -422,6 +422,44 @@ describe("human private space content switcher", () => {
     ]);
   });
 
+  it("native relations are explicit, key-only, paginated and cleared on denial", async () => {
+    let revoked=false;
+    const calls:string[]=[];
+    vi.stubGlobal("fetch", vi.fn(async(path:string,init?:RequestInit)=>{
+      calls.push(path);expect(init?.method??"GET").toBe("GET");
+      if(path.endsWith("/spaces"))return Response.json({spaces:[spaceA]});
+      if(path.includes("/projects?"))return Response.json({projects:[projectA],nextOffset:null});
+      if(path.includes("human-summary"))return Response.json({tickets:[{key:"PRJ-20",title:"Native summary",status:"todo",updatedAt:null}],nextOffset:null});
+      if(path.includes("human-detail"))return Response.json({ticket:{key:"PRJ-20",title:"Metadata title",status:"todo",updatedAt:null,type:"task",priority:1,estimate:null,dueDate:null,createdAt:null,completedAt:null}});
+      if(path.includes("human-relations"))return revoked?Response.json({error:"not found"},{status:404}):Response.json({
+        key:"PRJ-20",relations:[{key:path.endsWith("offset=20")?"PRJ-22":"PRJ-21",kind:"blockedBy",
+          raw:"Excluded raw",url:"https://example.invalid/private"}],nextOffset:path.endsWith("offset=20")?null:20});
+      throw Error("unexpected route");
+    }));
+    render(<HumanSpaceContents account="synthetic-account" user="synthetic-member"/>);
+    await screen.findByText(projectA.name);
+    fireEvent.click(screen.getByRole("button",{name:"View ticket summaries for "+projectA.name}));
+    await screen.findByText("Native summary");
+    fireEvent.click(screen.getByRole("button",{name:"View details for PRJ-20"}));
+    await screen.findByText("Metadata title");
+    expect(calls.filter(path=>path.includes("human-relations"))).toEqual([]);
+    fireEvent.click(screen.getByRole("button",{name:"Show native relations"}));
+    const panel=await screen.findByRole("region",{name:"Selected native ticket relations"});
+    await waitFor(()=>expect(panel.textContent).toContain("Blocked by · PRJ-21"));
+    expect(panel.querySelector("a,img,script")).toBeNull();
+    expect(panel.textContent).not.toContain("Excluded raw");
+    fireEvent.click(screen.getByRole("button",{name:"Load more native relations"}));
+    await waitFor(()=>expect(panel.textContent).toContain("Blocked by · PRJ-22"));
+    revoked=true;
+    fireEvent.click(screen.getByRole("button",{name:"Refresh native relations"}));
+    expect(panel.textContent).not.toContain("PRJ-21");
+    expect(await screen.findByRole("alert")).toHaveTextContent("no longer available");
+    expect(panel.textContent).not.toContain("PRJ-22");
+    fireEvent.click(screen.getByRole("button",{name:"Hide native relations"}));
+    expect(screen.queryByRole("region",{name:"Selected native ticket relations"})).not.toBeInTheDocument();
+    expect(calls.filter(path=>path.includes("human-relations"))).toHaveLength(3);
+  });
+
   it("keeps project controls closed when the project flag is disabled", async () => {
     vi.stubGlobal("fetch", vi.fn(async (path: string) => path.endsWith("/spaces")
       ? Response.json({ spaces: [spaceA] })

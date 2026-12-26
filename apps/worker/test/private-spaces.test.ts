@@ -125,7 +125,7 @@ describe("private space metadata API", () => {
 
   it("uses an explicit deny-by-default policy for every staged route", () => {
     const paths = API_ENDPOINTS.filter(e => e.path.startsWith("/api/v2/accounts/:accountId/spaces"));
-    expect(paths).toHaveLength(27);
+    expect(paths).toHaveLength(28);
     for (const endpoint of paths) expect(privateSpaceRoutePolicy(endpoint.method, endpoint.path)).not.toBeNull();
     expect(privateSpaceRoutePolicy("POST", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/tickets")).toBeNull();
     expect(privateSpaceRoutePolicy("GET", "/api/v2/accounts/:accountId/spaces/:spaceId/projects/:projectId/files")).toBeNull();
@@ -257,6 +257,41 @@ describe("private space metadata API", () => {
       expect(statement).not.toContain("c.url");
       expect(statement).not.toContain("author_login");
       expect(args).toEqual([account, owner.userId, space, "p-one", 12, 21, 2000, 0]);
+    }
+  });
+  it("native relation read requires rehearsal and projects only bounded native peer keys and relation kinds", async () => {
+    const path = `${base}/${space}/projects/p-one/tickets/PRJ-12/relations?rehearsal=human-relations`;
+    const query = vi.fn()
+      .mockResolvedValueOnce([{ identifier: "PRJ-12", peer_key: "PRJ-21", kind: "blockedBy", raw: "must not return" }])
+      .mockResolvedValueOnce([{ identifier: "PRJ-12", peer_key: null, kind: null }])
+      .mockResolvedValueOnce([{ identifier: "PRJ-12", peer_key: "import:21", kind: "related" }])
+      .mockResolvedValueOnce([]);
+    (sql as unknown as { query: typeof query }).query = query;
+    expect((await call(path.split("?")[0]!, owner, "GET", undefined, true, true, true, true)).status).toBe(404);
+    expect((await call(path, owner, "GET", undefined, true, true, false, true)).status).toBe(503);
+    expect((await call(path, owner, "GET", undefined, true, true, true, false)).status).toBe(503);
+    expect((await call(path, owner, "GET", undefined, true, true, true, true, "postgres://remote.example.test/fixture")).status).toBe(503);
+    expect((await call(path+"&limit=51", owner, "GET", undefined, true, true, true, true)).status).toBe(400);
+    expect(query).not.toHaveBeenCalled();
+    const result = await call(path, owner, "GET", undefined, true, true, true, true);
+    expect(result.status).toBe(200);
+    expect(result.headers.get("cache-control")).toBe("private, no-store");
+    expect(await result.json()).toEqual({ key:"PRJ-12",relations:[{key:"PRJ-21",kind:"blockedBy"}],nextOffset:null });
+    const empty = await call(path, owner, "GET", undefined, true, true, true, true);
+    expect(await empty.json()).toEqual({ key:"PRJ-12",relations:[],nextOffset:null });
+    expect((await call(path, owner, "GET", undefined, true, true, true, true)).status).toBe(404);
+    expect((await call(path, owner, "GET", undefined, true, true, true, true)).status).toBe(404);
+    for (const [statement,args] of query.mock.calls) {
+      expect(statement).toContain("JOIN space_memberships");
+      expect(statement).toContain("JOIN space_project_assignments");
+      expect(statement).toContain("i.project_id=v.project_id");
+      expect(statement).toContain("n.origin='api'");
+      expect(statement).toContain("JOIN eligible peer ON peer.account_id=t.account_id");
+      expect(statement).toContain("JOIN issue_relations r ON r.account_id=t.account_id");
+      expect(statement).toContain("SELECT DISTINCT peer.identifier");
+      expect(statement).not.toContain("r.raw");
+      expect(statement).not.toContain("SELECT *");
+      expect(args).toEqual([account,owner.userId,space,"p-one",12,21,0]);
     }
   });
   it("requires every gate, uses one exact scoped SQL statement and admits only title-only changes", async () => {
