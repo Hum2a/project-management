@@ -15,7 +15,9 @@ including the smallest outside integrations.
   schedules, daily/weekly email, R2 archive/backups, archive export source,
   Cloudflare bindings, Workers AI, traffic-log database, outbound webhooks,
   per-account connections, sync sources registry, categories, Swarm, My Desk,
-  pings/board, search indexes and a full configuration inventory.
+  content tables, content pipeline/planning, platform accounts, budgets,
+  uploads/library storage, pings/board, search indexes and a full
+  configuration inventory.
 - Configuration checks report env/binding **names and configured-or-not only**.
   Secret values are never returned, stored in history or logged; errors pass
   through the same redaction as the rest of the API.

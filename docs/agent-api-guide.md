@@ -581,7 +581,7 @@ Response (trimmed):
 
 #### `GET /api/health-checks`
 
-System health checks: every integration and surface (database, auth, MCP, Linear/GitHub/Resend/Google live probes, sync, webhooks, cron, R2/backups, Cloudflare bindings, categories/swarm/desk) with green/amber/red, latency, last success, safe detail and history. Secret values are never returned.
+System health checks: every integration and surface (database, auth, MCP, Linear/GitHub/Resend/Google live probes, sync, webhooks, cron, R2/backups, Cloudflare bindings, content tables/pipeline/planning/accounts/budgets/storage, categories/swarm/desk) with green/amber/red, latency, last success, safe detail and history. Secret values are never returned.
 
 - **Auth:** Read (any token: board token, GitHub token + X-Agent, or admin; or a signed-in session)
 - **Query:** `history` (History rows to return (default 100, max 500))

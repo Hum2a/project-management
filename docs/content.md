@@ -24,7 +24,7 @@ auth and are audited.
 | 9 | Prompt library, provider registry, costs and budgets | Shipped ([PRJ-1846](https://projects.humza.website/issues/PRJ-1846)) |
 | 10 | Analytics: numbers per post, typed in by hand | Shipped ([PRJ-1847](https://projects.humza.website/issues/PRJ-1847)) |
 | — | Agent uploads: chunked, resumable, manifest import | Shipped ([PRJ-1848](https://projects.humza.website/issues/PRJ-1848)) |
-| 11 onward | Health checks, official API adapters | Planned |
+| 11 | Content health checks (tables, pipeline, planning, accounts, budgets, storage); the Projects connector is the API adapter | Shipped ([PRJ-1834](https://projects.humza.website/issues/PRJ-1834)) |
 
 ## Rules that are code, not notes
 
@@ -301,6 +301,23 @@ belongs to a real, approved post. One snapshot per post per day: a later one tha
 it, and earlier days stay as history. A number nobody typed in shows as a dash, never as zero.
 Each recording is audited on the item.
 
+## Health checks
+
+The `/health` page includes six read-only **Content** checks:
+
+- **Content tables** — every content phase table exists after migrations. Missing tables are red.
+- **Content pipeline** — live items by stage, waiting for approval, due within a week, overdue items, overdue planned posts, failed publishing targets, and publication integrity (posts without a matching approved version, targets marked published without a URL, and targets marked published without a publish record). Integrity problems and failed targets are red; overdue items or planned posts are amber.
+- **Content planning** — series with a cadence that are late, and open campaigns past their end date with work remaining. Either is amber.
+- **Content platform accounts** — connection states and credential secret names that are not configured in the Worker environment (names only; values are never returned). An account in error is red; a missing credential secret name is amber.
+- **Content providers & budgets** — this month's recorded spend against provider budgets, free-only spend, providers at 80% or more of budget, and provider credential secret names missing from the Worker environment (names only). Spending on a free-only provider or going over budget is red; 80%+ or a missing credential secret name is amber.
+- **Content uploads & library storage** — chunked upload states and expired open upload links, library assets by storage (live and archived), Postgres quota use (including archived files) and whether the R2 `ARCHIVE` binding is present. Quota exhaustion is red; 80%+ quota, expired open uploads or R2-stored assets without a binding are amber.
+
+They never change content, publish anything, spend money or call platform APIs. Results persist like all other health checks and work through the REST API, MCP connector (`read` to list, `write` to run) and `/health` UI.
+
+## API publishing adapter
+
+The **Projects connector** is the API adapter: its REST endpoints and MCP `projects_call_endpoint` expose every content operation, including health checks. Projects still never posts to a platform or scrapes one. After an approved post is made by hand or through a platform's official API, the connector records it with `POST /api/content/:id/publish` (platform account, post URL, optional posted time/note). The same approval-for-this-version, caption and system-rule checks apply, and the connector needs the `write` capability to make that call. No direct platform API adapter is enabled without a supported official API and owner credentials, and any such adapter must keep the approval gate first.
+
 ## Caption rules
 
 Each platform account can carry its own caption rules, set in its rules
@@ -463,3 +480,9 @@ the post is recorded, one snapshot a day, overview and needs-numbers),
 Agent uploads: `packages/core/test/content-uploads.test.ts` (parts, manifest entries, fps needs a
 method, refusals), `apps/worker/test/content-uploads.test.ts` (manifest, parts, resume with fresh
 links, finish, character sheet, duplicates, a SHA-256 mismatch).
+
+Health checks: `packages/core/test/content-health.test.ts` (pipeline integrity and overdue states,
+planning lateness, budget/provider alerts, platform account errors and missing secret names,
+storage quota and expired uploads, all table names), `apps/worker/test/health-checks.test.ts`
+(catalogued check ids and secret redaction) and `apps/worker/test/content.test.ts` (runs every
+content check and persists results against Postgres in CI).

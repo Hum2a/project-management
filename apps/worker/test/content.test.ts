@@ -155,4 +155,29 @@ describe.skipIf(!enabled)("content management against Postgres (PRJ-1835)", () =
     expect(summary.body.byStage.approval).toBeGreaterThanOrEqual(1);
     expect((await call("/api/content/CNT-999999", { token: grok })).status).toBe(404);
   });
+
+  it("runs every content health check against Postgres without errors", async () => {
+    const token = `test-content-health-${crypto.randomUUID()}`;
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    try {
+      await client.query("DELETE FROM agent_board_tokens WHERE id = 'test:content:health'");
+      await client.query("INSERT INTO agent_board_tokens (id, agent, token_hash) VALUES ($1, 'grok', $2)", ["test:content:health", await hashBoardToken(token)]);
+    } finally {
+      await client.end();
+    }
+    const checked = new Set<string>();
+    for (const checkId of ["content-schema", "content-pipeline", "content-planning", "content-platform-accounts", "content-budgets", "content-storage"]) {
+      const run = await call("/api/health-checks/run", { token, json: { checkId } });
+      expect(run.status, checkId).toBe(200);
+      expect(run.body.persisted, checkId).toBe(true);
+      const check = run.body.checks[0];
+      expect(check.id, checkId).toBe(checkId);
+      expect(check.error, checkId).toBeNull();
+      expect(["green", "amber", "red"], checkId).toContain(check.status);
+      if (checkId === "content-schema") expect(check.status, checkId).toBe("green");
+      checked.add(check.id);
+    }
+    expect([...checked]).toHaveLength(6);
+  });
 });
