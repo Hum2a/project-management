@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { API_ENDPOINTS } from "@pm/core";
 import type { Sql } from "../src/db.ts";
 import { swarm, swarmAssign, swarmOverview, swarmProjects } from "../src/swarm.ts";
@@ -163,7 +163,7 @@ describe("catalog/docs carry the swarm endpoints", () => {
     }
     const assign = API_ENDPOINTS.find((row) => row.method === "POST" && row.path === "/api/swarm/assign");
     expect(assign?.auth).toBe("agent");
-    expect(API_ENDPOINTS).toHaveLength(427);
+    expect(API_ENDPOINTS).toHaveLength(428);
   });
 
   it("agent guide and llms.txt explain the swarm start", () => {

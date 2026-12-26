@@ -46,7 +46,7 @@ describe("closed private-space rehearsal: deny legacy data paths before auth", (
     const authWrites = new Set(["/api/auth/link", "/api/auth/magic", "/api/auth/code", "/api/auth/google",
       "/api/auth/logout", "/api/auth/logout-all", "/api/auth/switch"]);
     const expected = API_ENDPOINTS.filter(e => privateSpaceRoutePolicy(e.method, e.path) !== null);
-    expect(expected).toHaveLength(29);
+    expect(expected).toHaveLength(30);
     for (const endpoint of API_ENDPOINTS) {
       const path = endpoint.path.replace(/:[A-Za-z][A-Za-z0-9]*/g, "fixture-id");
       const allowed = (endpoint.method === "GET" && staticReads.has(endpoint.path)) ||

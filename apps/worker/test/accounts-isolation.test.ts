@@ -224,6 +224,8 @@ describe.skipIf(!enabled)("accounts: sign-in and isolation on a restricted role"
     await assertBlocked("GRANT pm_space_app TO pm_app WITH INHERIT TRUE", "GRANT pm_space_app TO pm_app WITH INHERIT FALSE");
     await assertBlocked("GRANT SELECT ON attachments TO pm_space_app", "REVOKE SELECT ON attachments FROM pm_space_app");
     await assertBlocked("REVOKE SELECT ON comments FROM pm_space_app", "GRANT SELECT ON comments TO pm_space_app");
+    await assertBlocked("GRANT SELECT (raw) ON issue_relations TO pm_space_app", "REVOKE SELECT (raw) ON issue_relations FROM pm_space_app");
+    await assertBlocked("REVOKE SELECT (direction) ON issue_relations FROM pm_space_app", "GRANT SELECT (direction) ON issue_relations TO pm_space_app");
     await assertBlocked("GRANT SELECT (email) ON auth_user TO pm_space_app", "REVOKE SELECT (email) ON auth_user FROM pm_space_app");
     await assertBlocked("GRANT UPDATE (project_id) ON issues TO pm_space_app", "REVOKE UPDATE (project_id) ON issues FROM pm_space_app");
     await assertBlocked("GRANT INSERT ON account_audit TO pm_space_app", "REVOKE INSERT ON account_audit FROM pm_space_app");

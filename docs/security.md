@@ -13,10 +13,10 @@ data table (except the explicit sign-in/control-plane allow-list), including
 its required non-null UUID account column, RLS and canonical account isolation
 policy. A missing, altered or unexpected additional policy on a tenant table
 fails closed. Migration 1029 extends migration 1024's seven additional
-restrictive space policies with the comments boundary, so all eight exact
-policies remain mandatory alongside the canonical account policy. The
-restricted role's narrow `comments` SELECT grant is part of the same ACL
-contract. It also
+restrictive space policies with the comments boundary; migration 1031 adds
+the native relation boundary, so all nine exact policies remain mandatory
+alongside the canonical account policy. The restricted role's narrow comments
+and column-only relation SELECT grants are part of the same ACL contract. It also
 checks their narrow security-definer body/ACL and restricted-role contract;
 partial creation/removal, changed policy expression or broadened grants fail
 closed. The optional 1025 service-read stage separately verifies an empty-by-

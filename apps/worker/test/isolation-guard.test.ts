@@ -35,6 +35,7 @@ describe("database isolation guard", () => {
     expect(SPACE_POLICY_CONTRACT.map(e => e.table_name).sort()).toEqual([
       ...Array.from(migration.matchAll(/CREATE POLICY pm_space_boundary ON public\.([a-z_]+)/g), m => m[1]),
       ...Array.from(readFileSync(new URL("../migrations/1029_private_space_comments.sql", import.meta.url), "utf8").replace(/\r\n/g, "\n").matchAll(/CREATE POLICY pm_space_boundary ON public\.([a-z_]+)/g), m => m[1]),
+      ...Array.from(readFileSync(new URL("../migrations/1031_private_space_relations.sql", import.meta.url), "utf8").replace(/\r\n/g, "\n").matchAll(/CREATE POLICY pm_space_boundary ON public\.([a-z_]+)/g), m => m[1]),
     ].sort());
   });
 

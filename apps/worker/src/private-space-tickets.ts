@@ -174,3 +174,41 @@ export async function renamePrivateNativeTicket(sql: Sql, scope: PrivateTicketSc
       JOIN native_updated n ON n.issue_id=c.id JOIN audit ON audit.ok`, [...baseParams(scope), number, title, actorEmail, actorName, `projects:event:${crypto.randomUUID()}`]);
   return rows[0] ? ticket(rows[0]) : null;
 }
+
+/** Only native relation edges whose two endpoints are in the same selected
+ * explicitly mapped project. The restricted role's RLS independently checks
+ * both endpoints and the native edge marker. Provider/raw fields, hidden
+ * peers, counts including hidden edges, URLs and writes are not exposed. */
+const relationKinds = new Set(["blocks", "blockedBy", "related", "duplicateOf", "duplicates"]);
+export async function listPrivateNativeTicketRelations(sql: Sql, scope: PrivateTicketScope, number: number, limit: number, offset: number) {
+  const rows = await sql.query(`WITH visible AS MATERIALIZED (${scopeSql}),
+    eligible AS MATERIALIZED (
+      SELECT i.account_id,i.id,i.identifier,n.number FROM visible v ${nativeSql}
+    ), selected AS MATERIALIZED (
+      SELECT account_id,id,identifier FROM eligible WHERE number=$5
+    ), edges AS (
+      SELECT DISTINCT peer.identifier AS peer_key,peer.number AS peer_number,
+        CASE WHEN r.type='related' THEN 'related'
+          WHEN r.type='duplicate' THEN CASE WHEN r.issue_id=t.id THEN 'duplicateOf' ELSE 'duplicates' END
+          WHEN (r.issue_id=t.id AND r.direction='incoming') OR (r.related_issue_id=t.id AND r.direction='outgoing')
+            THEN 'blockedBy' ELSE 'blocks' END AS kind
+      FROM selected t
+      JOIN issue_relations r ON r.account_id=t.account_id AND (r.issue_id=t.id OR r.related_issue_id=t.id)
+      JOIN eligible peer ON peer.account_id=t.account_id AND peer.id=CASE WHEN r.issue_id=t.id THEN r.related_issue_id ELSE r.issue_id END
+      WHERE peer.id<>t.id AND ((r.type='blocks' AND r.direction IN ('incoming','outgoing'))
+        OR (r.type IN ('related','duplicate') AND r.direction='outgoing'))
+    ), page AS (
+      SELECT peer_key,peer_number,kind FROM edges ORDER BY peer_number,kind LIMIT $6 OFFSET $7
+    )
+    SELECT t.identifier,p.peer_key,p.kind FROM selected t LEFT JOIN page p ON true ORDER BY p.peer_number,p.kind`,
+  [...baseParams(scope), number, limit + 1, offset]);
+  if (!rows.length || rows[0]?.identifier !== "PRJ-" + number) return null;
+  const visible = rows.filter(row => row.peer_key !== null);
+  if (visible.some(row => typeof row.peer_key !== "string" || !/^PRJ-[1-9]\d{0,9}$/.test(row.peer_key)
+    || row.peer_key === "PRJ-" + number || typeof row.kind !== "string" || !relationKinds.has(row.kind))) return null;
+  return {
+    key: "PRJ-" + number,
+    relations: visible.slice(0, limit).map(row => ({ key: String(row.peer_key), kind: String(row.kind) })),
+    nextOffset: visible.length > limit && offset + limit <= 10_000 ? offset + limit : null,
+  };
+}
