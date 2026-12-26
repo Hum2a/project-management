@@ -207,8 +207,9 @@ export function SecretsView() {
   const [search, setSearch] = useState("");
   const [envFilter, setEnvFilter] = useState<string>("all");
   const [catFilter, setCatFilter] = useState<string>("all");
-  const [quickFilter, setQuickFilter] = useState<"all" | "expiring" | "overdue" | "name_only" | "revoked">("all");
+  const [quickFilter, setQuickFilter] = useState<"all" | "expiring" | "overdue" | "name_only" | "client_exposed" | "revoked">("all");
   const [expandedSystems, setExpandedSystems] = useState<Record<string, boolean>>({});
+  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
 
   // Editor modal
   const [editorOpen, setEditorOpen] = useState(false);
@@ -253,6 +254,9 @@ export function SecretsView() {
   const [invEnv, setInvEnv] = useState<SecretEnvironment>("production");
   const [invProject, setInvProject] = useState("");
   const [invLocation, setInvLocation] = useState("");
+  const [batchJson, setBatchJson] = useState("");
+  const [batchStatus, setBatchStatus] = useState<string | null>(null);
+  const [batchRunning, setBatchRunning] = useState(false);
   const [exportPass, setExportPass] = useState("");
   const [restorePass, setRestorePass] = useState("");
   const [restoreJson, setRestoreJson] = useState("");
@@ -281,13 +285,23 @@ export function SecretsView() {
     setLoading(true);
     setError(null);
     try {
-      const secRes = await authFetch("/api/secrets?limit=200");
-      if (!secRes.ok) {
-        const body = await secRes.json().catch(() => ({ error: `HTTP ${secRes.status}` }));
-        throw new Error((body as { error?: string }).error ?? `HTTP ${secRes.status}`);
+      const firstRes = await authFetch("/api/secrets?limit=200&offset=0");
+      if (!firstRes.ok) {
+        const body = await firstRes.json().catch(() => ({ error: `HTTP ${firstRes.status}` }));
+        throw new Error((body as { error?: string }).error ?? `HTTP ${firstRes.status}`);
       }
-      const secJson = (await secRes.json()) as SecretsListResponse;
-      setData(secJson);
+      const firstJson = (await firstRes.json()) as SecretsListResponse;
+      const allSecrets = [...firstJson.secrets];
+      let offset = allSecrets.length;
+      while (offset < firstJson.total && firstJson.secrets.length > 0 && offset < 2000) {
+        const pageRes = await authFetch(`/api/secrets?limit=200&offset=${offset}`);
+        if (!pageRes.ok) break;
+        const pageJson = (await pageRes.json()) as SecretsListResponse;
+        if (pageJson.secrets.length === 0) break;
+        allSecrets.push(...pageJson.secrets);
+        offset += pageJson.secrets.length;
+      }
+      setData({ ...firstJson, secrets: allSecrets });
       const sysRes = await authFetch("/api/secrets/systems");
       if (sysRes.ok) {
         const sysJson = (await sysRes.json()) as { systems: VaultSystemView[] };
@@ -337,6 +351,14 @@ export function SecretsView() {
     return map;
   }, [systems]);
 
+  const isClientExposedName = (key: string) => /^VITE_.*(SECRET|TOKEN|API_KEY|PASSWORD)/i.test(key);
+  const displayKeyName = (key: string) => key.split("__")[0] || key;
+
+  const clientExposedCount = useMemo(
+    () => (data?.secrets ?? []).filter((item) => isClientExposedName(item.key)).length,
+    [data],
+  );
+
   const filteredSecrets = useMemo(() => {
     const items = data?.secrets ?? [];
     const q = search.trim().toLowerCase();
@@ -346,9 +368,10 @@ export function SecretsView() {
       if (quickFilter === "expiring" && item.rotationStatus !== "expiring_soon" && item.rotationStatus !== "expired") return false;
       if (quickFilter === "overdue" && item.rotationStatus !== "rotation_due" && item.rotationStatus !== "rotation_overdue") return false;
       if (quickFilter === "name_only" && item.valueStatus !== "name_only") return false;
+      if (quickFilter === "client_exposed" && !isClientExposedName(item.key)) return false;
       if (quickFilter === "revoked" && !item.revokedAt) return false;
       if (q) {
-        const hay = `${item.key} ${item.name} ${item.systemSlug} ${item.projectSlug ?? ""} ${item.scopes.join(" ")} ${item.tags.join(" ")} ${item.description ?? ""}`.toLowerCase();
+        const hay = `${item.key} ${item.name} ${item.systemSlug} ${item.projectSlug ?? ""} ${item.externalLocation ?? ""} ${item.scopes.join(" ")} ${item.tags.join(" ")} ${item.description ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -609,6 +632,86 @@ export function SecretsView() {
     await loadSecrets();
   };
 
+  const handleBatchInventoryImport = async () => {
+    setBatchRunning(true);
+    setBatchStatus("Parsing JSON groups…");
+    try {
+      const parsed = JSON.parse(batchJson) as Array<{
+        systemSlug?: string;
+        environment?: SecretEnvironment;
+        projectSlug?: string | null;
+        externalLocation?: string | null;
+        category?: SecretCategory;
+        tags?: string[];
+        names?: string[];
+      }>;
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        throw new Error("Expected a non-empty JSON array of inventory groups");
+      }
+      let created = 0;
+      let skipped = 0;
+      let failed = 0;
+      const seen = new Set((data?.secrets ?? []).map((s) => s.key.toLowerCase()));
+      const keyRe = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/;
+
+      for (let i = 0; i < parsed.length; i += 1) {
+        const g = parsed[i]!;
+        const names: string[] = [];
+        for (const raw of g.names ?? []) {
+          let base = String(raw).trim();
+          if (!keyRe.test(base)) {
+            base = base.replace(/[^A-Za-z0-9._/-]+/g, "_").replace(/^[^A-Za-z0-9]+/, "").replace(/_+/g, "_").replace(/_$/, "").slice(0, 120);
+          }
+          if (!keyRe.test(base)) continue;
+          let key = base;
+          if (seen.has(key.toLowerCase())) {
+            const ctx = [g.projectSlug, g.environment === "production" ? "prod" : g.environment === "development" ? "dev" : g.environment]
+              .filter(Boolean).join("_").toUpperCase().replace(/[^A-Z0-9._/-]+/g, "_");
+            key = `${base}__${ctx}`.slice(0, 120);
+            let n = 2;
+            while (seen.has(key.toLowerCase())) {
+              key = `${base}__${ctx}_${n}`.slice(0, 120);
+              n += 1;
+            }
+          }
+          seen.add(key.toLowerCase());
+          names.push(key);
+        }
+        if (names.length === 0) continue;
+        setBatchStatus(`Importing group ${i + 1}/${parsed.length} (${created} created, ${skipped} skipped)…`);
+        const res = await authFetch("/api/secrets/inventory", {
+          method: "POST",
+          body: JSON.stringify({
+            systemSlug: g.systemSlug ?? "other",
+            environment: g.environment ?? "production",
+            projectSlug: g.projectSlug ?? null,
+            externalLocation: g.externalLocation ?? null,
+            category: g.category ?? "env",
+            tags: g.tags ?? ["inventory"],
+            names,
+          }),
+        });
+        if (res.ok) {
+          const json = (await res.json()) as { created?: number; skipped?: number };
+          created += json.created ?? 0;
+          skipped += json.skipped ?? 0;
+        } else {
+          failed += 1;
+        }
+      }
+      setBatchStatus(`Done: ${created} created, ${skipped} skipped, ${failed} groups failed.`);
+      toast.success(`Batch import complete: ${created} created`);
+      setBatchJson("");
+      await loadSecrets();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Batch import failed";
+      setBatchStatus(`Error: ${msg}`);
+      toast.error(msg);
+    } finally {
+      setBatchRunning(false);
+    }
+  };
+
   const handleExport = async () => {
     if (exportPass.length < 12) {
       toast.error("Passphrase must be at least 12 characters");
@@ -740,6 +843,7 @@ export function SecretsView() {
                 ["expiring", `Expiring (${data?.facets.expiringSoon ?? 0})`],
                 ["overdue", `Rotation due (${data?.facets.overdueRotation ?? 0})`],
                 ["name_only", `Name only (${data?.facets.nameOnly ?? 0})`],
+                ...(clientExposedCount > 0 ? [["client_exposed", `Client-exposed VITE_ (${clientExposedCount})`] as const] : []),
                 ["revoked", `Revoked (${data?.facets.revoked ?? 0})`],
               ] as const
             ).map(([id, label]) => (
@@ -753,9 +857,38 @@ export function SecretsView() {
                 {label}
               </Button>
             ))}
+            {groupedBySystem.length > 0 && (
+              <div className="ml-auto flex gap-1.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => {
+                    const next: Record<string, boolean> = {};
+                    for (const [s] of groupedBySystem) next[s] = true;
+                    setExpandedSystems(next);
+                  }}
+                >
+                  Expand all
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => {
+                    const next: Record<string, boolean> = {};
+                    for (const [s] of groupedBySystem) next[s] = false;
+                    setExpandedSystems(next);
+                    setExpandedProjects({});
+                  }}
+                >
+                  Collapse all
+                </Button>
+              </div>
+            )}
           </div>
 
-          {/* Per-system collapsible folder tree */}
+          {/* Per-system -> per-project collapsible folder tree */}
           {loading && !data ? (
             <div className="rounded-xl border p-8 text-center text-sm text-muted-foreground">Loading vault…</div>
           ) : groupedBySystem.length === 0 ? (
@@ -771,7 +904,16 @@ export function SecretsView() {
             <div className="bits-stagger space-y-3">
               {groupedBySystem.map(([slug, items]) => {
                 const sys = systemMap.get(slug);
-                const isOpen = expandedSystems[slug] ?? true;
+                const defaultOpen = Boolean(search.trim()) || quickFilter !== "all" || filteredSecrets.length <= 40;
+                const isOpen = expandedSystems[slug] ?? defaultOpen;
+                const byProject = new Map<string, SecretMetadataView[]>();
+                for (const item of items) {
+                  const pKey = item.projectSlug || "account-wide";
+                  const pList = byProject.get(pKey) ?? [];
+                  pList.push(item);
+                  byProject.set(pKey, pList);
+                }
+                const projectEntries = Array.from(byProject.entries()).sort((a, b) => a[0].localeCompare(b[0]));
                 return (
                   <div key={slug} data-motion-card className="overflow-hidden rounded-xl border bg-card/70 transition-all">
                     <button
@@ -784,6 +926,9 @@ export function SecretsView() {
                         {isOpen ? <FolderOpen className="h-4 w-4 text-primary" /> : <Folder className="h-4 w-4 text-muted-foreground" />}
                         <span className="font-medium">{sys?.name ?? slug}</span>
                         <Badge variant="secondary" className="text-xs">{items.length}</Badge>
+                        {projectEntries.length > 1 && (
+                          <span className="text-xs text-muted-foreground">{projectEntries.length} projects</span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2">
                         {sys?.rotationUrl && (
@@ -810,53 +955,81 @@ export function SecretsView() {
 
                     {isOpen && (
                       <div className="divide-y border-t">
-                        {items.map((item) => (
-                          <div key={item.id} className="flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-accent/25 md:flex-row md:items-center md:justify-between">
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <code className="font-mono text-sm font-semibold">{item.key}</code>
-                                <Badge variant="outline" className={`text-[11px] ${ENV_TONE[item.environment]}`}>
-                                  {ENV_LABELS[item.environment]}
-                                </Badge>
-                                <Badge variant="outline" className="text-[11px]">{CATEGORY_LABELS[item.category]}</Badge>
-                                {item.projectSlug && <Badge variant="secondary" className="text-[11px]">{item.projectSlug}</Badge>}
-                                {statusBadge(item)}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                                <span className="font-mono">{item.valueHint}</span>
-                                <span>v{item.keyVersion}</span>
-                                <span>Last used: {formatRelative(item.lastAccessedAt)}</span>
-                                {item.expiresAt && <span>Expires: {item.expiresAt.slice(0, 10)}</span>}
-                              </div>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1">
-                              {item.valueStatus === "stored" && !item.revokedAt && (
-                                <>
-                                  <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void handleReveal(item)}>
-                                    <Eye className="mr-1 h-3.5 w-3.5" />Reveal
-                                  </Button>
-                                  <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void handleCopyWithoutReveal(item)}>
-                                    <Copy className="mr-1 h-3.5 w-3.5" />Copy
-                                  </Button>
-                                </>
+                        {projectEntries.map(([projName, projItems]) => {
+                          const projId = `${slug}:${projName}`;
+                          const projDefaultOpen = projectEntries.length <= 2 || Boolean(search.trim()) || quickFilter !== "all";
+                          const projOpen = expandedProjects[projId] ?? projDefaultOpen;
+                          return (
+                            <div key={projId}>
+                              {projectEntries.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedProjects((prev) => ({ ...prev, [projId]: !projOpen }))}
+                                  className="flex w-full items-center gap-2 bg-muted/25 px-6 py-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/30 hover:text-foreground"
+                                >
+                                  {projOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                                  <span>{projName === "account-wide" ? "Account-wide / General" : projName}</span>
+                                  <Badge variant="outline" className="h-4 px-1.5 text-[10px]">{projItems.length}</Badge>
+                                </button>
                               )}
-                              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { setGrantTarget(item); setGrantCaps(["use"]); }}>
-                                <UserPlus className="mr-1 h-3.5 w-3.5" />Grant
-                              </Button>
-                              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => openEdit(item)}>
-                                <Pencil className="h-3.5 w-3.5" />
-                              </Button>
-                              {!item.revokedAt && (
-                                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-amber-400 hover:text-amber-300" onClick={() => void handleRevokeSecret(item)}>
-                                  Revoke
-                                </Button>
+                              {projOpen && (
+                                <div className="divide-y">
+                                  {projItems.map((item) => (
+                                    <div key={item.id} className="flex flex-col gap-2 px-4 py-2.5 transition-colors hover:bg-accent/25 md:flex-row md:items-center md:justify-between md:pl-8">
+                                      <div className="min-w-0 space-y-1">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <code className="font-mono text-sm font-semibold" title={item.key}>{displayKeyName(item.key)}</code>
+                                          <Badge variant="outline" className={`text-[11px] ${ENV_TONE[item.environment]}`}>
+                                            {ENV_LABELS[item.environment]}
+                                          </Badge>
+                                          <Badge variant="outline" className="text-[11px]">{CATEGORY_LABELS[item.category]}</Badge>
+                                          {isClientExposedName(item.key) && (
+                                            <Badge variant="outline" className="border-rose-500/50 bg-rose-500/15 text-[11px] text-rose-300">
+                                              Client-exposed?
+                                            </Badge>
+                                          )}
+                                          {statusBadge(item)}
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                                          <span className="font-mono">{item.valueHint}</span>
+                                          {item.externalLocation && <span className="truncate max-w-md">{item.externalLocation}</span>}
+                                          {item.valueStatus === "stored" && <span>v{item.keyVersion} · Last used: {formatRelative(item.lastAccessedAt)}</span>}
+                                          {item.expiresAt && <span>Expires: {item.expiresAt.slice(0, 10)}</span>}
+                                        </div>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-1">
+                                        {item.valueStatus === "stored" && !item.revokedAt && (
+                                          <>
+                                            <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void handleReveal(item)}>
+                                              <Eye className="mr-1 h-3.5 w-3.5" />Reveal
+                                            </Button>
+                                            <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void handleCopyWithoutReveal(item)}>
+                                              <Copy className="mr-1 h-3.5 w-3.5" />Copy
+                                            </Button>
+                                          </>
+                                        )}
+                                        <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { setGrantTarget(item); setGrantCaps(["use"]); }}>
+                                          <UserPlus className="mr-1 h-3.5 w-3.5" />Grant
+                                        </Button>
+                                        <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => openEdit(item)}>
+                                          <Pencil className="h-3.5 w-3.5" />
+                                        </Button>
+                                        {!item.revokedAt && (
+                                          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-amber-400 hover:text-amber-300" onClick={() => void handleRevokeSecret(item)}>
+                                            Revoke
+                                          </Button>
+                                        )}
+                                        <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-rose-400 hover:text-rose-300" onClick={() => void handleDeleteSecret(item)}>
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
                               )}
-                              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-rose-400 hover:text-rose-300" onClick={() => void handleDeleteSecret(item)}>
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -937,6 +1110,26 @@ export function SecretsView() {
         </TabsContent>
 
         <TabsContent value="transfer" className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-3 rounded-xl border bg-card/70 p-4 md:col-span-2">
+            <h3 className="font-medium">Batch JSON inventory import (names only)</h3>
+            <p className="text-xs text-muted-foreground">
+              Paste a JSON array of inventory groups (such as the normalized <code>PRJ-2557</code> export). Duplicate names across projects/envs are auto-disambiguated so nothing is silently skipped.
+            </p>
+            <Textarea
+              rows={5}
+              value={batchJson}
+              onChange={(e) => setBatchJson(e.target.value)}
+              placeholder='[{"systemSlug":"cloudflare","environment":"production","projectSlug":"bgr8-api","externalLocation":"Cloudflare Worker: bgr8-api","category":"api_key","names":["BETTER_AUTH_SECRET"]}]'
+              className="font-mono text-xs"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">{batchStatus ?? "Ready"}</span>
+              <Button size="sm" onClick={() => void handleBatchInventoryImport()} disabled={!batchJson.trim() || batchRunning}>
+                {batchRunning ? "Importing…" : "Import all JSON groups"}
+              </Button>
+            </div>
+          </div>
+
           <div className="space-y-3 rounded-xl border bg-card/70 p-4">
             <h3 className="font-medium">Inventory import (names only)</h3>
             <p className="text-xs text-muted-foreground">Import GitHub Actions/Cloudflare secret names without values. Clearly marked <em>Name only — value not imported</em>.</p>
