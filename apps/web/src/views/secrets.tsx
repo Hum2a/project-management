@@ -281,16 +281,14 @@ export function SecretsView() {
     setLoading(true);
     setError(null);
     try {
-      const [secRes, sysRes] = await Promise.all([
-        authFetch("/api/secrets?limit=200"),
-        authFetch("/api/secrets/systems"),
-      ]);
+      const secRes = await authFetch("/api/secrets?limit=200");
       if (!secRes.ok) {
         const body = await secRes.json().catch(() => ({ error: `HTTP ${secRes.status}` }));
         throw new Error((body as { error?: string }).error ?? `HTTP ${secRes.status}`);
       }
       const secJson = (await secRes.json()) as SecretsListResponse;
       setData(secJson);
+      const sysRes = await authFetch("/api/secrets/systems");
       if (sysRes.ok) {
         const sysJson = (await sysRes.json()) as { systems: VaultSystemView[] };
         if (sysJson.systems.length > 0) setSystems(sysJson.systems);
