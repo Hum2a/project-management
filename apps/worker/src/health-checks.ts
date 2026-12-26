@@ -1,11 +1,27 @@
-/**
+﻿/**
  * System health checks (Humza, 2026-12-20): literally everything, including
  * the smallest outside integrations. Each check is green/amber/red with
  * latency, last-success evidence and safe detail. Secret VALUES never appear:
  * configuration checks report env/binding names and configured-or-not only,
  * and errors pass through publicError redaction.
  */
-import { API_ENDPOINTS, APP_VERSION, linearWorkspaceSpecs, openApiSpec, readEnvSecret } from "@pm/core";
+import {
+  API_ENDPOINTS,
+  APP_VERSION,
+  CONTENT_HEALTH_TABLES,
+  LIBRARY_LIMITS,
+  budgetStatus,
+  cadenceStatus,
+  contentAccountsHealth,
+  contentBudgetHealth,
+  contentPipelineHealth,
+  contentPlanningHealth,
+  contentStorageHealth,
+  linearWorkspaceSpecs,
+  openApiSpec,
+  readEnvSecret,
+  type ProviderPlan,
+} from "@pm/core";
 import type { Hono } from "hono";
 import { accountsConfigured, accountsEnabled, databaseIsolationState } from "./accounts/session.ts";
 import { listCategories } from "./categories.ts";
@@ -33,8 +49,11 @@ interface Check extends HealthCheckDefinition { run: (ctx: Ctx) => Promise<Outco
 const green = (summary: string, detail: Record<string, unknown> = {}, lastSuccessAt: string | null = null): Outcome => ({ status: "green", summary, detail, lastSuccessAt });
 const amber = (summary: string, detail: Record<string, unknown> = {}, lastSuccessAt: string | null = null): Outcome => ({ status: "amber", summary, detail, lastSuccessAt });
 const red = (summary: string, detail: Record<string, unknown> = {}, error: string | null = null): Outcome => ({ status: "red", summary, detail, error });
+const withLastSuccess = (result: { status: "green" | "amber" | "red"; summary: string; detail: Record<string, unknown> }, now: Date): Outcome =>
+  ({ ...result, lastSuccessAt: result.status === "green" ? now.toISOString() : null });
 const configured = (env: Env, names: string[]) => Object.fromEntries(names.map((n) => [n, Boolean(readEnvSecret(env as object, n))]));
 const ageHours = (iso: string | null, now: Date) => iso ? (now.getTime() - Date.parse(iso)) / 3_600_000 : null;
+const isoOf = (value: unknown): string | null => value == null ? null : new Date(value instanceof Date ? value.toISOString() : String(value)).toISOString();
 function freshness(iso: string | null, now: Date, greenH: number, amberH: number): HealthCheckResult["status"] {
   const age = ageHours(iso, now);
   return age == null || !Number.isFinite(age) ? "red" : age <= greenH ? "green" : age <= amberH ? "amber" : "red";
@@ -62,7 +81,7 @@ const ENV_GROUPS: Record<string, string[]> = {
 
 function buildChecks(env: Env): Check[] {
   const linearChecks: Check[] = linearWorkspaceSpecs(env.LINEAR_WORKSPACES).map((spec) => ({
-    id: `linear:${spec.slug ?? "primary"}`, name: `Linear API — ${spec.name}`, group: "Outside integrations",
+    id: `linear:${spec.slug ?? "primary"}`, name: `Linear API â€” ${spec.name}`, group: "Outside integrations",
     description: `Live viewer query for the ${spec.name} workspace plus webhook-secret configuration (names only).`,
     run: async (ctx) => {
       const key = readEnvSecret(ctx.env as object, spec.apiKeyEnv);
@@ -125,7 +144,7 @@ function buildChecks(env: Env): Check[] {
       run: async (ctx) => {
         const detail = { accountsEnabled: accountsEnabled(ctx.env), accountsConfigured: accountsConfigured(ctx.env), ...configured(ctx.env, ENV_GROUPS.auth!) };
         if (!detail.accountsEnabled) return amber("Accounts are switched off (owner mode).", detail);
-        if (!detail.accountsConfigured) return red("Accounts are on but not fully configured (DATABASE_URL, AUTH_SECRET ≥32 chars, SITE_ORIGIN).", detail);
+        if (!detail.accountsConfigured) return red("Accounts are on but not fully configured (DATABASE_URL, AUTH_SECRET â‰¥32 chars, SITE_ORIGIN).", detail);
         const google = Boolean(ctx.env.GOOGLE_CLIENT_ID) === Boolean(ctx.env.GOOGLE_CLIENT_SECRET);
         return google && ctx.env.OWNER_EMAIL ? green("Sign-in configured; Google OAuth pair is consistent.", detail, ctx.now.toISOString())
           : amber("Sign-in configured, but Google OAuth pair or OWNER_EMAIL is incomplete.", detail, ctx.now.toISOString());
@@ -223,7 +242,7 @@ function buildChecks(env: Env): Check[] {
         return missing || stale ? amber(`Reconciliation drift: ${missing} missing, ${stale} stale.`, detail, s.reconciliation.checkedAt)
           : green("Archive matches Linear at the last reconciliation.", detail, s.reconciliation.checkedAt);
       } },
-    { id: "cron-sync", name: "Cron — sync jobs", group: "Sync & jobs", description: "Latest scheduled sync run, errors and trigger coverage.",
+    { id: "cron-sync", name: "Cron â€” sync jobs", group: "Sync & jobs", description: "Latest scheduled sync run, errors and trigger coverage.",
       run: async (ctx) => {
         const rows = await needSql(ctx)`SELECT trigger, max(started_at) AS last_run, max(finished_at) FILTER (WHERE error IS NULL) AS last_ok,
           count(*) FILTER (WHERE error IS NOT NULL AND started_at >= now() - interval '7 days')::int AS errors_7d
@@ -357,6 +376,166 @@ function buildChecks(env: Env): Check[] {
         return search.length ? green(`Search indexes present: ${search.join(", ")}.`, { issueIndexes: names.length, searchIndexes: search }, ctx.now.toISOString())
           : amber("No obvious search index on issues.", { issueIndexes: names.length, indexes: names });
       } },
+    { id: "content-schema", name: "Content tables", group: "Content", description: "Every content management phase table exists after migrations.",
+      run: async (ctx) => {
+        const rows = await needSql(ctx)`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`;
+        const names = new Set(rows.map((r) => String(r.table_name)));
+        const missing = CONTENT_HEALTH_TABLES.filter((t) => !names.has(t));
+        const detail = { required: CONTENT_HEALTH_TABLES.length, present: CONTENT_HEALTH_TABLES.length - missing.length, missing };
+        return missing.length ? red(`Missing content tables: ${missing.join(", ")}.`, detail)
+          : green(`All ${CONTENT_HEALTH_TABLES.length} content tables present.`, detail, ctx.now.toISOString());
+      } },
+    { id: "content-pipeline", name: "Content pipeline", group: "Content", description: "Live content items by stage, due/overdue work, overdue planned posts, failed targets and publication integrity.",
+      run: async (ctx) => {
+        const sql = needSql(ctx);
+        const [stages, due, overdueItems, overdue, failed, badApproval, badUrl, noRecord] = await Promise.all([
+          sql`SELECT stage, count(*)::int AS n FROM content_items WHERE archived_at IS NULL GROUP BY stage`,
+          one(ctx, sql`SELECT count(*)::int AS n FROM content_items WHERE archived_at IS NULL AND due_at IS NOT NULL
+            AND due_at >= now() AND due_at < now() + interval '7 days' AND stage NOT IN ('published', 'analytics', 'archived', 'cancelled', 'rejected')`),
+          one(ctx, sql`SELECT count(*)::int AS n FROM content_items WHERE archived_at IS NULL AND due_at IS NOT NULL
+            AND due_at < now() AND stage NOT IN ('published', 'analytics', 'archived', 'cancelled', 'rejected')`),
+          one(ctx, sql`SELECT count(*)::int AS n FROM content_targets t
+            JOIN content_items i ON i.account_id = t.account_id AND i.id = t.item_id
+            WHERE i.archived_at IS NULL AND t.planned_at IS NOT NULL AND t.planned_at < now()
+              AND t.publish_state NOT IN ('published', 'cancelled')`),
+          one(ctx, sql`SELECT count(*)::int AS n FROM content_targets t
+            JOIN content_items i ON i.account_id = t.account_id AND i.id = t.item_id
+            WHERE i.archived_at IS NULL AND t.publish_state = 'failed'`),
+          one(ctx, sql`SELECT count(*)::int AS n FROM content_publications p
+            LEFT JOIN content_approvals a ON a.account_id = p.account_id AND a.id = p.approval_id
+              AND a.item_id = p.item_id AND a.platform_account = p.platform_account
+              AND a.item_version = p.item_version AND a.decision = 'approved'
+            WHERE a.id IS NULL`),
+          one(ctx, sql`SELECT count(*)::int AS n FROM content_targets
+            WHERE publish_state = 'published' AND (post_url IS NULL OR btrim(post_url) = '')`),
+          one(ctx, sql`SELECT count(*)::int AS n FROM content_targets t
+            WHERE t.publish_state = 'published' AND t.post_url IS NOT NULL AND btrim(t.post_url) <> ''
+              AND NOT EXISTS (SELECT 1 FROM content_publications p
+                WHERE p.account_id = t.account_id AND p.item_id = t.item_id
+                  AND p.platform_account = t.platform_account AND p.post_url = t.post_url)`),
+        ]);
+        const byStage = Object.fromEntries(stages.map((r) => [String(r.stage), num(r.n)]));
+        const totalItems = stages.reduce((sum, r) => sum + num(r.n), 0);
+        return withLastSuccess(contentPipelineHealth({
+          totalItems, byStage, dueWithinWeek: num(due.n), overdueItems: num(overdueItems.n),
+          overduePlannedPosts: num(overdue.n), failedPublishingTargets: num(failed.n),
+          publishedWithoutApproval: num(badApproval.n), publishedTargetsMissingUrl: num(badUrl.n),
+          publishedTargetsWithoutRecord: num(noRecord.n),
+        }), ctx.now);
+      } },
+    { id: "content-planning", name: "Content planning", group: "Content", description: "Series cadence lateness and unarchived campaigns past their end date with work remaining, plus overdue items and planned posts.",
+      run: async (ctx) => {
+        const sql = needSql(ctx);
+        const [seriesRows, lastRows, campaignRows] = await Promise.all([
+          sql`SELECT name, cadence_days FROM content_series WHERE archived_at IS NULL AND cadence_days IS NOT NULL ORDER BY lower(name)`,
+          sql`SELECT lower(i.series) AS series, max(p.posted_at) AS last_posted FROM content_publications p
+            JOIN content_items i ON i.account_id = p.account_id AND i.id = p.item_id
+            WHERE i.series IS NOT NULL AND btrim(i.series) <> '' GROUP BY lower(i.series)`,
+          sql`SELECT c.id, c.name, c.ends_on,
+              count(ci.item_id) FILTER (WHERE i.archived_at IS NULL AND i.stage NOT IN ('published', 'analytics', 'archived', 'rejected', 'cancelled'))::int AS remaining
+            FROM content_campaigns c
+            LEFT JOIN content_campaign_items ci ON ci.account_id = c.account_id AND ci.campaign_id = c.id
+            LEFT JOIN content_items i ON i.account_id = ci.account_id AND i.id = ci.item_id
+            WHERE c.archived_at IS NULL GROUP BY c.id, c.name, c.ends_on ORDER BY lower(c.name)`,
+        ]);
+        const last = new Map(lastRows.map((r) => [String(r.series), isoOf(r.last_posted)]));
+        const lateSeries = [];
+        for (const row of seriesRows) {
+          const status = cadenceStatus(num(row.cadence_days), last.get(String(row.name).toLowerCase()) ?? null, ctx.now);
+          if (status.overdue && status.nextDueOn) lateSeries.push({ name: String(row.name), nextDueOn: status.nextDueOn, daysLate: status.daysLate });
+        }
+        const today = ctx.now.toISOString().slice(0, 10);
+        let campaignsOpen = 0;
+        const overdueCampaigns = [];
+        for (const row of campaignRows) {
+          const endsOn = text(row.ends_on)?.slice(0, 10) ?? null;
+          const remaining = num(row.remaining);
+          if (!endsOn || endsOn >= today) campaignsOpen += 1;
+          else if (remaining > 0) overdueCampaigns.push({ name: String(row.name), endsOn, remaining });
+        }
+        return withLastSuccess(contentPlanningHealth({ seriesTracked: seriesRows.length, lateSeries, campaignsOpen, overdueCampaigns }), ctx.now);
+      } },
+    { id: "content-platform-accounts", name: "Content platform accounts", group: "Content", description: "Platform account connection states and credentials referenced by Worker secret name (names only, never values).",
+      run: async (ctx) => {
+        const rows = await needSql(ctx)`SELECT key, connection, credential_ref FROM content_platform_accounts WHERE archived_at IS NULL ORDER BY key`;
+        const counts = { connected: 0, manual: 0, notConnected: 0, unknown: 0 };
+        const errors: string[] = [];
+        const missing = new Set<string>();
+        for (const row of rows) {
+          const state = String(row.connection ?? "unknown");
+          if (state === "connected") counts.connected += 1;
+          else if (state === "manual") counts.manual += 1;
+          else if (state === "not-connected") counts.notConnected += 1;
+          else if (state === "error") errors.push(String(row.key));
+          else counts.unknown += 1;
+          const ref = text(row.credential_ref);
+          if (ref && !readEnvSecret(ctx.env, ref)) missing.add(ref);
+        }
+        return withLastSuccess(contentAccountsHealth({ accounts: rows.length, ...counts, errors, missingCredentialRefs: [...missing].sort() }), ctx.now);
+      } },
+    { id: "content-budgets", name: "Content providers & budgets", group: "Content", description: "This month's spend against provider budgets, free-only spend and provider credential secret names (names only).",
+      run: async (ctx) => {
+        const sql = needSql(ctx);
+        const monthFrom = `${ctx.now.toISOString().slice(0, 7)}-01`;
+        const nextMonth = new Date(Date.UTC(ctx.now.getUTCFullYear(), ctx.now.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+        const [providers, spends] = await Promise.all([
+          sql`SELECT key, name, plan, monthly_budget_pence, credential_ref FROM content_providers WHERE archived_at IS NULL ORDER BY lower(name)`,
+          sql`SELECT provider, coalesce(sum(amount_pence), 0)::int AS spent FROM content_costs
+            WHERE spent_on >= ${monthFrom} AND spent_on < ${nextMonth} GROUP BY provider`,
+        ]);
+        const spentBy = new Map(spends.map((r) => [String(r.provider), num(r.spent)]));
+        const overBudget: string[] = [];
+        const freeOnlySpend: string[] = [];
+        const nearBudget: string[] = [];
+        const missing = new Set<string>();
+        let totalBudgetPence = 0;
+        let spentPence = 0;
+        for (const row of providers) {
+          const key = String(row.key);
+          const name = String(row.name || key);
+          const plan = (String(row.plan) === "paid" ? "paid" : "free") as ProviderPlan;
+          const budget = num(row.monthly_budget_pence);
+          const spent = spentBy.get(key) ?? 0;
+          totalBudgetPence += budget;
+          spentPence += spent;
+          const status = budgetStatus(plan, budget, spent);
+          if (status.over) {
+            if (plan === "free" && budget === 0) freeOnlySpend.push(name);
+            else overBudget.push(name);
+          } else if (status.warning) nearBudget.push(name);
+          const ref = text(row.credential_ref);
+          if (ref && !readEnvSecret(ctx.env, ref)) missing.add(ref);
+        }
+        return withLastSuccess(contentBudgetHealth({
+          providers: providers.length, overBudget, freeOnlySpend, nearBudget, missingCredentialRefs: [...missing].sort(), totalBudgetPence, spentPence,
+        }), ctx.now);
+      } },
+    { id: "content-storage", name: "Content uploads & library storage", group: "Content", description: "Chunked upload states/expiry, library assets by storage, Postgres quota and R2 binding.",
+      run: async (ctx) => {
+        const sql = needSql(ctx);
+        const [uploadRows, assetRows] = await Promise.all([
+          sql`SELECT count(*) FILTER (WHERE status = 'open')::int AS open,
+            count(*) FILTER (WHERE status = 'complete')::int AS complete, count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+            count(*) FILTER (WHERE status = 'open' AND expires_at < now())::int AS expired_open
+            FROM content_uploads`,
+          sql`SELECT count(*)::int AS total, count(*) FILTER (WHERE archived_at IS NULL)::int AS live,
+            count(*) FILTER (WHERE archived_at IS NOT NULL)::int AS archived,
+            count(*) FILTER (WHERE storage = 'r2')::int AS r2,
+            count(*) FILTER (WHERE storage = 'postgres')::int AS postgres,
+            count(*) FILTER (WHERE storage = 'link')::int AS link,
+            coalesce(sum(size_bytes) FILTER (WHERE storage = 'postgres'), 0)::bigint AS postgres_bytes
+            FROM content_assets`,
+        ]);
+        const uploads = uploadRows[0] ?? {};
+        const assets = assetRows[0] ?? {};
+        return withLastSuccess(contentStorageHealth({
+          uploadsOpen: num(uploads.open), uploadsComplete: num(uploads.complete), uploadsCancelled: num(uploads.cancelled),
+          expiredOpenUploads: num(uploads.expired_open),
+          assetsTotal: num(assets.total), assetsLive: num(assets.live), assetsArchived: num(assets.archived),
+          assetsR2: num(assets.r2), assetsPostgres: num(assets.postgres), assetsLink: num(assets.link),
+          postgresBytes: num(assets.postgres_bytes), postgresQuotaBytes: LIBRARY_LIMITS.postgresQuotaBytes, r2Bound: Boolean(ctx.env.ARCHIVE),
+        }), ctx.now);
+      } },
     { id: "env-inventory", name: "Configuration inventory", group: "Platform", description: "Every known env var/binding name and whether it is configured. Values are never shown.",
       run: async (ctx) => {
         const groups = Object.fromEntries(Object.entries(ENV_GROUPS).map(([g, names]) => [g, configured(ctx.env, names)]));
@@ -438,7 +617,7 @@ export async function healthCheckState(env: Env, historyLimit = 100) {
   const checks = definitions.map((d) => {
     const row = latest.get(d.id);
     return { ...d, status: (row ? String(row.status) : "unknown") as HealthStatus,
-      summary: row ? String(row.summary) : "Not run yet — press Run all checks.",
+      summary: row ? String(row.summary) : "Not run yet â€” press Run all checks.",
       detail: (row?.detail ?? {}) as Record<string, unknown>, error: text(row?.error),
       latencyMs: row ? num(row.latency_ms) : null, checkedAt: text(row?.checked_at), lastSuccessAt: text(row?.last_success_at) };
   });

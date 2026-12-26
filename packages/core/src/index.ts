@@ -1022,3 +1022,21 @@ export { captionRuleProblems, type CaptionRules } from "./content-publishing.ts"
 export { GENERATION_GATED_TYPES } from "./content.ts";
 
 export { embedUrlFor, publicVideo, redactWords, type PublicPostInput, type PublicVideoInput } from "./content-public.ts";
+
+export {
+  CONTENT_HEALTH_TABLES,
+  contentAccountsHealth,
+  contentBudgetHealth,
+  contentPipelineHealth,
+  contentPlanningHealth,
+  contentStorageHealth,
+  type ContentAccountHealthInput,
+  type ContentBudgetHealthInput,
+  type ContentHealthResult,
+  type ContentHealthStatus,
+  type ContentPipelineHealthInput,
+  type ContentPlanningHealthInput,
+  type ContentStorageHealthInput,
+  type LateSeries,
+  type OverdueCampaign,
+} from "./content-health.ts";
