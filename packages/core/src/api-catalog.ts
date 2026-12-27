@@ -928,10 +928,10 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     "rotationCadenceDays:number:Optional rotation cadence in days",
     "expiresAt:string:Optional ISO-8601 expiry timestamp",
   ]),
-  e("POST", "/api/secrets/import", "Secrets", "Bulk upload secrets from .env text or JSON entries (owner only; skip or overwrite)", "admin", [], [
+  e("POST", "/api/secrets/import", "Secrets", "Bulk upload secrets from .env text or JSON entries (owner session/ADMIN_TOKEN only; mode=skip fills name_only inventory entries and never overwrites stored values, mode=overwrite replaces existing values; returns created/updated/filled/skipped)", "admin", [], [
     "envText:string:Raw .env file contents",
     "entries:array:Array of secret create objects",
-    "mode:string:skip|overwrite (default skip)",
+    "mode:string:skip (fill name_only, never overwrite stored)|overwrite (default skip)",
     "systemSlug:string:Default system slug",
     "category:string:Default category",
     "environment:string:Default environment",

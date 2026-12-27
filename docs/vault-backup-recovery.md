@@ -14,7 +14,7 @@
 ## Restoring / Staging Drill
 1. Open **Vault → Import / Backup → Restore from encrypted backup** (or `POST /api/secrets/restore`).
 2. Paste the `pm-vault-export-v1` JSON and enter the passphrase.
-3. Always run **Dry run** first (`dryRun: true`) to preview `created` / `updated` / `skipped` counts without writing.
+3. Always run **Dry run** first (`dryRun: true`) to preview `created` / `updated` / `filled` (name-only entries completed) / `skipped` counts without writing.
 4. Run Restore (`dryRun: false`). Values are re-encrypted under the active master KEK (`SECRETS_ENCRYPTION_KEY`) with fresh DEKs and AAD bindings.
 
 ## Master Key (KEK) Rotation & Escrow

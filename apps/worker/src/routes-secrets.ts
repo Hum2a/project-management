@@ -2,8 +2,11 @@
  * HTTP routes for the Credential Vault (PRJ-2545..PRJ-2559).
  *
  * Security rules:
- * - Owner session (`owner`/`admin`) or `ADMIN_TOKEN`: full access.
- * - Agent / MCP principal: DENY BY DEFAULT. Access to any key requires an active
+ * - Owner session (`owner`/`admin`) or `ADMIN_TOKEN`: full access. These are
+ *   the ONLY owner paths.
+ * - Agent / MCP principal: DENY BY DEFAULT — including MCP credentials with
+ *   the `super_admin` capability, which does NOT make an agent a vault owner.
+ *   Access to any key requires an active
  *   per-key, per-agent grant in `secret_grants` with the matching capability.
  * - Owner-only admin endpoints (create, delete, grants, audit, inventory, export,
  *   restore, rewrap, systems) return 403 for non-owner agents.
@@ -52,6 +55,7 @@ import {
   rewrapAllSecretDeks,
   updateSecret,
   upsertVaultSystem,
+  vaultActorFromPrincipal,
   type SecretActor,
 } from "./secrets.ts";
 
@@ -70,21 +74,9 @@ async function resolveVaultActor(request: Request, env: Env): Promise<SecretActo
   }
 
   const principal: Principal | null = principalOf(request) ?? await sessionPrincipal(request, env);
-  if (!principal) return null;
-
-  if (principal.kind === "session") {
-    if (principal.role === "owner" || principal.role === "admin") {
-      return { type: "session", id: principal.email || principal.userId, via: "web", ipHash, isOwner: true };
-    }
-    return null;
-  }
-
-  if (principal.kind === "mcp") {
-    const isAdminCap = principal.capabilities.includes("super_admin");
-    return { type: "mcp", id: principal.agent, via: "mcp", ipHash, isOwner: isAdminCap };
-  }
-
-  return null;
+  // Session owner/admin -> owner. MCP (super_admin included) -> grant-gated
+  // non-owner. See vaultActorFromPrincipal in secrets.ts.
+  return vaultActorFromPrincipal(principal, ipHash);
 }
 
 function setNoStore(headers: Headers): void {

@@ -54,6 +54,67 @@ export interface SecretActor {
   isOwner: boolean;
 }
 
+/**
+ * MCP agents are NEVER vault owners — not even with the `super_admin` MCP
+ * capability. Their only route to a key is an active per-key grant in
+ * `secret_grants` (see checkSecretPermission). Owner access is reserved for
+ * a signed-in owner/admin session and the ADMIN_TOKEN break-glass path.
+ */
+export function mcpVaultActor(agent: string, ipHash: string | null = null): SecretActor {
+  return { type: "mcp", id: agent, via: "mcp", ipHash, isOwner: false };
+}
+
+/** Structural subset of the session Principal the vault cares about. */
+export type VaultPrincipal =
+  | { kind: "session"; role: string; email: string; userId: string }
+  | { kind: "mcp"; agent: string; capabilities: string[] }
+  | { kind: string };
+
+/**
+ * Map an authenticated principal to a vault actor. Session owner/admin is
+ * the owner; every MCP principal (super_admin included) is grant-gated only;
+ * anything else gets no vault access.
+ */
+export function vaultActorFromPrincipal(
+  principal: VaultPrincipal | null | undefined,
+  ipHash: string | null,
+): SecretActor | null {
+  if (!principal) return null;
+  if (principal.kind === "session") {
+    const session = principal as Extract<VaultPrincipal, { kind: "session" }>;
+    if (session.role === "owner" || session.role === "admin") {
+      return { type: "session", id: session.email || session.userId, via: "web", ipHash, isOwner: true };
+    }
+    return null;
+  }
+  if (principal.kind === "mcp") {
+    return mcpVaultActor((principal as Extract<VaultPrincipal, { kind: "mcp" }>).agent, ipHash);
+  }
+  return null;
+}
+
+export type BulkImportDecision = "create" | "fill" | "update" | "skip";
+
+/**
+ * What bulk import does with one entry.
+ * - No existing key: create.
+ * - mode=overwrite: update the existing key (unchanged behaviour).
+ * - mode=skip + existing name_only + incoming stored value: fill — this is
+ *   how pasting a .env completes the names-only inventory. The stored value
+ *   is never overwritten in skip mode, and a name_only incoming entry
+ *   (no value) never fills anything.
+ */
+export function bulkImportDecision(
+  existingValueStatus: SecretValueStatus | null,
+  draft: Pick<SecretCreateDraft, "value" | "valueStatus">,
+  mode: "skip" | "overwrite",
+): BulkImportDecision {
+  if (existingValueStatus === null) return "create";
+  if (mode === "overwrite") return "update";
+  if (existingValueStatus === "name_only" && draft.valueStatus === "stored" && draft.value) return "fill";
+  return "skip";
+}
+
 export class SecretVaultError extends Error {
   readonly status: 400 | 403 | 404 | 409 | 503;
   constructor(message: string, status: 400 | 403 | 404 | 409 | 503) {
@@ -1035,42 +1096,52 @@ export async function bulkImportSecrets(
   entries: SecretCreateDraft[],
   mode: "skip" | "overwrite",
   actor: SecretActor,
-): Promise<{ created: number; updated: number; skipped: number; keys: string[] }> {
+): Promise<{ created: number; updated: number; filled: number; skipped: number; keys: string[] }> {
   const account = currentAccount();
   let created = 0;
   let updated = 0;
+  let filled = 0;
   let skipped = 0;
   const keys: string[] = [];
 
   for (const draft of entries) {
     const existing = await getSecretMetadata(sql, draft.key);
-    if (existing) {
-      if (mode === "skip") {
-        skipped += 1;
-        continue;
-      }
-      await updateSecret(
-        sql,
-        env,
-        existing.key,
-        {
-          value: draft.value,
-          category: draft.category,
-          systemSlug: draft.systemSlug,
-          service: draft.service,
-          environment: draft.environment,
-          projectSlug: draft.projectSlug,
-          tags: draft.tags,
-        },
-        actor,
-      );
-      updated += 1;
-      keys.push(existing.key);
-    } else {
+    const decision = bulkImportDecision(existing?.valueStatus ?? null, draft, mode);
+    if (decision === "skip") {
+      skipped += 1;
+      continue;
+    }
+    if (decision === "create") {
       await createSecret(sql, env, draft, actor);
       created += 1;
       keys.push(draft.key);
+      continue;
     }
+    if (decision === "fill") {
+      // Fill a names-only inventory entry with the real value. Value only:
+      // the inventory metadata (system/project/external location) stays.
+      await updateSecret(sql, env, existing!.key, { value: draft.value }, actor);
+      filled += 1;
+      keys.push(existing!.key);
+      continue;
+    }
+    await updateSecret(
+      sql,
+      env,
+      existing!.key,
+      {
+        value: draft.value,
+        category: draft.category,
+        systemSlug: draft.systemSlug,
+        service: draft.service,
+        environment: draft.environment,
+        projectSlug: draft.projectSlug,
+        tags: draft.tags,
+      },
+      actor,
+    );
+    updated += 1;
+    keys.push(existing!.key);
   }
 
   invalidateSecretsCache(account);
@@ -1079,9 +1150,9 @@ export async function bulkImportSecrets(
     secretKey: `bulk:${entries.length}`,
     action: "bulk_import",
     actor,
-    detail: { mode, created, updated, skipped },
+    detail: { mode, created, updated, filled, skipped },
   });
-  return { created, updated, skipped, keys };
+  return { created, updated, filled, skipped, keys };
 }
 
 export async function importSecretInventory(
@@ -1282,19 +1353,22 @@ export async function restoreVaultEncrypted(
   bundle: VaultExportBundle,
   opts: { mode: "skip" | "overwrite"; dryRun: boolean },
   actor: SecretActor,
-): Promise<{ dryRun: boolean; total: number; created: number; updated: number; skipped: number }> {
+): Promise<{ dryRun: boolean; total: number; created: number; updated: number; filled: number; skipped: number }> {
   const entries = (await decryptVaultExport(passphrase, bundle)) as SecretCreateDraft[];
   if (opts.dryRun) {
     let wouldCreate = 0;
     let wouldUpdate = 0;
+    let wouldFill = 0;
     let wouldSkip = 0;
     for (const entry of entries) {
       const existing = await getSecretMetadata(sql, entry.key);
-      if (!existing) wouldCreate += 1;
-      else if (opts.mode === "overwrite") wouldUpdate += 1;
+      const decision = bulkImportDecision(existing?.valueStatus ?? null, entry, opts.mode);
+      if (decision === "create") wouldCreate += 1;
+      else if (decision === "update") wouldUpdate += 1;
+      else if (decision === "fill") wouldFill += 1;
       else wouldSkip += 1;
     }
-    return { dryRun: true, total: entries.length, created: wouldCreate, updated: wouldUpdate, skipped: wouldSkip };
+    return { dryRun: true, total: entries.length, created: wouldCreate, updated: wouldUpdate, filled: wouldFill, skipped: wouldSkip };
   }
   const result = await bulkImportSecrets(sql, env, entries, opts.mode, actor);
   await recordSecretAudit(sql, {
@@ -1302,9 +1376,9 @@ export async function restoreVaultEncrypted(
     secretKey: `restore:${entries.length}`,
     action: "restore",
     actor,
-    detail: { mode: opts.mode, created: result.created, updated: result.updated, skipped: result.skipped },
+    detail: { mode: opts.mode, created: result.created, updated: result.updated, filled: result.filled, skipped: result.skipped },
   });
-  return { dryRun: false, total: entries.length, created: result.created, updated: result.updated, skipped: result.skipped };
+  return { dryRun: false, total: entries.length, created: result.created, updated: result.updated, filled: result.filled, skipped: result.skipped };
 }
 
 // ---------- Audit Log & Health (PRJ-2553, PRJ-2559) ----------

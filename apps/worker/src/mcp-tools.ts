@@ -17,6 +17,7 @@ import {
   createSecret,
   getSecretMetadata,
   listSecrets,
+  mcpVaultActor,
   readSecretValue,
   recordSecretAudit,
   revokeSecret,
@@ -426,13 +427,7 @@ function scopedTools(
     }
     if (name === "projects_list_secrets") {
       const input = parameters(args, ["q", "system", "category", "environment", "service", "project", "tag", "status", "valueStatus", "limit", "offset"]);
-      const actor = {
-        type: "mcp" as const,
-        id: grant.agent,
-        via: "mcp" as const,
-        ipHash: null,
-        isOwner: grant.capabilities.includes("super_admin"),
-      };
+      const actor = mcpVaultActor(grant.agent); // grant-gated only; super_admin is not vault ownership
       const query = parseSecretListQuery({
         q: typeof input.q === "string" ? input.q : undefined,
         system: typeof input.system === "string" ? input.system : undefined,
@@ -464,13 +459,7 @@ function scopedTools(
       const input = parameters(args, ["key"]);
       const secretKey = typeof input.key === "string" ? input.key.trim() : "";
       if (!secretKey) throw new McpToolError("invalid_arguments");
-      const actor = {
-        type: "mcp" as const,
-        id: grant.agent,
-        via: "mcp" as const,
-        ipHash: null,
-        isOwner: grant.capabilities.includes("super_admin"),
-      };
+      const actor = mcpVaultActor(grant.agent); // grant-gated only; super_admin is not vault ownership
       if (!secretsEncryptionConfigured(env)) {
         return { status: 503, error: "Vault encryption key is not configured" };
       }
@@ -483,13 +472,7 @@ function scopedTools(
     }
     if (name === "projects_set_secret") {
       const input = parameters(args, ["key", "name", "value", "systemSlug", "category", "environment", "service", "projectSlug", "scopes", "owner", "tags", "description", "externalLocation", "rotationCadenceDays", "expiresAt"]);
-      const actor = {
-        type: "mcp" as const,
-        id: grant.agent,
-        via: "mcp" as const,
-        ipHash: null,
-        isOwner: grant.capabilities.includes("super_admin"),
-      };
+      const actor = mcpVaultActor(grant.agent); // grant-gated only; super_admin is not vault ownership
       if (!secretsEncryptionConfigured(env)) {
         return { status: 503, error: "Vault encryption key is not configured" };
       }
@@ -538,13 +521,7 @@ function scopedTools(
       const input = parameters(args, ["key"]);
       const secretKey = typeof input.key === "string" ? input.key.trim() : "";
       if (!secretKey) throw new McpToolError("invalid_arguments");
-      const actor = {
-        type: "mcp" as const,
-        id: grant.agent,
-        via: "mcp" as const,
-        ipHash: null,
-        isOwner: grant.capabilities.includes("super_admin"),
-      };
+      const actor = mcpVaultActor(grant.agent); // grant-gated only; super_admin is not vault ownership
       try {
         return { secret: await revokeSecret(sql, secretKey, actor) };
       } catch (error) {
