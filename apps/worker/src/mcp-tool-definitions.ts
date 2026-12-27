@@ -191,7 +191,7 @@ const contract = {
     },
     {
       "name": "projects_list_secrets",
-      "description": "Search and list encrypted vault secret metadata (owner sees all; non-owner agents see only keys with an active grant, or 403). Never returns plaintext values.",
+      "description": "Search and list encrypted vault secret metadata (MCP agents, super_admin included, see only keys with an active per-key grant, or 403). Never returns plaintext values.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -217,7 +217,7 @@ const contract = {
     },
     {
       "name": "projects_get_secret",
-      "description": "Decrypt and pull one secret value from the vault by key. Requires owner/super_admin or an active per-key reveal/use grant. Every pull is audited.",
+      "description": "Decrypt and pull one secret value from the vault by key. Requires an active per-key reveal/use grant (MCP super_admin alone is not enough). Every pull is audited.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -233,7 +233,7 @@ const contract = {
     },
     {
       "name": "projects_set_secret",
-      "description": "Create (owner only) or rotate (owner or active per-key rotate grant) an envelope-encrypted secret in the vault. Audited in secret_audit_log.",
+      "description": "Rotate an envelope-encrypted secret in the vault (active per-key rotate grant required; creating new keys is owner-session only). Audited in secret_audit_log.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -264,7 +264,7 @@ const contract = {
     },
     {
       "name": "projects_revoke_secret",
-      "description": "Revoke a secret in the vault so future reveals fail until rotated. Requires owner/super_admin or an active per-key revoke grant.",
+      "description": "Revoke a secret in the vault so future reveals fail until rotated. Requires an active per-key revoke grant (MCP super_admin alone is not enough).",
       "inputSchema": {
         "type": "object",
         "properties": {

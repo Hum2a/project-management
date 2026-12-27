@@ -7640,10 +7640,10 @@ Response (trimmed):
 
 #### `POST /api/secrets/import`
 
-Bulk upload secrets from .env text or JSON entries (owner only; skip or overwrite).
+Bulk upload secrets from .env text or JSON entries (owner session/ADMIN_TOKEN only; mode=skip fills name_only inventory entries and never overwrites stored values, mode=overwrite replaces existing values; returns created/updated/filled/skipped).
 
 - **Auth:** Admin (ADMIN_TOKEN / Cloudflare Access)
-- **Body (JSON):** `envText` (string — Raw .env file contents); `entries` (array — Array of secret create objects); `mode` (string — skip|overwrite (default skip)); `systemSlug` (string — Default system slug); `category` (string — Default category); `environment` (string — Default environment); `service` (string — Default service); `projectSlug` (string — Default project slug); `tags` (array — Default tags)
+- **Body (JSON):** `envText` (string — Raw .env file contents); `entries` (array — Array of secret create objects); `mode` (string — skip (fill name_only, never overwrite stored)|overwrite (default skip)); `systemSlug` (string — Default system slug); `category` (string — Default category); `environment` (string — Default environment); `service` (string — Default service); `projectSlug` (string — Default project slug); `tags` (array — Default tags)
 
 ```bash
 curl -sS -X POST "https://projects.humza.website/api/secrets/import" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"envText":"<envText>","entries":[],"mode":"<mode>"}'

@@ -354,6 +354,10 @@ export function SecretsView() {
   const isClientExposedName = (key: string) => /^VITE_.*(SECRET|TOKEN|API_KEY|PASSWORD)/i.test(key);
   const displayKeyName = (key: string) => key.split("__")[0] || key;
 
+  const nameOnlyCount = data?.facets.nameOnly ?? 0;
+  const storedCount = Math.max(0, (data?.total ?? 0) - nameOnlyCount);
+  const editingNameOnly = editing?.valueStatus === "name_only";
+
   const clientExposedCount = useMemo(
     () => (data?.secrets ?? []).filter((item) => isClientExposedName(item.key)).length,
     [data],
@@ -438,6 +442,10 @@ export function SecretsView() {
       toast.error("Key and secret value are required");
       return;
     }
+    if (editingNameOnly && !formValue) {
+      toast.error("Paste the secret value — it is required to fill this name-only entry");
+      return;
+    }
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
@@ -462,7 +470,7 @@ export function SecretsView() {
       const res = await authFetch(url, { method, body: JSON.stringify(payload) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((json as { error?: string }).error ?? `HTTP ${res.status}`);
-      toast.success(editing ? (formValue ? "Secret rotated" : "Metadata updated") : "Secret stored (envelope encrypted)");
+      toast.success(editingNameOnly ? "Value stored (envelope encrypted) — entry is now revealable/copyable" : editing ? (formValue ? "Secret rotated" : "Metadata updated") : "Secret stored (envelope encrypted)");
       setFormValue("");
       setEditorOpen(false);
       await loadSecrets();
@@ -601,12 +609,12 @@ export function SecretsView() {
         projectSlug: bulkProject.trim() || null,
       }),
     });
-    const json = (await res.json().catch(() => ({}))) as { created?: number; updated?: number; skipped?: number; error?: string };
+    const json = (await res.json().catch(() => ({}))) as { created?: number; updated?: number; filled?: number; skipped?: number; error?: string };
     if (!res.ok) {
       toast.error(json.error ?? "Import failed");
       return;
     }
-    toast.success(`Imported: ${json.created ?? 0} created, ${json.updated ?? 0} updated, ${json.skipped ?? 0} skipped`);
+    toast.success(`Imported: ${json.created ?? 0} created, ${json.filled ?? 0} name-only filled, ${json.updated ?? 0} updated, ${json.skipped ?? 0} skipped`);
     setBulkEnvText("");
     await loadSecrets();
   };
@@ -744,12 +752,12 @@ export function SecretsView() {
         method: "POST",
         body: JSON.stringify({ passphrase: restorePass, bundle, mode: "skip", dryRun }),
       });
-      const json = (await res.json().catch(() => ({}))) as { total?: number; created?: number; skipped?: number; error?: string };
+      const json = (await res.json().catch(() => ({}))) as { total?: number; created?: number; filled?: number; skipped?: number; error?: string };
       if (!res.ok) throw new Error(json.error ?? "Restore failed");
       toast.success(
         dryRun
-          ? `Dry run: ${json.created ?? 0} would be created, ${json.skipped ?? 0} skipped (of ${json.total ?? 0})`
-          : `Restored: ${json.created ?? 0} created, ${json.skipped ?? 0} skipped`,
+          ? `Dry run: ${json.created ?? 0} would be created, ${json.filled ?? 0} name-only filled, ${json.skipped ?? 0} skipped (of ${json.total ?? 0})`
+          : `Restored: ${json.created ?? 0} created, ${json.filled ?? 0} name-only filled, ${json.skipped ?? 0} skipped`,
       );
       if (!dryRun) {
         setRestorePass("");
@@ -796,6 +804,31 @@ export function SecretsView() {
         <div className="flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
           <ShieldAlert className="h-4 w-4 shrink-0" />
           {error}
+        </div>
+      )}
+
+      {data && data.total > 0 && (
+        <div data-motion-card className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 transition-all">
+          <KeyRound className="h-5 w-5 shrink-0 text-amber-300" />
+          <div className="min-w-0 flex-1 text-sm">
+            <span className="font-medium">{storedCount} stored</span>
+            <span className="text-muted-foreground"> (real values, reveal/copy works) · </span>
+            <span className="font-medium text-amber-200">{nameOnlyCount} name-only</span>
+            <span className="text-muted-foreground">
+              {" "}(inventory names with no value yet). Fill them one by one with <strong className="text-foreground">Add value</strong>,
+              or paste a whole <code>.env</code> in Import / Backup — bulk import fills matching name-only entries and never overwrites a stored value unless you choose Overwrite.
+            </span>
+          </div>
+          <div className="flex gap-2">
+            {nameOnlyCount > 0 && (
+              <Button size="sm" variant="outline" className="transition-all hover:-translate-y-px" onClick={() => { setTab("vault"); setQuickFilter("name_only"); }}>
+                Show name-only ({nameOnlyCount})
+              </Button>
+            )}
+            <Button size="sm" className="transition-all hover:-translate-y-px" onClick={() => setTab("transfer")}>
+              <Upload className="mr-1.5 h-3.5 w-3.5" />Import .env to fill
+            </Button>
+          </div>
         </div>
       )}
 
@@ -1008,6 +1041,11 @@ export function SecretsView() {
                                             </Button>
                                           </>
                                         )}
+                                        {item.valueStatus === "name_only" && !item.revokedAt && (
+                                          <Button size="sm" className="h-7 px-2.5 text-xs font-medium transition-all hover:-translate-y-px" onClick={() => openEdit(item)}>
+                                            <KeyRound className="mr-1 h-3.5 w-3.5" />Add value
+                                          </Button>
+                                        )}
                                         <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { setGrantTarget(item); setGrantCaps(["use"]); }}>
                                           <UserPlus className="mr-1 h-3.5 w-3.5" />Grant
                                         </Button>
@@ -1150,8 +1188,11 @@ export function SecretsView() {
           </div>
 
           <div className="space-y-3 rounded-xl border bg-card/70 p-4">
-            <h3 className="font-medium">Bulk .env import</h3>
-            <p className="text-xs text-muted-foreground">Paste `.env` lines to envelope-encrypt and store values.</p>
+            <h3 className="font-medium">Bulk .env import — fill name-only entries</h3>
+            <p className="text-xs text-muted-foreground">
+              Paste `.env` lines to envelope-encrypt and store real values. Matching <strong>name-only</strong> inventory entries are filled in;
+              new keys are created. In the default mode a value that is already stored is never overwritten.
+            </p>
             <div className="grid grid-cols-3 gap-2">
               <Select value={bulkSystem} onValueChange={setBulkSystem}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
@@ -1164,8 +1205,8 @@ export function SecretsView() {
               <Select value={bulkMode} onValueChange={(v) => setBulkMode(v as "skip" | "overwrite")}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="skip">Skip existing</SelectItem>
-                  <SelectItem value="overwrite">Overwrite</SelectItem>
+                  <SelectItem value="skip">Fill name-only + add new (never overwrite stored)</SelectItem>
+                  <SelectItem value="overwrite">Overwrite existing values too</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -1230,8 +1271,12 @@ export function SecretsView() {
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
         <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editing ? `Edit / Rotate ${editing.key}` : "Add credential"}</DialogTitle>
-            <DialogDescription>Values are envelope-encrypted server-side with a unique per-secret DEK and AAD binding.</DialogDescription>
+            <DialogTitle>{editingNameOnly ? `Add value for ${editing?.key}` : editing ? `Edit / Rotate ${editing.key}` : "Add credential"}</DialogTitle>
+            <DialogDescription>
+              {editingNameOnly
+                ? "This entry is name-only (inventory) — no value is stored yet, so reveal/copy cannot work. Paste the real value below; it is envelope-encrypted server-side and the entry becomes stored."
+                : "Values are envelope-encrypted server-side with a unique per-secret DEK and AAD binding."}
+            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 py-2">
             {!editing && (
@@ -1254,8 +1299,19 @@ export function SecretsView() {
               </div>
             </div>
             <div className="space-y-1">
-              <Label>{editing ? "New value (leave blank to keep current)" : "Secret value"}</Label>
-              <Textarea rows={2} value={formValue} onChange={(e) => setFormValue(e.target.value)} placeholder="Paste secret value…" className="font-mono text-xs" />
+              <Label>{editingNameOnly ? "Secret value (required)" : editing ? "New value (leave blank to keep current)" : "Secret value (required)"}</Label>
+              <Textarea
+                rows={2}
+                value={formValue}
+                onChange={(e) => setFormValue(e.target.value)}
+                placeholder={editingNameOnly ? `Paste the real value for ${editing?.key}…` : "Paste secret value…"}
+                className="font-mono text-xs transition-all focus-visible:ring-2"
+                required={editingNameOnly || !editing}
+                autoFocus={editingNameOnly}
+              />
+              {editingNameOnly && (
+                <p className="text-xs text-amber-200/90">Never paste this value in chat or a ticket — only here (or via bulk .env import).</p>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
@@ -1288,7 +1344,9 @@ export function SecretsView() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditorOpen(false)}>Cancel</Button>
-            <Button onClick={() => void handleSave()} disabled={saving}>{saving ? "Saving…" : editing ? "Save / Rotate" : "Store encrypted"}</Button>
+            <Button onClick={() => void handleSave()} disabled={saving || (editingNameOnly && !formValue)} className="transition-all hover:-translate-y-px">
+              {saving ? "Saving…" : editingNameOnly ? "Store value (encrypted)" : editing ? "Save / Rotate" : "Store encrypted"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
