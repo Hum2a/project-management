@@ -6,6 +6,7 @@ import { Paperclip } from "lucide-react";
 import { AgentMark } from "@/components/agent-mark";
 import { Link, useLocation } from "react-router";
 import { Markdown } from "@/components/markdown";
+import { EffortDetails } from "@/components/ticket-effort-badges";
 import { NativeCommentActions, NativeTicketActions } from "@/components/native-ticket-actions";
 import { AttachButton, AttachmentCards } from "@/components/ticket-attachments";
 import { QuickComment, TicketQuickActions } from "@/components/ticket-quick-actions";
@@ -230,7 +231,7 @@ export function IssuePage() {
                 {data.estimate != null ? (
                   <>
                     <dt className="text-muted-foreground">Estimate</dt>
-                    <dd className="text-right tabular-nums">{data.estimate}</dd>
+                    <dd className="text-right tabular-nums">{data.estimate} pts</dd>
                   </>
                 ) : null}
                 {data.dueDate ? (
@@ -273,6 +274,8 @@ export function IssuePage() {
                   </>
                 ) : null}
               </dl>
+
+              <EffortDetails values={data} />
 
               {data.labels.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5 border-t pt-3">

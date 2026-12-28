@@ -22,6 +22,13 @@ export interface IssueItem {
   stateType: string | null;
   priority: number | null;
   estimate: number | null;
+  difficulty?: string | null;
+  estimatedHours?: number | null;
+  actualHours?: number | null;
+  complexity?: string | null;
+  tShirtSize?: string | null;
+  uncertainty?: string | null;
+  effortNotes?: string | null;
   agentKey: string | null;
   projectId: string | null;
   projectName: string | null;

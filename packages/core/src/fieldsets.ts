@@ -39,7 +39,7 @@ export const TICKET_FIELDSET: FieldsetSpec = {
   valid: [
     "key", "number", "id", "title", "body", "agent", "creatorAgent", "creatorLogin",
     "authVia", "category", "type", "project", "repo", "status", "priority", "priorityLabel", "blocked",
-    "blockedBy", "blocks", "labels", "dueDate", "estimate", "parent", "children",
+    "blockedBy", "blocks", "labels", "dueDate", "estimate", "difficulty", "estimatedHours", "actualHours", "complexity", "tShirtSize", "uncertainty", "effortNotes", "parent", "children",
     "related", "duplicateOf", "duplicates", "links", "watchers", "archivedAt",
     "deletedAt", "url", "origin", "originRepo", "originNumber", "originUrl",
     "originId", "originIdentifier", "createdAt", "updatedAt", "completedAt",

@@ -1,3 +1,9 @@
+import {
+  TICKET_COMPLEXITY_OPTIONS,
+  TICKET_DIFFICULTY_OPTIONS,
+  TICKET_TSHIRT_SIZE_OPTIONS,
+  TICKET_UNCERTAINTY_OPTIONS,
+} from "@pm/core";
 import { AgentSelectItems } from "@/components/agent-options";
 import { TicketTypePicker } from "@/components/ticket-type-picker";
 import { Plus as PlusIcon } from "@/components/animate-ui";
@@ -59,6 +65,13 @@ export function QuickAddTicket({
   const [blockedBy, setBlockedBy] = useState("");
   const [labels, setLabels] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [estimate, setEstimate] = useState("");
+  const [difficulty, setDifficulty] = useState("none");
+  const [tShirtSize, setTShirtSize] = useState("none");
+  const [estimatedHours, setEstimatedHours] = useState("");
+  const [complexity, setComplexity] = useState("none");
+  const [uncertainty, setUncertainty] = useState("none");
+  const [effortNotes, setEffortNotes] = useState("");
   const [body, setBody] = useState("");
   const workflow = TICKET_WORKFLOWS.find((item) => item.type === ticketType);
   const overview = useApi<SwarmOverviewResponse>(open && workflow ? "/api/swarm/overview" : null);
@@ -112,6 +125,13 @@ export function QuickAddTicket({
             ? labels.split(",").map((label) => label.trim()).filter(Boolean)
             : undefined,
           dueDate: dueDate || undefined,
+          estimate: estimate.trim() ? Number(estimate) : undefined,
+          difficulty: difficulty === "none" ? undefined : difficulty,
+          tShirtSize: tShirtSize === "none" ? undefined : tShirtSize,
+          estimatedHours: estimatedHours.trim() ? Number(estimatedHours) : undefined,
+          complexity: complexity === "none" ? undefined : complexity,
+          uncertainty: uncertainty === "none" ? undefined : uncertainty,
+          effortNotes: effortNotes.trim() || undefined,
         }),
       });
       toast.success(`Created ${ticket.key}`);
@@ -120,6 +140,13 @@ export function QuickAddTicket({
       setTicketType("");
       setBody("");
       setBlockedBy("");
+      setEstimate("");
+      setDifficulty("none");
+      setTShirtSize("none");
+      setEstimatedHours("");
+      setComplexity("none");
+      setUncertainty("none");
+      setEffortNotes("");
       navigate(`/issues/${ticket.key}`);
     } catch (caught) {
       if (caught instanceof ApiError) {
@@ -299,6 +326,106 @@ export function QuickAddTicket({
               />
             </div>
           </div>
+          <details className="rounded-lg border bg-muted/20 p-3 transition-all duration-[var(--motion-base)] open:bg-muted/30">
+            <summary className="cursor-pointer text-sm font-medium select-none transition-colors duration-[var(--motion-fast)] hover:text-foreground">
+              Effort &amp; sizing (optional)
+            </summary>
+            <div className="bits-stagger mt-3 grid gap-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div className="grid gap-1.5">
+                  <Label>Difficulty</Label>
+                  <Select value={difficulty} onValueChange={setDifficulty}>
+                    <SelectTrigger aria-label="Difficulty">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Unset</SelectItem>
+                      {TICKET_DIFFICULTY_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.id} value={opt.id}>{opt.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>Size</Label>
+                  <Select value={tShirtSize} onValueChange={setTShirtSize}>
+                    <SelectTrigger aria-label="T-shirt size">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Unset</SelectItem>
+                      {TICKET_TSHIRT_SIZE_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.id} value={opt.id}>{opt.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="quick-add-est-hours">Est. hours</Label>
+                  <Input
+                    id="quick-add-est-hours"
+                    type="number"
+                    min={0}
+                    max={10000}
+                    step="0.25"
+                    value={estimatedHours}
+                    onChange={(event) => setEstimatedHours(event.target.value)}
+                    placeholder="e.g. 2.5"
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>Complexity</Label>
+                  <Select value={complexity} onValueChange={setComplexity}>
+                    <SelectTrigger aria-label="Complexity">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Unset</SelectItem>
+                      {TICKET_COMPLEXITY_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.id} value={opt.id}>{opt.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>Uncertainty</Label>
+                  <Select value={uncertainty} onValueChange={setUncertainty}>
+                    <SelectTrigger aria-label="Uncertainty">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Unset</SelectItem>
+                      {TICKET_UNCERTAINTY_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.id} value={opt.id}>{opt.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="quick-add-points">Story points</Label>
+                  <Input
+                    id="quick-add-points"
+                    type="number"
+                    min={0}
+                    max={1000}
+                    value={estimate}
+                    onChange={(event) => setEstimate(event.target.value)}
+                    placeholder="points"
+                  />
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="quick-add-effort-notes">Effort notes</Label>
+                <Input
+                  id="quick-add-effort-notes"
+                  value={effortNotes}
+                  onChange={(event) => setEffortNotes(event.target.value)}
+                  maxLength={500}
+                  placeholder="Why this effort? Unknowns, risks, prerequisites…"
+                />
+              </div>
+            </div>
+          </details>
           <div className="grid gap-1.5">
             <Label htmlFor="quick-add-body">Body (markdown)</Label>
             <Textarea id="quick-add-body" value={body} onChange={(event) => setBody(event.target.value)} rows={4} />
