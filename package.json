@@ -32,7 +32,7 @@
     "db:local": "node scripts/local-db.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.11",
+    "@biomejs/biome": "^2.6.12",
     "@neondatabase/serverless": "1.2.2",
     "@vitest/coverage-v8": "^5.1.2"
   }
