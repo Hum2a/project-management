@@ -76,6 +76,10 @@ export async function listTickets(sql: Sql, query: TicketListQuery, fieldset?: P
   }
   if (query.type != null) where.push(`i.ticket_type = ${bind(query.type)}`);
   if (query.priority != null) where.push(`coalesce(i.priority, 0) = ${bind(query.priority)}`);
+  if (query.difficulty) where.push(`i.difficulty = ${bind(query.difficulty)}`);
+  if (query.tShirtSize) where.push(`i.tshirt_size = ${bind(query.tShirtSize)}`);
+  if (query.complexity) where.push(`i.complexity = ${bind(query.complexity)}`);
+  if (query.uncertainty) where.push(`i.uncertainty = ${bind(query.uncertainty)}`);
   if (query.overdue != null) {
     const overdue = `(i.due_date IS NOT NULL AND i.due_date < to_char(current_date, 'YYYY-MM-DD') AND n.status NOT IN ('done', 'cancelled'))`;
     where.push(query.overdue ? overdue : `NOT ${overdue}`);
@@ -117,7 +121,10 @@ export async function listTickets(sql: Sql, query: TicketListQuery, fieldset?: P
     filters: {
       agent: query.agent, project: query.project, status: query.status, blocked: query.blocked,
       q: query.q, label: query.label, creator: query.creator, watcher: query.watcher,
-      category: query.category ?? null, type: query.type, priority: query.priority, overdue: query.overdue, archived: query.archived,
+      category: query.category ?? null, type: query.type, priority: query.priority,
+      difficulty: query.difficulty ?? null, tShirtSize: query.tShirtSize ?? null,
+      complexity: query.complexity ?? null, uncertainty: query.uncertainty ?? null,
+      overdue: query.overdue, archived: query.archived,
       deleted: query.deleted, sort: query.sort, order: query.order,
       ...(query.updatedSince ? { updatedSince: query.updatedSince } : {}),
       ...(query.updatedBefore ? { updatedBefore: query.updatedBefore } : {}),
@@ -175,11 +182,13 @@ export async function createTicket(sql: Sql, draft: TicketDraft, auth: AgentAuth
           id, identifier, display_id, title, description, state_name, state_type, priority,
           project_id, agent_key, url, created_at, updated_at, started_at, completed_at, canceled_at,
           picked_up_at, blocked, labels, raw, source_id, source_kind, external_id, kind, scope_key,
-          counts_in_stats, synced_at, due_date, estimate, parent_id, ticket_type
+          counts_in_stats, synced_at, due_date, estimate, parent_id, ticket_type,
+          difficulty, estimated_hours, actual_hours, complexity, tshirt_size, uncertainty, effort_notes
         ) VALUES (
           $1, $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, $11::timestamptz,
           $12::timestamptz, $13::timestamptz, $14::timestamptz, $12::timestamptz, $15,
-          $16::jsonb, $17::jsonb, 'projects', 'projects', $2, 'issue', $18, true, now(), $19, $20, $21, $22
+          $16::jsonb, $17::jsonb, 'projects', 'projects', $2, 'issue', $18, true, now(), $19, $20, $21, $22,
+          $23, $24, $25, $26, $27, $28, $29
         )`,
       params: [
         id, key, draft.title, draft.body, state.stateName, state.stateType, draft.priority,
@@ -188,6 +197,8 @@ export async function createTicket(sql: Sql, draft: TicketDraft, auth: AgentAuth
         draft.status === "cancelled" ? now : null,
         blocked, JSON.stringify(ticketLabels(draft.agent, blocked, draft.labels)),
         JSON.stringify(raw), draft.repo, draft.dueDate, draft.estimate, parentId, draft.type,
+        draft.difficulty, draft.estimatedHours, draft.actualHours, draft.complexity,
+        draft.tShirtSize, draft.uncertainty, draft.effortNotes,
       ],
     },
     {
@@ -206,6 +217,9 @@ export async function createTicket(sql: Sql, draft: TicketDraft, auth: AgentAuth
     eventStatement(id, "created", now, draft.creatorAgent, {
       key, agent: draft.agent, creatorAgent: draft.creatorAgent, creatorLogin: auth.login, authVia: auth.via,
       labels: draft.labels, dueDate: draft.dueDate, estimate: draft.estimate,
+      difficulty: draft.difficulty, estimatedHours: draft.estimatedHours, actualHours: draft.actualHours,
+      complexity: draft.complexity, tShirtSize: draft.tShirtSize, uncertainty: draft.uncertainty,
+      effortNotes: draft.effortNotes,
     }),
   ]);
   await recomputeNativeBlocked(sql, [id, ...blocks.map((ref) => ref.id)]);
@@ -362,6 +376,8 @@ export async function patchTicket(
           completed_at = CASE WHEN $12::text = 'done' THEN coalesce(completed_at, $10::timestamptz) ELSE NULL END,
           canceled_at = CASE WHEN $12::text = 'cancelled' THEN coalesce(canceled_at, $10::timestamptz) ELSE NULL END,
           due_date = $13, estimate = $14, parent_id = $15, archived_at = $16::timestamptz, ticket_type = $17,
+          difficulty = $18, estimated_hours = $19, actual_hours = $20, complexity = $21,
+          tshirt_size = $22, uncertainty = $23, effort_notes = $24,
           synced_at = now()
         WHERE id = $1`,
       params: [
@@ -382,6 +398,13 @@ export async function patchTicket(
         parentId,
         archivedAt,
         patch.type ?? existing.type,
+        patch.difficulty !== undefined ? patch.difficulty : existing.difficulty,
+        patch.estimatedHours !== undefined ? patch.estimatedHours : existing.estimatedHours,
+        patch.actualHours !== undefined ? patch.actualHours : existing.actualHours,
+        patch.complexity !== undefined ? patch.complexity : existing.complexity,
+        patch.tShirtSize !== undefined ? patch.tShirtSize : existing.tShirtSize,
+        patch.uncertainty !== undefined ? patch.uncertainty : existing.uncertainty,
+        patch.effortNotes !== undefined ? patch.effortNotes : existing.effortNotes,
       ],
     },
     {
@@ -462,6 +485,13 @@ export async function patchTicket(
   track("labels", existing.labels, labels);
   track("dueDate", existing.dueDate, patch.dueDate !== undefined ? patch.dueDate : existing.dueDate);
   track("estimate", existing.estimate, patch.estimate !== undefined ? patch.estimate : existing.estimate);
+  track("difficulty", existing.difficulty, patch.difficulty !== undefined ? patch.difficulty : existing.difficulty);
+  track("estimatedHours", existing.estimatedHours, patch.estimatedHours !== undefined ? patch.estimatedHours : existing.estimatedHours);
+  track("actualHours", existing.actualHours, patch.actualHours !== undefined ? patch.actualHours : existing.actualHours);
+  track("complexity", existing.complexity, patch.complexity !== undefined ? patch.complexity : existing.complexity);
+  track("tShirtSize", existing.tShirtSize, patch.tShirtSize !== undefined ? patch.tShirtSize : existing.tShirtSize);
+  track("uncertainty", existing.uncertainty, patch.uncertainty !== undefined ? patch.uncertainty : existing.uncertainty);
+  track("effortNotes", existing.effortNotes, patch.effortNotes !== undefined ? patch.effortNotes : existing.effortNotes);
   track("archived", Boolean(existing.archivedAt), Boolean(archivedAt));
   const fields = Object.keys(patch).filter(
     (field) => field !== "creatorAgent" && field !== "expectedUpdatedAt",

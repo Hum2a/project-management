@@ -100,7 +100,9 @@ export const REVIEW_AT_WEEK = `(
 )`;
 
 export const ISSUE_COLUMNS = `i.id, i.identifier, i.display_id, i.source_kind, i.source_id, i.kind, i.scope_key,
-  i.title, i.state_name, i.state_type, i.ticket_type, i.priority, i.estimate, i.agent_key,
+  i.title, i.state_name, i.state_type, i.ticket_type, i.priority, i.estimate,
+  i.difficulty, i.estimated_hours, i.actual_hours, i.complexity, i.tshirt_size, i.uncertainty, i.effort_notes,
+  i.agent_key,
   i.project_id, p.name AS project_name, m.name AS milestone_name, u.name AS assignee_name,
   i.created_at, i.completed_at, i.archived_at, i.deleted_at, i.url, i.blocked, i.started_at, i.updated_at, i.picked_up_at,
   i.merged_at, ${draftColumn("i")} AS draft, i.review_state, i.ci_status`;
@@ -120,6 +122,13 @@ export function issueItem(row: Record<string, unknown>) {
     type: String(row.ticket_type),
     priority: nullableNum(row.priority),
     estimate: nullableNum(row.estimate),
+    difficulty: text(row.difficulty),
+    estimatedHours: nullableNum(row.estimated_hours),
+    actualHours: nullableNum(row.actual_hours),
+    complexity: text(row.complexity),
+    tShirtSize: text(row.tshirt_size),
+    uncertainty: text(row.uncertainty),
+    effortNotes: text(row.effort_notes),
     agentKey: canonicalAgentKey(text(row.agent_key)),
     projectId: text(row.project_id),
     projectName: text(row.project_name),

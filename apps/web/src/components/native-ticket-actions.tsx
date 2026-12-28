@@ -1,6 +1,12 @@
 import { AgentSelectItems } from "@/components/agent-options";
 import { TicketTypePicker } from "@/components/ticket-type-picker";
-import { DEFAULT_TICKET_TYPE } from "@pm/core";
+import {
+  DEFAULT_TICKET_TYPE,
+  TICKET_COMPLEXITY_OPTIONS,
+  TICKET_DIFFICULTY_OPTIONS,
+  TICKET_TSHIRT_SIZE_OPTIONS,
+  TICKET_UNCERTAINTY_OPTIONS,
+} from "@pm/core";
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -51,6 +57,13 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
   const [priority, setPriority] = useState<string>(String(issue.priority ?? 0));
   const [dueDate, setDueDate] = useState(issue.dueDate ?? "");
   const [estimate, setEstimate] = useState(issue.estimate == null ? "" : String(issue.estimate));
+  const [difficulty, setDifficulty] = useState<string>(issue.difficulty ?? "none");
+  const [tShirtSize, setTShirtSize] = useState<string>(issue.tShirtSize ?? "none");
+  const [estimatedHours, setEstimatedHours] = useState(issue.estimatedHours == null ? "" : String(issue.estimatedHours));
+  const [actualHours, setActualHours] = useState(issue.actualHours == null ? "" : String(issue.actualHours));
+  const [complexity, setComplexity] = useState<string>(issue.complexity ?? "none");
+  const [uncertainty, setUncertainty] = useState<string>(issue.uncertainty ?? "none");
+  const [effortNotes, setEffortNotes] = useState(issue.effortNotes ?? "");
   const [labels, setLabels] = useState((native?.labels ?? []).join(", "));
   const [parent, setParent] = useState(native?.parent?.key ?? "");
   const [related, setRelated] = useState(initialRelated);
@@ -107,6 +120,20 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
     if (dueDate !== (issue.dueDate ?? "")) fields.dueDate = dueDate || null;
     const estimateValue = estimate.trim() === "" ? null : Number(estimate);
     if (estimateValue !== (issue.estimate ?? null)) fields.estimate = estimateValue;
+    const difficultyValue = difficulty === "none" ? null : difficulty;
+    if (difficultyValue !== (issue.difficulty ?? null)) fields.difficulty = difficultyValue;
+    const sizeValue = tShirtSize === "none" ? null : tShirtSize;
+    if (sizeValue !== (issue.tShirtSize ?? null)) fields.tShirtSize = sizeValue;
+    const estHoursValue = estimatedHours.trim() === "" ? null : Number(estimatedHours);
+    if (estHoursValue !== (issue.estimatedHours ?? null)) fields.estimatedHours = estHoursValue;
+    const actHoursValue = actualHours.trim() === "" ? null : Number(actualHours);
+    if (actHoursValue !== (issue.actualHours ?? null)) fields.actualHours = actHoursValue;
+    const complexityValue = complexity === "none" ? null : complexity;
+    if (complexityValue !== (issue.complexity ?? null)) fields.complexity = complexityValue;
+    const uncertaintyValue = uncertainty === "none" ? null : uncertainty;
+    if (uncertaintyValue !== (issue.uncertainty ?? null)) fields.uncertainty = uncertaintyValue;
+    const notesValue = effortNotes.trim() === "" ? null : effortNotes.trim();
+    if (notesValue !== (issue.effortNotes ?? null)) fields.effortNotes = notesValue;
     if (splitList(labels).join(",") !== (native!.labels ?? []).join(",")) fields.labels = splitList(labels);
     if (parent.trim() !== (native!.parent?.key ?? "")) fields.parent = parent.trim() || null;
     if (splitList(related).join(",") !== splitList(initialRelated).join(",")) fields.related = splitList(related);
@@ -259,6 +286,105 @@ export function NativeTicketActions({ issue }: { issue: IssueDetail }) {
             />
           </div>
         </div>
+
+        <div className="bits-stagger grid gap-3 rounded-lg border bg-muted/20 p-3">
+          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Effort &amp; sizing</span>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="grid gap-1.5">
+              <Label>Difficulty</Label>
+              <Select value={difficulty} onValueChange={setDifficulty}>
+                <SelectTrigger aria-label="Ticket difficulty">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Unset</SelectItem>
+                  {TICKET_DIFFICULTY_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.id} value={opt.id}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Size</Label>
+              <Select value={tShirtSize} onValueChange={setTShirtSize}>
+                <SelectTrigger aria-label="Ticket size">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Unset</SelectItem>
+                  {TICKET_TSHIRT_SIZE_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.id} value={opt.id}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Complexity</Label>
+              <Select value={complexity} onValueChange={setComplexity}>
+                <SelectTrigger aria-label="Ticket complexity">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Unset</SelectItem>
+                  {TICKET_COMPLEXITY_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.id} value={opt.id}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Uncertainty</Label>
+              <Select value={uncertainty} onValueChange={setUncertainty}>
+                <SelectTrigger aria-label="Ticket uncertainty">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Unset</SelectItem>
+                  {TICKET_UNCERTAINTY_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.id} value={opt.id}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="native-est-hours">Est. hours</Label>
+              <Input
+                id="native-est-hours"
+                type="number"
+                min={0}
+                max={10000}
+                step="0.25"
+                value={estimatedHours}
+                onChange={(event) => setEstimatedHours(event.target.value)}
+                placeholder="e.g. 4"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="native-actual-hours">Actual hours</Label>
+              <Input
+                id="native-actual-hours"
+                type="number"
+                min={0}
+                max={10000}
+                step="0.25"
+                value={actualHours}
+                onChange={(event) => setActualHours(event.target.value)}
+                placeholder="e.g. 3.5"
+              />
+            </div>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="native-effort-notes">Effort notes</Label>
+            <Input
+              id="native-effort-notes"
+              value={effortNotes}
+              onChange={(event) => setEffortNotes(event.target.value)}
+              maxLength={500}
+              placeholder="Assumptions, unknowns, risks, prerequisites…"
+            />
+          </div>
+        </div>
+
         <div className="grid gap-1.5">
           <Label htmlFor="native-links">Links (one URL per line)</Label>
           <Textarea

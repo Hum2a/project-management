@@ -18,11 +18,15 @@ import {
   ticketRefParts,
   ticketPriorityLabel,
   type ParsedFieldset,
+  type TicketComplexity,
+  type TicketDifficulty,
   type TicketDraft,
   type TicketLink,
   type TicketListQuery,
   type TicketPatch,
   type TicketStatus,
+  type TicketTShirtSize,
+  type TicketUncertainty,
 } from "@pm/core";
 import type { AgentAuth } from "./agent-auth.ts";
 import { attachmentsForIssue } from "./attachments.ts";
@@ -100,6 +104,13 @@ export interface TicketJson {
   labels: string[];
   dueDate: string | null;
   estimate: number | null;
+  difficulty: TicketDifficulty | null;
+  estimatedHours: number | null;
+  actualHours: number | null;
+  complexity: TicketComplexity | null;
+  tShirtSize: TicketTShirtSize | null;
+  uncertainty: TicketUncertainty | null;
+  effortNotes: string | null;
   parent: TicketRefJson | null;
   children: TicketRefJson[];
   related: TicketRefJson[];
@@ -162,7 +173,7 @@ export class TicketError extends Error {
 export const TICKET_SELECT = `SELECT i.id, i.identifier, i.title, i.description, i.state_name, i.state_type,
     i.ticket_type, i.priority, i.agent_key, i.project_id, p.name AS project_name, p.slug AS project_slug,
     i.url, i.blocked, i.scope_key, i.created_at, i.updated_at, i.completed_at,
-    i.due_date, i.estimate, i.parent_id, i.archived_at, i.deleted_at,
+    i.due_date, i.estimate, i.difficulty, i.estimated_hours, i.actual_hours, i.complexity, i.tshirt_size, i.uncertainty, i.effort_notes, i.parent_id, i.archived_at, i.deleted_at,
     n.number, n.creator_agent, n.creator_login, n.auth_via, n.status, n.origin,
     n.origin_repo, n.origin_number, n.origin_url, n.origin_id, n.origin_identifier, n.labels AS native_labels, n.watchers
   FROM native_tickets n
@@ -201,6 +212,13 @@ export function mapTicket(row: Record<string, unknown>): TicketJson {
     labels: stringArray(row.native_labels),
     dueDate: text(row.due_date),
     estimate: nullableNum(row.estimate),
+    difficulty: (text(row.difficulty) as TicketDifficulty | null),
+    estimatedHours: nullableNum(row.estimated_hours),
+    actualHours: nullableNum(row.actual_hours),
+    complexity: (text(row.complexity) as TicketComplexity | null),
+    tShirtSize: (text(row.tshirt_size) as TicketTShirtSize | null),
+    uncertainty: (text(row.uncertainty) as TicketUncertainty | null),
+    effortNotes: text(row.effort_notes),
     parent: null,
     children: [],
     related: [],
@@ -361,6 +379,8 @@ export const TICKET_SORT_SQL: Record<TicketListQuery["sort"], string> = {
   priority: "CASE WHEN coalesce(i.priority, 0) = 0 THEN 5 ELSE i.priority END",
   due: "i.due_date",
   title: "lower(i.title)",
+  difficulty: "CASE i.difficulty WHEN 'trivial' THEN 1 WHEN 'easy' THEN 2 WHEN 'medium' THEN 3 WHEN 'hard' THEN 4 WHEN 'very_hard' THEN 5 WHEN 'extreme' THEN 6 END",
+  estimatedHours: "i.estimated_hours",
 };
 
 

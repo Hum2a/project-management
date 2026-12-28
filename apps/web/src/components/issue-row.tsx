@@ -1,6 +1,7 @@
 import { ticketTypeLabel } from "@pm/core";
 import { Link } from "react-router";
 import { AgentMark } from "@/components/agent-mark";
+import { EffortBadges } from "@/components/ticket-effort-badges";
 import { issueHref, SourceBadge } from "@/components/source-badge";
 import { Badge } from "@/components/ui/badge";
 import type { IssueItem } from "@/lib/types";
@@ -29,6 +30,7 @@ export function IssueMeta({ issue }: { issue: IssueItem }) {
     <div className="flex flex-wrap items-center gap-1.5">
       {issue.sourceKind === "projects" && issue.type ? <Badge variant="outline">{ticketTypeLabel(issue.type)}</Badge> : null}
       <Badge variant={stateVariant(issue.stateType)}>{issue.stateName ?? issue.stateType ?? "Unknown"}</Badge>
+      <EffortBadges values={issue} compact />
       {issue.blocked ? <Badge variant="destructive">Blocked</Badge> : null}
       {issue.archivedAt ? <Badge variant="outline">Archived</Badge> : null}
       {issue.deletedAt ? <Badge variant="outline">Deleted</Badge> : null}

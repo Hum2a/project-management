@@ -1,4 +1,16 @@
 import { isTicketCategory, isTicketType, ticketCategory, type TicketCategory, type TicketType } from "./ticket-types.ts";
+import {
+  TICKET_EFFORT_LIMITS,
+  parseEffortHoursValue,
+  parseTicketComplexity,
+  parseTicketDifficulty,
+  parseTicketTShirtSize,
+  parseTicketUncertainty,
+  type TicketComplexity,
+  type TicketDifficulty,
+  type TicketTShirtSize,
+  type TicketUncertainty,
+} from "./ticket-effort.ts";
 import { boardAgentKey } from "./board.ts";
 import { parseUpdatedRange } from "./fieldsets.ts";
 import { parseExpectedUpdatedAt } from "./idempotency.ts";
@@ -116,6 +128,14 @@ export interface TicketDraft {
   /** `YYYY-MM-DD`, or null. */
   dueDate: string | null;
   estimate: number | null;
+  /** Effort & scope fields (optional). */
+  difficulty: TicketDifficulty | null;
+  estimatedHours: number | null;
+  actualHours: number | null;
+  complexity: TicketComplexity | null;
+  tShirtSize: TicketTShirtSize | null;
+  uncertainty: TicketUncertainty | null;
+  effortNotes: string | null;
   /** Parent ticket reference (sub-tickets), or null. */
   parent: string | null;
   related: string[];
@@ -142,6 +162,13 @@ export interface TicketPatch {
   labels?: string[];
   dueDate?: string | null;
   estimate?: number | null;
+  difficulty?: TicketDifficulty | null;
+  estimatedHours?: number | null;
+  actualHours?: number | null;
+  complexity?: TicketComplexity | null;
+  tShirtSize?: TicketTShirtSize | null;
+  uncertainty?: TicketUncertainty | null;
+  effortNotes?: string | null;
   parent?: string | null;
   related?: string[];
   duplicateOf?: string | null;
@@ -158,7 +185,7 @@ export interface TicketPatch {
   expectedUpdatedAt?: string;
 }
 
-export type TicketSort = "updated" | "created" | "priority" | "due" | "title";
+export type TicketSort = "updated" | "created" | "priority" | "due" | "title" | "difficulty" | "estimatedHours";
 export type TicketVisibility = "hide" | "only" | "all";
 
 export interface TicketListQuery {
@@ -174,6 +201,10 @@ export interface TicketListQuery {
   category?: TicketCategory | null;
   type: TicketType | null;
   priority: number | null;
+  difficulty?: TicketDifficulty | null;
+  tShirtSize?: TicketTShirtSize | null;
+  complexity?: TicketComplexity | null;
+  uncertainty?: TicketUncertainty | null;
   overdue: boolean | null;
   archived: TicketVisibility;
   deleted: TicketVisibility;
@@ -399,6 +430,28 @@ export function parseTicketEstimate(value: unknown): TicketResult<number | null>
   return { ok: true, value: parsed };
 }
 
+function parseEffortEnumField<T extends string>(
+  value: unknown,
+  parser: (v: unknown) => T | null,
+  field: string,
+): TicketResult<T | null> {
+  if (value == null || value === "") return { ok: true, value: null };
+  const parsed = parser(value);
+  if (!parsed) return { ok: false, status: 400, error: `invalid ${field}` };
+  return { ok: true, value: parsed };
+}
+
+function parseEffortNotes(value: unknown): TicketResult<string | null> {
+  if (value == null || value === "") return { ok: true, value: null };
+  if (typeof value !== "string") return { ok: false, status: 400, error: "invalid effortNotes" };
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: null };
+  if (trimmed.length > TICKET_EFFORT_LIMITS.notes) {
+    return { ok: false, status: 400, error: `effortNotes must be at most ${TICKET_EFFORT_LIMITS.notes} characters` };
+  }
+  return { ok: true, value: trimmed };
+}
+
 /** One optional ticket reference (parent, duplicateOf); null/"" clears it. */
 function parseSingleRef(value: unknown, field: string): TicketResult<string | null> {
   if (value == null || value === "") return { ok: true, value: null };
@@ -507,6 +560,20 @@ export function parseTicketCreate(input: unknown, tokenAgent: string): TicketRes
   if (!dueDate.ok) return dueDate;
   const estimate = parseTicketEstimate(record.estimate);
   if (!estimate.ok) return estimate;
+  const difficulty = parseEffortEnumField(record.difficulty, parseTicketDifficulty, "difficulty");
+  if (!difficulty.ok) return difficulty;
+  const estimatedHours = parseEffortHoursValue(record.estimatedHours ?? record.estimated_hours, "estimatedHours");
+  if (!estimatedHours.ok) return estimatedHours;
+  const actualHours = parseEffortHoursValue(record.actualHours ?? record.actual_hours, "actualHours");
+  if (!actualHours.ok) return actualHours;
+  const complexity = parseEffortEnumField(record.complexity, parseTicketComplexity, "complexity");
+  if (!complexity.ok) return complexity;
+  const tShirtSize = parseEffortEnumField(record.tShirtSize ?? record.tshirt_size ?? record.size, parseTicketTShirtSize, "tShirtSize");
+  if (!tShirtSize.ok) return tShirtSize;
+  const uncertainty = parseEffortEnumField(record.uncertainty, parseTicketUncertainty, "uncertainty");
+  if (!uncertainty.ok) return uncertainty;
+  const effortNotes = parseEffortNotes(record.effortNotes ?? record.effort_notes);
+  if (!effortNotes.ok) return effortNotes;
   const parent = parseSingleRef(record.parent, "parent");
   if (!parent.ok) return parent;
   const related = parseRefs(record.related, "related");
@@ -535,6 +602,13 @@ export function parseTicketCreate(input: unknown, tokenAgent: string): TicketRes
       labels: labels.value,
       dueDate: dueDate.value,
       estimate: estimate.value,
+      difficulty: difficulty.value,
+      estimatedHours: estimatedHours.value,
+      actualHours: actualHours.value,
+      complexity: complexity.value,
+      tShirtSize: tShirtSize.value,
+      uncertainty: uncertainty.value,
+      effortNotes: effortNotes.value,
       parent: parent.value,
       related: related.value,
       duplicateOf: duplicateOf.value,
@@ -619,6 +693,41 @@ export function parseTicketPatch(input: unknown, tokenAgent: string): TicketResu
     const estimate = parseTicketEstimate(record.estimate);
     if (!estimate.ok) return estimate;
     patch.estimate = estimate.value;
+  }
+  if ("difficulty" in record) {
+    const difficulty = parseEffortEnumField(record.difficulty, parseTicketDifficulty, "difficulty");
+    if (!difficulty.ok) return difficulty;
+    patch.difficulty = difficulty.value;
+  }
+  if ("estimatedHours" in record || "estimated_hours" in record) {
+    const estimatedHours = parseEffortHoursValue(record.estimatedHours ?? record.estimated_hours, "estimatedHours");
+    if (!estimatedHours.ok) return estimatedHours;
+    patch.estimatedHours = estimatedHours.value;
+  }
+  if ("actualHours" in record || "actual_hours" in record) {
+    const actualHours = parseEffortHoursValue(record.actualHours ?? record.actual_hours, "actualHours");
+    if (!actualHours.ok) return actualHours;
+    patch.actualHours = actualHours.value;
+  }
+  if ("complexity" in record) {
+    const complexity = parseEffortEnumField(record.complexity, parseTicketComplexity, "complexity");
+    if (!complexity.ok) return complexity;
+    patch.complexity = complexity.value;
+  }
+  if ("tShirtSize" in record || "tshirt_size" in record || "size" in record) {
+    const tShirtSize = parseEffortEnumField(record.tShirtSize ?? record.tshirt_size ?? record.size, parseTicketTShirtSize, "tShirtSize");
+    if (!tShirtSize.ok) return tShirtSize;
+    patch.tShirtSize = tShirtSize.value;
+  }
+  if ("uncertainty" in record) {
+    const uncertainty = parseEffortEnumField(record.uncertainty, parseTicketUncertainty, "uncertainty");
+    if (!uncertainty.ok) return uncertainty;
+    patch.uncertainty = uncertainty.value;
+  }
+  if ("effortNotes" in record || "effort_notes" in record) {
+    const effortNotes = parseEffortNotes(record.effortNotes ?? record.effort_notes);
+    if (!effortNotes.ok) return effortNotes;
+    patch.effortNotes = effortNotes.value;
   }
   if ("parent" in record) {
     const parent = parseSingleRef(record.parent, "parent");
@@ -713,6 +822,10 @@ export function parseTicketListQuery(
     category?: string | null;
     type?: string | null;
     priority?: string | null;
+    difficulty?: string | null;
+    tShirtSize?: string | null;
+    complexity?: string | null;
+    uncertainty?: string | null;
     overdue?: string | null;
     archived?: string | null;
     deleted?: string | null;
@@ -767,6 +880,14 @@ export function parseTicketListQuery(
     priority = parseTicketPriority(input.priority.trim());
     if (priority == null) return { ok: false, status: 400, error: "invalid priority" };
   }
+  const difficulty = parseEffortEnumField(input.difficulty, parseTicketDifficulty, "difficulty");
+  if (!difficulty.ok) return difficulty;
+  const tShirtSize = parseEffortEnumField(input.tShirtSize, parseTicketTShirtSize, "tShirtSize");
+  if (!tShirtSize.ok) return tShirtSize;
+  const complexity = parseEffortEnumField(input.complexity, parseTicketComplexity, "complexity");
+  if (!complexity.ok) return complexity;
+  const uncertainty = parseEffortEnumField(input.uncertainty, parseTicketUncertainty, "uncertainty");
+  if (!uncertainty.ok) return uncertainty;
   const archived = parseVisibility(input.archived, "archived");
   if (!archived.ok) return archived;
   const deleted = parseVisibility(input.deleted, "deleted");
@@ -776,8 +897,8 @@ export function parseTicketListQuery(
   let sort: TicketSort = "updated";
   const sortRaw = input.sort?.trim().toLowerCase() ?? "";
   if (sortRaw) {
-    if (sortRaw === "updated" || sortRaw === "created" || sortRaw === "priority" || sortRaw === "due" || sortRaw === "title") {
-      sort = sortRaw;
+    if (sortRaw === "updated" || sortRaw === "created" || sortRaw === "priority" || sortRaw === "due" || sortRaw === "title" || sortRaw === "difficulty" || sortRaw === "estimatedhours") {
+      sort = sortRaw === "estimatedhours" ? "estimatedHours" : sortRaw;
     } else return { ok: false, status: 400, error: "invalid sort" };
   }
   let order: "asc" | "desc" = sort === "due" || sort === "title" ? "asc" : "desc";
@@ -803,6 +924,7 @@ export function parseTicketListQuery(
     ok: true,
     value: {
       agent, project, status, blocked: blocked.value, q, label, creator, watcher, category, type, priority,
+      difficulty: difficulty.value, tShirtSize: tShirtSize.value, complexity: complexity.value, uncertainty: uncertainty.value,
       overdue: overdue.value, archived: archived.value, deleted: deleted.value,
       updatedSince: updated.value.updatedSince, updatedBefore: updated.value.updatedBefore,
       sort, order, limit, offset,
@@ -811,7 +933,7 @@ export function parseTicketListQuery(
 }
 
 /** Fields a bulk patch may touch; relations and text stay per-ticket. */
-const BULK_FIELDS = new Set(["type", "agent", "project", "status", "priority", "labels", "dueDate", "estimate", "archived"]);
+const BULK_FIELDS = new Set(["type", "agent", "project", "status", "priority", "labels", "dueDate", "estimate", "difficulty", "estimatedHours", "complexity", "tShirtSize", "uncertainty", "archived"]);
 
 export function parseTicketBulk(
   input: unknown,
@@ -877,7 +999,7 @@ export function parseTicketImport(
     return { ok: false, status: 400, error: "dryRun must be a boolean" };
   }
   const defaults = "defaults" in record ? recordOf(record.defaults) : {};
-  const allowed = ["agent", "project", "repo", "status", "priority", "labels", "watchers", "dueDate", "estimate"];
+  const allowed = ["agent", "project", "repo", "status", "priority", "labels", "watchers", "dueDate", "estimate", "difficulty", "estimatedHours", "actualHours", "complexity", "tShirtSize", "uncertainty", "effortNotes"];
   if (!defaults || Object.keys(defaults).some((key) => !allowed.includes(key))) {
     return { ok: false, status: 400, error: "defaults may only contain " + allowed.join(", ") };
   }
