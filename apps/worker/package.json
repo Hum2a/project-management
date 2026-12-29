@@ -11,12 +11,12 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@better-auth/api-key": "1.7.30",
+    "@better-auth/api-key": "1.7.32",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@neondatabase/serverless": "1.2.2",
     "@pm/core": "1.0.0",
-    "better-auth": "1.7.30",
-    "hono": "5.0.3",
+    "better-auth": "1.7.32",
+    "hono": "5.0.5",
     "pg": "^8.16.3"
   },
   "devDependencies": {
